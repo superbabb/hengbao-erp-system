@@ -1,2 +1,2 @@
-# wxsell
-微信点餐开发学习
+# RuoYi-Vue-SQLServer-C
+若依分离版-SQLServer数据源
