@@ -32,6 +32,7 @@
         <poi.version>4.1.2</poi.version>
         <velocity.version>2.3</velocity.version>
         <jwt.version>0.9.1</jwt.version>
+        <redisson.version>3.16.4</redisson.version>
     </properties>
 	
     <!-- 依赖声明 -->
@@ -45,6 +46,13 @@
                 <version>2.5.14</version>
                 <type>pom</type>
                 <scope>import</scope>
+            </dependency>
+
+            <!-- redisson工具的依赖配置-->
+            <dependency>
+                <groupId>org.redisson</groupId>
+                <artifactId>redisson-spring-boot-starter</artifactId>
+                <version>${redisson.version}</version>
             </dependency>
 
             <!-- 阿里数据库连接池 -->
