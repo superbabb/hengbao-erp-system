@@ -76,6 +76,9 @@ public class ScheduleUtils
         // 放入参数，运行时的方法可以获取
         jobDetail.getJobDataMap().put(ScheduleConstants.TASK_PROPERTIES, job);
 
+        //注册triggerListener ->项目多机部署时使用
+//        scheduler.getListenerManager().addTriggerListener(new RedisTriggerListener());
+
         // 判断是否存在
         if (scheduler.checkExists(getJobKey(jobId, jobGroup)))
         {
