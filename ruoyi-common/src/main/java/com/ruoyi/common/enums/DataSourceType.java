@@ -15,5 +15,16 @@ public enum DataSourceType
     /**
      * 从库
      */
-    SLAVE
+    SLAVE,
+
+    /**
+     * 第三方库1
+     */
+    ONE,
+
+    /**
+     * 第三方库2
+     */
+    TWO
+
 }
