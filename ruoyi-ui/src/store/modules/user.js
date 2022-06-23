@@ -1,5 +1,6 @@
 import { login, logout, getInfo } from '@/api/login'
 import { getToken, setToken, removeToken } from '@/utils/auth'
+import defaultSettings from '@/settings'
 
 const user = {
   state: {
@@ -76,6 +77,9 @@ const user = {
           commit('SET_PERMISSIONS', [])
           removeToken()
           resolve()
+          if (defaultSettings.casEnable){
+            window.location.href = defaultSettings.casLogoutUrl
+          }
         }).catch(error => {
           reject(error)
         })

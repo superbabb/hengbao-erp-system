@@ -40,5 +40,19 @@ module.exports = {
    * The default is only used in the production env
    * If you want to also use it in dev, you can pass ['production', 'development']
    */
-  errorLog: 'production'
+  errorLog: 'production',
+  /**
+   * 开启cas
+   */
+  casEnable: false,
+
+  /**
+   * 单点登录url
+   */
+  casLoginUrl: 'http://localhost:8443/cas/login?service=http://localhost:8080',
+
+  /**
+   * 单点登录url
+   */
+  casLogoutUrl: 'http://localhost:8443/cas/logout?service=http://localhost:8080',
 }

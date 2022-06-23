@@ -136,6 +136,30 @@ xss:
   # 匹配链接
   urlPatterns: /system/*,/monitor/*,/tool/*
 
+#CAS
+cas:
+  server:
+    host:
+      #CAS服务地址
+      url: http://localhost:8443/cas
+      #CAS服务登录地址
+      login_url: ${cas.server.host.url}/login
+      #CAS服务登出地址
+      logout_url: ${cas.server.host.url}/logout?service=${app.server.host.url}
+# 应用访问地址
+app:
+  #开启cas
+  casEnable: false
+  server:
+    host:
+      url: http://localhost:${server.port}
+  #应用登录地址
+  login_url: /
+  #应用登出地址
+  logout_url: /logout
+  #前端登入地址
+  web_url: http://localhost/index
+
 # Minio配置-分布式存储
 #minio:
 #  endpoint: http://122.195.79.138:5900

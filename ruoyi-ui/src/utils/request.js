@@ -6,6 +6,7 @@ import errorCode from '@/utils/errorCode'
 import { tansParams, blobValidate } from "@/utils/ruoyi";
 import cache from '@/plugins/cache'
 import { saveAs } from 'file-saver'
+import defaultSettings from '@/settings'
 
 let downloadLoadingInstance;
 // 是否显示重新登录
@@ -62,7 +63,7 @@ service.interceptors.request.use(config => {
   return config
 }, error => {
     console.log(error)
-    Promise.reject(error)
+    Promise.reject(error).then(() => {})
 })
 
 // 响应拦截器
@@ -86,7 +87,9 @@ service.interceptors.response.use(res => {
       ).then(() => {
         isRelogin.show = false;
         store.dispatch('LogOut').then(() => {
-          location.href = '/index';
+          if (!defaultSettings.casEnable){
+            location.href = '/index';
+          }
         })
       }).catch(() => {
         isRelogin.show = false;

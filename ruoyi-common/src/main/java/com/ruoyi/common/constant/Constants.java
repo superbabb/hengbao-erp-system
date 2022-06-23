@@ -164,4 +164,15 @@ public class Constants
      */
     public static final String[] JOB_ERROR_STR = { "java.net.URL", "javax.naming.InitialContext", "org.yaml.snakeyaml",
             "org.springframework", "org.apache", "com.ruoyi.common.utils.file" };
+
+    /**
+     * CAS登录成功后的后台标识
+     */
+    public static final String CAS_TOKEN = "cas_token";
+
+    /**
+     * CAS登录成功后的前台Cookie的Key
+     */
+    public static final String WEB_TOKEN_KEY = "Admin-Token";
+
 }
