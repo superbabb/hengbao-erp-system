@@ -162,7 +162,7 @@ app:
 
 # Minio配置-分布式存储
 #minio:
-#  endpoint: http://122.195.79.138:5900
-#  rootUser: fileAdmin
-#  rootPass: minio123busin
-#  bucketName: water
+#  endpoint: http://localhost:8999
+#  rootUser: admin
+#  rootPass: 123456
+#  bucketName: test
