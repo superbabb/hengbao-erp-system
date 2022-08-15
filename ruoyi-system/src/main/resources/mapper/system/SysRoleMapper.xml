@@ -92,7 +92,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 		left join sys_user_role ur on ur.role_id = r.role_id
 		left join sys_user u on u.user_id = ur.user_id
 		left join sys_dept d on u.dept_id = d.dept_id
-		where r.role_name=#{roleName}
+		where r.role_name=#{roleName} and r.del_flag = '0'
 	</select>
 	
 	<select id="checkRoleKeyUnique" parameterType="String" resultMap="SysRoleResult">
@@ -102,7 +102,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 		left join sys_user_role ur on ur.role_id = r.role_id
 		left join sys_user u on u.user_id = ur.user_id
 		left join sys_dept d on u.dept_id = d.dept_id
-		where r.role_key=#{roleKey}
+		where r.role_key=#{roleKey} and r.del_flag = '0'
 	</select>
 	
  	<insert id="insertRole" parameterType="SysRole" useGeneratedKeys="true" keyProperty="roleId">
@@ -151,7 +151,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 	</update>
 	
 	<delete id="deleteRoleById" parameterType="Long">
-		update sys_role set del_flag = '2' where role_id = #{roleId}
+ 		update sys_role set del_flag = '2' where role_id = #{roleId}
  	</delete>
  	
  	<delete id="deleteRoleByIds" parameterType="Long">
