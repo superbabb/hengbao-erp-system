@@ -12,7 +12,7 @@
  Target Server Version : 15002000
  File Encoding         : 65001
 
- Date: 15/08/2022 09:30:58
+ Date: 15/08/2022 14:29:57
 */
 
 
@@ -1333,7 +1333,7 @@ CREATE TABLE [dbo].[sys_config] (
   [config_name] nvarchar(100) COLLATE Chinese_PRC_CI_AS  NULL,
   [config_key] nvarchar(100) COLLATE Chinese_PRC_CI_AS  NULL,
   [config_value] nvarchar(500) COLLATE Chinese_PRC_CI_AS  NULL,
-  [config_type] nchar(1) COLLATE Chinese_PRC_CI_AS  NULL,
+  [config_type] nchar(1) COLLATE Chinese_PRC_CI_AS DEFAULT 'N' NULL,
   [create_by] nvarchar(64) COLLATE Chinese_PRC_CI_AS  NULL,
   [create_time] datetime2(7)  NULL,
   [update_by] nvarchar(64) COLLATE Chinese_PRC_CI_AS  NULL,
@@ -1463,8 +1463,8 @@ CREATE TABLE [dbo].[sys_dept] (
   [leader] nvarchar(20) COLLATE Chinese_PRC_CI_AS  NULL,
   [phone] nvarchar(11) COLLATE Chinese_PRC_CI_AS  NULL,
   [email] nvarchar(50) COLLATE Chinese_PRC_CI_AS  NULL,
-  [status] nchar(1) COLLATE Chinese_PRC_CI_AS  NULL,
-  [del_flag] nchar(1) COLLATE Chinese_PRC_CI_AS  NULL,
+  [status] nchar(1) COLLATE Chinese_PRC_CI_AS DEFAULT 0 NULL,
+  [del_flag] nchar(1) COLLATE Chinese_PRC_CI_AS DEFAULT 0 NULL,
   [create_by] nvarchar(64) COLLATE Chinese_PRC_CI_AS  NULL,
   [create_time] datetime2(7)  NULL,
   [update_by] nvarchar(64) COLLATE Chinese_PRC_CI_AS  NULL,
@@ -1635,8 +1635,8 @@ CREATE TABLE [dbo].[sys_dict_data] (
   [dict_type] nvarchar(100) COLLATE Chinese_PRC_CI_AS  NULL,
   [css_class] nvarchar(100) COLLATE Chinese_PRC_CI_AS  NULL,
   [list_class] nvarchar(100) COLLATE Chinese_PRC_CI_AS  NULL,
-  [is_default] nchar(1) COLLATE Chinese_PRC_CI_AS  NULL,
-  [status] nchar(1) COLLATE Chinese_PRC_CI_AS  NULL,
+  [is_default] nchar(1) COLLATE Chinese_PRC_CI_AS DEFAULT 'N' NULL,
+  [status] nchar(1) COLLATE Chinese_PRC_CI_AS DEFAULT 0 NULL,
   [create_by] nvarchar(64) COLLATE Chinese_PRC_CI_AS  NULL,
   [create_time] datetime2(7)  NULL,
   [update_by] nvarchar(64) COLLATE Chinese_PRC_CI_AS  NULL,
@@ -1861,7 +1861,7 @@ CREATE TABLE [dbo].[sys_dict_type] (
   [dict_id] bigint  IDENTITY(1,1) NOT NULL,
   [dict_name] nvarchar(100) COLLATE Chinese_PRC_CI_AS  NULL,
   [dict_type] nvarchar(100) COLLATE Chinese_PRC_CI_AS  NULL,
-  [status] nchar(1) COLLATE Chinese_PRC_CI_AS  NULL,
+  [status] nchar(1) COLLATE Chinese_PRC_CI_AS DEFAULT 0 NULL,
   [create_by] nvarchar(64) COLLATE Chinese_PRC_CI_AS  NULL,
   [create_time] datetime2(7)  NULL,
   [update_by] nvarchar(64) COLLATE Chinese_PRC_CI_AS  NULL,
@@ -1995,15 +1995,15 @@ CREATE TABLE [dbo].[sys_job] (
   [job_name] nvarchar(64) COLLATE Chinese_PRC_CI_AS  NOT NULL,
   [job_group] nvarchar(64) COLLATE Chinese_PRC_CI_AS  NOT NULL,
   [invoke_target] nvarchar(500) COLLATE Chinese_PRC_CI_AS  NOT NULL,
-  [cron_expression] nvarchar(255) COLLATE Chinese_PRC_CI_AS  NULL,
-  [misfire_policy] nvarchar(20) COLLATE Chinese_PRC_CI_AS  NULL,
-  [concurrent] nchar(1) COLLATE Chinese_PRC_CI_AS  NULL,
-  [status] nchar(1) COLLATE Chinese_PRC_CI_AS  NULL,
-  [create_by] nvarchar(64) COLLATE Chinese_PRC_CI_AS  NULL,
-  [create_time] datetime2(7)  NULL,
-  [update_by] nvarchar(64) COLLATE Chinese_PRC_CI_AS  NULL,
-  [update_time] datetime2(7)  NULL,
-  [remark] nvarchar(500) COLLATE Chinese_PRC_CI_AS  NULL
+  [cron_expression] nvarchar(255) COLLATE Chinese_PRC_CI_AS DEFAULT '' NULL,
+  [misfire_policy] nvarchar(20) COLLATE Chinese_PRC_CI_AS DEFAULT 3 NULL,
+  [concurrent] nchar(1) COLLATE Chinese_PRC_CI_AS DEFAULT 1 NULL,
+  [status] nchar(1) COLLATE Chinese_PRC_CI_AS DEFAULT 0 NULL,
+  [create_by] nvarchar(64) COLLATE Chinese_PRC_CI_AS DEFAULT '' NULL,
+  [create_time] datetime2(7) DEFAULT NULL NULL,
+  [update_by] nvarchar(64) COLLATE Chinese_PRC_CI_AS DEFAULT '' NULL,
+  [update_time] datetime2(7) DEFAULT NULL NULL,
+  [remark] nvarchar(500) COLLATE Chinese_PRC_CI_AS DEFAULT '' NULL
 )
 GO
 
@@ -2140,9 +2140,9 @@ CREATE TABLE [dbo].[sys_job_log] (
   [job_group] nvarchar(64) COLLATE Chinese_PRC_CI_AS  NOT NULL,
   [invoke_target] nvarchar(500) COLLATE Chinese_PRC_CI_AS  NOT NULL,
   [job_message] nvarchar(500) COLLATE Chinese_PRC_CI_AS  NULL,
-  [status] nchar(1) COLLATE Chinese_PRC_CI_AS  NULL,
-  [exception_info] nvarchar(2000) COLLATE Chinese_PRC_CI_AS  NULL,
-  [create_time] datetime2(7)  NULL
+  [status] nchar(1) COLLATE Chinese_PRC_CI_AS DEFAULT 0 NULL,
+  [exception_info] nvarchar(2000) COLLATE Chinese_PRC_CI_AS DEFAULT '' NULL,
+  [create_time] datetime2(7) DEFAULT NULL NULL
 )
 GO
 
@@ -2231,14 +2231,14 @@ GO
 
 CREATE TABLE [dbo].[sys_logininfor] (
   [info_id] bigint  IDENTITY(1,1) NOT NULL,
-  [user_name] nvarchar(50) COLLATE Chinese_PRC_CI_AS  NULL,
-  [ipaddr] nvarchar(128) COLLATE Chinese_PRC_CI_AS  NULL,
-  [login_location] nvarchar(255) COLLATE Chinese_PRC_CI_AS  NULL,
-  [browser] nvarchar(50) COLLATE Chinese_PRC_CI_AS  NULL,
-  [os] nvarchar(50) COLLATE Chinese_PRC_CI_AS  NULL,
-  [status] nchar(1) COLLATE Chinese_PRC_CI_AS  NULL,
-  [msg] nvarchar(255) COLLATE Chinese_PRC_CI_AS  NULL,
-  [login_time] datetime2(7)  NULL
+  [user_name] nvarchar(50) COLLATE Chinese_PRC_CI_AS DEFAULT '' NULL,
+  [ipaddr] nvarchar(128) COLLATE Chinese_PRC_CI_AS DEFAULT '' NULL,
+  [login_location] nvarchar(255) COLLATE Chinese_PRC_CI_AS DEFAULT '' NULL,
+  [browser] nvarchar(50) COLLATE Chinese_PRC_CI_AS DEFAULT '' NULL,
+  [os] nvarchar(50) COLLATE Chinese_PRC_CI_AS DEFAULT '' NULL,
+  [status] nchar(1) COLLATE Chinese_PRC_CI_AS DEFAULT 0 NULL,
+  [msg] nvarchar(255) COLLATE Chinese_PRC_CI_AS DEFAULT '' NULL,
+  [login_time] datetime2(7) DEFAULT NULL NULL
 )
 GO
 
@@ -2321,6 +2321,12 @@ GO
 SET IDENTITY_INSERT [dbo].[sys_logininfor] ON
 GO
 
+INSERT INTO [dbo].[sys_logininfor] ([info_id], [user_name], [ipaddr], [login_location], [browser], [os], [status], [msg], [login_time]) VALUES (N'1', N'admin', N'127.0.0.1', N'内网IP', N'Chrome 10', N'Windows 10', N'0', N'退出成功', N'2022-08-15 14:15:15.2700000')
+GO
+
+INSERT INTO [dbo].[sys_logininfor] ([info_id], [user_name], [ipaddr], [login_location], [browser], [os], [status], [msg], [login_time]) VALUES (N'2', N'admin', N'127.0.0.1', N'内网IP', N'Chrome 10', N'Windows 10', N'0', N'登录成功', N'2022-08-15 14:15:21.2800000')
+GO
+
 SET IDENTITY_INSERT [dbo].[sys_logininfor] OFF
 GO
 
@@ -2335,23 +2341,23 @@ GO
 CREATE TABLE [dbo].[sys_menu] (
   [menu_id] bigint  IDENTITY(1,1) NOT NULL,
   [menu_name] nvarchar(50) COLLATE Chinese_PRC_CI_AS  NOT NULL,
-  [parent_id] bigint  NULL,
-  [order_num] int  NULL,
-  [path] nvarchar(200) COLLATE Chinese_PRC_CI_AS  NULL,
-  [component] nvarchar(255) COLLATE Chinese_PRC_CI_AS  NULL,
-  [query] nvarchar(255) COLLATE Chinese_PRC_CI_AS  NULL,
-  [is_frame] int  NULL,
-  [is_cache] int  NULL,
-  [menu_type] nchar(1) COLLATE Chinese_PRC_CI_AS  NULL,
-  [visible] nchar(1) COLLATE Chinese_PRC_CI_AS  NULL,
-  [status] nchar(1) COLLATE Chinese_PRC_CI_AS  NULL,
-  [perms] nvarchar(100) COLLATE Chinese_PRC_CI_AS  NULL,
-  [icon] nvarchar(100) COLLATE Chinese_PRC_CI_AS  NULL,
-  [create_by] nvarchar(64) COLLATE Chinese_PRC_CI_AS  NULL,
-  [create_time] datetime2(7)  NULL,
-  [update_by] nvarchar(64) COLLATE Chinese_PRC_CI_AS  NULL,
-  [update_time] datetime2(7)  NULL,
-  [remark] nvarchar(500) COLLATE Chinese_PRC_CI_AS  NULL
+  [parent_id] bigint DEFAULT 0 NULL,
+  [order_num] int DEFAULT 0 NULL,
+  [path] nvarchar(200) COLLATE Chinese_PRC_CI_AS DEFAULT '' NULL,
+  [component] nvarchar(255) COLLATE Chinese_PRC_CI_AS DEFAULT NULL NULL,
+  [query] nvarchar(255) COLLATE Chinese_PRC_CI_AS DEFAULT NULL NULL,
+  [is_frame] int DEFAULT 1 NULL,
+  [is_cache] int DEFAULT 0 NULL,
+  [menu_type] nchar(1) COLLATE Chinese_PRC_CI_AS DEFAULT '' NULL,
+  [visible] nchar(1) COLLATE Chinese_PRC_CI_AS DEFAULT 0 NULL,
+  [status] nchar(1) COLLATE Chinese_PRC_CI_AS DEFAULT 0 NULL,
+  [perms] nvarchar(100) COLLATE Chinese_PRC_CI_AS DEFAULT NULL NULL,
+  [icon] nvarchar(100) COLLATE Chinese_PRC_CI_AS DEFAULT '#' NULL,
+  [create_by] nvarchar(64) COLLATE Chinese_PRC_CI_AS DEFAULT '' NULL,
+  [create_time] datetime2(7) DEFAULT NULL NULL,
+  [update_by] nvarchar(64) COLLATE Chinese_PRC_CI_AS DEFAULT '' NULL,
+  [update_time] datetime2(7) DEFAULT NULL NULL,
+  [remark] nvarchar(500) COLLATE Chinese_PRC_CI_AS DEFAULT '' NULL
 )
 GO
 
@@ -2774,8 +2780,8 @@ CREATE TABLE [dbo].[sys_notice] (
   [notice_id] int  IDENTITY(1,1) NOT NULL,
   [notice_title] nvarchar(50) COLLATE Chinese_PRC_CI_AS  NOT NULL,
   [notice_type] nchar(1) COLLATE Chinese_PRC_CI_AS  NOT NULL,
-  [notice_content] varbinary(max)  NULL,
-  [status] nchar(1) COLLATE Chinese_PRC_CI_AS  NULL,
+  [notice_content] varbinary(max) DEFAULT NULL NULL,
+  [status] nchar(1) COLLATE Chinese_PRC_CI_AS DEFAULT 0 NULL,
   [create_by] nvarchar(64) COLLATE Chinese_PRC_CI_AS  NULL,
   [create_time] datetime2(7)  NULL,
   [update_by] nvarchar(64) COLLATE Chinese_PRC_CI_AS  NULL,
@@ -2873,7 +2879,7 @@ GO
 INSERT INTO [dbo].[sys_notice] ([notice_id], [notice_title], [notice_type], [notice_content], [status], [create_by], [create_time], [update_by], [update_time], [remark]) VALUES (N'1', N'温馨提醒：2018-07-01 若依新版本发布啦', N'2', 0xE696B0E78988E69CACE58685E5AEB9, N'0', N'admin', N'2022-08-15 09:19:21.0000000', N'', NULL, N'管理员')
 GO
 
-INSERT INTO [dbo].[sys_notice] ([notice_id], [notice_title], [notice_type], [notice_content], [status], [create_by], [create_time], [update_by], [update_time], [remark]) VALUES (N'2', N'维护通知：2018-07-01 若依系统凌晨维护', N'1', 0xE7BBB4E68AA4E58685E5AEB9, N'0', N'admin', N'2022-08-15 09:19:21.0000000', N'', NULL, N'管理员')
+INSERT INTO [dbo].[sys_notice] ([notice_id], [notice_title], [notice_type], [notice_content], [status], [create_by], [create_time], [update_by], [update_time], [remark]) VALUES (N'2', N'维护通知：2018-07-01 若依系统凌晨维护', N'1', 0x3C703EE7BBB4E68AA4E58685E5AEB93C2F703E, N'0', N'admin', N'2022-08-15 09:19:21.0000000', N'admin', N'2022-08-15 14:23:37.8830000', N'管理员')
 GO
 
 SET IDENTITY_INSERT [dbo].[sys_notice] OFF
@@ -2890,10 +2896,10 @@ GO
 CREATE TABLE [dbo].[sys_oper_log] (
   [oper_id] bigint  IDENTITY(1,1) NOT NULL,
   [title] nvarchar(50) COLLATE Chinese_PRC_CI_AS  NULL,
-  [business_type] int  NULL,
+  [business_type] int DEFAULT 0 NULL,
   [method] nvarchar(100) COLLATE Chinese_PRC_CI_AS  NULL,
   [request_method] nvarchar(10) COLLATE Chinese_PRC_CI_AS  NULL,
-  [operator_type] int  NULL,
+  [operator_type] int DEFAULT 0 NULL,
   [oper_name] nvarchar(50) COLLATE Chinese_PRC_CI_AS  NULL,
   [dept_name] nvarchar(50) COLLATE Chinese_PRC_CI_AS  NULL,
   [oper_url] nvarchar(255) COLLATE Chinese_PRC_CI_AS  NULL,
@@ -2901,7 +2907,7 @@ CREATE TABLE [dbo].[sys_oper_log] (
   [oper_location] nvarchar(255) COLLATE Chinese_PRC_CI_AS  NULL,
   [oper_param] nvarchar(2000) COLLATE Chinese_PRC_CI_AS  NULL,
   [json_result] nvarchar(2000) COLLATE Chinese_PRC_CI_AS  NULL,
-  [status] int  NULL,
+  [status] int DEFAULT 0 NULL,
   [error_msg] nvarchar(2000) COLLATE Chinese_PRC_CI_AS  NULL,
   [oper_time] datetime2(7)  NULL
 )
@@ -3035,6 +3041,62 @@ GO
 SET IDENTITY_INSERT [dbo].[sys_oper_log] ON
 GO
 
+INSERT INTO [dbo].[sys_oper_log] ([oper_id], [title], [business_type], [method], [request_method], [operator_type], [oper_name], [dept_name], [oper_url], [oper_ip], [oper_location], [oper_param], [json_result], [status], [error_msg], [oper_time]) VALUES (N'1', N'通知公告', N'2', N'com.ruoyi.web.controller.system.SysNoticeController.edit()', N'PUT', N'1', N'admin', NULL, N'/system/notice', N'127.0.0.1', N'内网IP', N'{"createBy":"admin","createTime":"2022-08-15 09:19:21","noticeContent":"缁存姢鍐呭                  ","noticeId":2,"noticeTitle":"维护通知：2018-07-01 若依系统凌晨维护","noticeType":"1","params":{},"remark":"管理员","status":"0","updateBy":"admin"}', NULL, N'1', N'
+### Error updating database.  Cause: com.microsoft.sqlserver.jdbc.SQLServerException: 不允许从数据类型 nvarchar 到 varbinary(max) 的隐式转换。请使用 CONVERT 函数来运行此查询。
+### The error may exist in file [D:\workspace\git_ee\RuoYi-Vue-Cluster\RuoYi-Vue-SQLServer-C\ruoyi-system\target\classes\mapper\system\SysNoticeMapper.xml]
+### The error may involve com.ruoyi.system.mapper.SysNoticeMapper.updateNotice-Inline
+### The error occurred while setting parameters
+### SQL: update sys_notice           SET notice_title = ?,              notice_type = ?,              notice_content = ?,              status = ?,              update_by = ?,     update_time = getdate()          where notice_id = ?
+### Cause: com.microsoft.sqlserver.jdbc.SQLServerException: 不允许从数据类型 nvarchar 到 varbinary(max) 的隐式转换。请使用 CONVERT 函数来运行此查询。
+; uncategorized SQLException; SQL state [S0003]; error code [257]; 不允许从数据类型 nvarchar 到 varbinary(max) 的隐式转换。请使用 CONVERT 函数来运行此查询。; nested exception is com.microsoft.sqlserver.jdbc.SQLServerException: 不允许从数据类型 nvarchar 到 varbinary(max) 的隐式转换。请使用 CONVERT 函数来运行此查询。', N'2022-08-15 11:27:02.2900000')
+GO
+
+INSERT INTO [dbo].[sys_oper_log] ([oper_id], [title], [business_type], [method], [request_method], [operator_type], [oper_name], [dept_name], [oper_url], [oper_ip], [oper_location], [oper_param], [json_result], [status], [error_msg], [oper_time]) VALUES (N'2', N'通知公告', N'1', N'com.ruoyi.web.controller.system.SysNoticeController.add()', N'POST', N'1', N'admin', NULL, N'/system/notice', N'127.0.0.1', N'内网IP', N'{"createBy":"admin","noticeContent":"<p>测试</p><p><img src=\"/dev-api/profile/upload/2022/08/15/地图沟通1_20220815122042A001.png\"></p>","noticeTitle":"测试","noticeType":"1","params":{},"status":"0"}', NULL, N'1', N'
+### Error updating database.  Cause: com.microsoft.sqlserver.jdbc.SQLServerException: 不允许从数据类型 nvarchar 到 varbinary(max) 的隐式转换。请使用 CONVERT 函数来运行此查询。
+### The error may exist in file [D:\workspace\git_ee\RuoYi-Vue-Cluster\RuoYi-Vue-SQLServer-C\ruoyi-system\target\classes\mapper\system\SysNoticeMapper.xml]
+### The error may involve com.ruoyi.system.mapper.SysNoticeMapper.insertNotice-Inline
+### The error occurred while setting parameters
+### SQL: insert into sys_notice (     notice_title,       notice_type,       notice_content,       status,             create_by,      create_time    )values(     ?,       ?,       ?,       ?,             ?,      getdate()   )
+### Cause: com.microsoft.sqlserver.jdbc.SQLServerException: 不允许从数据类型 nvarchar 到 varbinary(max) 的隐式转换。请使用 CONVERT 函数来运行此查询。
+; uncategorized SQLException; SQL state [S0003]; error code [257]; 不允许从数据类型 nvarchar 到 varbinary(max) 的隐式转换。请使用 CONVERT 函数来运行此查询。; nested exception is com.microsoft.sqlserver.jdbc.SQLServerException: 不允许从数据类型 nvarchar 到 varbinary(max) 的隐式转换。请使用 CONVERT 函数来运行此查询。', N'2022-08-15 12:21:03.4770000')
+GO
+
+INSERT INTO [dbo].[sys_oper_log] ([oper_id], [title], [business_type], [method], [request_method], [operator_type], [oper_name], [dept_name], [oper_url], [oper_ip], [oper_location], [oper_param], [json_result], [status], [error_msg], [oper_time]) VALUES (N'3', N'通知公告', N'2', N'com.ruoyi.web.controller.system.SysNoticeController.edit()', N'PUT', N'1', N'admin', NULL, N'/system/notice', N'127.0.0.1', N'内网IP', N'{"createBy":"admin","createTime":"2022-08-15 09:19:21","noticeContent":"<p>维护内容</p><p><img src=\"/dev-api/profile/upload/2022/08/15/收款码_20220815132352A001.jpg\"></p>","noticeId":2,"noticeTitle":"维护通知：2018-07-01 若依系统凌晨维护","noticeType":"1","params":{},"remark":"管理员","status":"0","updateBy":"admin"}', N'{"msg":"操作成功","code":200}', N'0', NULL, N'2022-08-15 13:23:57.8300000')
+GO
+
+INSERT INTO [dbo].[sys_oper_log] ([oper_id], [title], [business_type], [method], [request_method], [operator_type], [oper_name], [dept_name], [oper_url], [oper_ip], [oper_location], [oper_param], [json_result], [status], [error_msg], [oper_time]) VALUES (N'4', N'通知公告', N'2', N'com.ruoyi.web.controller.system.SysNoticeController.edit()', N'PUT', N'1', N'admin', NULL, N'/system/notice', N'127.0.0.1', N'内网IP', N'{"createBy":"admin","createTime":"2022-08-15 09:19:21","noticeContent":"<\u0000p\u0000","noticeContentBit":[60,0,112,0],"noticeId":2,"noticeTitle":"维护通知：2018-07-01 若依系统凌晨维护","noticeType":"1","params":{},"remark":"管理员","status":"0","updateBy":"admin","updateTime":"2022-08-15 13:23:57"}', N'{"msg":"操作成功","code":200}', N'0', NULL, N'2022-08-15 13:52:42.5400000')
+GO
+
+INSERT INTO [dbo].[sys_oper_log] ([oper_id], [title], [business_type], [method], [request_method], [operator_type], [oper_name], [dept_name], [oper_url], [oper_ip], [oper_location], [oper_param], [json_result], [status], [error_msg], [oper_time]) VALUES (N'5', N'通知公告', N'2', N'com.ruoyi.web.controller.system.SysNoticeController.edit()', N'PUT', N'1', N'admin', NULL, N'/system/notice', N'127.0.0.1', N'内网IP', N'{"createBy":"admin","createTime":"2022-08-15 09:19:21","noticeContent":"维护内容","noticeContentBit":[-25,-69,-76,-26,-118,-92,-27,-122,-123,-27,-82,-71],"noticeId":2,"noticeTitle":"维护通知：2018-07-01 若依系统凌晨维护","noticeType":"1","params":{},"remark":"管理员","status":"0","updateBy":"admin"}', N'{"msg":"操作成功","code":200}', N'0', NULL, N'2022-08-15 14:02:51.8600000')
+GO
+
+INSERT INTO [dbo].[sys_oper_log] ([oper_id], [title], [business_type], [method], [request_method], [operator_type], [oper_name], [dept_name], [oper_url], [oper_ip], [oper_location], [oper_param], [json_result], [status], [error_msg], [oper_time]) VALUES (N'6', N'通知公告', N'2', N'com.ruoyi.web.controller.system.SysNoticeController.edit()', N'PUT', N'1', N'admin', NULL, N'/system/notice', N'127.0.0.1', N'内网IP', N'{"createBy":"admin","createTime":"2022-08-15 09:19:21","noticeContent":"维护内容","noticeContentBit":[-25,-69,-76,-26,-118,-92,-27,-122,-123,-27,-82,-71],"noticeId":2,"noticeTitle":"维护通知：2018-07-01 若依系统凌晨维护","noticeType":"1","params":{},"remark":"管理员","status":"0","updateBy":"admin"}', N'{"msg":"操作成功","code":200}', N'0', NULL, N'2022-08-15 14:11:15.4100000')
+GO
+
+INSERT INTO [dbo].[sys_oper_log] ([oper_id], [title], [business_type], [method], [request_method], [operator_type], [oper_name], [dept_name], [oper_url], [oper_ip], [oper_location], [oper_param], [json_result], [status], [error_msg], [oper_time]) VALUES (N'7', N'通知公告', N'2', N'com.ruoyi.web.controller.system.SysNoticeController.edit()', N'PUT', N'1', N'admin', NULL, N'/system/notice', N'127.0.0.1', N'内网IP', N'{"createBy":"admin","createTime":"2022-08-15 09:19:21","noticeContent":"维护内容","noticeContentBit":[-25,-69,-76,-26,-118,-92,-27,-122,-123,-27,-82,-71],"noticeId":2,"noticeTitle":"维护通知：2018-07-01 若依系统凌晨维护","noticeType":"1","params":{},"remark":"管理员","status":"0","updateBy":"admin","updateTime":"2022-08-15 14:11:15"}', N'{"msg":"操作成功","code":200}', N'0', NULL, N'2022-08-15 14:11:36.4770000')
+GO
+
+INSERT INTO [dbo].[sys_oper_log] ([oper_id], [title], [business_type], [method], [request_method], [operator_type], [oper_name], [dept_name], [oper_url], [oper_ip], [oper_location], [oper_param], [json_result], [status], [error_msg], [oper_time]) VALUES (N'8', N'通知公告', N'2', N'com.ruoyi.web.controller.system.SysNoticeController.edit()', N'PUT', N'1', N'admin', NULL, N'/system/notice', N'127.0.0.1', N'内网IP', N'{"createBy":"admin","createTime":"2022-08-15 09:19:21","noticeContent":"维护内容","noticeContentBit":[-25,-69,-76,-26,-118,-92,-27,-122,-123,-27,-82,-71],"noticeId":2,"noticeTitle":"维护通知：2018-07-01 若依系统凌晨维护","noticeType":"1","params":{},"remark":"管理员","status":"0","updateBy":"admin","updateTime":"2022-08-15 14:11:36"}', N'{"msg":"操作成功","code":200}', N'0', NULL, N'2022-08-15 14:13:21.5200000')
+GO
+
+INSERT INTO [dbo].[sys_oper_log] ([oper_id], [title], [business_type], [method], [request_method], [operator_type], [oper_name], [dept_name], [oper_url], [oper_ip], [oper_location], [oper_param], [json_result], [status], [error_msg], [oper_time]) VALUES (N'9', N'通知公告', N'2', N'com.ruoyi.web.controller.system.SysNoticeController.edit()', N'PUT', N'1', N'admin', NULL, N'/system/notice', N'127.0.0.1', N'内网IP', N'{"createBy":"admin","createTime":"2022-08-15 09:19:21","noticeContent":"维护内容","noticeContentBit":[-25,-69,-76,-26,-118,-92,-27,-122,-123,-27,-82,-71],"noticeId":2,"noticeTitle":"维护通知：2018-07-01 若依系统凌晨维护","noticeType":"1","params":{},"remark":"管理员","status":"0","updateBy":"admin","updateTime":"2022-08-15 14:13:21"}', N'{"msg":"操作成功","code":200}', N'0', NULL, N'2022-08-15 14:15:57.3230000')
+GO
+
+INSERT INTO [dbo].[sys_oper_log] ([oper_id], [title], [business_type], [method], [request_method], [operator_type], [oper_name], [dept_name], [oper_url], [oper_ip], [oper_location], [oper_param], [json_result], [status], [error_msg], [oper_time]) VALUES (N'10', N'通知公告', N'2', N'com.ruoyi.web.controller.system.SysNoticeController.edit()', N'PUT', N'1', N'admin', NULL, N'/system/notice', N'127.0.0.1', N'内网IP', N'{"createBy":"admin","createTime":"2022-08-15 09:19:21","noticeContent":"维护内容","noticeContentBit":[-25,-69,-76,-26,-118,-92,-27,-122,-123,-27,-82,-71],"noticeId":2,"noticeTitle":"维护通知：2018-07-01 若依系统凌晨维护","noticeType":"1","params":{},"remark":"管理员","status":"0","updateBy":"admin","updateTime":"2022-08-15 14:13:21"}', N'{"msg":"操作成功","code":200}', N'0', NULL, N'2022-08-15 14:16:45.8170000')
+GO
+
+INSERT INTO [dbo].[sys_oper_log] ([oper_id], [title], [business_type], [method], [request_method], [operator_type], [oper_name], [dept_name], [oper_url], [oper_ip], [oper_location], [oper_param], [json_result], [status], [error_msg], [oper_time]) VALUES (N'11', N'通知公告', N'2', N'com.ruoyi.web.controller.system.SysNoticeController.edit()', N'PUT', N'1', N'admin', NULL, N'/system/notice', N'127.0.0.1', N'内网IP', N'{"createBy":"admin","createTime":"2022-08-15 09:19:21","noticeContent":"<p>维护内容测试</p>","noticeContentBit":[60,112,62,-25,-69,-76,-26,-118,-92,-27,-122,-123,-27,-82,-71,-26,-75,-117,-24,-81,-107,60,47,112,62],"noticeId":2,"noticeTitle":"维护通知：2018-07-01 若依系统凌晨维护","noticeType":"1","params":{},"remark":"管理员","status":"0","updateBy":"admin","updateTime":"2022-08-15 14:16:45"}', N'{"msg":"操作成功","code":200}', N'0', NULL, N'2022-08-15 14:22:59.7030000')
+GO
+
+INSERT INTO [dbo].[sys_oper_log] ([oper_id], [title], [business_type], [method], [request_method], [operator_type], [oper_name], [dept_name], [oper_url], [oper_ip], [oper_location], [oper_param], [json_result], [status], [error_msg], [oper_time]) VALUES (N'12', N'通知公告', N'2', N'com.ruoyi.web.controller.system.SysNoticeController.edit()', N'PUT', N'1', N'admin', NULL, N'/system/notice', N'127.0.0.1', N'内网IP', N'{"createBy":"admin","createTime":"2022-08-15 09:19:21","noticeContent":"<p>维护内容</p>","noticeContentBit":[60,112,62,-25,-69,-76,-26,-118,-92,-27,-122,-123,-27,-82,-71,60,47,112,62],"noticeId":2,"noticeTitle":"维护通知：2018-07-01 若依系统凌晨维护","noticeType":"1","params":{},"remark":"管理员","status":"0","updateBy":"admin","updateTime":"2022-08-15 14:22:59"}', N'{"msg":"操作成功","code":200}', N'0', NULL, N'2022-08-15 14:23:09.9530000')
+GO
+
+INSERT INTO [dbo].[sys_oper_log] ([oper_id], [title], [business_type], [method], [request_method], [operator_type], [oper_name], [dept_name], [oper_url], [oper_ip], [oper_location], [oper_param], [json_result], [status], [error_msg], [oper_time]) VALUES (N'13', N'通知公告', N'2', N'com.ruoyi.web.controller.system.SysNoticeController.edit()', N'PUT', N'1', N'admin', NULL, N'/system/notice', N'127.0.0.1', N'内网IP', N'{"createBy":"admin","createTime":"2022-08-15 09:19:21","noticeContent":"<p>维护内容</p><p><img src=\"/dev-api/profile/upload/2022/08/15/地图沟通1_20220815142322A001.png\"></p>","noticeContentBit":[60,112,62,-25,-69,-76,-26,-118,-92,-27,-122,-123,-27,-82,-71,60,47,112,62,60,112,62,60,105,109,103,32,115,114,99,61,34,47,100,101,118,45,97,112,105,47,112,114,111,102,105,108,101,47,117,112,108,111,97,100,47,50,48,50,50,47,48,56,47,49,53,47,-27,-100,-80,-27,-101,-66,-26,-78,-97,-23,-128,-102,49,95,50,48,50,50,48,56,49,53,49,52,50,51,50,50,65,48,48,49,46,112,110,103,34,62,60,47,112,62],"noticeId":2,"noticeTitle":"维护通知：2018-07-01 若依系统凌晨维护","noticeType":"1","params":{},"remark":"管理员","status":"0","updateBy":"admin","updateTime":"2022-08-15 14:23:09"}', N'{"msg":"操作成功","code":200}', N'0', NULL, N'2022-08-15 14:23:24.6770000')
+GO
+
+INSERT INTO [dbo].[sys_oper_log] ([oper_id], [title], [business_type], [method], [request_method], [operator_type], [oper_name], [dept_name], [oper_url], [oper_ip], [oper_location], [oper_param], [json_result], [status], [error_msg], [oper_time]) VALUES (N'14', N'通知公告', N'2', N'com.ruoyi.web.controller.system.SysNoticeController.edit()', N'PUT', N'1', N'admin', NULL, N'/system/notice', N'127.0.0.1', N'内网IP', N'{"createBy":"admin","createTime":"2022-08-15 09:19:21","noticeContent":"<p>维护内容</p>","noticeContentBit":[60,112,62,-25,-69,-76,-26,-118,-92,-27,-122,-123,-27,-82,-71,60,47,112,62],"noticeId":2,"noticeTitle":"维护通知：2018-07-01 若依系统凌晨维护","noticeType":"1","params":{},"remark":"管理员","status":"0","updateBy":"admin","updateTime":"2022-08-15 14:23:24"}', N'{"msg":"操作成功","code":200}', N'0', NULL, N'2022-08-15 14:23:37.9030000')
+GO
+
 SET IDENTITY_INSERT [dbo].[sys_oper_log] OFF
 GO
 
@@ -3051,7 +3113,7 @@ CREATE TABLE [dbo].[sys_post] (
   [post_code] nvarchar(64) COLLATE Chinese_PRC_CI_AS  NOT NULL,
   [post_name] nvarchar(50) COLLATE Chinese_PRC_CI_AS  NOT NULL,
   [post_sort] int  NOT NULL,
-  [status] nchar(1) COLLATE Chinese_PRC_CI_AS  NOT NULL,
+  [status] nchar(1) COLLATE Chinese_PRC_CI_AS DEFAULT 0 NOT NULL,
   [create_by] nvarchar(64) COLLATE Chinese_PRC_CI_AS  NULL,
   [create_time] datetime2(7)  NULL,
   [update_by] nvarchar(64) COLLATE Chinese_PRC_CI_AS  NULL,
@@ -3174,11 +3236,11 @@ CREATE TABLE [dbo].[sys_role] (
   [role_name] nvarchar(30) COLLATE Chinese_PRC_CI_AS  NOT NULL,
   [role_key] nvarchar(100) COLLATE Chinese_PRC_CI_AS  NOT NULL,
   [role_sort] int  NOT NULL,
-  [data_scope] nchar(1) COLLATE Chinese_PRC_CI_AS  NULL,
-  [menu_check_strictly] tinyint  NULL,
-  [dept_check_strictly] tinyint  NULL,
-  [status] nchar(1) COLLATE Chinese_PRC_CI_AS  NOT NULL,
-  [del_flag] nchar(1) COLLATE Chinese_PRC_CI_AS  NULL,
+  [data_scope] nchar(1) COLLATE Chinese_PRC_CI_AS DEFAULT '1' NULL,
+  [menu_check_strictly] tinyint DEFAULT 1 NULL,
+  [dept_check_strictly] tinyint DEFAULT 1 NULL,
+  [status] nchar(1) COLLATE Chinese_PRC_CI_AS DEFAULT 0 NOT NULL,
+  [del_flag] nchar(1) COLLATE Chinese_PRC_CI_AS DEFAULT '0' NULL,
   [create_by] nvarchar(64) COLLATE Chinese_PRC_CI_AS  NULL,
   [create_time] datetime2(7)  NULL,
   [update_by] nvarchar(64) COLLATE Chinese_PRC_CI_AS  NULL,
@@ -3669,21 +3731,21 @@ CREATE TABLE [dbo].[sys_user] (
   [dept_id] bigint  NULL,
   [user_name] nvarchar(30) COLLATE Chinese_PRC_CI_AS  NOT NULL,
   [nick_name] nvarchar(30) COLLATE Chinese_PRC_CI_AS  NOT NULL,
-  [user_type] nvarchar(2) COLLATE Chinese_PRC_CI_AS  NULL,
+  [user_type] nvarchar(2) COLLATE Chinese_PRC_CI_AS DEFAULT '00' NULL,
   [email] nvarchar(50) COLLATE Chinese_PRC_CI_AS  NULL,
   [phonenumber] nvarchar(11) COLLATE Chinese_PRC_CI_AS  NULL,
-  [sex] nchar(1) COLLATE Chinese_PRC_CI_AS  NULL,
+  [sex] nchar(1) COLLATE Chinese_PRC_CI_AS DEFAULT '2' NULL,
   [avatar] nvarchar(100) COLLATE Chinese_PRC_CI_AS  NULL,
   [password] nvarchar(100) COLLATE Chinese_PRC_CI_AS  NULL,
-  [status] nchar(1) COLLATE Chinese_PRC_CI_AS  NULL,
-  [del_flag] nchar(1) COLLATE Chinese_PRC_CI_AS  NULL,
+  [status] nchar(1) COLLATE Chinese_PRC_CI_AS DEFAULT '0' NULL,
+  [del_flag] nchar(1) COLLATE Chinese_PRC_CI_AS DEFAULT '0' NULL,
   [login_ip] nvarchar(128) COLLATE Chinese_PRC_CI_AS  NULL,
   [login_date] datetime2(7)  NULL,
   [create_by] nvarchar(64) COLLATE Chinese_PRC_CI_AS  NULL,
   [create_time] datetime2(7)  NULL,
   [update_by] nvarchar(64) COLLATE Chinese_PRC_CI_AS  NULL,
   [update_time] datetime2(7)  NULL,
-  [remark] nvarchar(500) COLLATE Chinese_PRC_CI_AS  NULL
+  [remark] nvarchar(500) COLLATE Chinese_PRC_CI_AS DEFAULT NULL NULL
 )
 GO
 
@@ -3836,7 +3898,7 @@ GO
 SET IDENTITY_INSERT [dbo].[sys_user] ON
 GO
 
-INSERT INTO [dbo].[sys_user] ([user_id], [dept_id], [user_name], [nick_name], [user_type], [email], [phonenumber], [sex], [avatar], [password], [status], [del_flag], [login_ip], [login_date], [create_by], [create_time], [update_by], [update_time], [remark]) VALUES (N'1', N'103', N'admin', N'若依', N'00', N'ry@163.com', N'15888888888', N'1', N'', N'$2a$10$7JB720yubVSZvUI0rEqK/.VqGOZTH.ulu33dHOiBE8ByOhJIrdAu2', N'0', N'0', N'127.0.0.1', N'2022-08-15 09:19:21.0000000', N'admin', N'2022-08-15 09:19:21.0000000', N'', NULL, N'管理员')
+INSERT INTO [dbo].[sys_user] ([user_id], [dept_id], [user_name], [nick_name], [user_type], [email], [phonenumber], [sex], [avatar], [password], [status], [del_flag], [login_ip], [login_date], [create_by], [create_time], [update_by], [update_time], [remark]) VALUES (N'1', N'103', N'admin', N'若依', N'00', N'ry@163.com', N'15888888888', N'1', N'', N'$2a$10$7JB720yubVSZvUI0rEqK/.VqGOZTH.ulu33dHOiBE8ByOhJIrdAu2', N'0', N'0', N'127.0.0.1', N'2022-08-15 14:15:21.2540000', N'admin', N'2022-08-15 09:19:21.0000000', N'', N'2022-08-15 14:15:21.2630000', N'管理员')
 GO
 
 INSERT INTO [dbo].[sys_user] ([user_id], [dept_id], [user_name], [nick_name], [user_type], [email], [phonenumber], [sex], [avatar], [password], [status], [del_flag], [login_ip], [login_date], [create_by], [create_time], [update_by], [update_time], [remark]) VALUES (N'2', N'105', N'ry', N'若依', N'00', N'ry@qq.com', N'15666666666', N'1', N'', N'$2a$10$7JB720yubVSZvUI0rEqK/.VqGOZTH.ulu33dHOiBE8ByOhJIrdAu2', N'0', N'0', N'127.0.0.1', N'2022-08-15 09:19:21.0000000', N'admin', N'2022-08-15 09:19:21.0000000', N'', NULL, N'测试员')
@@ -4192,7 +4254,7 @@ GO
 -- ----------------------------
 -- Auto increment value for sys_logininfor
 -- ----------------------------
-DBCC CHECKIDENT ('[dbo].[sys_logininfor]', RESEED, 1)
+DBCC CHECKIDENT ('[dbo].[sys_logininfor]', RESEED, 2)
 GO
 
 
@@ -4240,7 +4302,7 @@ GO
 -- ----------------------------
 -- Auto increment value for sys_oper_log
 -- ----------------------------
-DBCC CHECKIDENT ('[dbo].[sys_oper_log]', RESEED, 1)
+DBCC CHECKIDENT ('[dbo].[sys_oper_log]', RESEED, 14)
 GO
 
 
