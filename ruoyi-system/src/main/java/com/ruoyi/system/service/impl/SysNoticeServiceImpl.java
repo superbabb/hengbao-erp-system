@@ -1,6 +1,9 @@
 package com.ruoyi.system.service.impl;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
+
+import com.ruoyi.common.utils.StringUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import com.ruoyi.system.domain.SysNotice;
@@ -27,7 +30,12 @@ public class SysNoticeServiceImpl implements ISysNoticeService
     @Override
     public SysNotice selectNoticeById(Long noticeId)
     {
-        return noticeMapper.selectNoticeById(noticeId);
+        SysNotice sysNotice = noticeMapper.selectNoticeById(noticeId);
+        if (sysNotice.getNoticeContentBit() != null && sysNotice.getNoticeContentBit().length > 0){
+            String noticeContent = new String(sysNotice.getNoticeContentBit(), StandardCharsets.UTF_8);
+            sysNotice.setNoticeContent(noticeContent);
+        }
+        return sysNotice;
     }
 
     /**
@@ -39,7 +47,16 @@ public class SysNoticeServiceImpl implements ISysNoticeService
     @Override
     public List<SysNotice> selectNoticeList(SysNotice notice)
     {
-        return noticeMapper.selectNoticeList(notice);
+        List<SysNotice> sysNotices = noticeMapper.selectNoticeList(notice);
+        if (sysNotices != null && !sysNotices.isEmpty()){
+          for (SysNotice sysNotice : sysNotices) {
+              if (sysNotice.getNoticeContentBit() != null && sysNotice.getNoticeContentBit().length > 0){
+                  String noticeContent = new String(sysNotice.getNoticeContentBit(), StandardCharsets.UTF_8);
+                  sysNotice.setNoticeContent(noticeContent);
+              }
+          }
+        }
+        return sysNotices;
     }
 
     /**
@@ -51,6 +68,9 @@ public class SysNoticeServiceImpl implements ISysNoticeService
     @Override
     public int insertNotice(SysNotice notice)
     {
+        if (StringUtils.isNotBlank(notice.getNoticeContent())){
+            notice.setNoticeContentBit(notice.getNoticeContent().getBytes(StandardCharsets.UTF_8));
+        }
         return noticeMapper.insertNotice(notice);
     }
 
@@ -63,6 +83,9 @@ public class SysNoticeServiceImpl implements ISysNoticeService
     @Override
     public int updateNotice(SysNotice notice)
     {
+        if (StringUtils.isNotBlank(notice.getNoticeContent())){
+            notice.setNoticeContentBit(notice.getNoticeContent().getBytes(StandardCharsets.UTF_8));
+        }
         return noticeMapper.updateNotice(notice);
     }
 

@@ -7,6 +7,9 @@ import org.apache.commons.lang3.builder.ToStringStyle;
 import com.ruoyi.common.core.domain.BaseEntity;
 import com.ruoyi.common.xss.Xss;
 
+import java.io.UnsupportedEncodingException;
+import java.nio.charset.StandardCharsets;
+
 /**
  * 通知公告表 sys_notice
  * 
@@ -26,6 +29,7 @@ public class SysNotice extends BaseEntity
     private String noticeType;
 
     /** 公告内容 */
+    private byte[] noticeContentBit;
     private String noticeContent;
 
     /** 公告状态（0正常 1关闭） */
@@ -64,14 +68,20 @@ public class SysNotice extends BaseEntity
         return noticeType;
     }
 
-    public void setNoticeContent(String noticeContent)
-    {
-        this.noticeContent = noticeContent;
+    public byte[] getNoticeContentBit() {
+        return noticeContentBit;
     }
 
-    public String getNoticeContent()
-    {
+    public void setNoticeContentBit(byte[] noticeContentBit) {
+        this.noticeContentBit = noticeContentBit;
+    }
+
+    public String getNoticeContent() {
         return noticeContent;
+    }
+
+    public void setNoticeContent(String noticeContent) {
+        this.noticeContent = noticeContent;
     }
 
     public void setStatus(String status)
