@@ -169,6 +169,25 @@ app:
   #前端登入地址
   web_url: http://localhost/index
 
+magic-api:
+  security:
+    username: admin
+    password: magic-api.S
+  web: /magic/web
+  show-url: false
+  #存储设置
+  resource:
+    type: database  # 配置接口存储方式，这里选择存在数据库中
+    table-name: magic_api_file  # 数据库中的表名
+    prefix: /magic-api  # 前缀
+  #代码备份的设置
+  backup:
+    enable: true
+    max-history: 7
+    table-name: magic_api_backup
+  debug:
+    timeout: 600
+
 # Minio配置-分布式存储
 #minio:
 #  endpoint: http://localhost:8999

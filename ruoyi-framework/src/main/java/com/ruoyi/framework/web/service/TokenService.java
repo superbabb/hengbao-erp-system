@@ -67,8 +67,39 @@ public class TokenService
                 // 解析对应的权限以及用户信息
                 String uuid = (String) claims.get(Constants.LOGIN_USER_KEY);
                 String userKey = getTokenKey(uuid);
-                LoginUser user = redisCache.getCacheObject(userKey);
-                return user;
+                return redisCache.getCacheObject(userKey);
+            }
+            catch (Exception e)
+            {
+            }
+        }
+        return null;
+    }
+
+    /**
+     * 根据token获取登录用户信息
+     * @author ze.chen
+     * @date 2022/8/19 13:08
+     * @param authorization token信息
+     * @return com.ruoyi.common.core.domain.model.LoginUser
+     **/
+    public LoginUser getLoginUser(String authorization){
+        // 获取请求携带的令牌
+        String token = getToken(authorization);
+        return getLoginUserFromRedis(token);
+    }
+
+    private LoginUser getLoginUserFromRedis(String token)
+    {
+        if (StringUtils.isNotBlank(token))
+        {
+            try
+            {
+                Claims claims = parseToken(token);
+                // 解析对应的权限以及用户信息
+                String uuid = (String) claims.get(Constants.LOGIN_USER_KEY);
+                String userKey = getTokenKey(uuid);
+                return redisCache.getCacheObject(userKey);
             }
             catch (Exception e)
             {
@@ -206,12 +237,17 @@ public class TokenService
     /**
      * 获取请求token
      *
-     * @param request
+     * @param request 请求信息
      * @return token
      */
     private String getToken(HttpServletRequest request)
     {
         String token = request.getHeader(header);
+        return getToken(token);
+    }
+
+    private String getToken(String token)
+    {
         if (StringUtils.isNotEmpty(token) && token.startsWith(Constants.TOKEN_PREFIX))
         {
             token = token.replace(Constants.TOKEN_PREFIX, "");

@@ -49,7 +49,10 @@ spring:
             testWhileIdle: true
             testOnBorrow: true
             testOnReturn: false
+            # 缓存游标，默认false
             poolPreparedStatements: true
+            # 缓存游标最大数量，默认-1（不缓存）
+            max-open-prepared-statements: 50
             webStatFilter: 
                 enabled: true
             statViewServlet:
@@ -65,7 +68,7 @@ spring:
                     enabled: true
                     # 慢SQL记录
                     log-slow-sql: true
-                    slow-sql-millis: 1000
+                    slow-sql-millis: 2000
                     merge-sql: true
                 wall:
                     config:
