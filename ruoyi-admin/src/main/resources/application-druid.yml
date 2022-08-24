@@ -6,7 +6,7 @@ spring:
             # 主库数据源
             master:
                 driverClassName: com.microsoft.sqlserver.jdbc.SQLServerDriver
-                url: jdbc:sqlserver://localhost:1433;SelectMethod=cursor;DatabaseName=ry-vue
+                url: jdbc:sqlserver://localhost:1433;DatabaseName=ry-vue
                 username: sa
                 password: 123456
             # 从库数据源
