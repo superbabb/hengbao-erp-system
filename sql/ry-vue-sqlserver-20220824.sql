@@ -12,7 +12,7 @@
  Target Server Version : 15002000
  File Encoding         : 65001
 
- Date: 15/08/2022 14:29:57
+ Date: 24/08/2022 10:32:59
 */
 
 
@@ -415,913 +415,6 @@ GO
 
 
 -- ----------------------------
--- Table structure for QRTZ_BLOB_TRIGGERS
--- ----------------------------
-IF EXISTS (SELECT * FROM sys.all_objects WHERE object_id = OBJECT_ID(N'[dbo].[QRTZ_BLOB_TRIGGERS]') AND type IN ('U'))
-	DROP TABLE [dbo].[QRTZ_BLOB_TRIGGERS]
-GO
-
-CREATE TABLE [dbo].[QRTZ_BLOB_TRIGGERS] (
-  [sched_name] nvarchar(120) COLLATE Chinese_PRC_CI_AS  NOT NULL,
-  [trigger_name] nvarchar(200) COLLATE Chinese_PRC_CI_AS  NOT NULL,
-  [trigger_group] nvarchar(200) COLLATE Chinese_PRC_CI_AS  NOT NULL,
-  [blob_data] varbinary(max)  NULL
-)
-GO
-
-ALTER TABLE [dbo].[QRTZ_BLOB_TRIGGERS] SET (LOCK_ESCALATION = TABLE)
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'调度名称',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_BLOB_TRIGGERS',
-'COLUMN', N'sched_name'
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'qrtz_triggers表trigger_name的外键',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_BLOB_TRIGGERS',
-'COLUMN', N'trigger_name'
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'qrtz_triggers表trigger_group的外键',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_BLOB_TRIGGERS',
-'COLUMN', N'trigger_group'
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'存放持久化Trigger对象',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_BLOB_TRIGGERS',
-'COLUMN', N'blob_data'
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'Blob类型的触发器表',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_BLOB_TRIGGERS'
-GO
-
-
--- ----------------------------
--- Records of QRTZ_BLOB_TRIGGERS
--- ----------------------------
-
--- ----------------------------
--- Table structure for QRTZ_CALENDARS
--- ----------------------------
-IF EXISTS (SELECT * FROM sys.all_objects WHERE object_id = OBJECT_ID(N'[dbo].[QRTZ_CALENDARS]') AND type IN ('U'))
-	DROP TABLE [dbo].[QRTZ_CALENDARS]
-GO
-
-CREATE TABLE [dbo].[QRTZ_CALENDARS] (
-  [sched_name] nvarchar(120) COLLATE Chinese_PRC_CI_AS  NOT NULL,
-  [calendar_name] nvarchar(200) COLLATE Chinese_PRC_CI_AS  NOT NULL,
-  [calendar] varbinary(max)  NOT NULL
-)
-GO
-
-ALTER TABLE [dbo].[QRTZ_CALENDARS] SET (LOCK_ESCALATION = TABLE)
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'调度名称',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_CALENDARS',
-'COLUMN', N'sched_name'
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'日历名称',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_CALENDARS',
-'COLUMN', N'calendar_name'
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'存放持久化calendar对象',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_CALENDARS',
-'COLUMN', N'calendar'
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'日历信息表',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_CALENDARS'
-GO
-
-
--- ----------------------------
--- Records of QRTZ_CALENDARS
--- ----------------------------
-
--- ----------------------------
--- Table structure for QRTZ_CRON_TRIGGERS
--- ----------------------------
-IF EXISTS (SELECT * FROM sys.all_objects WHERE object_id = OBJECT_ID(N'[dbo].[QRTZ_CRON_TRIGGERS]') AND type IN ('U'))
-	DROP TABLE [dbo].[QRTZ_CRON_TRIGGERS]
-GO
-
-CREATE TABLE [dbo].[QRTZ_CRON_TRIGGERS] (
-  [sched_name] nvarchar(120) COLLATE Chinese_PRC_CI_AS  NOT NULL,
-  [trigger_name] nvarchar(200) COLLATE Chinese_PRC_CI_AS  NOT NULL,
-  [trigger_group] nvarchar(200) COLLATE Chinese_PRC_CI_AS  NOT NULL,
-  [cron_expression] nvarchar(200) COLLATE Chinese_PRC_CI_AS  NOT NULL,
-  [time_zone_id] nvarchar(80) COLLATE Chinese_PRC_CI_AS  NULL
-)
-GO
-
-ALTER TABLE [dbo].[QRTZ_CRON_TRIGGERS] SET (LOCK_ESCALATION = TABLE)
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'调度名称',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_CRON_TRIGGERS',
-'COLUMN', N'sched_name'
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'qrtz_triggers表trigger_name的外键',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_CRON_TRIGGERS',
-'COLUMN', N'trigger_name'
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'qrtz_triggers表trigger_group的外键',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_CRON_TRIGGERS',
-'COLUMN', N'trigger_group'
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'cron表达式',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_CRON_TRIGGERS',
-'COLUMN', N'cron_expression'
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'时区',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_CRON_TRIGGERS',
-'COLUMN', N'time_zone_id'
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'Cron类型的触发器表',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_CRON_TRIGGERS'
-GO
-
-
--- ----------------------------
--- Records of QRTZ_CRON_TRIGGERS
--- ----------------------------
-
--- ----------------------------
--- Table structure for QRTZ_FIRED_TRIGGERS
--- ----------------------------
-IF EXISTS (SELECT * FROM sys.all_objects WHERE object_id = OBJECT_ID(N'[dbo].[QRTZ_FIRED_TRIGGERS]') AND type IN ('U'))
-	DROP TABLE [dbo].[QRTZ_FIRED_TRIGGERS]
-GO
-
-CREATE TABLE [dbo].[QRTZ_FIRED_TRIGGERS] (
-  [sched_name] nvarchar(120) COLLATE Chinese_PRC_CI_AS  NOT NULL,
-  [entry_id] nvarchar(95) COLLATE Chinese_PRC_CI_AS  NOT NULL,
-  [trigger_name] nvarchar(200) COLLATE Chinese_PRC_CI_AS  NOT NULL,
-  [trigger_group] nvarchar(200) COLLATE Chinese_PRC_CI_AS  NOT NULL,
-  [instance_name] nvarchar(200) COLLATE Chinese_PRC_CI_AS  NOT NULL,
-  [fired_time] bigint  NOT NULL,
-  [sched_time] bigint  NOT NULL,
-  [priority] int  NOT NULL,
-  [state] nvarchar(16) COLLATE Chinese_PRC_CI_AS  NOT NULL,
-  [job_name] nvarchar(200) COLLATE Chinese_PRC_CI_AS  NULL,
-  [job_group] nvarchar(200) COLLATE Chinese_PRC_CI_AS  NULL,
-  [is_nonconcurrent] nvarchar(1) COLLATE Chinese_PRC_CI_AS  NULL,
-  [requests_recovery] nvarchar(1) COLLATE Chinese_PRC_CI_AS  NULL
-)
-GO
-
-ALTER TABLE [dbo].[QRTZ_FIRED_TRIGGERS] SET (LOCK_ESCALATION = TABLE)
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'调度名称',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_FIRED_TRIGGERS',
-'COLUMN', N'sched_name'
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'调度器实例id',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_FIRED_TRIGGERS',
-'COLUMN', N'entry_id'
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'qrtz_triggers表trigger_name的外键',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_FIRED_TRIGGERS',
-'COLUMN', N'trigger_name'
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'qrtz_triggers表trigger_group的外键',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_FIRED_TRIGGERS',
-'COLUMN', N'trigger_group'
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'调度器实例名',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_FIRED_TRIGGERS',
-'COLUMN', N'instance_name'
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'触发的时间',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_FIRED_TRIGGERS',
-'COLUMN', N'fired_time'
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'定时器制定的时间',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_FIRED_TRIGGERS',
-'COLUMN', N'sched_time'
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'优先级',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_FIRED_TRIGGERS',
-'COLUMN', N'priority'
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'状态',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_FIRED_TRIGGERS',
-'COLUMN', N'state'
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'任务名称',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_FIRED_TRIGGERS',
-'COLUMN', N'job_name'
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'任务组名',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_FIRED_TRIGGERS',
-'COLUMN', N'job_group'
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'是否并发',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_FIRED_TRIGGERS',
-'COLUMN', N'is_nonconcurrent'
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'是否接受恢复执行',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_FIRED_TRIGGERS',
-'COLUMN', N'requests_recovery'
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'已触发的触发器表',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_FIRED_TRIGGERS'
-GO
-
-
--- ----------------------------
--- Records of QRTZ_FIRED_TRIGGERS
--- ----------------------------
-
--- ----------------------------
--- Table structure for QRTZ_JOB_DETAILS
--- ----------------------------
-IF EXISTS (SELECT * FROM sys.all_objects WHERE object_id = OBJECT_ID(N'[dbo].[QRTZ_JOB_DETAILS]') AND type IN ('U'))
-	DROP TABLE [dbo].[QRTZ_JOB_DETAILS]
-GO
-
-CREATE TABLE [dbo].[QRTZ_JOB_DETAILS] (
-  [sched_name] nvarchar(120) COLLATE Chinese_PRC_CI_AS  NOT NULL,
-  [job_name] nvarchar(200) COLLATE Chinese_PRC_CI_AS  NOT NULL,
-  [job_group] nvarchar(200) COLLATE Chinese_PRC_CI_AS  NOT NULL,
-  [description] nvarchar(250) COLLATE Chinese_PRC_CI_AS  NULL,
-  [job_class_name] nvarchar(250) COLLATE Chinese_PRC_CI_AS  NOT NULL,
-  [is_durable] nvarchar(1) COLLATE Chinese_PRC_CI_AS  NOT NULL,
-  [is_nonconcurrent] nvarchar(1) COLLATE Chinese_PRC_CI_AS  NOT NULL,
-  [is_update_data] nvarchar(1) COLLATE Chinese_PRC_CI_AS  NOT NULL,
-  [requests_recovery] nvarchar(1) COLLATE Chinese_PRC_CI_AS  NOT NULL,
-  [job_data] varbinary(max)  NULL
-)
-GO
-
-ALTER TABLE [dbo].[QRTZ_JOB_DETAILS] SET (LOCK_ESCALATION = TABLE)
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'调度名称',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_JOB_DETAILS',
-'COLUMN', N'sched_name'
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'任务名称',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_JOB_DETAILS',
-'COLUMN', N'job_name'
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'任务组名',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_JOB_DETAILS',
-'COLUMN', N'job_group'
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'相关介绍',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_JOB_DETAILS',
-'COLUMN', N'description'
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'执行任务类名称',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_JOB_DETAILS',
-'COLUMN', N'job_class_name'
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'是否持久化',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_JOB_DETAILS',
-'COLUMN', N'is_durable'
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'是否并发',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_JOB_DETAILS',
-'COLUMN', N'is_nonconcurrent'
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'是否更新数据',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_JOB_DETAILS',
-'COLUMN', N'is_update_data'
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'是否接受恢复执行',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_JOB_DETAILS',
-'COLUMN', N'requests_recovery'
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'存放持久化job对象',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_JOB_DETAILS',
-'COLUMN', N'job_data'
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'任务详细信息表',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_JOB_DETAILS'
-GO
-
-
--- ----------------------------
--- Records of QRTZ_JOB_DETAILS
--- ----------------------------
-
--- ----------------------------
--- Table structure for QRTZ_LOCKS
--- ----------------------------
-IF EXISTS (SELECT * FROM sys.all_objects WHERE object_id = OBJECT_ID(N'[dbo].[QRTZ_LOCKS]') AND type IN ('U'))
-	DROP TABLE [dbo].[QRTZ_LOCKS]
-GO
-
-CREATE TABLE [dbo].[QRTZ_LOCKS] (
-  [sched_name] nvarchar(120) COLLATE Chinese_PRC_CI_AS  NOT NULL,
-  [lock_name] nvarchar(40) COLLATE Chinese_PRC_CI_AS  NOT NULL
-)
-GO
-
-ALTER TABLE [dbo].[QRTZ_LOCKS] SET (LOCK_ESCALATION = TABLE)
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'调度名称',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_LOCKS',
-'COLUMN', N'sched_name'
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'悲观锁名称',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_LOCKS',
-'COLUMN', N'lock_name'
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'存储的悲观锁信息表',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_LOCKS'
-GO
-
-
--- ----------------------------
--- Records of QRTZ_LOCKS
--- ----------------------------
-
--- ----------------------------
--- Table structure for QRTZ_PAUSED_TRIGGER_GRPS
--- ----------------------------
-IF EXISTS (SELECT * FROM sys.all_objects WHERE object_id = OBJECT_ID(N'[dbo].[QRTZ_PAUSED_TRIGGER_GRPS]') AND type IN ('U'))
-	DROP TABLE [dbo].[QRTZ_PAUSED_TRIGGER_GRPS]
-GO
-
-CREATE TABLE [dbo].[QRTZ_PAUSED_TRIGGER_GRPS] (
-  [sched_name] nvarchar(120) COLLATE Chinese_PRC_CI_AS  NOT NULL,
-  [trigger_group] nvarchar(200) COLLATE Chinese_PRC_CI_AS  NOT NULL
-)
-GO
-
-ALTER TABLE [dbo].[QRTZ_PAUSED_TRIGGER_GRPS] SET (LOCK_ESCALATION = TABLE)
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'调度名称',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_PAUSED_TRIGGER_GRPS',
-'COLUMN', N'sched_name'
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'qrtz_triggers表trigger_group的外键',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_PAUSED_TRIGGER_GRPS',
-'COLUMN', N'trigger_group'
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'暂停的触发器表',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_PAUSED_TRIGGER_GRPS'
-GO
-
-
--- ----------------------------
--- Records of QRTZ_PAUSED_TRIGGER_GRPS
--- ----------------------------
-
--- ----------------------------
--- Table structure for QRTZ_SCHEDULER_STATE
--- ----------------------------
-IF EXISTS (SELECT * FROM sys.all_objects WHERE object_id = OBJECT_ID(N'[dbo].[QRTZ_SCHEDULER_STATE]') AND type IN ('U'))
-	DROP TABLE [dbo].[QRTZ_SCHEDULER_STATE]
-GO
-
-CREATE TABLE [dbo].[QRTZ_SCHEDULER_STATE] (
-  [sched_name] nvarchar(120) COLLATE Chinese_PRC_CI_AS  NOT NULL,
-  [instance_name] nvarchar(200) COLLATE Chinese_PRC_CI_AS  NOT NULL,
-  [last_checkin_time] bigint  NOT NULL,
-  [checkin_interval] bigint  NOT NULL
-)
-GO
-
-ALTER TABLE [dbo].[QRTZ_SCHEDULER_STATE] SET (LOCK_ESCALATION = TABLE)
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'调度名称',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_SCHEDULER_STATE',
-'COLUMN', N'sched_name'
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'实例名称',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_SCHEDULER_STATE',
-'COLUMN', N'instance_name'
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'上次检查时间',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_SCHEDULER_STATE',
-'COLUMN', N'last_checkin_time'
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'检查间隔时间',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_SCHEDULER_STATE',
-'COLUMN', N'checkin_interval'
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'调度器状态表',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_SCHEDULER_STATE'
-GO
-
-
--- ----------------------------
--- Records of QRTZ_SCHEDULER_STATE
--- ----------------------------
-
--- ----------------------------
--- Table structure for QRTZ_SIMPLE_TRIGGERS
--- ----------------------------
-IF EXISTS (SELECT * FROM sys.all_objects WHERE object_id = OBJECT_ID(N'[dbo].[QRTZ_SIMPLE_TRIGGERS]') AND type IN ('U'))
-	DROP TABLE [dbo].[QRTZ_SIMPLE_TRIGGERS]
-GO
-
-CREATE TABLE [dbo].[QRTZ_SIMPLE_TRIGGERS] (
-  [sched_name] nvarchar(120) COLLATE Chinese_PRC_CI_AS  NOT NULL,
-  [trigger_name] nvarchar(200) COLLATE Chinese_PRC_CI_AS  NOT NULL,
-  [trigger_group] nvarchar(200) COLLATE Chinese_PRC_CI_AS  NOT NULL,
-  [repeat_count] bigint  NOT NULL,
-  [repeat_interval] bigint  NOT NULL,
-  [times_triggered] bigint  NOT NULL
-)
-GO
-
-ALTER TABLE [dbo].[QRTZ_SIMPLE_TRIGGERS] SET (LOCK_ESCALATION = TABLE)
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'调度名称',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_SIMPLE_TRIGGERS',
-'COLUMN', N'sched_name'
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'qrtz_triggers表trigger_name的外键',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_SIMPLE_TRIGGERS',
-'COLUMN', N'trigger_name'
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'qrtz_triggers表trigger_group的外键',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_SIMPLE_TRIGGERS',
-'COLUMN', N'trigger_group'
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'重复的次数统计',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_SIMPLE_TRIGGERS',
-'COLUMN', N'repeat_count'
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'重复的间隔时间',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_SIMPLE_TRIGGERS',
-'COLUMN', N'repeat_interval'
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'已经触发的次数',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_SIMPLE_TRIGGERS',
-'COLUMN', N'times_triggered'
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'简单触发器的信息表',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_SIMPLE_TRIGGERS'
-GO
-
-
--- ----------------------------
--- Records of QRTZ_SIMPLE_TRIGGERS
--- ----------------------------
-
--- ----------------------------
--- Table structure for QRTZ_SIMPROP_TRIGGERS
--- ----------------------------
-IF EXISTS (SELECT * FROM sys.all_objects WHERE object_id = OBJECT_ID(N'[dbo].[QRTZ_SIMPROP_TRIGGERS]') AND type IN ('U'))
-	DROP TABLE [dbo].[QRTZ_SIMPROP_TRIGGERS]
-GO
-
-CREATE TABLE [dbo].[QRTZ_SIMPROP_TRIGGERS] (
-  [sched_name] nvarchar(120) COLLATE Chinese_PRC_CI_AS  NOT NULL,
-  [trigger_name] nvarchar(200) COLLATE Chinese_PRC_CI_AS  NOT NULL,
-  [trigger_group] nvarchar(200) COLLATE Chinese_PRC_CI_AS  NOT NULL,
-  [str_prop_1] nvarchar(512) COLLATE Chinese_PRC_CI_AS  NULL,
-  [str_prop_2] nvarchar(512) COLLATE Chinese_PRC_CI_AS  NULL,
-  [str_prop_3] nvarchar(512) COLLATE Chinese_PRC_CI_AS  NULL,
-  [int_prop_1] int  NULL,
-  [int_prop_2] int  NULL,
-  [long_prop_1] bigint  NULL,
-  [long_prop_2] bigint  NULL,
-  [dec_prop_1] decimal(13,4)  NULL,
-  [dec_prop_2] decimal(13,4)  NULL,
-  [bool_prop_1] nvarchar(1) COLLATE Chinese_PRC_CI_AS  NULL,
-  [bool_prop_2] nvarchar(1) COLLATE Chinese_PRC_CI_AS  NULL
-)
-GO
-
-ALTER TABLE [dbo].[QRTZ_SIMPROP_TRIGGERS] SET (LOCK_ESCALATION = TABLE)
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'调度名称',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_SIMPROP_TRIGGERS',
-'COLUMN', N'sched_name'
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'qrtz_triggers表trigger_name的外键',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_SIMPROP_TRIGGERS',
-'COLUMN', N'trigger_name'
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'qrtz_triggers表trigger_group的外键',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_SIMPROP_TRIGGERS',
-'COLUMN', N'trigger_group'
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'String类型的trigger的第一个参数',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_SIMPROP_TRIGGERS',
-'COLUMN', N'str_prop_1'
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'String类型的trigger的第二个参数',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_SIMPROP_TRIGGERS',
-'COLUMN', N'str_prop_2'
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'String类型的trigger的第三个参数',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_SIMPROP_TRIGGERS',
-'COLUMN', N'str_prop_3'
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'int类型的trigger的第一个参数',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_SIMPROP_TRIGGERS',
-'COLUMN', N'int_prop_1'
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'int类型的trigger的第二个参数',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_SIMPROP_TRIGGERS',
-'COLUMN', N'int_prop_2'
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'long类型的trigger的第一个参数',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_SIMPROP_TRIGGERS',
-'COLUMN', N'long_prop_1'
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'long类型的trigger的第二个参数',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_SIMPROP_TRIGGERS',
-'COLUMN', N'long_prop_2'
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'decimal类型的trigger的第一个参数',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_SIMPROP_TRIGGERS',
-'COLUMN', N'dec_prop_1'
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'decimal类型的trigger的第二个参数',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_SIMPROP_TRIGGERS',
-'COLUMN', N'dec_prop_2'
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'Boolean类型的trigger的第一个参数',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_SIMPROP_TRIGGERS',
-'COLUMN', N'bool_prop_1'
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'Boolean类型的trigger的第二个参数',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_SIMPROP_TRIGGERS',
-'COLUMN', N'bool_prop_2'
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'同步机制的行锁表',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_SIMPROP_TRIGGERS'
-GO
-
-
--- ----------------------------
--- Records of QRTZ_SIMPROP_TRIGGERS
--- ----------------------------
-
--- ----------------------------
--- Table structure for QRTZ_TRIGGERS
--- ----------------------------
-IF EXISTS (SELECT * FROM sys.all_objects WHERE object_id = OBJECT_ID(N'[dbo].[QRTZ_TRIGGERS]') AND type IN ('U'))
-	DROP TABLE [dbo].[QRTZ_TRIGGERS]
-GO
-
-CREATE TABLE [dbo].[QRTZ_TRIGGERS] (
-  [sched_name] nvarchar(120) COLLATE Chinese_PRC_CI_AS  NOT NULL,
-  [trigger_name] nvarchar(200) COLLATE Chinese_PRC_CI_AS  NOT NULL,
-  [trigger_group] nvarchar(200) COLLATE Chinese_PRC_CI_AS  NOT NULL,
-  [job_name] nvarchar(200) COLLATE Chinese_PRC_CI_AS  NOT NULL,
-  [job_group] nvarchar(200) COLLATE Chinese_PRC_CI_AS  NOT NULL,
-  [description] nvarchar(250) COLLATE Chinese_PRC_CI_AS  NULL,
-  [next_fire_time] bigint  NULL,
-  [prev_fire_time] bigint  NULL,
-  [priority] int  NULL,
-  [trigger_state] nvarchar(16) COLLATE Chinese_PRC_CI_AS  NOT NULL,
-  [trigger_type] nvarchar(8) COLLATE Chinese_PRC_CI_AS  NOT NULL,
-  [start_time] bigint  NOT NULL,
-  [end_time] bigint  NULL,
-  [calendar_name] nvarchar(200) COLLATE Chinese_PRC_CI_AS  NULL,
-  [misfire_instr] smallint  NULL,
-  [job_data] varbinary(max)  NULL
-)
-GO
-
-ALTER TABLE [dbo].[QRTZ_TRIGGERS] SET (LOCK_ESCALATION = TABLE)
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'调度名称',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_TRIGGERS',
-'COLUMN', N'sched_name'
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'触发器的名字',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_TRIGGERS',
-'COLUMN', N'trigger_name'
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'触发器所属组的名字',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_TRIGGERS',
-'COLUMN', N'trigger_group'
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'qrtz_job_details表job_name的外键',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_TRIGGERS',
-'COLUMN', N'job_name'
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'qrtz_job_details表job_group的外键',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_TRIGGERS',
-'COLUMN', N'job_group'
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'相关介绍',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_TRIGGERS',
-'COLUMN', N'description'
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'上一次触发时间（毫秒）',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_TRIGGERS',
-'COLUMN', N'next_fire_time'
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'下一次触发时间（默认为-1表示不触发）',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_TRIGGERS',
-'COLUMN', N'prev_fire_time'
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'优先级',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_TRIGGERS',
-'COLUMN', N'priority'
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'触发器状态',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_TRIGGERS',
-'COLUMN', N'trigger_state'
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'触发器的类型',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_TRIGGERS',
-'COLUMN', N'trigger_type'
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'开始时间',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_TRIGGERS',
-'COLUMN', N'start_time'
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'结束时间',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_TRIGGERS',
-'COLUMN', N'end_time'
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'日程表名称',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_TRIGGERS',
-'COLUMN', N'calendar_name'
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'补偿执行的策略',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_TRIGGERS',
-'COLUMN', N'misfire_instr'
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'存放持久化job对象',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_TRIGGERS',
-'COLUMN', N'job_data'
-GO
-
-EXEC sp_addextendedproperty
-'MS_Description', N'触发器详细信息表',
-'SCHEMA', N'dbo',
-'TABLE', N'QRTZ_TRIGGERS'
-GO
-
-
--- ----------------------------
--- Records of QRTZ_TRIGGERS
--- ----------------------------
-
--- ----------------------------
 -- Table structure for sys_config
 -- ----------------------------
 IF EXISTS (SELECT * FROM sys.all_objects WHERE object_id = OBJECT_ID(N'[dbo].[sys_config]') AND type IN ('U'))
@@ -1463,8 +556,8 @@ CREATE TABLE [dbo].[sys_dept] (
   [leader] nvarchar(20) COLLATE Chinese_PRC_CI_AS  NULL,
   [phone] nvarchar(11) COLLATE Chinese_PRC_CI_AS  NULL,
   [email] nvarchar(50) COLLATE Chinese_PRC_CI_AS  NULL,
-  [status] nchar(1) COLLATE Chinese_PRC_CI_AS DEFAULT '0' NULL,
-  [del_flag] nchar(1) COLLATE Chinese_PRC_CI_AS DEFAULT '0' NULL,
+  [status] nchar(1) COLLATE Chinese_PRC_CI_AS DEFAULT 0 NULL,
+  [del_flag] nchar(1) COLLATE Chinese_PRC_CI_AS DEFAULT 0 NULL,
   [create_by] nvarchar(64) COLLATE Chinese_PRC_CI_AS  NULL,
   [create_time] datetime2(7)  NULL,
   [update_by] nvarchar(64) COLLATE Chinese_PRC_CI_AS  NULL,
@@ -1636,7 +729,7 @@ CREATE TABLE [dbo].[sys_dict_data] (
   [css_class] nvarchar(100) COLLATE Chinese_PRC_CI_AS  NULL,
   [list_class] nvarchar(100) COLLATE Chinese_PRC_CI_AS  NULL,
   [is_default] nchar(1) COLLATE Chinese_PRC_CI_AS DEFAULT 'N' NULL,
-  [status] nchar(1) COLLATE Chinese_PRC_CI_AS DEFAULT '0' NULL,
+  [status] nchar(1) COLLATE Chinese_PRC_CI_AS DEFAULT 0 NULL,
   [create_by] nvarchar(64) COLLATE Chinese_PRC_CI_AS  NULL,
   [create_time] datetime2(7)  NULL,
   [update_by] nvarchar(64) COLLATE Chinese_PRC_CI_AS  NULL,
@@ -1861,7 +954,7 @@ CREATE TABLE [dbo].[sys_dict_type] (
   [dict_id] bigint  IDENTITY(1,1) NOT NULL,
   [dict_name] nvarchar(100) COLLATE Chinese_PRC_CI_AS  NULL,
   [dict_type] nvarchar(100) COLLATE Chinese_PRC_CI_AS  NULL,
-  [status] nchar(1) COLLATE Chinese_PRC_CI_AS DEFAULT '0' NULL,
+  [status] nchar(1) COLLATE Chinese_PRC_CI_AS DEFAULT 0 NULL,
   [create_by] nvarchar(64) COLLATE Chinese_PRC_CI_AS  NULL,
   [create_time] datetime2(7)  NULL,
   [update_by] nvarchar(64) COLLATE Chinese_PRC_CI_AS  NULL,
@@ -1996,9 +1089,9 @@ CREATE TABLE [dbo].[sys_job] (
   [job_group] nvarchar(64) COLLATE Chinese_PRC_CI_AS  NOT NULL,
   [invoke_target] nvarchar(500) COLLATE Chinese_PRC_CI_AS  NOT NULL,
   [cron_expression] nvarchar(255) COLLATE Chinese_PRC_CI_AS DEFAULT '' NULL,
-  [misfire_policy] nvarchar(20) COLLATE Chinese_PRC_CI_AS DEFAULT '3' NULL,
-  [concurrent] nchar(1) COLLATE Chinese_PRC_CI_AS DEFAULT '1' NULL,
-  [status] nchar(1) COLLATE Chinese_PRC_CI_AS DEFAULT '0' NULL,
+  [misfire_policy] nvarchar(20) COLLATE Chinese_PRC_CI_AS DEFAULT 3 NULL,
+  [concurrent] nchar(1) COLLATE Chinese_PRC_CI_AS DEFAULT 1 NULL,
+  [status] nchar(1) COLLATE Chinese_PRC_CI_AS DEFAULT 0 NULL,
   [create_by] nvarchar(64) COLLATE Chinese_PRC_CI_AS DEFAULT '' NULL,
   [create_time] datetime2(7) DEFAULT NULL NULL,
   [update_by] nvarchar(64) COLLATE Chinese_PRC_CI_AS DEFAULT '' NULL,
@@ -2140,7 +1233,7 @@ CREATE TABLE [dbo].[sys_job_log] (
   [job_group] nvarchar(64) COLLATE Chinese_PRC_CI_AS  NOT NULL,
   [invoke_target] nvarchar(500) COLLATE Chinese_PRC_CI_AS  NOT NULL,
   [job_message] nvarchar(500) COLLATE Chinese_PRC_CI_AS  NULL,
-  [status] nchar(1) COLLATE Chinese_PRC_CI_AS DEFAULT '0' NULL,
+  [status] nchar(1) COLLATE Chinese_PRC_CI_AS DEFAULT 0 NULL,
   [exception_info] nvarchar(2000) COLLATE Chinese_PRC_CI_AS DEFAULT '' NULL,
   [create_time] datetime2(7) DEFAULT NULL NULL
 )
@@ -2218,6 +1311,9 @@ GO
 SET IDENTITY_INSERT [dbo].[sys_job_log] ON
 GO
 
+INSERT INTO [dbo].[sys_job_log] ([job_log_id], [job_name], [job_group], [invoke_target], [job_message], [status], [exception_info], [create_time]) VALUES (N'1', N'系统默认（无参）', N'DEFAULT', N'ryTask.ryNoParams', N'系统默认（无参） 总共耗时：2毫秒', N'0', N'', N'2022-08-24 09:44:14.0870000')
+GO
+
 SET IDENTITY_INSERT [dbo].[sys_job_log] OFF
 GO
 
@@ -2236,7 +1332,7 @@ CREATE TABLE [dbo].[sys_logininfor] (
   [login_location] nvarchar(255) COLLATE Chinese_PRC_CI_AS DEFAULT '' NULL,
   [browser] nvarchar(50) COLLATE Chinese_PRC_CI_AS DEFAULT '' NULL,
   [os] nvarchar(50) COLLATE Chinese_PRC_CI_AS DEFAULT '' NULL,
-  [status] nchar(1) COLLATE Chinese_PRC_CI_AS DEFAULT '0' NULL,
+  [status] nchar(1) COLLATE Chinese_PRC_CI_AS DEFAULT 0 NULL,
   [msg] nvarchar(255) COLLATE Chinese_PRC_CI_AS DEFAULT '' NULL,
   [login_time] datetime2(7) DEFAULT NULL NULL
 )
@@ -2327,6 +1423,87 @@ GO
 INSERT INTO [dbo].[sys_logininfor] ([info_id], [user_name], [ipaddr], [login_location], [browser], [os], [status], [msg], [login_time]) VALUES (N'2', N'admin', N'127.0.0.1', N'内网IP', N'Chrome 10', N'Windows 10', N'0', N'登录成功', N'2022-08-15 14:15:21.2800000')
 GO
 
+INSERT INTO [dbo].[sys_logininfor] ([info_id], [user_name], [ipaddr], [login_location], [browser], [os], [status], [msg], [login_time]) VALUES (N'10002', N'admin', N'127.0.0.1', N'内网IP', N'Chrome 10', N'Windows 10', N'1', N'用户不存在/密码错误', N'2022-08-22 09:55:56.8670000')
+GO
+
+INSERT INTO [dbo].[sys_logininfor] ([info_id], [user_name], [ipaddr], [login_location], [browser], [os], [status], [msg], [login_time]) VALUES (N'10003', N'admin', N'127.0.0.1', N'内网IP', N'Chrome 10', N'Windows 10', N'1', N'密码输入错误1次', N'2022-08-22 09:55:56.8670000')
+GO
+
+INSERT INTO [dbo].[sys_logininfor] ([info_id], [user_name], [ipaddr], [login_location], [browser], [os], [status], [msg], [login_time]) VALUES (N'10004', N'admin', N'127.0.0.1', N'内网IP', N'Chrome 10', N'Windows 10', N'0', N'登录成功', N'2022-08-22 09:56:18.6170000')
+GO
+
+INSERT INTO [dbo].[sys_logininfor] ([info_id], [user_name], [ipaddr], [login_location], [browser], [os], [status], [msg], [login_time]) VALUES (N'10005', N'admin', N'127.0.0.1', N'内网IP', N'Chrome 10', N'Windows 10', N'0', N'退出成功', N'2022-08-22 10:19:36.8670000')
+GO
+
+INSERT INTO [dbo].[sys_logininfor] ([info_id], [user_name], [ipaddr], [login_location], [browser], [os], [status], [msg], [login_time]) VALUES (N'10006', N'admin', N'127.0.0.1', N'内网IP', N'Chrome 10', N'Windows 10', N'0', N'登录成功', N'2022-08-22 10:19:49.5570000')
+GO
+
+INSERT INTO [dbo].[sys_logininfor] ([info_id], [user_name], [ipaddr], [login_location], [browser], [os], [status], [msg], [login_time]) VALUES (N'10007', N'admin', N'127.0.0.1', N'内网IP', N'Chrome 10', N'Windows 10', N'0', N'退出成功', N'2022-08-22 11:15:07.6770000')
+GO
+
+INSERT INTO [dbo].[sys_logininfor] ([info_id], [user_name], [ipaddr], [login_location], [browser], [os], [status], [msg], [login_time]) VALUES (N'10008', N'admin', N'127.0.0.1', N'内网IP', N'Chrome 10', N'Windows 10', N'0', N'登录成功', N'2022-08-22 11:15:17.7470000')
+GO
+
+INSERT INTO [dbo].[sys_logininfor] ([info_id], [user_name], [ipaddr], [login_location], [browser], [os], [status], [msg], [login_time]) VALUES (N'10009', N'admin', N'127.0.0.1', N'内网IP', N'Chrome 10', N'Windows 10', N'0', N'退出成功', N'2022-08-22 11:18:22.6130000')
+GO
+
+INSERT INTO [dbo].[sys_logininfor] ([info_id], [user_name], [ipaddr], [login_location], [browser], [os], [status], [msg], [login_time]) VALUES (N'10010', N'admin', N'127.0.0.1', N'内网IP', N'Chrome 10', N'Windows 10', N'0', N'登录成功', N'2022-08-22 11:18:31.5470000')
+GO
+
+INSERT INTO [dbo].[sys_logininfor] ([info_id], [user_name], [ipaddr], [login_location], [browser], [os], [status], [msg], [login_time]) VALUES (N'10011', N'admin', N'127.0.0.1', N'内网IP', N'Chrome 10', N'Windows 10', N'0', N'退出成功', N'2022-08-22 11:25:50.7700000')
+GO
+
+INSERT INTO [dbo].[sys_logininfor] ([info_id], [user_name], [ipaddr], [login_location], [browser], [os], [status], [msg], [login_time]) VALUES (N'10012', N'admin', N'127.0.0.1', N'内网IP', N'Chrome 10', N'Windows 10', N'0', N'登录成功', N'2022-08-22 11:25:55.9400000')
+GO
+
+INSERT INTO [dbo].[sys_logininfor] ([info_id], [user_name], [ipaddr], [login_location], [browser], [os], [status], [msg], [login_time]) VALUES (N'10013', N'admin', N'127.0.0.1', N'内网IP', N'Chrome 10', N'Windows 10', N'0', N'退出成功', N'2022-08-22 11:29:57.5130000')
+GO
+
+INSERT INTO [dbo].[sys_logininfor] ([info_id], [user_name], [ipaddr], [login_location], [browser], [os], [status], [msg], [login_time]) VALUES (N'10014', N'admin', N'127.0.0.1', N'内网IP', N'Chrome 10', N'Windows 10', N'1', N'密码输入错误1次', N'2022-08-22 11:30:05.9430000')
+GO
+
+INSERT INTO [dbo].[sys_logininfor] ([info_id], [user_name], [ipaddr], [login_location], [browser], [os], [status], [msg], [login_time]) VALUES (N'10015', N'admin', N'127.0.0.1', N'内网IP', N'Chrome 10', N'Windows 10', N'1', N'用户不存在/密码错误', N'2022-08-22 11:30:05.9430000')
+GO
+
+INSERT INTO [dbo].[sys_logininfor] ([info_id], [user_name], [ipaddr], [login_location], [browser], [os], [status], [msg], [login_time]) VALUES (N'10016', N'admin', N'127.0.0.1', N'内网IP', N'Chrome 10', N'Windows 10', N'1', N'密码输入错误2次', N'2022-08-22 11:30:21.5170000')
+GO
+
+INSERT INTO [dbo].[sys_logininfor] ([info_id], [user_name], [ipaddr], [login_location], [browser], [os], [status], [msg], [login_time]) VALUES (N'10017', N'admin', N'127.0.0.1', N'内网IP', N'Chrome 10', N'Windows 10', N'1', N'用户不存在/密码错误', N'2022-08-22 11:30:21.5170000')
+GO
+
+INSERT INTO [dbo].[sys_logininfor] ([info_id], [user_name], [ipaddr], [login_location], [browser], [os], [status], [msg], [login_time]) VALUES (N'10018', N'admin', N'127.0.0.1', N'内网IP', N'Chrome 10', N'Windows 10', N'0', N'登录成功', N'2022-08-22 11:33:03.1770000')
+GO
+
+INSERT INTO [dbo].[sys_logininfor] ([info_id], [user_name], [ipaddr], [login_location], [browser], [os], [status], [msg], [login_time]) VALUES (N'10019', N'admin', N'127.0.0.1', N'内网IP', N'Chrome 10', N'Windows 10', N'1', N'密码输入错误1次', N'2022-08-23 10:50:25.5230000')
+GO
+
+INSERT INTO [dbo].[sys_logininfor] ([info_id], [user_name], [ipaddr], [login_location], [browser], [os], [status], [msg], [login_time]) VALUES (N'10020', N'admin', N'127.0.0.1', N'内网IP', N'Chrome 10', N'Windows 10', N'1', N'用户不存在/密码错误', N'2022-08-23 10:50:25.5230000')
+GO
+
+INSERT INTO [dbo].[sys_logininfor] ([info_id], [user_name], [ipaddr], [login_location], [browser], [os], [status], [msg], [login_time]) VALUES (N'10021', N'admin', N'127.0.0.1', N'内网IP', N'Chrome 10', N'Windows 10', N'1', N'验证码错误', N'2022-08-23 10:50:34.3270000')
+GO
+
+INSERT INTO [dbo].[sys_logininfor] ([info_id], [user_name], [ipaddr], [login_location], [browser], [os], [status], [msg], [login_time]) VALUES (N'10022', N'admin', N'127.0.0.1', N'内网IP', N'Chrome 10', N'Windows 10', N'0', N'登录成功', N'2022-08-23 10:50:39.1000000')
+GO
+
+INSERT INTO [dbo].[sys_logininfor] ([info_id], [user_name], [ipaddr], [login_location], [browser], [os], [status], [msg], [login_time]) VALUES (N'10023', N'admin', N'127.0.0.1', N'内网IP', N'Chrome 10', N'Windows 10', N'0', N'登录成功', N'2022-08-23 13:13:54.8170000')
+GO
+
+INSERT INTO [dbo].[sys_logininfor] ([info_id], [user_name], [ipaddr], [login_location], [browser], [os], [status], [msg], [login_time]) VALUES (N'10024', N'admin', N'127.0.0.1', N'内网IP', N'Chrome 10', N'Windows 10', N'0', N'退出成功', N'2022-08-23 13:30:15.9200000')
+GO
+
+INSERT INTO [dbo].[sys_logininfor] ([info_id], [user_name], [ipaddr], [login_location], [browser], [os], [status], [msg], [login_time]) VALUES (N'10025', N'admin', N'127.0.0.1', N'内网IP', N'Chrome 10', N'Windows 10', N'0', N'登录成功', N'2022-08-23 13:30:21.3570000')
+GO
+
+INSERT INTO [dbo].[sys_logininfor] ([info_id], [user_name], [ipaddr], [login_location], [browser], [os], [status], [msg], [login_time]) VALUES (N'10026', N'admin', N'127.0.0.1', N'内网IP', N'Chrome 10', N'Windows 10', N'0', N'登录成功', N'2022-08-23 14:09:08.3200000')
+GO
+
+INSERT INTO [dbo].[sys_logininfor] ([info_id], [user_name], [ipaddr], [login_location], [browser], [os], [status], [msg], [login_time]) VALUES (N'10027', N'admin', N'127.0.0.1', N'内网IP', N'Chrome 10', N'Windows 10', N'0', N'退出成功', N'2022-08-23 15:55:40.0830000')
+GO
+
+INSERT INTO [dbo].[sys_logininfor] ([info_id], [user_name], [ipaddr], [login_location], [browser], [os], [status], [msg], [login_time]) VALUES (N'10028', N'admin', N'127.0.0.1', N'内网IP', N'Chrome 10', N'Windows 10', N'0', N'登录成功', N'2022-08-24 09:43:45.7830000')
+GO
+
 SET IDENTITY_INSERT [dbo].[sys_logininfor] OFF
 GO
 
@@ -2349,8 +1526,8 @@ CREATE TABLE [dbo].[sys_menu] (
   [is_frame] int DEFAULT 1 NULL,
   [is_cache] int DEFAULT 0 NULL,
   [menu_type] nchar(1) COLLATE Chinese_PRC_CI_AS DEFAULT '' NULL,
-  [visible] nchar(1) COLLATE Chinese_PRC_CI_AS DEFAULT '0' NULL,
-  [status] nchar(1) COLLATE Chinese_PRC_CI_AS DEFAULT '0' NULL,
+  [visible] nchar(1) COLLATE Chinese_PRC_CI_AS DEFAULT 0 NULL,
+  [status] nchar(1) COLLATE Chinese_PRC_CI_AS DEFAULT 0 NULL,
   [perms] nvarchar(100) COLLATE Chinese_PRC_CI_AS DEFAULT NULL NULL,
   [icon] nvarchar(100) COLLATE Chinese_PRC_CI_AS DEFAULT '#' NULL,
   [create_by] nvarchar(64) COLLATE Chinese_PRC_CI_AS DEFAULT '' NULL,
@@ -2519,7 +1696,7 @@ GO
 INSERT INTO [dbo].[sys_menu] ([menu_id], [menu_name], [parent_id], [order_num], [path], [component], [query], [is_frame], [is_cache], [menu_type], [visible], [status], [perms], [icon], [create_by], [create_time], [update_by], [update_time], [remark]) VALUES (N'3', N'系统工具', N'0', N'3', N'tool', NULL, N'', N'1', N'0', N'M', N'0', N'0', N'', N'tool', N'admin', N'2022-08-15 09:19:21.0000000', N'', NULL, N'系统工具目录')
 GO
 
-INSERT INTO [dbo].[sys_menu] ([menu_id], [menu_name], [parent_id], [order_num], [path], [component], [query], [is_frame], [is_cache], [menu_type], [visible], [status], [perms], [icon], [create_by], [create_time], [update_by], [update_time], [remark]) VALUES (N'4', N'若依官网', N'0', N'4', N'http://ruoyi.vip', NULL, N'', N'0', N'0', N'M', N'0', N'0', N'', N'guide', N'admin', N'2022-08-15 09:19:21.0000000', N'', NULL, N'若依官网地址')
+INSERT INTO [dbo].[sys_menu] ([menu_id], [menu_name], [parent_id], [order_num], [path], [component], [query], [is_frame], [is_cache], [menu_type], [visible], [status], [perms], [icon], [create_by], [create_time], [update_by], [update_time], [remark]) VALUES (N'4', N'若依官网', N'0', N'4', N'http://ruoyi.vip/', NULL, N'', N'0', N'0', N'M', N'0', N'0', N'', N'guide', N'admin', N'2022-08-15 09:19:21.0000000', N'admin', N'2022-08-23 13:30:04.7030000', N'若依官网地址')
 GO
 
 INSERT INTO [dbo].[sys_menu] ([menu_id], [menu_name], [parent_id], [order_num], [path], [component], [query], [is_frame], [is_cache], [menu_type], [visible], [status], [perms], [icon], [create_by], [create_time], [update_by], [update_time], [remark]) VALUES (N'100', N'用户管理', N'1', N'1', N'user', N'system/user/index', N'', N'1', N'0', N'C', N'0', N'0', N'system:user:list', N'user', N'admin', N'2022-08-15 09:19:21.0000000', N'', NULL, N'用户管理菜单')
@@ -2765,6 +1942,9 @@ GO
 INSERT INTO [dbo].[sys_menu] ([menu_id], [menu_name], [parent_id], [order_num], [path], [component], [query], [is_frame], [is_cache], [menu_type], [visible], [status], [perms], [icon], [create_by], [create_time], [update_by], [update_time], [remark]) VALUES (N'1060', N'生成代码', N'115', N'5', N'#', N'', N'', N'1', N'0', N'F', N'0', N'0', N'tool:gen:code', N'#', N'admin', N'2022-08-15 09:19:21.0000000', N'', NULL, N'')
 GO
 
+INSERT INTO [dbo].[sys_menu] ([menu_id], [menu_name], [parent_id], [order_num], [path], [component], [query], [is_frame], [is_cache], [menu_type], [visible], [status], [perms], [icon], [create_by], [create_time], [update_by], [update_time], [remark]) VALUES (N'1061', N'magic', N'3', N'4', N'magic', N'magic/dev/index', NULL, N'1', N'0', N'C', N'0', N'0', NULL, N'code', N'admin', N'2022-08-23 10:55:09.9470000', N'', NULL, N'')
+GO
+
 SET IDENTITY_INSERT [dbo].[sys_menu] OFF
 GO
 
@@ -2781,7 +1961,7 @@ CREATE TABLE [dbo].[sys_notice] (
   [notice_title] nvarchar(50) COLLATE Chinese_PRC_CI_AS  NOT NULL,
   [notice_type] nchar(1) COLLATE Chinese_PRC_CI_AS  NOT NULL,
   [notice_content] varbinary(max) DEFAULT NULL NULL,
-  [status] nchar(1) COLLATE Chinese_PRC_CI_AS DEFAULT '0' NULL,
+  [status] nchar(1) COLLATE Chinese_PRC_CI_AS DEFAULT 0 NULL,
   [create_by] nvarchar(64) COLLATE Chinese_PRC_CI_AS  NULL,
   [create_time] datetime2(7)  NULL,
   [update_by] nvarchar(64) COLLATE Chinese_PRC_CI_AS  NULL,
@@ -3097,6 +2277,18 @@ GO
 INSERT INTO [dbo].[sys_oper_log] ([oper_id], [title], [business_type], [method], [request_method], [operator_type], [oper_name], [dept_name], [oper_url], [oper_ip], [oper_location], [oper_param], [json_result], [status], [error_msg], [oper_time]) VALUES (N'14', N'通知公告', N'2', N'com.ruoyi.web.controller.system.SysNoticeController.edit()', N'PUT', N'1', N'admin', NULL, N'/system/notice', N'127.0.0.1', N'内网IP', N'{"createBy":"admin","createTime":"2022-08-15 09:19:21","noticeContent":"<p>维护内容</p>","noticeContentBit":[60,112,62,-25,-69,-76,-26,-118,-92,-27,-122,-123,-27,-82,-71,60,47,112,62],"noticeId":2,"noticeTitle":"维护通知：2018-07-01 若依系统凌晨维护","noticeType":"1","params":{},"remark":"管理员","status":"0","updateBy":"admin","updateTime":"2022-08-15 14:23:24"}', N'{"msg":"操作成功","code":200}', N'0', NULL, N'2022-08-15 14:23:37.9030000')
 GO
 
+INSERT INTO [dbo].[sys_oper_log] ([oper_id], [title], [business_type], [method], [request_method], [operator_type], [oper_name], [dept_name], [oper_url], [oper_ip], [oper_location], [oper_param], [json_result], [status], [error_msg], [oper_time]) VALUES (N'10002', N'菜单管理', N'2', N'com.ruoyi.web.controller.system.SysMenuController.edit()', N'PUT', N'1', N'admin', NULL, N'/system/menu', N'127.0.0.1', N'内网IP', N'{"children":[],"component":"magic/dev/index","createTime":"2022-08-15 09:19:21","icon":"code","isCache":"0","isFrame":"1","menuId":3,"menuName":"magic","menuType":"C","orderNum":4,"params":{},"parentId":3,"path":"tool","perms":"","query":"","status":"0","visible":"0"}', N'{"msg":"修改菜单''magic''失败，上级菜单不能选择自己","code":500}', N'0', NULL, N'2022-08-23 10:54:00.2400000')
+GO
+
+INSERT INTO [dbo].[sys_oper_log] ([oper_id], [title], [business_type], [method], [request_method], [operator_type], [oper_name], [dept_name], [oper_url], [oper_ip], [oper_location], [oper_param], [json_result], [status], [error_msg], [oper_time]) VALUES (N'10003', N'菜单管理', N'1', N'com.ruoyi.web.controller.system.SysMenuController.add()', N'POST', N'1', N'admin', NULL, N'/system/menu', N'127.0.0.1', N'内网IP', N'{"children":[],"component":"magic/dev/index","createBy":"admin","icon":"code","isCache":"0","isFrame":"1","menuName":"magic","menuType":"C","orderNum":4,"params":{},"parentId":3,"path":"magic","status":"0","visible":"0"}', N'{"msg":"操作成功","code":200}', N'0', NULL, N'2022-08-23 10:55:09.9770000')
+GO
+
+INSERT INTO [dbo].[sys_oper_log] ([oper_id], [title], [business_type], [method], [request_method], [operator_type], [oper_name], [dept_name], [oper_url], [oper_ip], [oper_location], [oper_param], [json_result], [status], [error_msg], [oper_time]) VALUES (N'10004', N'菜单管理', N'2', N'com.ruoyi.web.controller.system.SysMenuController.edit()', N'PUT', N'1', N'admin', NULL, N'/system/menu', N'127.0.0.1', N'内网IP', N'{"children":[],"createTime":"2022-08-15 09:19:21","icon":"guide","isCache":"0","isFrame":"0","menuId":4,"menuName":"若依官网","menuType":"M","orderNum":4,"params":{},"parentId":0,"path":"http://ruoyi.vip/","perms":"","query":"","status":"0","updateBy":"admin","visible":"0"}', N'{"msg":"操作成功","code":200}', N'0', NULL, N'2022-08-23 13:30:04.7430000')
+GO
+
+INSERT INTO [dbo].[sys_oper_log] ([oper_id], [title], [business_type], [method], [request_method], [operator_type], [oper_name], [dept_name], [oper_url], [oper_ip], [oper_location], [oper_param], [json_result], [status], [error_msg], [oper_time]) VALUES (N'10005', N'定时任务', N'2', N'com.ruoyi.quartz.controller.SysJobController.run()', N'PUT', N'1', N'admin', NULL, N'/monitor/job/run', N'127.0.0.1', N'内网IP', N'{"jobGroup":"DEFAULT","jobId":1,"misfirePolicy":"0","params":{}}', N'{"msg":"操作成功","code":200}', N'0', NULL, N'2022-08-24 09:44:14.0930000')
+GO
+
 SET IDENTITY_INSERT [dbo].[sys_oper_log] OFF
 GO
 
@@ -3113,7 +2305,7 @@ CREATE TABLE [dbo].[sys_post] (
   [post_code] nvarchar(64) COLLATE Chinese_PRC_CI_AS  NOT NULL,
   [post_name] nvarchar(50) COLLATE Chinese_PRC_CI_AS  NOT NULL,
   [post_sort] int  NOT NULL,
-  [status] nchar(1) COLLATE Chinese_PRC_CI_AS DEFAULT '0' NOT NULL,
+  [status] nchar(1) COLLATE Chinese_PRC_CI_AS DEFAULT 0 NOT NULL,
   [create_by] nvarchar(64) COLLATE Chinese_PRC_CI_AS  NULL,
   [create_time] datetime2(7)  NULL,
   [update_by] nvarchar(64) COLLATE Chinese_PRC_CI_AS  NULL,
@@ -3239,7 +2431,7 @@ CREATE TABLE [dbo].[sys_role] (
   [data_scope] nchar(1) COLLATE Chinese_PRC_CI_AS DEFAULT '1' NULL,
   [menu_check_strictly] tinyint DEFAULT 1 NULL,
   [dept_check_strictly] tinyint DEFAULT 1 NULL,
-  [status] nchar(1) COLLATE Chinese_PRC_CI_AS DEFAULT '0' NOT NULL,
+  [status] nchar(1) COLLATE Chinese_PRC_CI_AS DEFAULT 0 NOT NULL,
   [del_flag] nchar(1) COLLATE Chinese_PRC_CI_AS DEFAULT '0' NULL,
   [create_by] nvarchar(64) COLLATE Chinese_PRC_CI_AS  NULL,
   [create_time] datetime2(7)  NULL,
@@ -3898,7 +3090,7 @@ GO
 SET IDENTITY_INSERT [dbo].[sys_user] ON
 GO
 
-INSERT INTO [dbo].[sys_user] ([user_id], [dept_id], [user_name], [nick_name], [user_type], [email], [phonenumber], [sex], [avatar], [password], [status], [del_flag], [login_ip], [login_date], [create_by], [create_time], [update_by], [update_time], [remark]) VALUES (N'1', N'103', N'admin', N'若依', N'00', N'ry@163.com', N'15888888888', N'1', N'', N'$2a$10$7JB720yubVSZvUI0rEqK/.VqGOZTH.ulu33dHOiBE8ByOhJIrdAu2', N'0', N'0', N'127.0.0.1', N'2022-08-15 14:15:21.2540000', N'admin', N'2022-08-15 09:19:21.0000000', N'', N'2022-08-15 14:15:21.2630000', N'管理员')
+INSERT INTO [dbo].[sys_user] ([user_id], [dept_id], [user_name], [nick_name], [user_type], [email], [phonenumber], [sex], [avatar], [password], [status], [del_flag], [login_ip], [login_date], [create_by], [create_time], [update_by], [update_time], [remark]) VALUES (N'1', N'103', N'admin', N'若依', N'00', N'ry@163.com', N'15888888888', N'1', N'', N'$2a$10$7JB720yubVSZvUI0rEqK/.VqGOZTH.ulu33dHOiBE8ByOhJIrdAu2', N'0', N'0', N'127.0.0.1', N'2022-08-24 09:43:45.7490000', N'admin', N'2022-08-15 09:19:21.0000000', N'', N'2022-08-24 09:43:45.7670000', N'管理员')
 GO
 
 INSERT INTO [dbo].[sys_user] ([user_id], [dept_id], [user_name], [nick_name], [user_type], [email], [phonenumber], [sex], [avatar], [password], [status], [del_flag], [login_ip], [login_date], [create_by], [create_time], [update_by], [update_time], [remark]) VALUES (N'2', N'105', N'ry', N'若依', N'00', N'ry@qq.com', N'15666666666', N'1', N'', N'$2a$10$7JB720yubVSZvUI0rEqK/.VqGOZTH.ulu33dHOiBE8ByOhJIrdAu2', N'0', N'0', N'127.0.0.1', N'2022-08-15 09:19:21.0000000', N'admin', N'2022-08-15 09:19:21.0000000', N'', NULL, N'测试员')
@@ -4035,117 +3227,6 @@ GO
 
 
 -- ----------------------------
--- Primary Key structure for table QRTZ_BLOB_TRIGGERS
--- ----------------------------
-ALTER TABLE [dbo].[QRTZ_BLOB_TRIGGERS] ADD CONSTRAINT [PK__QRTZ_BLO__009FEA1C9E8489A0] PRIMARY KEY CLUSTERED ([sched_name], [trigger_name], [trigger_group])
-WITH (PAD_INDEX = OFF, STATISTICS_NORECOMPUTE = OFF, IGNORE_DUP_KEY = OFF, ALLOW_ROW_LOCKS = ON, ALLOW_PAGE_LOCKS = ON)  
-ON [PRIMARY]
-GO
-
-
--- ----------------------------
--- Primary Key structure for table QRTZ_CALENDARS
--- ----------------------------
-ALTER TABLE [dbo].[QRTZ_CALENDARS] ADD CONSTRAINT [PK__QRTZ_CAL__E21C9869386B413A] PRIMARY KEY CLUSTERED ([sched_name], [calendar_name])
-WITH (PAD_INDEX = OFF, STATISTICS_NORECOMPUTE = OFF, IGNORE_DUP_KEY = OFF, ALLOW_ROW_LOCKS = ON, ALLOW_PAGE_LOCKS = ON)  
-ON [PRIMARY]
-GO
-
-
--- ----------------------------
--- Primary Key structure for table QRTZ_CRON_TRIGGERS
--- ----------------------------
-ALTER TABLE [dbo].[QRTZ_CRON_TRIGGERS] ADD CONSTRAINT [PK__QRTZ_CRO__009FEA1C61293DAE] PRIMARY KEY CLUSTERED ([sched_name], [trigger_name], [trigger_group])
-WITH (PAD_INDEX = OFF, STATISTICS_NORECOMPUTE = OFF, IGNORE_DUP_KEY = OFF, ALLOW_ROW_LOCKS = ON, ALLOW_PAGE_LOCKS = ON)  
-ON [PRIMARY]
-GO
-
-
--- ----------------------------
--- Primary Key structure for table QRTZ_FIRED_TRIGGERS
--- ----------------------------
-ALTER TABLE [dbo].[QRTZ_FIRED_TRIGGERS] ADD CONSTRAINT [PK__QRTZ_FIR__5E6EA63BC8829E37] PRIMARY KEY CLUSTERED ([sched_name], [entry_id])
-WITH (PAD_INDEX = OFF, STATISTICS_NORECOMPUTE = OFF, IGNORE_DUP_KEY = OFF, ALLOW_ROW_LOCKS = ON, ALLOW_PAGE_LOCKS = ON)  
-ON [PRIMARY]
-GO
-
-
--- ----------------------------
--- Primary Key structure for table QRTZ_JOB_DETAILS
--- ----------------------------
-ALTER TABLE [dbo].[QRTZ_JOB_DETAILS] ADD CONSTRAINT [PK__QRTZ_JOB__1642BB8C57B80307] PRIMARY KEY CLUSTERED ([sched_name], [job_name], [job_group])
-WITH (PAD_INDEX = OFF, STATISTICS_NORECOMPUTE = OFF, IGNORE_DUP_KEY = OFF, ALLOW_ROW_LOCKS = ON, ALLOW_PAGE_LOCKS = ON)  
-ON [PRIMARY]
-GO
-
-
--- ----------------------------
--- Primary Key structure for table QRTZ_LOCKS
--- ----------------------------
-ALTER TABLE [dbo].[QRTZ_LOCKS] ADD CONSTRAINT [PK__QRTZ_LOC__F1C0211FC3B91E10] PRIMARY KEY CLUSTERED ([sched_name], [lock_name])
-WITH (PAD_INDEX = OFF, STATISTICS_NORECOMPUTE = OFF, IGNORE_DUP_KEY = OFF, ALLOW_ROW_LOCKS = ON, ALLOW_PAGE_LOCKS = ON)  
-ON [PRIMARY]
-GO
-
-
--- ----------------------------
--- Primary Key structure for table QRTZ_PAUSED_TRIGGER_GRPS
--- ----------------------------
-ALTER TABLE [dbo].[QRTZ_PAUSED_TRIGGER_GRPS] ADD CONSTRAINT [PK__QRTZ_PAU__3D845B2B65FA8DE4] PRIMARY KEY CLUSTERED ([sched_name], [trigger_group])
-WITH (PAD_INDEX = OFF, STATISTICS_NORECOMPUTE = OFF, IGNORE_DUP_KEY = OFF, ALLOW_ROW_LOCKS = ON, ALLOW_PAGE_LOCKS = ON)  
-ON [PRIMARY]
-GO
-
-
--- ----------------------------
--- Primary Key structure for table QRTZ_SCHEDULER_STATE
--- ----------------------------
-ALTER TABLE [dbo].[QRTZ_SCHEDULER_STATE] ADD CONSTRAINT [PK__QRTZ_SCH__FDC0ABB12404DBB6] PRIMARY KEY CLUSTERED ([sched_name], [instance_name])
-WITH (PAD_INDEX = OFF, STATISTICS_NORECOMPUTE = OFF, IGNORE_DUP_KEY = OFF, ALLOW_ROW_LOCKS = ON, ALLOW_PAGE_LOCKS = ON)  
-ON [PRIMARY]
-GO
-
-
--- ----------------------------
--- Primary Key structure for table QRTZ_SIMPLE_TRIGGERS
--- ----------------------------
-ALTER TABLE [dbo].[QRTZ_SIMPLE_TRIGGERS] ADD CONSTRAINT [PK__QRTZ_SIM__009FEA1CA4B972F4] PRIMARY KEY CLUSTERED ([sched_name], [trigger_name], [trigger_group])
-WITH (PAD_INDEX = OFF, STATISTICS_NORECOMPUTE = OFF, IGNORE_DUP_KEY = OFF, ALLOW_ROW_LOCKS = ON, ALLOW_PAGE_LOCKS = ON)  
-ON [PRIMARY]
-GO
-
-
--- ----------------------------
--- Primary Key structure for table QRTZ_SIMPROP_TRIGGERS
--- ----------------------------
-ALTER TABLE [dbo].[QRTZ_SIMPROP_TRIGGERS] ADD CONSTRAINT [PK__QRTZ_SIM__009FEA1C6AAC7A3E] PRIMARY KEY CLUSTERED ([sched_name], [trigger_name], [trigger_group])
-WITH (PAD_INDEX = OFF, STATISTICS_NORECOMPUTE = OFF, IGNORE_DUP_KEY = OFF, ALLOW_ROW_LOCKS = ON, ALLOW_PAGE_LOCKS = ON)  
-ON [PRIMARY]
-GO
-
-
--- ----------------------------
--- Indexes structure for table QRTZ_TRIGGERS
--- ----------------------------
-CREATE NONCLUSTERED INDEX [sched_name]
-ON [dbo].[QRTZ_TRIGGERS] (
-  [sched_name] ASC,
-  [job_name] ASC,
-  [job_group] ASC
-)
-GO
-
-
--- ----------------------------
--- Primary Key structure for table QRTZ_TRIGGERS
--- ----------------------------
-ALTER TABLE [dbo].[QRTZ_TRIGGERS] ADD CONSTRAINT [PK__QRTZ_TRI__009FEA1CD20899C6] PRIMARY KEY CLUSTERED ([sched_name], [trigger_name], [trigger_group])
-WITH (PAD_INDEX = OFF, STATISTICS_NORECOMPUTE = OFF, IGNORE_DUP_KEY = OFF, ALLOW_ROW_LOCKS = ON, ALLOW_PAGE_LOCKS = ON)  
-ON [PRIMARY]
-GO
-
-
--- ----------------------------
 -- Auto increment value for sys_config
 -- ----------------------------
 DBCC CHECKIDENT ('[dbo].[sys_config]', RESEED, 5)
@@ -4254,7 +3335,7 @@ GO
 -- ----------------------------
 -- Auto increment value for sys_logininfor
 -- ----------------------------
-DBCC CHECKIDENT ('[dbo].[sys_logininfor]', RESEED, 2)
+DBCC CHECKIDENT ('[dbo].[sys_logininfor]', RESEED, 10028)
 GO
 
 
@@ -4270,7 +3351,7 @@ GO
 -- ----------------------------
 -- Auto increment value for sys_menu
 -- ----------------------------
-DBCC CHECKIDENT ('[dbo].[sys_menu]', RESEED, 1060)
+DBCC CHECKIDENT ('[dbo].[sys_menu]', RESEED, 1061)
 GO
 
 
@@ -4286,7 +3367,7 @@ GO
 -- ----------------------------
 -- Auto increment value for sys_notice
 -- ----------------------------
-DBCC CHECKIDENT ('[dbo].[sys_notice]', RESEED, 2)
+DBCC CHECKIDENT ('[dbo].[sys_notice]', RESEED, 1001)
 GO
 
 
@@ -4302,7 +3383,7 @@ GO
 -- ----------------------------
 -- Auto increment value for sys_oper_log
 -- ----------------------------
-DBCC CHECKIDENT ('[dbo].[sys_oper_log]', RESEED, 14)
+DBCC CHECKIDENT ('[dbo].[sys_oper_log]', RESEED, 10005)
 GO
 
 
@@ -4396,40 +3477,5 @@ GO
 ALTER TABLE [dbo].[sys_user_role] ADD CONSTRAINT [PK__sys_user__6EDEA15316F42985] PRIMARY KEY CLUSTERED ([user_id], [role_id])
 WITH (PAD_INDEX = OFF, STATISTICS_NORECOMPUTE = OFF, IGNORE_DUP_KEY = OFF, ALLOW_ROW_LOCKS = ON, ALLOW_PAGE_LOCKS = ON)  
 ON [PRIMARY]
-GO
-
-
--- ----------------------------
--- Foreign Keys structure for table QRTZ_BLOB_TRIGGERS
--- ----------------------------
-ALTER TABLE [dbo].[QRTZ_BLOB_TRIGGERS] ADD CONSTRAINT [qrtz_blob_triggers_ibfk_1] FOREIGN KEY ([sched_name], [trigger_name], [trigger_group]) REFERENCES [dbo].[QRTZ_TRIGGERS] ([sched_name], [trigger_name], [trigger_group]) ON DELETE NO ACTION ON UPDATE NO ACTION
-GO
-
-
--- ----------------------------
--- Foreign Keys structure for table QRTZ_CRON_TRIGGERS
--- ----------------------------
-ALTER TABLE [dbo].[QRTZ_CRON_TRIGGERS] ADD CONSTRAINT [qrtz_cron_triggers_ibfk_1] FOREIGN KEY ([sched_name], [trigger_name], [trigger_group]) REFERENCES [dbo].[QRTZ_TRIGGERS] ([sched_name], [trigger_name], [trigger_group]) ON DELETE NO ACTION ON UPDATE NO ACTION
-GO
-
-
--- ----------------------------
--- Foreign Keys structure for table QRTZ_SIMPLE_TRIGGERS
--- ----------------------------
-ALTER TABLE [dbo].[QRTZ_SIMPLE_TRIGGERS] ADD CONSTRAINT [qrtz_simple_triggers_ibfk_1] FOREIGN KEY ([sched_name], [trigger_name], [trigger_group]) REFERENCES [dbo].[QRTZ_TRIGGERS] ([sched_name], [trigger_name], [trigger_group]) ON DELETE NO ACTION ON UPDATE NO ACTION
-GO
-
-
--- ----------------------------
--- Foreign Keys structure for table QRTZ_SIMPROP_TRIGGERS
--- ----------------------------
-ALTER TABLE [dbo].[QRTZ_SIMPROP_TRIGGERS] ADD CONSTRAINT [qrtz_simprop_triggers_ibfk_1] FOREIGN KEY ([sched_name], [trigger_name], [trigger_group]) REFERENCES [dbo].[QRTZ_TRIGGERS] ([sched_name], [trigger_name], [trigger_group]) ON DELETE NO ACTION ON UPDATE NO ACTION
-GO
-
-
--- ----------------------------
--- Foreign Keys structure for table QRTZ_TRIGGERS
--- ----------------------------
-ALTER TABLE [dbo].[QRTZ_TRIGGERS] ADD CONSTRAINT [qrtz_triggers_ibfk_1] FOREIGN KEY ([sched_name], [job_name], [job_group]) REFERENCES [dbo].[QRTZ_JOB_DETAILS] ([sched_name], [job_name], [job_group]) ON DELETE NO ACTION ON UPDATE NO ACTION
 GO
 
