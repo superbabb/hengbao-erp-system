@@ -24,6 +24,9 @@ import com.ruoyi.common.utils.file.MimeTypeUtils;
 import com.ruoyi.framework.web.service.TokenService;
 import com.ruoyi.system.service.ISysUserService;
 
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
 /**
  * 个人信息 业务处理
  * 
@@ -108,6 +111,13 @@ public class SysProfileController extends BaseController
         {
             return AjaxResult.error("新密码不能与旧密码相同");
         }
+
+        Pattern r = Pattern.compile(UserConstants.PASSWORD_REGEXP);
+        Matcher m = r.matcher(newPassword);
+        if(!m.matches()){
+            return AjaxResult.error("密码格式错误，必须是6-20位包含字母和数字、特殊符号的组合");
+        }
+
         if (userService.resetUserPwd(userName, SecurityUtils.encryptPassword(newPassword)) > 0)
         {
             // 更新缓存用户密码
