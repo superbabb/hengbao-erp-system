@@ -4,7 +4,7 @@
 	<img alt="logo" src="https://oscimg.oschina.net/oscnet/up-d3d0a9303e11d522a06cd263f3079027715.png">
 </p>
 <p>
-   始于若依3.8.2分离版进行的SQLServer改造，已测试无误上线生产环境，保持与若依分离版同步更新 <br/>
+   始于若依3.8.2分离版进行的SQLServer改造，测试无误用于生产环境，保持同步更新 <br/>
     1.（已完成）集成分布式锁、动态多数据源<br/>
     2.（已完成）集成CAS单点登录客户端 <br/>
     3.实现分布式自增ID的生成、集成p6spy监控SQL性<br/>
