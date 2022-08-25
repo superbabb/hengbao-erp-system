@@ -11,8 +11,8 @@
     4.（进行中）集成分布式存储MinIO客户端 <br/>
     5.（进行中）集成bean searcher复杂需求查询示例<br/>
     6.（已完成）集成magic-api快速接口开发框架 <br/>
-    7.（进行中）调整用户密码的设置规则（密码6-20位，必须包含字母和数字、特殊字符的组合），杜绝弱密码，新增和重置初始密码Aa123.<br/>
-    8.（进行中）解决PageHelper使用ThreadLocal共享线程参数复用导致的多接口分页相互影响的问题（有的接口分页后的业务操作异常会导致ThreadLocal中参数不清除，被下次分页请求的接口给复用）<br/>
+    7.（已完成）调整用户密码的设置规则（密码6-20位，必须包含字母和数字、特殊字符的组合），杜绝弱密码，新增和重置初始密码Aa123.<br/>
+    8.（已完成）解决PageHelper使用ThreadLocal共享线程参数复用导致的多接口分页相互影响的问题（有的接口分页后的业务操作异常会导致ThreadLocal中参数不清除，被下次分页请求的接口给复用）<br/>
 </p>
 <h1 align="center" style="margin: 30px 0 30px; font-weight: bold;">RuoYi v3.8.3</h1>
 <h4 align="center">基于SpringBoot+Vue前后端分离的Java快速开发框架</h4>
