@@ -7,12 +7,12 @@
    始于若依3.8.2分离版进行的SQLServer改造，测试无误用于生产环境，保持同步更新 <br/>
     1.（已完成）集成分布式锁、动态多数据源<br/>
     2.（已完成）集成CAS单点登录客户端 <br/>
-    3.实现分布式自增ID的生成、集成p6spy监控SQL性<br/>
-    4.集成分布式存储MinIO客户端 <br/>
-    5.集成bean searcher复杂需求查询示例<br/>
+    3.（进行中）实现分布式自增ID的生成、集成p6spy监控SQL性<br/>
+    4.（进行中）集成分布式存储MinIO客户端 <br/>
+    5.（进行中）集成bean searcher复杂需求查询示例<br/>
     6.（已完成）集成magic-api快速接口开发框架 <br/>
-    7.调整用户密码的设置规则（最少6位，包括至少一个大写字母，一个小写字母，一个数字，一个特殊字符），杜绝弱密码，新增和重置初始密码Aa123.<br/>
-    8.解决PageHelper使用ThreadLocal线程复用导致的多接口分页相互影响的问题<br/>
+    7.（进行中）调整用户密码的设置规则（最少6位，包括至少一个大写字母，一个小写字母，一个数字，一个特殊字符），杜绝弱密码，新增和重置初始密码Aa123.<br/>
+    8.（进行中）解决PageHelper使用ThreadLocal线程复用导致的多接口分页相互影响的问题<br/>
 </p>
 <h1 align="center" style="margin: 30px 0 30px; font-weight: bold;">RuoYi v3.8.3</h1>
 <h4 align="center">基于SpringBoot+Vue前后端分离的Java快速开发框架</h4>
