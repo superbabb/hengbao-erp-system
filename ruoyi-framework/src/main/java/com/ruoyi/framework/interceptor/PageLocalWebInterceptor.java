@@ -9,7 +9,7 @@ import javax.servlet.http.HttpServletResponse;
 
 /**
  * @author ze.chen
- * @description 防止分页ThreadLocal线程复用拦截器
+ * @description 防止分页ThreadLocal共享线程参数复用拦截器
  * @date 2022/8/25
  **/
 @Component
