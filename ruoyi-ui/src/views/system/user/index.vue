@@ -346,12 +346,21 @@ import { listUser, getUser, delUser, addUser, updateUser, resetUserPwd, changeUs
 import { getToken } from "@/utils/auth";
 import Treeselect from "@riophae/vue-treeselect";
 import "@riophae/vue-treeselect/dist/vue-treeselect.css";
+import { validPassword} from '@/utils/validate'
 
 export default {
   name: "User",
   dicts: ['sys_normal_disable', 'sys_user_sex'],
   components: { Treeselect },
   data() {
+    //密码校验
+    const validatePassword = (rule, value, callback) => {
+      if (validPassword(value)){
+          callback();
+      }else {
+          return callback(new Error('密码6-20位，必须包含字母和数字、特殊字符的组合'));
+      }
+    };
     return {
       // 遮罩层
       loading: true,
@@ -433,8 +442,7 @@ export default {
           { required: true, message: "用户昵称不能为空", trigger: "blur" }
         ],
         password: [
-          { required: true, message: "用户密码不能为空", trigger: "blur" },
-          { min: 5, max: 20, message: '用户密码长度必须介于 5 和 20 之间', trigger: 'blur' }
+          { required: true, trigger: "blur", validator: validatePassword },
         ],
         email: [
           {
@@ -589,8 +597,8 @@ export default {
         confirmButtonText: "确定",
         cancelButtonText: "取消",
         closeOnClickModal: false,
-        inputPattern: /^.{5,20}$/,
-        inputErrorMessage: "用户密码长度必须介于 5 和 20 之间"
+        inputPattern: /^.{6,20}(?=.*[0-9])(?=.*[a-zA-Z])(?=.*[^a-zA-Z0-9])$/,
+        inputErrorMessage: "密码6-20位，必须包含字母和数字、特殊字符的组合"
       }).then(({ value }) => {
           resetUserPwd(row.userId, value).then(response => {
             this.$modal.msgSuccess("修改成功，新密码是：" + value);

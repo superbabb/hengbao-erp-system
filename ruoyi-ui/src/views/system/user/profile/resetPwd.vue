@@ -18,6 +18,7 @@
 
 <script>
 import { updateUserPwd } from "@/api/system/user";
+import { validPassword} from '@/utils/validate'
 
 export default {
   data() {
@@ -26,6 +27,14 @@ export default {
         callback(new Error("两次输入的密码不一致"));
       } else {
         callback();
+      }
+    };
+    //密码校验
+    const validatePassword = (rule, value, callback) => {
+      if (validPassword(value)){
+        callback();
+      }else {
+        return callback(new Error('密码6-20位，必须包含字母和数字、特殊字符的组合'));
       }
     };
     return {
@@ -40,8 +49,7 @@ export default {
           { required: true, message: "旧密码不能为空", trigger: "blur" }
         ],
         newPassword: [
-          { required: true, message: "新密码不能为空", trigger: "blur" },
-          { min: 6, max: 20, message: "长度在 6 到 20 个字符", trigger: "blur" }
+          { required: true, trigger: "blur", validator: validatePassword },
         ],
         confirmPassword: [
           { required: true, message: "确认密码不能为空", trigger: "blur" },

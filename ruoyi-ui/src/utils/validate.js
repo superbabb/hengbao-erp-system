@@ -81,3 +81,12 @@ export function isArray(arg) {
   }
   return Array.isArray(arg)
 }
+
+/**
+ * @param {string} value
+ * @returns {Boolean}
+ */
+export function validPassword(value){
+  const reg = new RegExp('(?=.*[0-9])(?=.*[a-zA-Z])(?=.*[^a-zA-Z0-9]).{6,20}');
+  return reg.test(value)
+}
