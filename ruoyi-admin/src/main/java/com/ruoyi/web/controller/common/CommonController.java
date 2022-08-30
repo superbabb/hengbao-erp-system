@@ -2,8 +2,11 @@ package com.ruoyi.web.controller.common;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
+
+import com.ruoyi.common.utils.file.MinioUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -159,5 +162,47 @@ public class CommonController
         {
             log.error("下载文件失败", e);
         }
+    }
+
+    /**
+     * Minio 服务器上传请求（单文件上传）
+     */
+    @PostMapping("/minio-upload")
+    public AjaxResult uploadFileMinio(MultipartFile file) throws Exception
+    {
+        if(file == null){
+            return AjaxResult.error("不能上传空文件");
+        }
+        try
+        {
+            // 上传并返回新文件名称
+            String fileName = FileUploadUtils.uploadMinio(file);
+            AjaxResult ajax = AjaxResult.success();
+            ajax.put("url", fileName);
+            ajax.put("fileName", fileName);
+            ajax.put("newFileName", FileUtils.getName(fileName));
+            ajax.put("originalFilename", file.getOriginalFilename());
+            return ajax;
+        }
+        catch (Exception e)
+        {
+            return AjaxResult.error(e.getMessage());
+        }
+    }
+
+    /**
+     * Minio 服务器上传请求（多文件上传）
+     * @author ze.chen
+     * @date 2022/4/2 18:01
+     * @param files 文件资源
+     * @return 结果 文件名
+     **/
+    @PostMapping("/minio-uploads")
+    public AjaxResult uploadFilesMinio(MultipartFile[] files){
+        if(files == null || files.length == 0){
+            return AjaxResult.error("不能上传空文件");
+        }
+        List<Map<String, Object>> upload = MinioUtil.upload(files);
+        return AjaxResult.success(upload);
     }
 }

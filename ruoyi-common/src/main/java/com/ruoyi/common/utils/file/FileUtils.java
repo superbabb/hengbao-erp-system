@@ -286,8 +286,7 @@ public class FileUtils
         {
             return null;
         }
-        String baseName = FilenameUtils.getBaseName(fileName);
-        return baseName;
+        return FilenameUtils.getBaseName(fileName);
     }
 
 }

@@ -34,6 +34,7 @@
         <jwt.version>0.9.1</jwt.version>
         <redisson.version>3.16.4</redisson.version>
         <magic.version>2.0.1</magic.version>
+        <minio.version>8.4.3</minio.version>
     </properties>
 	
     <!-- 依赖声明 -->
@@ -53,6 +54,13 @@
                 <groupId>org.ssssssss</groupId>
                 <artifactId>magic-api-spring-boot-starter</artifactId>
                 <version>${magic.version}</version>
+            </dependency>
+
+            <!--   Minio文件存储   -->
+            <dependency>
+                <groupId>io.minio</groupId>
+                <artifactId>minio</artifactId>
+                <version>${minio.version}</version>
             </dependency>
 
             <!-- redisson工具的依赖配置-->

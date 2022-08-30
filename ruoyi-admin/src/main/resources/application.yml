@@ -189,8 +189,8 @@ magic-api:
     timeout: 600
 
 # Minio配置-分布式存储
-#minio:
-#  endpoint: http://localhost:8999
-#  rootUser: admin
-#  rootPass: 123456
-#  bucketName: test
+minio:
+  url: http://localhost:9000
+  accessKey: minioadmin
+  secretKey: minioadmin
+  bucketName: test
