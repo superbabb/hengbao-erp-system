@@ -110,9 +110,9 @@ public class SecurityConfig extends WebSecurityConfigurerAdapter
      */
     @Override
     protected void configure(HttpSecurity httpSecurity) throws Exception{
+        ExpressionUrlAuthorizationConfigurer<HttpSecurity>.ExpressionInterceptUrlRegistry registry = httpSecurity.authorizeRequests();
         if (!casProperties.isCasEnable()) {
             // 注解标记允许匿名访问的url
-            ExpressionUrlAuthorizationConfigurer<HttpSecurity>.ExpressionInterceptUrlRegistry registry = httpSecurity.authorizeRequests();
             permitAllUrl.getUrls().forEach(url -> registry.antMatchers(url).permitAll());
             httpSecurity
                     // CSRF禁用，因为不使用session
@@ -128,6 +128,7 @@ public class SecurityConfig extends WebSecurityConfigurerAdapter
                     // 静态资源，可匿名访问
                     .antMatchers(HttpMethod.GET, "/", "/*.html", "/**/*.html", "/**/*.css", "/**/*.js", "/profile/**").permitAll()
                     .antMatchers("/swagger-ui.html", "/swagger-resources/**", "/webjars/**", "/*/api-docs", "/druid/**").permitAll()
+                    .antMatchers("/websocket/**").permitAll()
                     .antMatchers("/magic/web/**").anonymous()
                     // 除上面外的所有请求全部需要鉴权认证
                     .anyRequest().authenticated()
@@ -142,7 +143,6 @@ public class SecurityConfig extends WebSecurityConfigurerAdapter
             httpSecurity.addFilterBefore(corsFilter, LogoutFilter.class);
         }else {
             // 注解标记允许匿名访问的url
-            ExpressionUrlAuthorizationConfigurer<HttpSecurity>.ExpressionInterceptUrlRegistry registry = httpSecurity.authorizeRequests();
             permitAllUrl.getUrls().forEach(url -> registry.antMatchers(url).permitAll());
             httpSecurity
                     // CSRF禁用，因为不使用session
@@ -154,6 +154,7 @@ public class SecurityConfig extends WebSecurityConfigurerAdapter
                     // 静态资源，可匿名访问
                     .antMatchers(HttpMethod.GET, "/", "/*.html", "/**/*.html", "/**/*.css", "/**/*.js", "/profile/**").permitAll()
                     .antMatchers("/swagger-ui.html", "/swagger-resources/**", "/webjars/**", "/*/api-docs", "/druid/**").permitAll()
+                    .antMatchers("/websocket/**").permitAll()
                     .antMatchers("/magic/web/**").anonymous()
                     // 除上面外的所有请求全部需要鉴权认证
                     .anyRequest().authenticated()
