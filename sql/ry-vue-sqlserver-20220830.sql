@@ -12,7 +12,7 @@
  Target Server Version : 15002000
  File Encoding         : 65001
 
- Date: 25/08/2022 14:49:57
+ Date: 30/08/2022 10:12:09
 */
 
 
@@ -1945,6 +1945,15 @@ GO
 INSERT INTO [dbo].[sys_menu] ([menu_id], [menu_name], [parent_id], [order_num], [path], [component], [query], [is_frame], [is_cache], [menu_type], [visible], [status], [perms], [icon], [create_by], [create_time], [update_by], [update_time], [remark]) VALUES (N'1061', N'magic', N'3', N'4', N'magic', N'magic/dev/index', NULL, N'1', N'0', N'C', N'0', N'0', NULL, N'code', N'admin', N'2022-08-23 10:55:09.9470000', N'', NULL, N'')
 GO
 
+INSERT INTO [dbo].[sys_menu] ([menu_id], [menu_name], [parent_id], [order_num], [path], [component], [query], [is_frame], [is_cache], [menu_type], [visible], [status], [perms], [icon], [create_by], [create_time], [update_by], [update_time], [remark]) VALUES (N'1062', N'示例', N'0', N'0', N'searcher', NULL, NULL, N'1', N'0', N'M', N'0', N'0', N'', N'example', N'admin', N'2022-08-29 10:02:59.9070000', N'admin', N'2022-08-30 09:52:12.8500000', N'')
+GO
+
+INSERT INTO [dbo].[sys_menu] ([menu_id], [menu_name], [parent_id], [order_num], [path], [component], [query], [is_frame], [is_cache], [menu_type], [visible], [status], [perms], [icon], [create_by], [create_time], [update_by], [update_time], [remark]) VALUES (N'1063', N'BeanSearcher', N'1062', N'0', N'user-detail', N'searcher/user-detail/index', NULL, N'1', N'0', N'C', N'0', N'0', N'searcher:user:detail', N'search', N'admin', N'2022-08-29 10:05:14.9200000', N'admin', N'2022-08-30 09:54:43.7830000', N'')
+GO
+
+INSERT INTO [dbo].[sys_menu] ([menu_id], [menu_name], [parent_id], [order_num], [path], [component], [query], [is_frame], [is_cache], [menu_type], [visible], [status], [perms], [icon], [create_by], [create_time], [update_by], [update_time], [remark]) VALUES (N'1064', N'websocket', N'1062', N'1', N'example', N'websocket/example/index', NULL, N'1', N'0', N'C', N'0', N'0', NULL, N'online', N'admin', N'2022-08-30 09:54:21.4100000', N'', NULL, N'')
+GO
+
 SET IDENTITY_INSERT [dbo].[sys_menu] OFF
 GO
 
@@ -3093,7 +3102,7 @@ GO
 INSERT INTO [dbo].[sys_user] ([user_id], [dept_id], [user_name], [nick_name], [user_type], [email], [phonenumber], [sex], [avatar], [password], [status], [del_flag], [login_ip], [login_date], [create_by], [create_time], [update_by], [update_time], [remark]) VALUES (N'1', N'103', N'admin', N'若依', N'00', N'ry@163.com', N'15888888888', N'1', N'', N'$2a$10$7JB720yubVSZvUI0rEqK/.VqGOZTH.ulu33dHOiBE8ByOhJIrdAu2', N'0', N'0', N'127.0.0.1', N'2022-08-25 14:28:12.2910000', N'admin', N'2022-08-15 09:19:21.0000000', N'', N'2022-08-25 14:28:12.2930000', N'管理员')
 GO
 
-INSERT INTO [dbo].[sys_user] ([user_id], [dept_id], [user_name], [nick_name], [user_type], [email], [phonenumber], [sex], [avatar], [password], [status], [del_flag], [login_ip], [login_date], [create_by], [create_time], [update_by], [update_time], [remark]) VALUES (N'2', N'105', N'ry', N'若依', N'00', N'ry@qq.com', N'15666666666', N'1', N'', N'$2a$10$i9N58mvCbqydUkEFMnZPsO/5WT9lgknKnf3WeUVr0Mf6R.iSkYPLW', N'0', N'0', N'127.0.0.1', N'2022-08-25 14:41:13.9760000', N'admin', N'2022-08-15 09:19:21.0000000', N'admin', N'2022-08-25 14:41:13.9770000', N'测试员')
+INSERT INTO [dbo].[sys_user] ([user_id], [dept_id], [user_name], [nick_name], [user_type], [email], [phonenumber], [sex], [avatar], [password], [status], [del_flag], [login_ip], [login_date], [create_by], [create_time], [update_by], [update_time], [remark]) VALUES (N'2', N'105', N'ry', N'若依', N'00', N'ry@qq.com', N'15666666666', N'1', N'', N'$2a$10$uMoEs0dIwsZQSyfVoAARwOqYH7Jx.x3CIRSs6MKa8dMUIUZpQkzrW', N'0', N'0', N'127.0.0.1', N'2022-08-29 10:18:22.0430000', N'admin', N'2022-08-15 09:19:21.0000000', N'ry', N'2022-08-29 10:18:22.0530000', N'测试员')
 GO
 
 SET IDENTITY_INSERT [dbo].[sys_user] OFF

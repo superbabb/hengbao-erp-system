@@ -13,6 +13,7 @@
     6.（已完成）集成magic-api快速接口开发框架 <br/>
     7.（已完成）调整用户密码的设置规则（密码6-20位，必须包含字母和数字、特殊字符的组合），杜绝弱密码，新增和重置初始密码Aa123.<br/>
     8.（已完成）解决PageHelper使用ThreadLocal共享线程参数复用导致的多接口分页相互影响的问题（有的接口分页后的业务操作异常会导致ThreadLocal中参数不清除，被下次分页请求的接口给复用）<br/>
+    9.（已完成）简单集成websocket，有复杂需求的参照集成服务自行改造，需要将websocket连接权限整合进spring-security的http认证的，参照官网说明自行增加配置，调整前端连接方式设置认证token，官网地址https://docs.spring.io/spring-security/reference/servlet/integrations/websocket.html<br/>
 </p>
 <h1 align="center" style="margin: 30px 0 30px; font-weight: bold;">RuoYi v3.8.3</h1>
 <h4 align="center">基于SpringBoot+Vue前后端分离的Java快速开发框架</h4>
