@@ -190,6 +190,7 @@ magic-api:
 
 # Minio配置-分布式存储
 minio:
+  useEnable: false
   url: http://localhost:9000
   accessKey: minioadmin
   secretKey: minioadmin

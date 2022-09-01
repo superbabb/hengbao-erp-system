@@ -36,6 +36,11 @@ public class MinioConfig
      */
     private static String bucketName;
 
+    /**
+     * 是否启用
+     */
+    private static boolean useEnable;
+
     public static String getUrl()
     {
         return url;
@@ -76,18 +81,29 @@ public class MinioConfig
         MinioConfig.bucketName = bucketName;
     }
 
+    public static boolean isUseEnable() {
+        return useEnable;
+    }
+
+    public void setUseEnable(boolean useEnable) {
+        MinioConfig.useEnable = useEnable;
+    }
+
     @Bean
     public MinioClient getMinioClient() throws Exception {
-        MinioClient minioClient = MinioClient.builder()
-                .endpoint(url)
-                .credentials(accessKey, secretKey)
-                .build();
-        BucketExistsArgs bucketExistsArgs = BucketExistsArgs.builder()
-                .bucket(bucketName)
-                .build();
-        if(!minioClient.bucketExists(bucketExistsArgs)) {
-            minioClient.makeBucket(MakeBucketArgs.builder().bucket(bucketName).build());
+        if (useEnable){
+            MinioClient minioClient = MinioClient.builder()
+                    .endpoint(url)
+                    .credentials(accessKey, secretKey)
+                    .build();
+            BucketExistsArgs bucketExistsArgs = BucketExistsArgs.builder()
+                    .bucket(bucketName)
+                    .build();
+            if(!minioClient.bucketExists(bucketExistsArgs)) {
+                minioClient.makeBucket(MakeBucketArgs.builder().bucket(bucketName).build());
+            }
+            return minioClient;
         }
-        return minioClient;
+        return null;
     }
 }
