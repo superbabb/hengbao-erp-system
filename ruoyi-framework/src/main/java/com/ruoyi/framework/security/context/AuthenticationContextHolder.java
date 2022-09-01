@@ -1,5 +1,6 @@
 package com.ruoyi.framework.security.context;
 
+import io.netty.util.concurrent.FastThreadLocal;
 import org.springframework.security.core.Authentication;
 
 /**
@@ -9,7 +10,7 @@ import org.springframework.security.core.Authentication;
  */
 public class AuthenticationContextHolder
 {
-    private static final ThreadLocal<Authentication> contextHolder = new ThreadLocal<>();
+    private static final FastThreadLocal<Authentication> contextHolder = new FastThreadLocal<>();
 
     public static Authentication getContext()
     {

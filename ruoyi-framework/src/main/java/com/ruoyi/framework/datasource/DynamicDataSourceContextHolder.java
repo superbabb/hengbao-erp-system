@@ -1,5 +1,6 @@
 package com.ruoyi.framework.datasource;
 
+import io.netty.util.concurrent.FastThreadLocal;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -15,8 +16,9 @@ public class DynamicDataSourceContextHolder
     /**
      * 使用ThreadLocal维护变量，ThreadLocal为每个使用该变量的线程提供独立的变量副本，
      *  所以每一个线程都可以独立地改变自己的副本，而不会影响其它线程所对应的副本。
+     *  改用FastThreadLocal取值更快
      */
-    private static final ThreadLocal<String> CONTEXT_HOLDER = new ThreadLocal<>();
+    private static final FastThreadLocal<String> CONTEXT_HOLDER = new FastThreadLocal<>();
 
     /**
      * 设置数据源的变量

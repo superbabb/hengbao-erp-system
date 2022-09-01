@@ -1,6 +1,8 @@
 package com.ruoyi.quartz.util;
 
 import java.util.Date;
+
+import io.netty.util.concurrent.FastThreadLocal;
 import org.quartz.Job;
 import org.quartz.JobExecutionContext;
 import org.quartz.JobExecutionException;
@@ -28,7 +30,7 @@ public abstract class AbstractQuartzJob implements Job
     /**
      * 线程本地变量
      */
-    private static ThreadLocal<Date> threadLocal = new ThreadLocal<>();
+    private static final FastThreadLocal<Date> THREAD_LOCAL = new FastThreadLocal<>();
 
     @Override
     public void execute(JobExecutionContext context) throws JobExecutionException
@@ -38,10 +40,7 @@ public abstract class AbstractQuartzJob implements Job
         try
         {
             before(context, sysJob);
-            if (sysJob != null)
-            {
-                doExecute(context, sysJob);
-            }
+            doExecute(context, sysJob);
             after(context, sysJob, null);
         }
         catch (Exception e)
@@ -59,7 +58,7 @@ public abstract class AbstractQuartzJob implements Job
      */
     protected void before(JobExecutionContext context, SysJob sysJob)
     {
-        threadLocal.set(new Date());
+        THREAD_LOCAL.set(new Date());
     }
 
     /**
@@ -70,8 +69,8 @@ public abstract class AbstractQuartzJob implements Job
      */
     protected void after(JobExecutionContext context, SysJob sysJob, Exception e)
     {
-        Date startTime = threadLocal.get();
-        threadLocal.remove();
+        Date startTime = THREAD_LOCAL.get();
+        THREAD_LOCAL.remove();
 
         final SysJobLog sysJobLog = new SysJobLog();
         sysJobLog.setJobName(sysJob.getJobName());
