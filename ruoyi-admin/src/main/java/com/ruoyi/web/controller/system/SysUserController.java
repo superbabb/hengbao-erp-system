@@ -141,6 +141,11 @@ public class SysUserController extends BaseController
         {
             return AjaxResult.error("新增用户'" + user.getUserName() + "'失败，邮箱账号已存在");
         }
+        Pattern r = Pattern.compile(UserConstants.PASSWORD_REGEXP);
+        Matcher m = r.matcher(user.getPassword());
+        if(!m.matches()){
+            return AjaxResult.error("密码格式错误，必须是6-20位包含字母和数字、特殊符号的组合");
+        }
         user.setCreateBy(getUsername());
         user.setPassword(SecurityUtils.encryptPassword(user.getPassword()));
         return toAjax(userService.insertUser(user));

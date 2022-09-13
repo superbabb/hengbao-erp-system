@@ -597,7 +597,7 @@ export default {
         confirmButtonText: "确定",
         cancelButtonText: "取消",
         closeOnClickModal: false,
-        inputPattern: /^.{6,20}(?=.*[0-9])(?=.*[a-zA-Z])(?=.*[^a-zA-Z0-9])$/,
+        inputPattern: /^(?=.*[0-9])(?=.*[a-zA-Z])(?=.*[^a-zA-Z0-9]).{6,20}$/,
         inputErrorMessage: "密码6-20位，必须包含字母和数字、特殊字符的组合"
       }).then(({ value }) => {
           resetUserPwd(row.userId, value).then(response => {

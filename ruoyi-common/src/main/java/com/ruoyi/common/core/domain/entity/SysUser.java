@@ -197,7 +197,6 @@ public class SysUser extends BaseEntity
         this.avatar = avatar;
     }
 
-    @Pattern(regexp = "(?=.*[0-9])(?=.*[a-zA-Z])(?=.*[^a-zA-Z0-9]).{6,20}", message = "密码格式错误，必须是6-20位包含字母和数字、特殊符号的组合")
     public String getPassword()
     {
         return password;
