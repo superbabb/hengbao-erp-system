@@ -37,6 +37,9 @@ import DictTag from '@/components/DictTag'
 import VueMeta from 'vue-meta'
 // 字典数据组件
 import DictData from '@/components/DictData'
+// 需要先引入 Vue 和 Element-UI 依赖库, 并在 <el-table></el-table> 组件下使用该组件
+import AFTableColumn from 'af-table-column'
+Vue.use(AFTableColumn)
 
 // 全局方法挂载
 Vue.prototype.getDicts = getDicts
@@ -84,3 +87,27 @@ new Vue({
   store,
   render: h => h(App)
 })
+
+// 带有斑马纹
+Element.Table.props.stripe = {
+  default:true,
+  type:Boolean
+}
+
+// 带有边框
+Element.Table.props.border = {
+  default:true,
+  type:Boolean
+}
+
+// 表格单元格内容溢出不换行隐藏
+Element.TableColumn.props.showOverflowTooltip = {
+  type:Boolean,
+  default: true
+}
+
+// 表格单元格默认居中属性
+Element.TableColumn.props.align = {
+  type: String,
+  default: 'center'
+}
