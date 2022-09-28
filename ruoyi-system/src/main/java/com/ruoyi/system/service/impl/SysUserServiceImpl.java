@@ -509,6 +509,8 @@ public class SysUserServiceImpl implements ISysUserService
                 {
                     BeanValidators.validateWithException(validator, user);
                     user.setUpdateBy(operName);
+                    checkUserAllowed(user);
+                    checkUserDataScope(user.getUserId());
                     this.updateUser(user);
                     successNum++;
                     successMsg.append("<br/>" + successNum + "、账号 " + user.getUserName() + " 更新成功");
