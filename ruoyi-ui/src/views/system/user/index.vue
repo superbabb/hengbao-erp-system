@@ -596,6 +596,7 @@ export default {
       this.$prompt('请输入"' + row.userName + '"的新密码', "提示", {
         confirmButtonText: "确定",
         cancelButtonText: "取消",
+        inputValue: this.initPassword,
         closeOnClickModal: false,
         inputPattern: /^(?=.*[0-9])(?=.*[a-zA-Z])(?=.*[^a-zA-Z0-9]).{6,20}$/,
         inputErrorMessage: "密码6-20位，必须包含字母和数字、特殊字符的组合"
