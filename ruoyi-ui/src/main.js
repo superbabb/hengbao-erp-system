@@ -101,10 +101,10 @@ Element.Table.props.border = {
 }
 
 // 表格单元格内容溢出不换行隐藏
-Element.TableColumn.props.showOverflowTooltip = {
-  type:Boolean,
-  default: true
-}
+// Element.TableColumn.props.showOverflowTooltip = {
+//   type:Boolean,
+//   default: true
+// }
 
 // 表格单元格默认居中属性
 Element.TableColumn.props.align = {
