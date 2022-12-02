@@ -51,7 +51,7 @@ public class DruidConfig
 
     @Bean
     @ConfigurationProperties("spring.datasource.druid.one")
-    @ConditionalOnProperty(prefix = "spring.datasource.druid.slave", name = "enabled", havingValue = "true")
+    @ConditionalOnProperty(prefix = "spring.datasource.druid.one", name = "enabled", havingValue = "true")
     public DataSource oneDataSource(DruidProperties druidProperties)
     {
         DruidDataSource dataSource = DruidDataSourceBuilder.create().build();
@@ -59,7 +59,7 @@ public class DruidConfig
     }
 
     @Bean
-    @ConfigurationProperties("spring.datasource.druid.map")
+    @ConfigurationProperties("spring.datasource.druid.two")
     @ConditionalOnProperty(prefix = "spring.datasource.druid.two", name = "enabled", havingValue = "true")
     public DataSource twoDataSource(DruidProperties druidProperties)
     {
