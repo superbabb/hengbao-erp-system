@@ -162,11 +162,14 @@ app:
   server:
     host:
       url: http://localhost:${server.port}
-  #应用登录地址
+  #应用登录地址 /casLogin
+  #login_url: /casLogin
   login_url: /
-  #应用登出地址
+  #应用登出地址 /casLogout
+  #logout_url: /casLogout
   logout_url: /logout
-  #前端登入地址
+  #前端登入地址 这里添加了指定的串casUI
+  #web_url: http://localhost/casUI
   web_url: http://localhost/index
 
 magic-api:
