@@ -43,10 +43,17 @@
             <artifactId>mysql-connector-java</artifactId>
         </dependency>
 
-        <!-- SQL_SERVER驱动包 -->
+        <!-- SQL-SERVER驱动包 -->
         <dependency>
             <groupId>com.microsoft.sqlserver</groupId>
             <artifactId>mssql-jdbc</artifactId>
+        </dependency>
+
+        <!-- Oracle驱动包 -->
+        <dependency>
+            <groupId>com.oracle</groupId>
+            <artifactId>ojdbc14</artifactId>
+            <version>10.2.0.4.0</version>
         </dependency>
 
         <!-- 核心模块-->
