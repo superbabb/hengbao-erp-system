@@ -47,7 +47,7 @@ router.beforeEach((to, from, next) => {
       next()
     } else {
       if (!defaultSettings.casEnable) {
-        next(`/login?redirect=${to.fullPath}`) // 否则全部重定向到登录页
+        next(`/login?redirect=${encodeURIComponent(to.fullPath)}`) // 否则全部重定向到登录页
       }
       //开启cas
       if (defaultSettings.casEnable) {
