@@ -25,23 +25,24 @@ GO
 
 CREATE TABLE [dbo].[gen_table] (
   [table_id] bigint  IDENTITY(1,1) NOT NULL,
-  [table_name] nvarchar(200) COLLATE Chinese_PRC_CI_AS  NULL,
-  [table_comment] nvarchar(500) COLLATE Chinese_PRC_CI_AS  NULL,
+  [table_name] nvarchar(200) COLLATE Chinese_PRC_CI_AS DEFAULT '' NULL,
+  [table_comment] nvarchar(500) COLLATE Chinese_PRC_CI_AS DEFAULT '' NULL,
   [sub_table_name] nvarchar(64) COLLATE Chinese_PRC_CI_AS  NULL,
   [sub_table_fk_name] nvarchar(64) COLLATE Chinese_PRC_CI_AS  NULL,
-  [class_name] nvarchar(100) COLLATE Chinese_PRC_CI_AS  NULL,
-  [tpl_category] nvarchar(200) COLLATE Chinese_PRC_CI_AS  NULL,
+  [class_name] nvarchar(100) COLLATE Chinese_PRC_CI_AS DEFAULT '' NULL,
+  [tpl_category] nvarchar(200) COLLATE Chinese_PRC_CI_AS DEFAULT 'crud' NULL,
+  [tpl_web_type] nvarchar(30) COLLATE Chinese_PRC_CI_AS DEFAULT '' NULL,
   [package_name] nvarchar(100) COLLATE Chinese_PRC_CI_AS  NULL,
   [module_name] nvarchar(30) COLLATE Chinese_PRC_CI_AS  NULL,
   [business_name] nvarchar(30) COLLATE Chinese_PRC_CI_AS  NULL,
   [function_name] nvarchar(50) COLLATE Chinese_PRC_CI_AS  NULL,
   [function_author] nvarchar(50) COLLATE Chinese_PRC_CI_AS  NULL,
-  [gen_type] nchar(1) COLLATE Chinese_PRC_CI_AS  NULL,
-  [gen_path] nvarchar(200) COLLATE Chinese_PRC_CI_AS  NULL,
+  [gen_type] nchar(1) COLLATE Chinese_PRC_CI_AS DEFAULT '0' NULL,
+  [gen_path] nvarchar(200) COLLATE Chinese_PRC_CI_AS DEFAULT '/' NULL,
   [options] nvarchar(1000) COLLATE Chinese_PRC_CI_AS  NULL,
-  [create_by] nvarchar(64) COLLATE Chinese_PRC_CI_AS  NULL,
+  [create_by] nvarchar(64) COLLATE Chinese_PRC_CI_AS DEFAULT '' NULL,
   [create_time] datetime2(7)  NULL,
-  [update_by] nvarchar(64) COLLATE Chinese_PRC_CI_AS  NULL,
+  [update_by] nvarchar(64) COLLATE Chinese_PRC_CI_AS DEFAULT '' NULL,
   [update_time] datetime2(7)  NULL,
   [remark] nvarchar(500) COLLATE Chinese_PRC_CI_AS  NULL
 )
@@ -97,6 +98,13 @@ EXEC sp_addextendedproperty
 'SCHEMA', N'dbo',
 'TABLE', N'gen_table',
 'COLUMN', N'tpl_category'
+GO
+
+EXEC sp_addextendedproperty
+'MS_Description', N'前端模板类型（element-ui模版 element-plus模版）',
+'SCHEMA', N'dbo',
+'TABLE', N'gen_table',
+'COLUMN', N'tpl_web_type'
 GO
 
 EXEC sp_addextendedproperty
@@ -229,13 +237,13 @@ CREATE TABLE [dbo].[gen_table_column] (
   [is_edit] nchar(1) COLLATE Chinese_PRC_CI_AS  NULL,
   [is_list] nchar(1) COLLATE Chinese_PRC_CI_AS  NULL,
   [is_query] nchar(1) COLLATE Chinese_PRC_CI_AS  NULL,
-  [query_type] nvarchar(200) COLLATE Chinese_PRC_CI_AS  NULL,
+  [query_type] nvarchar(200) COLLATE Chinese_PRC_CI_AS DEFAULT 'EQ' NULL,
   [html_type] nvarchar(200) COLLATE Chinese_PRC_CI_AS  NULL,
-  [dict_type] nvarchar(200) COLLATE Chinese_PRC_CI_AS  NULL,
+  [dict_type] nvarchar(200) COLLATE Chinese_PRC_CI_AS DEFAULT '' NULL,
   [sort] int  NULL,
-  [create_by] nvarchar(64) COLLATE Chinese_PRC_CI_AS  NULL,
+  [create_by] nvarchar(64) COLLATE Chinese_PRC_CI_AS DEFAULT '' NULL,
   [create_time] datetime2(7)  NULL,
-  [update_by] nvarchar(64) COLLATE Chinese_PRC_CI_AS  NULL,
+  [update_by] nvarchar(64) COLLATE Chinese_PRC_CI_AS DEFAULT '' NULL,
   [update_time] datetime2(7)  NULL
 )
 GO
@@ -423,13 +431,13 @@ GO
 
 CREATE TABLE [dbo].[sys_config] (
   [config_id] int  IDENTITY(1,1) NOT NULL,
-  [config_name] nvarchar(100) COLLATE Chinese_PRC_CI_AS  NULL,
-  [config_key] nvarchar(100) COLLATE Chinese_PRC_CI_AS  NULL,
-  [config_value] nvarchar(500) COLLATE Chinese_PRC_CI_AS  NULL,
+  [config_name] nvarchar(100) COLLATE Chinese_PRC_CI_AS DEFAULT '' NULL,
+  [config_key] nvarchar(100) COLLATE Chinese_PRC_CI_AS DEFAULT '' NULL,
+  [config_value] nvarchar(500) COLLATE Chinese_PRC_CI_AS DEFAULT '' NULL,
   [config_type] nchar(1) COLLATE Chinese_PRC_CI_AS DEFAULT 'N' NULL,
-  [create_by] nvarchar(64) COLLATE Chinese_PRC_CI_AS  NULL,
+  [create_by] nvarchar(64) COLLATE Chinese_PRC_CI_AS DEFAULT '' NULL,
   [create_time] datetime2(7)  NULL,
-  [update_by] nvarchar(64) COLLATE Chinese_PRC_CI_AS  NULL,
+  [update_by] nvarchar(64) COLLATE Chinese_PRC_CI_AS DEFAULT '' NULL,
   [update_time] datetime2(7)  NULL,
   [remark] nvarchar(500) COLLATE Chinese_PRC_CI_AS  NULL
 )
@@ -552,18 +560,18 @@ GO
 
 CREATE TABLE [dbo].[sys_dept] (
   [dept_id] bigint  IDENTITY(1,1) NOT NULL,
-  [parent_id] bigint  NULL,
-  [ancestors] nvarchar(50) COLLATE Chinese_PRC_CI_AS  NULL,
-  [dept_name] nvarchar(30) COLLATE Chinese_PRC_CI_AS  NULL,
-  [order_num] int  NULL,
+  [parent_id] bigint DEFAULT 0 NULL,
+  [ancestors] nvarchar(50) COLLATE Chinese_PRC_CI_AS DEFAULT '' NULL,
+  [dept_name] nvarchar(30) COLLATE Chinese_PRC_CI_AS DEFAULT '' NULL,
+  [order_num] int DEFAULT 0 NULL,
   [leader] nvarchar(20) COLLATE Chinese_PRC_CI_AS  NULL,
   [phone] nvarchar(11) COLLATE Chinese_PRC_CI_AS  NULL,
   [email] nvarchar(50) COLLATE Chinese_PRC_CI_AS  NULL,
   [status] nchar(1) COLLATE Chinese_PRC_CI_AS DEFAULT 0 NULL,
   [del_flag] nchar(1) COLLATE Chinese_PRC_CI_AS DEFAULT 0 NULL,
-  [create_by] nvarchar(64) COLLATE Chinese_PRC_CI_AS  NULL,
+  [create_by] nvarchar(64) COLLATE Chinese_PRC_CI_AS DEFAULT '' NULL,
   [create_time] datetime2(7)  NULL,
-  [update_by] nvarchar(64) COLLATE Chinese_PRC_CI_AS  NULL,
+  [update_by] nvarchar(64) COLLATE Chinese_PRC_CI_AS DEFAULT '' NULL,
   [update_time] datetime2(7)  NULL
 )
 GO
@@ -725,7 +733,7 @@ GO
 
 CREATE TABLE [dbo].[sys_dict_data] (
   [dict_code] bigint  IDENTITY(1,1) NOT NULL,
-  [dict_sort] int  NULL,
+  [dict_sort] int DEFAULT 0 NULL,
   [dict_label] nvarchar(100) COLLATE Chinese_PRC_CI_AS  NULL,
   [dict_value] nvarchar(100) COLLATE Chinese_PRC_CI_AS  NULL,
   [dict_type] nvarchar(100) COLLATE Chinese_PRC_CI_AS  NULL,
@@ -1089,7 +1097,7 @@ GO
 CREATE TABLE [dbo].[sys_job] (
   [job_id] bigint  IDENTITY(1,1) NOT NULL,
   [job_name] nvarchar(64) COLLATE Chinese_PRC_CI_AS  NOT NULL,
-  [job_group] nvarchar(64) COLLATE Chinese_PRC_CI_AS  NOT NULL,
+  [job_group] nvarchar(64) COLLATE Chinese_PRC_CI_AS DEFAULT 'DEFAULT' NOT NULL,
   [invoke_target] nvarchar(500) COLLATE Chinese_PRC_CI_AS  NOT NULL,
   [cron_expression] nvarchar(255) COLLATE Chinese_PRC_CI_AS DEFAULT '' NULL,
   [misfire_policy] nvarchar(20) COLLATE Chinese_PRC_CI_AS DEFAULT 3 NULL,
