@@ -15,11 +15,11 @@
     8.（已完成）解决PageHelper使用ThreadLocal共享线程参数复用导致的多接口分页相互影响的问题（有的接口分页后的业务操作异常会导致ThreadLocal中参数不清除，被下次分页请求的接口给复用）<br/>
     9.（已完成）简单集成websocket，有复杂需求的参照集成服务自行改造，需要将websocket连接权限整合进spring-security的http认证的，参照官网说明自行增加配置，调整前端连接方式设置认证token，官网地址https://docs.spring.io/spring-security/reference/servlet/integrations/websocket.html<br/>
 </p>
-<h1 align="center" style="margin: 30px 0 30px; font-weight: bold;">RuoYi v3.8.5</h1>
+<h1 align="center" style="margin: 30px 0 30px; font-weight: bold;">RuoYi v3.8.7</h1>
 <h4 align="center">基于SpringBoot+Vue前后端分离的Java快速开发框架</h4>
 <p align="center">
 	<a href="https://gitee.com/y_project/RuoYi-Vue/stargazers"><img src="https://gitee.com/y_project/RuoYi-Vue/badge/star.svg?theme=dark"></a>
-	<a href="https://gitee.com/y_project/RuoYi-Vue"><img src="https://img.shields.io/badge/RuoYi-v3.8.6-brightgreen.svg"></a>
+	<a href="https://gitee.com/y_project/RuoYi-Vue"><img src="https://img.shields.io/badge/RuoYi-v3.8.7-brightgreen.svg"></a>
 	<a href="https://gitee.com/y_project/RuoYi-Vue/blob/master/LICENSE"><img src="https://img.shields.io/github/license/mashape/apistatus.svg"></a>
 </p>
 
