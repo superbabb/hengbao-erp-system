@@ -50,6 +50,7 @@ export default {
         ],
         newPassword: [
           { required: true, trigger: "blur", validator: validatePassword },
+          { pattern: /^[^<>"'|\\]+$/, message: "不能包含非法字符：< > \" ' \\\ |", trigger: "blur" }
         ],
         confirmPassword: [
           { required: true, message: "确认密码不能为空", trigger: "blur" },

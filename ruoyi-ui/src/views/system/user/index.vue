@@ -442,6 +442,7 @@ export default {
         ],
         password: [
           { required: true, trigger: "blur", validator: validatePassword },
+          { pattern: /^[^<>"'|\\]+$/, message: "不能包含非法字符：< > \" ' \\\ |", trigger: "blur" }
         ],
         email: [
           {
@@ -600,7 +601,12 @@ export default {
         inputValue: this.initPassword,
         closeOnClickModal: false,
         inputPattern: /^(?=.*[0-9])(?=.*[a-zA-Z])(?=.*[^a-zA-Z0-9]).{6,20}$/,
-        inputErrorMessage: "密码6-20位，必须包含字母和数字、特殊字符的组合"
+        inputErrorMessage: "密码6-20位，必须包含字母和数字、特殊字符的组合",
+        inputValidator: (value) => {
+          if (/<|>|"|'|\||\\/.test(value)) {
+            return "不能包含非法字符：< > \" ' \\\ |"
+          }
+        },
       }).then(({ value }) => {
           resetUserPwd(row.userId, value).then(response => {
             this.$modal.msgSuccess("修改成功，新密码是：" + value);
