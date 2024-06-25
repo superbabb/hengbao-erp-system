@@ -26,7 +26,7 @@ public class FileUploadUtils
     /**
      * 默认大小 50M
      */
-    public static final long DEFAULT_MAX_SIZE = 50 * 1024 * 1024;
+    public static final long DEFAULT_MAX_SIZE = 50 * 1024 * 1024L;
 
     /**
      * 默认的文件名最大长度 100
@@ -37,7 +37,7 @@ public class FileUploadUtils
      * 本地默认上传的地址
      */
     private static String defaultBaseDir = RuoYiConfig.getProfile();
-    
+
     /**
      * Minio默认上传的地址
      */
@@ -52,7 +52,7 @@ public class FileUploadUtils
     {
         return defaultBaseDir;
     }
-    
+
     public static String getBucketName()
     {
         return BUCKET_NAME;
@@ -144,7 +144,7 @@ public class FileUploadUtils
             throw new IOException(e.getMessage(), e);
         }
     }
-    
+
     /**
      * 自定义bucketName配置上传到Minio服务器
      *
@@ -276,7 +276,7 @@ public class FileUploadUtils
 
     /**
      * 获取文件名的后缀
-     * 
+     *
      * @param file 表单文件
      * @return 后缀名
      */
