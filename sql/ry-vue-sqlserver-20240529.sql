@@ -2010,7 +2010,7 @@ CREATE TABLE [dbo].[sys_oper_log] (
   [oper_id] bigint  IDENTITY(1,1) NOT NULL,
   [title] nvarchar(50) COLLATE Chinese_PRC_CI_AS  NULL,
   [business_type] int DEFAULT 0 NULL,
-  [method] nvarchar(100) COLLATE Chinese_PRC_CI_AS  NULL,
+  [method] nvarchar(200) COLLATE Chinese_PRC_CI_AS  NULL,
   [request_method] nvarchar(10) COLLATE Chinese_PRC_CI_AS  NULL,
   [operator_type] int DEFAULT 0 NULL,
   [oper_name] nvarchar(50) COLLATE Chinese_PRC_CI_AS  NULL,
