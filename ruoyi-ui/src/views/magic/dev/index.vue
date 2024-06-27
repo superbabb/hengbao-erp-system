@@ -1,13 +1,14 @@
 <template>
   <div id="pps">
-    <iFrame
-      :src="url"
-      class="map-frame"
-    />
+<!--    <iFrame-->
+<!--      :src="url"-->
+<!--      class="map-frame"-->
+<!--    />-->
   </div>
 </template>
 
 <script>
+
 export default {
   name: 'MagicDev',
   data() {
@@ -15,6 +16,13 @@ export default {
       url: process.env.VUE_APP_BASE_API + "/magic/web/",
     }
   },
+
+  mounted() {
+    // 加载完成后自动跳转
+    window.open(this.url);
+    // 重定向到首页，同时关闭当前页面
+    window.location.href = '/';
+  }
 }
 </script>
 
