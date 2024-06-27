@@ -26,7 +26,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 		<result property="updateBy"       column="update_by"         />
 		<result property="updateTime"     column="update_time"       />
 		<result property="remark"         column="remark"            />
-		<collection  property="columns"  javaType="java.util.List"  resultMap="GenTableColumnResult" />
+		<collection  property="columns"   javaType="java.util.List"  resultMap="GenTableColumnResult" />
 	</resultMap>
 	
 	<resultMap type="GenTableColumn" id="GenTableColumnResult">
@@ -90,8 +90,8 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 		WHERE
 		so.type = 'U'
 		AND sep.minor_id = 0
-		AND so.name NOT LIKE 'qrtz_%' AND so.name NOT LIKE 'gen_%'
-		AND so.name NOT LIKE 'act_%'  AND so.name NOT LIKE 'flw_%'
+		AND so.name NOT LIKE 'qrtz\_%' AND so.name NOT LIKE 'gen\_%'
+		AND so.name NOT LIKE 'act\_%'  AND so.name NOT LIKE 'flw\_%'
 		AND so.name NOT IN (select table_name from gen_table)
 		<if test="tableName != null and tableName != ''">
 			AND lower(so.name) like lower(concat('%', #{tableName}, '%'))
@@ -122,8 +122,8 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 		WHERE
 		SO.type = 'U'
 		AND SEP.minor_id = 0
-		and SO.name NOT LIKE 'qrtz_%' and SO.name NOT LIKE 'gen_%'
-		AND so.name NOT LIKE 'act_%'  AND so.name NOT LIKE 'flw_%'
+		and SO.name NOT LIKE 'qrtz\_%' and SO.name NOT LIKE 'gen\_%'
+		AND so.name NOT LIKE 'act\_%'  AND so.name NOT LIKE 'flw\_%'
 		and SO.name in
 		<foreach collection="array" item="name" open="(" separator="," close=")">
 			#{name}
