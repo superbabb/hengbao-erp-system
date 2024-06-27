@@ -126,15 +126,13 @@ public class SecurityConfig
     @Bean
     protected SecurityFilterChain filterChain(HttpSecurity httpSecurity) throws Exception
     {
-        DefaultSecurityFilterChain securityFilterChain = null;
+        DefaultSecurityFilterChain securityFilterChain;
         if (!casProperties.isCasEnable()) {
             securityFilterChain = httpSecurity
                     // CSRF禁用，因为不使用session
                     .csrf(AbstractHttpConfigurer::disable)
                     // 禁用HTTP响应标头
-                    .headers((headersCustomizer) -> {
-                        headersCustomizer.cacheControl(HeadersConfigurer.CacheControlConfig::disable).frameOptions(HeadersConfigurer.FrameOptionsConfig::sameOrigin);
-                    })
+                    .headers((headersCustomizer) -> headersCustomizer.cacheControl(HeadersConfigurer.CacheControlConfig::disable).frameOptions(HeadersConfigurer.FrameOptionsConfig::sameOrigin))
                     // 认证失败处理类
                     .exceptionHandling(exception -> exception.authenticationEntryPoint(unauthorizedHandler))
                     // 基于token，所以不需要session
@@ -231,7 +229,7 @@ public class SecurityConfig
      * CAS认证过滤器
      */
     @Bean
-    public CasAuthenticationFilter casAuthenticationFilter() throws Exception {
+    public CasAuthenticationFilter casAuthenticationFilter() {
         CasAuthenticationFilter casAuthenticationFilter = new CasAuthenticationFilter();
         casAuthenticationFilter.setAuthenticationManager(authenticationManager());
         casAuthenticationFilter.setFilterProcessesUrl(casProperties.getAppLoginUrl());
