@@ -199,7 +199,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <update id="createTable">
         ${sql}
     </update>
-
+    
     <update id="updateGenTable" parameterType="GenTable">
         update gen_table
         <set>

@@ -65,7 +65,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <include refid="selectConfigVo"/>
         where config_id = #{configId}
     </select>
-
+	
     <select id="checkConfigKeyUnique" parameterType="String" resultMap="SysConfigResult">
         select top(1) config_id, config_name, config_key, config_value, config_type, create_by, create_time, update_by, update_time, remark
         from sys_config
