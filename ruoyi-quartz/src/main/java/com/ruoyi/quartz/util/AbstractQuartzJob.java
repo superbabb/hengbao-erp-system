@@ -5,7 +5,6 @@ import java.util.Date;
 import io.netty.util.concurrent.FastThreadLocal;
 import org.quartz.Job;
 import org.quartz.JobExecutionContext;
-import org.quartz.JobExecutionException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import com.ruoyi.common.constant.Constants;
@@ -33,7 +32,7 @@ public abstract class AbstractQuartzJob implements Job
     private static final FastThreadLocal<Date> THREAD_LOCAL = new FastThreadLocal<>();
 
     @Override
-    public void execute(JobExecutionContext context) throws JobExecutionException
+    public void execute(JobExecutionContext context)
     {
         SysJob sysJob = new SysJob();
         BeanUtils.copyBeanProp(sysJob, context.getMergedJobDataMap().get(ScheduleConstants.TASK_PROPERTIES));
