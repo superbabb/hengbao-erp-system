@@ -17,26 +17,26 @@
 </template>
 
 <script>
-import { updateUserPwd } from "@/api/system/user";
+import { updateUserPwd } from "@/api/system/user"
 import { validPassword} from '@/utils/validate'
 
 export default {
   data() {
     const equalToPassword = (rule, value, callback) => {
       if (this.user.newPassword !== value) {
-        callback(new Error("两次输入的密码不一致"));
+        callback(new Error("两次输入的密码不一致"))
       } else {
-        callback();
+        callback()
       }
     };
     //密码校验
     const validatePassword = (rule, value, callback) => {
       if (validPassword(value)){
-        callback();
+        callback()
       }else {
-        return callback(new Error('密码6-20位，必须包含字母和数字、特殊字符的组合'));
+        return callback(new Error('密码6-20位，必须包含字母和数字、特殊字符的组合'))
       }
-    };
+    }
     return {
       user: {
         oldPassword: undefined,
@@ -57,21 +57,21 @@ export default {
           { required: true, validator: equalToPassword, trigger: "blur" }
         ]
       }
-    };
+    }
   },
   methods: {
     submit() {
       this.$refs["form"].validate(valid => {
         if (valid) {
           updateUserPwd(this.user.oldPassword, this.user.newPassword).then(response => {
-            this.$modal.msgSuccess("修改成功");
-          });
+            this.$modal.msgSuccess("修改成功")
+          })
         }
-      });
+      })
     },
     close() {
-      this.$tab.closePage();
+      this.$tab.closePage()
     }
   }
-};
+}
 </script>
