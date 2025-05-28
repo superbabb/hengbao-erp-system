@@ -547,6 +547,12 @@ GO
 INSERT INTO [dbo].[sys_config] ([config_id], [config_name], [config_key], [config_value], [config_type], [create_by], [create_time], [update_by], [update_time], [remark]) VALUES (N'6', N'用户登录-黑名单列表', N'sys.login.blackIPList', N'', N'Y', N'admin', getdate(), N'', NULL, N'设置登录IP黑名单限制，多个匹配项以;分隔，支持匹配（*通配、网段）')
 GO
 
+INSERT INTO [dbo].[sys_config] ([config_id], [config_name], [config_key], [config_value], [config_type], [create_by], [create_time], [update_by], [update_time], [remark]) VALUES (N'7', N'用户管理-初始密码修改策略', N'sys.account.initPasswordModify', N'1', N'Y', N'admin', getdate(), N'', NULL, N'0：初始密码修改策略关闭，没有任何提示，1：提醒用户，如果未修改初始密码，则在登录时就会提醒修改密码对话框')
+GO
+
+INSERT INTO [dbo].[sys_config] ([config_id], [config_name], [config_key], [config_value], [config_type], [create_by], [create_time], [update_by], [update_time], [remark]) VALUES (N'8', N'用户管理-账号密码更新周期', N'sys.account.passwordValidateDays', N'0', N'Y', N'admin', getdate(), N'', NULL, N'密码更新周期（填写数字，数据初始化值为0不限制，若修改必须为大于0小于365的正整数），如果超过这个周期登录系统时，则在登录时就会提醒修改密码对话框')
+GO
+
 SET IDENTITY_INSERT [dbo].[sys_config] OFF
 GO
 
@@ -2820,6 +2826,7 @@ CREATE TABLE [dbo].[sys_user] (
   [del_flag] nchar(1) COLLATE Chinese_PRC_CI_AS DEFAULT '0' NULL,
   [login_ip] nvarchar(128) COLLATE Chinese_PRC_CI_AS  NULL,
   [login_date] datetime2(7)  NULL,
+  [pwd_update_date] datetime2(7)  NULL,
   [create_by] nvarchar(64) COLLATE Chinese_PRC_CI_AS  NULL,
   [create_time] datetime2(7)  NULL,
   [update_by] nvarchar(64) COLLATE Chinese_PRC_CI_AS  NULL,
@@ -2930,6 +2937,13 @@ EXEC sp_addextendedproperty
 GO
 
 EXEC sp_addextendedproperty
+     'MS_Description', N'密码最后更新时间',
+     'SCHEMA', N'dbo',
+     'TABLE', N'sys_user',
+     'COLUMN', N'pwd_update_date'
+GO
+
+EXEC sp_addextendedproperty
 'MS_Description', N'创建者',
 'SCHEMA', N'dbo',
 'TABLE', N'sys_user',
@@ -2977,10 +2991,10 @@ GO
 SET IDENTITY_INSERT [dbo].[sys_user] ON
 GO
 
-INSERT INTO [dbo].[sys_user] ([user_id], [dept_id], [user_name], [nick_name], [user_type], [email], [phonenumber], [sex], [avatar], [password], [status], [del_flag], [login_ip], [login_date], [create_by], [create_time], [update_by], [update_time], [remark]) VALUES (N'1', N'103', N'admin', N'若依', N'00', N'ry@163.com', N'15888888888', N'1', N'', N'$2a$10$7JB720yubVSZvUI0rEqK/.VqGOZTH.ulu33dHOiBE8ByOhJIrdAu2', N'0', N'0', N'127.0.0.1', N'2022-08-25 14:28:12.2910000', N'admin', getdate(), N'', N'2022-08-25 14:28:12.2930000', N'管理员')
+INSERT INTO [dbo].[sys_user] ([user_id], [dept_id], [user_name], [nick_name], [user_type], [email], [phonenumber], [sex], [avatar], [password], [status], [del_flag], [login_ip], [login_date], [pwd_update_date], [create_by], [create_time], [update_by], [update_time], [remark]) VALUES (N'1', N'103', N'admin', N'若依', N'00', N'ry@163.com', N'15888888888', N'1', N'', N'$2a$10$7JB720yubVSZvUI0rEqK/.VqGOZTH.ulu33dHOiBE8ByOhJIrdAu2', N'0', N'0', N'127.0.0.1', getdate(), getdate(), N'admin', getdate(), N'', NULL, N'管理员')
 GO
 
-INSERT INTO [dbo].[sys_user] ([user_id], [dept_id], [user_name], [nick_name], [user_type], [email], [phonenumber], [sex], [avatar], [password], [status], [del_flag], [login_ip], [login_date], [create_by], [create_time], [update_by], [update_time], [remark]) VALUES (N'2', N'105', N'ry', N'若依', N'00', N'ry@qq.com', N'15666666666', N'1', N'', N'$2a$10$uMoEs0dIwsZQSyfVoAARwOqYH7Jx.x3CIRSs6MKa8dMUIUZpQkzrW', N'0', N'0', N'127.0.0.1', N'2022-08-29 10:18:22.0430000', N'admin', getdate(), N'ry', N'2022-08-29 10:18:22.0530000', N'测试员')
+INSERT INTO [dbo].[sys_user] ([user_id], [dept_id], [user_name], [nick_name], [user_type], [email], [phonenumber], [sex], [avatar], [password], [status], [del_flag], [login_ip], [login_date], [pwd_update_date], [create_by], [create_time], [update_by], [update_time], [remark]) VALUES (N'2', N'105', N'ry', N'若依', N'00', N'ry@qq.com', N'15666666666', N'1', N'', N'$2a$10$uMoEs0dIwsZQSyfVoAARwOqYH7Jx.x3CIRSs6MKa8dMUIUZpQkzrW', N'0', N'0', N'127.0.0.1', getdate(), getdate(), N'admin', getdate(), N'', NULL, N'测试员')
 GO
 
 SET IDENTITY_INSERT [dbo].[sys_user] OFF
