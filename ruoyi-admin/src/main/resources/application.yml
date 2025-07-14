@@ -41,7 +41,7 @@ server:
     max-connections: 10000
     # POST请求响应大小
     max-http-form-post-size: -1
-
+  shutdown: graceful  # 开启优雅关机（默认是immediate,立即关闭）
 # 日志配置
 logging:
   level:
@@ -101,6 +101,8 @@ spring:
         max-wait: -1ms
       # 关闭超时时间
       shutdown-timeout: 1000
+  lifecycle:
+    timeout-per-shutdown-phase: 30s # 优雅关机最大等待时间（默认30s,超时强制关闭）
 # token配置
 token:
     # 令牌自定义标识
