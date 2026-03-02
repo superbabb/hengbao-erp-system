@@ -239,7 +239,7 @@ public class SysUserServiceImpl implements ISysUserService
     @Override
     public void checkUserDataScope(Long userId)
     {
-        if (!SysUser.isAdmin(SecurityUtils.getUserId()))
+        if (!SecurityUtils.isAdmin())
         {
             SysUser user = new SysUser();
             user.setUserId(userId);
@@ -357,7 +357,7 @@ public class SysUserServiceImpl implements ISysUserService
 
     /**
      * 更新用户登录信息（IP和登录时间）
-     *
+     * 
      * @param userId 用户ID
      * @param loginIp 登录IP地址
      * @param loginDate 登录时间
