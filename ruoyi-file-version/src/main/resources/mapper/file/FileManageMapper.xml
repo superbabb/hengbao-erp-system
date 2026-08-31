@@ -1,0 +1,209 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+"http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.file.mapper.FileManageMapper">
+
+    <resultMap type="FileManage" id="FileManageResult">
+        <id     property="fileId"       column="file_id"       />
+        <result property="parentId"     column="parent_id"     />
+        <result property="projectId"    column="project_id"    />
+        <result property="projectName"  column="project_name"  />
+        <result property="businessType" column="business_type" />
+
+        <result property="fileName"     column="file_name"     />
+        <result property="isFolder"     column="is_folder"     />
+        <result property="fileType"     column="file_type"     />
+        <result property="fileSize"     column="file_size"     />
+        <result property="currentPath"  column="current_path"  />
+        <result property="filePath"     column="file_path"     />
+
+        <result property="remark"       column="remark"       />
+        <result property="deleteFlag"    column="delete_flag"    />
+        <result property="createBy"     column="create_by"     />
+        <result property="createTime"   column="create_time"   />
+        <result property="updateBy"     column="update_by"     />
+        <result property="updateTime"   column="update_time"   />
+
+        <result property="createByNickName" column="create_by_nick_name" />
+        <result property="currentVersionDeleteFlag" column="current_version_delete_flag" />
+        <result property="hasPendingAudit" column="has_pending_audit" />
+    </resultMap>
+
+    <insert id="insertFileManage" parameterType="FileManage" useGeneratedKeys="false" keyProperty="fileId">
+        insert into sys_file
+        <trim prefix="(" suffix=")" suffixOverrides=",">
+            <if test="fileId != null and fileId != ''">file_id,</if>
+            <if test="parentId != null and parentId != ''">parent_id,</if>
+            <if test="projectId != null and projectId != ''">project_id,</if>
+            <if test="projectName != null and projectName != ''">project_name,</if>
+            <if test="businessType != null and businessType != ''">business_type,</if>
+            <if test="fileName != null and fileName != ''">file_name,</if>
+            <if test="isFolder != null and isFolder != ''">is_folder,</if>
+            <if test="fileType != null and fileType != ''">file_type,</if>
+            <if test="fileSize != null">file_size,</if>
+            <if test="currentPath != null and currentPath != ''">current_path,</if>
+            <if test="filePath != null and filePath != ''">file_path,</if>
+            <if test="remark != null and remark != ''">remark,</if>
+            delete_flag,
+
+            <if test="createBy != null and createBy != ''">create_by,</if>
+            <if test="createTime != null">create_time,</if>
+            <if test="updateBy != null and updateBy != ''">update_by,</if>
+            <if test="updateTime != null">update_time,</if>
+        </trim>
+        <trim prefix="values (" suffix=")" suffixOverrides=",">
+            <if test="fileId != null and fileId != ''">#{fileId},</if>
+            <if test="parentId != null and parentId != ''">#{parentId},</if>
+            <if test="projectId != null and projectId != ''">#{projectId},</if>
+            <if test="projectName != null and projectName != ''">#{projectName},</if>
+            <if test="businessType != null and businessType != ''">#{businessType},</if>
+
+            <if test="fileName != null and fileName != ''">#{fileName},</if>
+            <if test="isFolder != null and isFolder != ''">#{isFolder},</if>
+            <if test="fileType != null and fileType != ''">#{fileType},</if>
+            <if test="fileSize != null">#{fileSize},</if>
+            <if test="currentPath != null and currentPath != ''">#{currentPath},</if>
+            <if test="filePath != null and filePath != ''">#{filePath},</if>
+            <if test="remark != null and remark != ''">#{remark},</if>
+            '0',
+
+            <if test="createBy != null and createBy != ''">#{createBy},</if>
+            <if test="createTime != null">#{createTime},</if>
+            <if test="updateBy != null and updateBy != ''">#{updateBy},</if>
+            <if test="updateTime != null">#{updateTime},</if>
+        </trim>
+    </insert>
+
+    <delete id="deleteFileManageById" parameterType="String">
+        delete from sys_file where file_id = #{fileId}
+    </delete>
+
+    <delete id="deleteFileManageByIds">
+        delete from sys_file where file_id in
+        <foreach item="fileId" collection="array" open="(" separator="," close=")">
+            #{fileId}
+        </foreach>
+    </delete>
+
+    <update id="invalidFileByIds">
+        update sys_file set delete_flag = '1', update_time = GETDATE() where file_id in
+        <foreach item="fileId" collection="array" open="(" separator="," close=")">
+            #{fileId}
+        </foreach>
+    </update>
+
+    <update id="restoreFileByIds">
+        update sys_file set delete_flag = '0', update_time = GETDATE() where file_id in
+        <foreach item="fileId" collection="array" open="(" separator="," close=")">
+            #{fileId}
+        </foreach>
+    </update>
+
+    <update id="updateFileManage" parameterType="FileManage">
+        update sys_file
+        <set>
+            <if test="parentId != null and parentId != ''">parent_id = #{parentId},</if>
+            <if test="projectId != null and projectId != ''">project_id = #{projectId},</if>
+            <if test="projectName != null and projectName != ''">project_name = #{projectName},</if>
+            <if test="businessType != null and businessType != ''">business_type = #{businessType},</if>
+            <if test="fileName != null and fileName != ''">file_name = #{fileName},</if>
+            <if test="isFolder != null and isFolder != ''">is_folder = #{isFolder},</if>
+
+            <if test="fileType != null and fileType != ''">file_type = #{fileType},</if>
+            <if test="fileSize != null">file_size = #{fileSize},</if>
+            <if test="currentPath != null and currentPath != ''">current_path = #{currentPath},</if>
+            <if test="filePath != null and filePath != ''">file_path = #{filePath},</if>
+
+            <if test="remark != null and remark != ''">remark = #{remark},</if>
+            <if test="updateBy != null and updateBy != ''">update_by = #{updateBy},</if>
+            <if test="updateTime != null">update_time = #{updateTime},</if>
+        </set>
+        where file_id = #{fileId}
+    </update>
+
+    <sql id="selectFileManageVo">
+        select sf.file_id,
+               sf.parent_id,
+               sf.project_id,
+               sf.project_name,
+               sf.business_type,
+               sf.file_name,
+               sf.is_folder,
+               sf.file_type,
+               sf.file_size,
+               sf.current_path,
+               sf.file_path,
+
+               sf.remark,
+               sf.delete_flag,
+               sf.create_by,
+               sf.create_time,
+               sf.update_by,
+               sf.update_time,
+
+               su.nick_name as create_by_nick_name,
+               fv.delete_flag as current_version_delete_flag,
+        case when EXISTS (select 1 from sys_file_audit fa where fa.file_id = sf.file_id and fa.audit_status = '0') then '1' else '0' end as has_pending_audit
+        from sys_file sf 
+        left join sys_user su on sf.create_by = su.user_name
+        left join (select file_id, delete_flag from sys_file_version where is_current = '1') fv on sf.file_id = fv.file_id
+    </sql>
+
+    <select id="selectFileManageById" parameterType="String" resultMap="FileManageResult">
+        <include refid="selectFileManageVo" />
+        where sf.file_id = #{fileId}
+    </select>
+
+    <select id="selectFileManageList" parameterType="FileManage" resultMap="FileManageResult">
+        <include refid="selectFileManageVo" />
+        <where>
+            <if test="parentId != null and parentId != ''">
+                <choose>
+                    <when test="parentId eq 'root'">
+                        AND (sf.parent_id = 'root' OR sf.parent_id IS NULL OR sf.parent_id = '')
+                    </when>
+                    <otherwise>
+                        AND sf.parent_id = #{parentId}
+                    </otherwise>
+                </choose>
+            </if>
+            <if test="businessType != null and businessType != ''">
+                AND sf.business_type = #{businessType}
+            </if>
+            <if test="projectId != null and projectId != ''">
+                AND sf.project_id = #{projectId}
+            </if>
+            <if test="projectName != null and projectName != ''">
+                AND sf.project_name like concat('%', #{projectName}, '%')
+            </if>
+            <if test="fileName != null and fileName != ''">
+                AND sf.file_name like concat('%', #{fileName}, '%')
+            </if>
+            <if test="isFolder != null and isFolder != ''">
+                AND sf.is_folder =  #{isFolder}
+            </if>
+            <if test="currentPath != null and currentPath != ''">
+                AND sf.current_path =  #{currentPath}
+            </if>
+            <if test="params.beginTime != null and params.beginTime != ''">
+                AND CONVERT(varchar(10), sf.create_time, 112) >= REPLACE(#{params.beginTime}, '-', '')
+            </if>
+            <if test="params.endTime != null and params.endTime != ''">
+                AND CONVERT(varchar(10), sf.create_time, 112) &lt;= REPLACE(#{params.endTime}, '-', '')
+            </if>
+            <if test="createBy != null and createBy != ''">
+                AND sf.create_by = #{createBy}
+            </if>
+        </where>
+        order by sf.is_folder desc, sf.create_time desc
+    </select>
+
+    <!-- 根据路径和名称查询目录 -->
+    <select id="selectDirectoryByPathAndName" parameterType="FileManage" resultMap="FileManageResult">
+        <include refid="selectFileManageVo" />
+        where sf.is_folder = '1'
+        and sf.file_name = #{fileName}
+        and sf.current_path = #{currentPath}
+    </select>
+</mapper>

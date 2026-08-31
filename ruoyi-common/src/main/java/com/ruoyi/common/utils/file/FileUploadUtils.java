@@ -98,6 +98,34 @@ public class FileUploadUtils
         }
     }
 
+    public static String upload(String baseDir, MultipartFile file, String newFileName) throws IOException {
+        try
+        {
+            return upload(baseDir, file, MimeTypeUtils.DEFAULT_ALLOWED_EXTENSION ,newFileName );
+        }
+        catch (Exception e)
+        {
+            throw new IOException(e.getMessage(), e);
+        }
+    }
+
+    private static final String upload(String baseDir, MultipartFile file, String[] allowedExtension, String newFileName) throws FileSizeLimitExceededException, IOException, FileNameLengthLimitExceededException, InvalidExtensionException{
+        // 【修改处】去掉 baseDir 末尾的所有 / 或 \
+        baseDir = baseDir.replaceAll("/+$|\\\\+$", "");
+
+        int fileNamelength = Objects.requireNonNull(file.getOriginalFilename()).length();
+        if (fileNamelength > FileUploadUtils.DEFAULT_FILE_NAME_LENGTH)
+        {
+            throw new FileNameLengthLimitExceededException(FileUploadUtils.DEFAULT_FILE_NAME_LENGTH);
+        }
+
+        assertAllowed(file, allowedExtension);
+
+        String absPath = getAbsoluteFile(baseDir, newFileName).getAbsolutePath();
+        file.transferTo(Paths.get(absPath));
+        return getPathFileName(baseDir, newFileName);
+    }
+
     /**
      * 文件上传
      *

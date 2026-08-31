@@ -1,0 +1,150 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+"http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.file.mapper.FileAuditMapper">
+
+    <resultMap type="FileAudit" id="FileAuditResult">
+        <id     property="auditId"           column="audit_id"           />
+        <result property="fileId"            column="file_id"            />
+        <result property="versionId"         column="version_id"         />
+        <result property="fileName"          column="file_name"          />
+        <result property="projectName"       column="project_name"       />
+        <result property="versionNumber"     column="version_number"     />
+        <result property="applyUserId"       column="apply_user_id"      />
+        <result property="applyUserName"     column="apply_user_name"    />
+        <result property="applyUserNickName" column="apply_user_nick_name"/>
+        <result property="auditUserId"       column="audit_user_id"      />
+        <result property="auditUserName"     column="audit_user_name"    />
+        <result property="auditUserNickName" column="audit_user_nick_name"/>
+        <result property="auditStatus"       column="audit_status"       />
+        <result property="applyReason"       column="apply_reason"       />
+        <result property="auditRemark"       column="audit_remark"       />
+        <result property="createBy"          column="create_by"          />
+        <result property="createTime"        column="create_time"        />
+        <result property="updateBy"          column="update_by"          />
+        <result property="updateTime"        column="update_time"        />
+    </resultMap>
+
+    <sql id="selectFileAuditVo">
+        select audit_id, file_id, version_id, file_name, project_name, version_number, apply_user_id, apply_user_name, apply_user_nick_name, audit_user_id, audit_user_name, audit_user_nick_name, audit_status, apply_reason, audit_remark, create_by, create_time, update_by, update_time
+        from sys_file_audit
+    </sql>
+
+    <select id="selectFileAuditById" parameterType="String" resultMap="FileAuditResult">
+        <include refid="selectFileAuditVo" />
+        where audit_id = #{auditId}
+    </select>
+
+    <select id="selectFileAuditList" parameterType="FileAudit" resultMap="FileAuditResult">
+        <include refid="selectFileAuditVo" />
+        <where>
+            <if test="fileId != null and fileId != ''">
+                AND file_id = #{fileId}
+            </if>
+            <if test="fileName != null and fileName != ''">
+                AND file_name like concat('%', #{fileName}, '%')
+            </if>
+            <if test="applyUserId != null and applyUserId != 0">
+                AND apply_user_id = #{applyUserId}
+            </if>
+            <if test="auditUserId != null and auditUserId != 0">
+                AND audit_user_id = #{auditUserId}
+            </if>
+            <if test="auditStatus != null and auditStatus != ''">
+                AND audit_status = #{auditStatus}
+            </if>
+            <if test="params.beginTime != null and params.beginTime != ''">
+                AND CONVERT(varchar(10), create_time, 112) >= REPLACE(#{params.beginTime}, '-', '')
+            </if>
+            <if test="params.endTime != null and params.endTime != ''">
+                AND CONVERT(varchar(10), create_time, 112) &lt;= REPLACE(#{params.endTime}, '-', '')
+            </if>
+        </where>
+        order by create_time desc
+    </select>
+
+    <insert id="insertFileAudit" parameterType="FileAudit" useGeneratedKeys="false" keyProperty="auditId">
+        insert into sys_file_audit
+        <trim prefix="(" suffix=")" suffixOverrides=",">
+            <if test="auditId != null and auditId != ''">audit_id,</if>
+            <if test="fileId != null and fileId != ''">file_id,</if>
+            <if test="versionId != null and versionId != ''">version_id,</if>
+            <if test="fileName != null and fileName != ''">file_name,</if>
+            <if test="projectName != null and projectName != ''">project_name,</if>
+            <if test="versionNumber != null and versionNumber != ''">version_number,</if>
+            <if test="applyUserId != null">apply_user_id,</if>
+            <if test="applyUserName != null and applyUserName != ''">apply_user_name,</if>
+            <if test="applyUserNickName != null and applyUserNickName != ''">apply_user_nick_name,</if>
+            <if test="auditUserId != null">audit_user_id,</if>
+            <if test="auditUserName != null and auditUserName != ''">audit_user_name,</if>
+            <if test="auditUserNickName != null and auditUserNickName != ''">audit_user_nick_name,</if>
+            <if test="auditStatus != null and auditStatus != ''">audit_status,</if>
+            <if test="applyReason != null and applyReason != ''">apply_reason,</if>
+            <if test="auditRemark != null and auditRemark != ''">audit_remark,</if>
+            <if test="createBy != null and createBy != ''">create_by,</if>
+            <if test="createTime != null">create_time,</if>
+            <if test="updateBy != null and updateBy != ''">update_by,</if>
+            <if test="updateTime != null">update_time,</if>
+        </trim>
+        <trim prefix="values (" suffix=")" suffixOverrides=",">
+            <if test="auditId != null and auditId != ''">#{auditId},</if>
+            <if test="fileId != null and fileId != ''">#{fileId},</if>
+            <if test="versionId != null and versionId != ''">#{versionId},</if>
+            <if test="fileName != null and fileName != ''">#{fileName},</if>
+            <if test="projectName != null and projectName != ''">#{projectName},</if>
+            <if test="versionNumber != null and versionNumber != ''">#{versionNumber},</if>
+            <if test="applyUserId != null">#{applyUserId},</if>
+            <if test="applyUserName != null and applyUserName != ''">#{applyUserName},</if>
+            <if test="applyUserNickName != null and applyUserNickName != ''">#{applyUserNickName},</if>
+            <if test="auditUserId != null">#{auditUserId},</if>
+            <if test="auditUserName != null and auditUserName != ''">#{auditUserName},</if>
+            <if test="auditUserNickName != null and auditUserNickName != ''">#{auditUserNickName},</if>
+            <if test="auditStatus != null and auditStatus != ''">#{auditStatus},</if>
+            <if test="applyReason != null and applyReason != ''">#{applyReason},</if>
+            <if test="auditRemark != null and auditRemark != ''">#{auditRemark},</if>
+            <if test="createBy != null and createBy != ''">#{createBy},</if>
+            <if test="createTime != null">#{createTime},</if>
+            <if test="updateBy != null and updateBy != ''">#{updateBy},</if>
+            <if test="updateTime != null">#{updateTime},</if>
+        </trim>
+    </insert>
+
+    <update id="updateFileAudit" parameterType="FileAudit">
+        update sys_file_audit
+        <set>
+            <if test="fileId != null and fileId != ''">file_id = #{fileId},</if>
+            <if test="fileName != null and fileName != ''">file_name = #{fileName},</if>
+            <if test="applyUserId != null">apply_user_id = #{applyUserId},</if>
+            <if test="applyUserName != null and applyUserName != ''">apply_user_name = #{applyUserName},</if>
+            <if test="applyUserNickName != null and applyUserNickName != ''">apply_user_nick_name = #{applyUserNickName},</if>
+            <if test="auditUserId != null">audit_user_id = #{auditUserId},</if>
+            <if test="auditUserName != null and auditUserName != ''">audit_user_name = #{auditUserName},</if>
+            <if test="auditUserNickName != null and auditUserNickName != ''">audit_user_nick_name = #{auditUserNickName},</if>
+            <if test="auditStatus != null and auditStatus != ''">audit_status = #{auditStatus},</if>
+            <if test="applyReason != null and applyReason != ''">apply_reason = #{applyReason},</if>
+            <if test="auditRemark != null and auditRemark != ''">audit_remark = #{auditRemark},</if>
+            <if test="updateBy != null and updateBy != ''">update_by = #{updateBy},</if>
+            <if test="updateTime != null">update_time = #{updateTime},</if>
+        </set>
+        where audit_id = #{auditId}
+    </update>
+
+    <delete id="deleteFileAuditById" parameterType="String">
+        delete from sys_file_audit where audit_id = #{auditId}
+    </delete>
+
+    <delete id="deleteFileAuditByIds">
+        delete from sys_file_audit where audit_id in
+        <foreach item="auditId" collection="array" open="(" separator="," close=")">
+            #{auditId}
+        </foreach>
+    </delete>
+
+    <select id="selectFileAuditByFileId" parameterType="String" resultMap="FileAuditResult">
+        <include refid="selectFileAuditVo" />
+        where file_id = #{fileId}
+        order by create_time desc
+    </select>
+
+</mapper>

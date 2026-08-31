@@ -144,4 +144,12 @@ public interface SysUserMapper
      * @return 结果
      */
     public SysUser checkEmailUnique(String email);
+
+
+    /**
+     * 获取所有用户列表（不受数据权限限制）
+     *
+     * @return 用户信息集合信息
+     */
+    List<SysUser> selectAllUserList();
 }

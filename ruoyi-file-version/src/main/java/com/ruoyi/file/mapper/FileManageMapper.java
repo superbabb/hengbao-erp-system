@@ -1,0 +1,101 @@
+package com.ruoyi.file.mapper;
+
+import com.ruoyi.file.domain.FileManage;
+import java.util.List;
+
+/**
+ * 文件管理Mapper接口
+ * 
+ * @author ruoyi
+ */
+public interface FileManageMapper {
+    /**
+     * 查询文件管理
+     * 
+     * @param fileId 文件管理ID
+     * @return 文件管理
+     */
+    public FileManage selectFileManageById(String fileId);
+
+    /**
+     * 查询文件管理列表
+     * 
+     * @param fileManage 文件管理
+     * @return 文件管理集合
+     */
+    public List<FileManage> selectFileManageList(FileManage fileManage);
+
+    /**
+     * 新增文件管理
+     * 
+     * @param fileManage 文件管理
+     * @return 结果
+     */
+    public int insertFileManage(FileManage fileManage);
+
+    /**
+     * 修改文件管理
+     * 
+     * @param fileManage 文件管理
+     * @return 结果
+     */
+    public int updateFileManage(FileManage fileManage);
+
+    /**
+     * 删除文件管理
+     * 
+     * @param fileId 文件管理ID
+     * @return 结果
+     */
+    public int deleteFileManageById(String fileId);
+
+    /**
+     * 批量删除文件管理
+     * 
+     * @param fileIds 需要删除的数据ID
+     * @return 结果
+     */
+    public int deleteFileManageByIds(String[] fileIds);
+
+    /**
+     * 根据项目ID查询文件列表
+     * 
+     * @param projectId 项目ID
+     * @return 文件列表
+     */
+    public List<FileManage> selectFileManageByProjectId(String projectId);
+
+    /**
+     * 作废文件
+     * 
+     * @param fileIds 需要作废的文件ID
+     * @return 结果
+     */
+    public int invalidFileByIds(String[] fileIds);
+
+    /**
+     * 恢复文件（取消作废）
+     * 
+     * @param fileIds 需要恢复的文件ID
+     * @return 结果
+     */
+    public int restoreFileByIds(String[] fileIds);
+
+    /**
+     * 增加下载次数
+     * 
+     * @param fileId 文件ID
+     * @return 结果
+     */
+    public int incrementDownloadCount(String fileId);
+    
+    /**
+     * 根据路径和名称查询目录
+     * 
+     * @param fileManage 文件管理
+     * @return 文件管理
+     */
+    public FileManage selectDirectoryByPathAndName(FileManage fileManage);
+
+    List<FileManage> selectFileManageListByParam(FileManage dirQuery);
+}
