@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+"http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.system.mapper.TplFileMapper">
+    
+    <resultMap type="TplFile" id="TplFileResult">
+        <result property="fId"    column="f_id"    />
+        <result property="fName"    column="f_name"    />
+        <result property="uploadTime"    column="upload_time"    />
+        <result property="fileContent"    column="file_content"    />
+        <result property="tagId"    column="tag_id"    />
+    </resultMap>
+
+    <sql id="selectTplFileVo">
+        select f_id, f_name, upload_time, file_content, tag_id from tpl_file
+    </sql>
+
+    <select id="selectTplFileList" parameterType="TplFile" resultMap="TplFileResult">
+        <include refid="selectTplFileVo"/>
+        <where>  
+            <if test="fName != null  and fName != ''"> and f_name like concat('%', #{fName}, '%')</if>
+            <if test="uploadTime != null  and uploadTime != ''"> and upload_time = #{uploadTime}</if>
+            <if test="fileContent != null  and fileContent != ''"> and file_content = #{fileContent}</if>
+            <if test="tagId != null "> and tag_id = #{tagId}</if>
+        </where>
+    </select>
+    
+    <select id="selectTplFileByFId" parameterType="Long" resultMap="TplFileResult">
+        <include refid="selectTplFileVo"/>
+        where f_id = #{fId}
+    </select>
+
+    <insert id="insertTplFile" parameterType="TplFile">
+        insert into tpl_file
+        <trim prefix="(" suffix=")" suffixOverrides=",">
+            <if test="fName != null and fName != ''">f_name,</if>
+            <!-- upload_time 跟 GETDATE() 成对出现 -->
+            upload_time,
+            <if test="fileContent != null and fileContent != ''">file_content,</if>
+            <if test="tagId != null">tag_id,</if>
+        </trim>
+        <trim prefix="values (" suffix=")" suffixOverrides=",">
+            <if test="fName != null and fName != ''">#{fName},</if>
+            GETDATE(),
+            <if test="fileContent != null and fileContent != ''">CONVERT(varbinary(max), #{fileContent}),</if>
+            <if test="tagId != null">#{tagId},</if>
+        </trim>
+    </insert>
+
+    <update id="updateTplFile" parameterType="TplFile">
+        update tpl_file
+        <trim prefix="SET" suffixOverrides=",">
+            <if test="fName != null and fName != ''">f_name = #{fName},</if>
+        <if test="fileContent != null and fileContent != ''">file_content = #{fileContent},</if>
+            <if test="tagId != null">tag_id = #{tagId},</if>
+        </trim>
+        where f_id = #{fId}
+    </update>
+
+    <delete id="deleteTplFileByFId" parameterType="Long">
+        delete from tpl_file where f_id = #{fId}
+    </delete>
+
+    <delete id="deleteTplFileByFIds" parameterType="String">
+        delete from tpl_file where f_id in 
+        <foreach item="fId" collection="array" open="(" separator="," close=")">
+            #{fId}
+        </foreach>
+    </delete>
+</mapper>
