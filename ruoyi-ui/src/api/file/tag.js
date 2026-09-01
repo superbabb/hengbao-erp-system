@@ -3,7 +3,7 @@ import request from '@/utils/request'
 // 查询模板文件标签列表
 export function listTag(query) {
   return request({
-    url: '/system/tag/list',
+    url: '/templete/tag/list',
     method: 'get',
     params: query
   })
@@ -12,7 +12,7 @@ export function listTag(query) {
 // 查询模板文件标签详细
 export function getTag(tagId) {
   return request({
-    url: '/system/tag/' + tagId,
+    url: '/templete/tag/' + tagId,
     method: 'get'
   })
 }
@@ -20,7 +20,7 @@ export function getTag(tagId) {
 // 新增模板文件标签
 export function addTag(data) {
   return request({
-    url: '/system/tag',
+    url: '/templete/tag',
     method: 'post',
     data: data
   })
@@ -29,7 +29,7 @@ export function addTag(data) {
 // 修改模板文件标签
 export function updateTag(data) {
   return request({
-    url: '/system/tag',
+    url: '/templete/tag',
     method: 'put',
     data: data
   })
@@ -38,7 +38,7 @@ export function updateTag(data) {
 // 删除模板文件标签
 export function delTag(tagId) {
   return request({
-    url: '/system/tag/' + tagId,
+    url: '/templete/tag/' + tagId,
     method: 'delete'
   })
 }

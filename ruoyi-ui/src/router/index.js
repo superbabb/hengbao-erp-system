@@ -6,6 +6,7 @@ Vue.use(Router)
 /* Layout */
 import Layout from '@/layout'
 
+
 /**
  * Note: 路由配置项
  *
@@ -162,7 +163,7 @@ export const dynamicRoutes = [
       }
     ]
   },
-   // 文件管理路由
+  // 文件管理路由
   {
     path: '/templete/file',  // 改为 templete 保持一致
     component: Layout,
@@ -180,7 +181,7 @@ export const dynamicRoutes = [
       }
     ]
   },
-    {
+  {
     path: '/templete/tag',  // 改为 templete 保持一致
     component: Layout,
     hidden: false,
@@ -196,8 +197,25 @@ export const dynamicRoutes = [
         }
       }
     ]
+  },
+  {
+    path: '/fileversion/manage',
+    component: Layout,
+    hidden: false,
+    children: [
+      {
+        path: 'index',
+        component: () => import('@/views/fileversion/manage/index.vue'),
+        name: 'projectManage',
+        meta: {
+          title: '项目管理',
+          icon: '',
+          activeMenu: '/fileversion/manage'
+        }
+      }
+    ]
   }
-  ]
+]
 
 // 防止连续点击多次路由报错
 let routerPush = Router.prototype.push

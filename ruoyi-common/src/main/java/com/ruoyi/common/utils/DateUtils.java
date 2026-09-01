@@ -188,4 +188,28 @@ public class DateUtils extends org.apache.commons.lang3.time.DateUtils
         ZonedDateTime zdt = localDateTime.atZone(ZoneId.systemDefault());
         return Date.from(zdt.toInstant());
     }
+
+    /**
+     * 获取日期路径 即年/月/周 如2024/01/1
+     */
+    public static final String datePathByWeek()
+    {
+        Date now = new Date();
+        LocalDate localDate = now.toInstant().atZone(ZoneId.systemDefault()).toLocalDate();
+        // 计算当月第几周（原逻辑）
+        int weekOfMonth = localDate.getDayOfMonth() / 7 + 1;
+        // 使用String.format补零，%02d表示将数字格式化为两位，不足补0
+        String weekOfMonthStr = String.format("%02d", weekOfMonth);
+        // 拼接格式化后的字符串
+        return DateFormatUtils.format(now, "yyyy/MM/") + weekOfMonthStr;
+    }
+
+    /**
+     * 获取当月第几周
+     */
+    public static final int getWeekOfMonth(Date date)
+    {
+        LocalDate localDate = date.toInstant().atZone(ZoneId.systemDefault()).toLocalDate();
+        return localDate.getDayOfMonth() / 7 + 1;
+    }
 }

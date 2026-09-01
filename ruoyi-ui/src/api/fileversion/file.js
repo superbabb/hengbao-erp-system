@@ -1,0 +1,188 @@
+import request from '@/utils/request'
+
+// 查询文件管理列表
+export function listFile(query) {
+  return request({
+    url: '/system/file/list',
+    method: 'get',
+    params: query
+  })
+}
+
+// 批量上传文件
+export function uploadBatchFiles(data) {
+  return request({
+    url: '/system/file/upload/batch',
+    method: 'post',
+    data: data,
+    headers: {
+      'Content-Type': undefined
+    }
+  })
+}
+
+// 在指定目录下上传文件夹
+export function uploadBatchFilesInDirectory(data) {
+  return request({
+    url: '/system/file/upload/batchInDirectory',
+    method: 'post',
+    data: data,
+    headers: {
+      'Content-Type': undefined
+    }
+  })
+}
+
+// 上传文件新版本
+export function uploadFileVersion(data) {
+  return request({
+    url: '/system/file/upload/version',
+    method: 'post',
+    data: data,
+    headers: {
+      'Content-Type': undefined
+    }
+  })
+}
+
+// 根据文件ID查询版本列表
+export function getFileVersionList(fileId) {
+  return request({
+    url: '/system/file/version/list/' + fileId,
+    method: 'get'
+  })
+}
+
+// 设置当前版本
+export function setCurrentVersion(versionId, fileId) {
+  return request({
+    url: `/system/file/version/set/${versionId}/${fileId}`,
+    method: 'put'
+  })
+}
+
+// 删除文件
+export function delFile(fileIds) {
+  return request({
+    url: '/system/file/' + fileIds,
+    method: 'delete'
+  })
+}
+
+// 删除文件夹
+export function delFolder(folderId) {
+  return request({
+    url: '/system/file/folder/' + folderId,
+    method: 'delete'
+  })
+}
+
+// 作废文件
+export function invalidFile(fileIds) {
+  return request({
+    url: '/system/file/invalid/' + fileIds,
+    method: 'put'
+  })
+}
+
+// 恢复文件（取消作废）
+export function restoreFile(fileIds) {
+  return request({
+    url: '/system/file/restore/' + fileIds,
+    method: 'put'
+  })
+}
+
+// 删除文件版本
+export function delFileVersion(versionIds) {
+  return request({
+    url: '/system/file/version/' + versionIds,
+    method: 'delete'
+  })
+}
+
+// 作废版本
+export function invalidFileVersion(versionIds) {
+  return request({
+    url: '/system/file/version/invalid/' + versionIds,
+    method: 'put'
+  })
+}
+
+// 恢复版本（取消作废）
+export function restoreFileVersion(versionIds) {
+  return request({
+    url: '/system/file/version/restore/' + versionIds,
+    method: 'put'
+  })
+}
+
+// 下载文件
+export function downloadFile(fileId) {
+  return request({
+    url: '/system/file/download/' + fileId,
+    method: 'get',
+    responseType: 'blob',
+    validateStatus: function(status) {
+      return status >= 200 && status < 300
+    }
+  })
+}
+
+// 下载指定版本文件
+export function downloadVersionFile(versionId) {
+  return request({
+    url: '/system/file/download/version/' + versionId,
+    method: 'get',
+    responseType: 'blob',
+    validateStatus: function(status) {
+      return status >= 200 && status < 300
+    }
+  })
+}
+
+// 获取所有用户列表（用于下拉选择）
+export function listUsers() {
+  return request({
+    url: '/system/file/users',
+    method: 'get'
+  })
+}
+
+// 查询审核列表
+export function listAudit(query) {
+  return request({
+    url: '/system/file/audit/list',
+    method: 'get',
+    params: query
+  })
+}
+
+// 新增审核申请
+export function addAudit(data) {
+  return request({
+    url: '/system/file/audit',
+    method: 'post',
+    data: data
+  })
+}
+
+// 审核操作
+export function auditFile(auditId, auditStatus, auditRemark) {
+  return request({
+    url: `/system/file/audit/audit/${auditId}`,
+    method: 'put',
+    params: {
+      auditStatus: auditStatus,
+      auditRemark: auditRemark
+    }
+  })
+}
+
+// 获取审核人员列表
+export function getAuditUsers() {
+  return request({
+    url: '/system/file/audit/users',
+    method: 'get'
+  })
+}

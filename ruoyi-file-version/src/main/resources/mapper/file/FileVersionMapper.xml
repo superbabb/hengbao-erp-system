@@ -1,0 +1,179 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+"http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.file.mapper.FileVersionMapper">
+
+    <resultMap type="FileVersion" id="FileVersionResult">
+        <id     property="versionId"     column="version_id"     />
+        <result property="fileId"        column="file_id"        />
+        <result property="fileName"       column="file_name"       />
+        <result property="isCurrent"     column="is_current"     />
+        <result property="versionName"   column="version_name"   />
+        <result property="versionNumber" column="version_number" />
+        <result property="versionDesc"   column="version_desc"   />
+
+        <result property="fileSize"      column="file_size"      />
+        <result property="filePath"      column="file_path"      />
+
+        <result property="downloadCount" column="download_count" />
+        <result property="remark"        column="remark"        />
+        <result property="deleteFlag"    column="delete_flag"    />
+
+        <result property="createBy"      column="create_by"      />
+        <result property="createTime"    column="create_time"    />
+    </resultMap>
+
+    <insert id="insertFileVersion" parameterType="FileVersion" useGeneratedKeys="false" keyProperty="versionId">
+        insert into sys_file_version
+        <trim prefix="(" suffix=")" suffixOverrides=",">
+            <if test="versionId != null and versionId != ''">version_id,</if>
+            <if test="fileId != null and fileId != ''">file_id,</if>
+            <if test="fileName != null and fileName != ''">file_name,</if>
+            <if test="isCurrent != null and isCurrent != ''">is_current,</if>
+            <if test="versionName != null and versionName != ''">version_name,</if>
+            <if test="versionNumber != null and versionNumber != ''">version_number,</if>
+            <if test="versionDesc != null and versionDesc != ''">version_desc,</if>
+            <if test="fileSize != null">file_size,</if>
+            <if test="filePath != null and filePath != ''">file_path,</if>
+            <if test="remark != null and remark != ''">remark,</if>
+            delete_flag,
+            <if test="createBy != null and createBy != ''">create_by,</if>
+            <if test="createTime != null">create_time,</if>
+            <if test="updateBy != null and updateBy != ''">update_by,</if>
+            <if test="updateTime != null">update_time,</if>
+        </trim>
+        <trim prefix="values (" suffix=")" suffixOverrides=",">
+            <if test="versionId != null and versionId != ''">#{versionId},</if>
+            <if test="fileId != null and fileId != ''">#{fileId},</if>
+            <if test="fileName != null and fileName != ''">#{fileName},</if>
+            <if test="isCurrent != null and isCurrent != ''">#{isCurrent},</if>
+            <if test="versionName != null and versionName != ''">#{versionName},</if>
+            <if test="versionNumber != null and versionNumber != ''">#{versionNumber},</if>
+            <if test="versionDesc != null and versionDesc != ''">#{versionDesc},</if>
+            <if test="fileSize != null">#{fileSize},</if>
+            <if test="filePath != null and filePath != ''">#{filePath},</if>
+            <if test="remark != null and remark != ''">#{remark},</if>
+            '0',
+            <if test="createBy != null and createBy != ''">#{createBy},</if>
+            <if test="createTime != null">#{createTime},</if>
+            <if test="updateBy != null and updateBy != ''">#{updateBy},</if>
+            <if test="updateTime != null">#{updateTime},</if>
+        </trim>
+    </insert>
+
+    <delete id="deleteFileVersionById" parameterType="String">
+        delete from sys_file_version where version_id = #{versionId}
+    </delete>
+
+    <delete id="deleteFileVersionByIds">
+        delete from sys_file_version where version_id in
+        <foreach item="versionId" collection="array" open="(" separator="," close=")">
+            #{versionId}
+        </foreach>
+    </delete>
+
+    <delete id="deleteFileVersionByFileId" parameterType="String">
+        delete from sys_file_version where file_id = #{fileId}
+    </delete>
+
+    <update id="invalidFileVersionByIds">
+        update sys_file_version set delete_flag = '1', update_time = GETDATE() where version_id in
+        <foreach item="versionId" collection="array" open="(" separator="," close=")">
+            #{versionId}
+        </foreach>
+    </update>
+
+    <update id="restoreFileVersionByIds">
+        update sys_file_version set delete_flag = '0', update_time = GETDATE() where version_id in
+        <foreach item="versionId" collection="array" open="(" separator="," close=")">
+            #{versionId}
+        </foreach>
+    </update>
+
+    <update id="updateFileVersion" parameterType="FileVersion">
+        update sys_file_version
+        <set>
+            <if test="isCurrent != null and isCurrent != ''">is_current = #{isCurrent},</if>
+            <if test="versionName != null and versionName != ''">version_name = #{versionName},</if>
+            <if test="versionNumber != null and versionNumber != ''">version_number = #{versionNumber},</if>
+            <if test="versionDesc != null and versionDesc != ''">version_desc = #{versionDesc},</if>
+
+            <if test="fileSize != null">file_size = #{fileSize},</if>
+            <if test="filePath != null and filePath != ''">file_path = #{filePath},</if>
+        </set>
+        where version_id = #{versionId}
+    </update>
+
+    <update id="updateFileVersionToNonCurrent" parameterType="String">
+        update sys_file_version
+        set is_current = '0'
+        where file_id = #{fileId}
+    </update>
+
+    <update id="incrementDownloadCount">
+        update sys_file_version set download_count = download_count + 1 where version_id = #{versionId}
+    </update>
+
+    <sql id="selectFileVersionVo">
+        select
+            version_id,
+            file_id,
+            file_name,
+            is_current,
+            version_name,
+            version_number,
+            version_desc,
+            file_size,
+            file_path,
+            download_count,
+            remark,
+            delete_flag,
+            create_by,
+            create_time
+        from sys_file_version
+    </sql>
+
+    <select id="selectFileVersionById" parameterType="String" resultMap="FileVersionResult">
+        <include refid="selectFileVersionVo" />
+        where version_id = #{versionId}
+    </select>
+
+    <select id="selectFileVersionByFileId" parameterType="String" resultMap="FileVersionResult">
+        <include refid="selectFileVersionVo" />
+        where file_id = #{fileId}
+        order by version_number desc, create_time desc
+    </select>
+
+    <select id="selectCurrentVersionByFileId" parameterType="String" resultMap="FileVersionResult">
+        <include refid="selectFileVersionVo" />
+        where file_id = #{fileId} and is_current = '1'
+    </select>
+
+    <select id="countVersionsByFileId" parameterType="String" resultType="int">
+        select count(*) from sys_file_version where file_id = #{fileId} 
+    </select>
+
+    <select id="getMaxVersionNumberByFileId" parameterType="String" resultType="String">
+        select max(version_number) from sys_file_version where file_id = #{fileId}
+    </select>
+
+    <select id="selectFileVersionList" parameterType="FileVersion" resultMap="FileVersionResult">
+        <include refid="selectFileVersionVo" />
+        <where>
+            <if test="fileId != null and fileId != 0">
+                AND file_id = #{fileId}
+            </if>
+            <if test="isCurrent != null and isCurrent != ''">
+                AND is_current = #{isCurrent}
+            </if>
+            <if test="versionName != null and versionName != ''">
+                AND version_name like concat('%', #{versionName}, '%')
+            </if>
+            <if test="versionNumber != null and versionNumber != ''">
+                AND version_number like concat('%', #{versionNumber}, '%')
+            </if>
+        </where>
+        order by create_time desc
+    </select>
+</mapper>

@@ -28,7 +28,7 @@ import com.ruoyi.common.core.page.TableDataInfo;
  * @date 2026-08-27
  */
 @RestController
-@RequestMapping("/system/tag")
+@RequestMapping("/templete/tag")
 public class TplFileTagController extends BaseController
 {
     @Autowired
@@ -37,7 +37,7 @@ public class TplFileTagController extends BaseController
     /**
      * 查询模板文件标签列表
      */
-    @PreAuthorize("@ss.hasPermi('system:tag:list')")
+    @PreAuthorize("@ss.hasPermi('templete:tag:list')")
     @GetMapping("/list")
     public TableDataInfo list(TplFileTag tplFileTag)
     {
@@ -49,7 +49,7 @@ public class TplFileTagController extends BaseController
     /**
      * 导出模板文件标签列表
      */
-    @PreAuthorize("@ss.hasPermi('system:tag:export')")
+    @PreAuthorize("@ss.hasPermi('templete:tag:export')")
     @Log(title = "模板文件标签", businessType = BusinessType.EXPORT)
     @PostMapping("/export")
     public void export(HttpServletResponse response, TplFileTag tplFileTag)
@@ -62,7 +62,7 @@ public class TplFileTagController extends BaseController
     /**
      * 获取模板文件标签详细信息
      */
-    @PreAuthorize("@ss.hasPermi('system:tag:query')")
+    @PreAuthorize("@ss.hasPermi('templete:tag:query')")
     @GetMapping(value = "/{tagId}")
     public AjaxResult getInfo(@PathVariable("tagId") Long tagId)
     {
@@ -72,7 +72,7 @@ public class TplFileTagController extends BaseController
     /**
      * 新增模板文件标签
      */
-    @PreAuthorize("@ss.hasPermi('system:tag:add')")
+    @PreAuthorize("@ss.hasPermi('templete:tag:add')")
     @Log(title = "模板文件标签", businessType = BusinessType.INSERT)
     @PostMapping
     public AjaxResult add(@RequestBody TplFileTag tplFileTag)
@@ -83,7 +83,7 @@ public class TplFileTagController extends BaseController
     /**
      * 修改模板文件标签
      */
-    @PreAuthorize("@ss.hasPermi('system:tag:edit')")
+    @PreAuthorize("@ss.hasPermi('templete:tag:edit')")
     @Log(title = "模板文件标签", businessType = BusinessType.UPDATE)
     @PutMapping
     public AjaxResult edit(@RequestBody TplFileTag tplFileTag)
@@ -94,7 +94,7 @@ public class TplFileTagController extends BaseController
     /**
      * 删除模板文件标签
      */
-    @PreAuthorize("@ss.hasPermi('system:tag:remove')")
+    @PreAuthorize("@ss.hasPermi('templete:tag:remove')")
     @Log(title = "模板文件标签", businessType = BusinessType.DELETE)
 	@DeleteMapping("/{tagIds}")
     public AjaxResult remove(@PathVariable Long[] tagIds)

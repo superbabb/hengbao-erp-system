@@ -30,7 +30,7 @@ import com.ruoyi.common.core.page.TableDataInfo;
  * @date 2026-08-27
  */
 @RestController
-@RequestMapping("/system/file")
+@RequestMapping("/templete/file")
 public class TplFileController extends BaseController
 {
     @Autowired
@@ -42,7 +42,7 @@ public class TplFileController extends BaseController
     /**
      * 查询模板文件列表
      */
-    @PreAuthorize("@ss.hasPermi('system:file:list')")
+    @PreAuthorize("@ss.hasPermi('templete:file:list')")
     @GetMapping("/list")
     public TableDataInfo list(TplFile tplFile)
     {
@@ -54,7 +54,7 @@ public class TplFileController extends BaseController
     /**
      * 导出模板文件列表
      */
-    @PreAuthorize("@ss.hasPermi('system:file:export')")
+    @PreAuthorize("@ss.hasPermi('templete:file:export')")
     @Log(title = "模板文件", businessType = BusinessType.EXPORT)
     @PostMapping("/export")
     public void export(HttpServletResponse response, TplFile tplFile)
@@ -67,7 +67,7 @@ public class TplFileController extends BaseController
     /**
      * 获取模板文件详细信息
      */
-    @PreAuthorize("@ss.hasPermi('system:file:query')")
+    @PreAuthorize("@ss.hasPermi('templete:file:query')")
     @GetMapping(value = "/{fId}")
     public AjaxResult getInfo(@PathVariable("fId") Long fId)
     {
@@ -77,7 +77,7 @@ public class TplFileController extends BaseController
     /**
      * 新增模板文件
      */
-    @PreAuthorize("@ss.hasPermi('system:file:add')")
+    @PreAuthorize("@ss.hasPermi('templete:file:add')")
     @Log(title = "模板文件", businessType = BusinessType.INSERT)
     @PostMapping
     public AjaxResult add(@RequestBody TplFile tplFile)
@@ -93,7 +93,7 @@ public class TplFileController extends BaseController
     /**
      * 修改模板文件
      */
-    @PreAuthorize("@ss.hasPermi('system:file:edit')")
+    @PreAuthorize("@ss.hasPermi('templete:file:edit')")
     @Log(title = "模板文件", businessType = BusinessType.UPDATE)
     @PutMapping
     public AjaxResult edit(@RequestBody TplFile tplFile)
@@ -104,7 +104,7 @@ public class TplFileController extends BaseController
     /**
      * 删除模板文件
      */
-    @PreAuthorize("@ss.hasPermi('system:file:remove')")
+    @PreAuthorize("@ss.hasPermi('templete:file:remove')")
     @Log(title = "模板文件", businessType = BusinessType.DELETE)
 	@DeleteMapping("/{fIds}")
     public AjaxResult remove(@PathVariable Long[] fIds)
