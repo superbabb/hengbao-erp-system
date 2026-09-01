@@ -6,7 +6,7 @@ spring:
             # 主库数据源
             master:
                 driverClassName: com.microsoft.sqlserver.jdbc.SQLServerDriver
-                url: jdbc:sqlserver://localhost:1433;DatabaseName=DB_Compliance
+                url: jdbc:sqlserver://196.98.99.239:1433;DatabaseName=DB_Compliance
                 username: sdpemc
                 password: master /00+master /00+
             # 从库数据源

@@ -154,6 +154,7 @@ public class FileManageController extends BaseController
                 FileUtils.writeBytes(fileManage.getFilePath(), response.getOutputStream());
                 FileUtils.setAttachmentResponseHeader(response, fileManage.getFileName());
 
+                //添加日志
                 fileOperLogService.insertFileOperLog(fileManage,"download",currentVersion.getVersionId(),currentVersion.getVersionNumber(),"下载最新版本："+currentVersion.getVersionName());
 
                 //增加对应版本的下载次数

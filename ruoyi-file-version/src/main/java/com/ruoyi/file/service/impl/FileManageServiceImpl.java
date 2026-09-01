@@ -21,6 +21,7 @@ import com.ruoyi.file.mapper.FileVersionMapper;
 import com.ruoyi.file.service.IFileManageService;
 import com.ruoyi.file.service.IFileOperLogService;
 import com.ruoyi.file.service.IFileVersionService;
+import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.io.FilenameUtils;
 import com.ruoyi.file.domain.vo.FileInfo;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -34,6 +35,7 @@ import org.springframework.web.multipart.MultipartFile;
  * @author ruoyi
  */
 @Service
+@Slf4j
 public class FileManageServiceImpl implements IFileManageService {
     @Autowired
     private FileManageMapper fileManageMapper;
@@ -389,8 +391,35 @@ public class FileManageServiceImpl implements IFileManageService {
             // 1. 解析文件信息
             FileInfo fileInfo = FileInfo.fromMultipartFile(file);
 
-            // 2. 使用传入的父目录路径而非自动解析的路径
-            fileInfo.setProcessedRelativePath(parentPath.equals("/") ? "" : parentPath.substring(1) + "/" +fileInfo.getRelativePath());
+            // 2. 处理 relativePath 为 null 的情况
+            String relativePath = fileInfo.getRelativePath();
+            if (relativePath == null) {
+                relativePath = "";
+            }
+
+            // 3. 处理 processedRelativePath，确保永远不为 null
+            String processedRelativePath;
+            if (parentPath == null || parentPath.equals("/")) {
+                processedRelativePath = relativePath;  // relativePath 已经确保不为 null
+            } else {
+                // 如果 parentPath 以 "/" 开头，去掉开头的 "/"
+                String cleanParentPath = parentPath.startsWith("/") ? parentPath.substring(1) : parentPath;
+                // 如果 relativePath 为空，直接使用 cleanParentPath
+                if (relativePath.isEmpty()) {
+                    processedRelativePath = cleanParentPath;
+                } else {
+                    processedRelativePath = cleanParentPath + "/" + relativePath;
+                }
+                // 去除多余的空格和斜杠
+                processedRelativePath = processedRelativePath.replaceAll("^/", "").replaceAll("/+", "/");
+            }
+
+            // 确保 processedRelativePath 不为 null（兜底）
+            if (processedRelativePath == null) {
+                processedRelativePath = "";
+            }
+
+            fileInfo.setProcessedRelativePath(processedRelativePath);
 
             // 4. 设置父目录ID
             fileManage.setParentId(parentId);
@@ -630,6 +659,10 @@ public class FileManageServiceImpl implements IFileManageService {
         fileManage.setCurrentPath(currentPath);
         fileManage.setFilePath(uploadDirPath + newFileName);
 
+        log.info("文件路径: {}", fileManage.getFilePath());
+        log.info("uploadDirPath: {}", uploadDirPath);
+        log.info("newFileName: {}", newFileName);
+
         // 保存到数据库
         insertFileManage(fileManage);
     }
@@ -675,7 +708,8 @@ public class FileManageServiceImpl implements IFileManageService {
     private FileManage findDirectoryByPathAndName(String currentPath, String dirName) {
         FileManage query = new FileManage();
         query.setCurrentPath(currentPath);
-        query.setFileName(dirName);
+        query.setFileName(dirName);    log.debug("查找目录：currentPath={}, dirName={}", currentPath, dirName);
+        log.debug("查找结果：{}", fileManageMapper.selectDirectoryByPathAndName(query) != null ? fileManageMapper.selectDirectoryByPathAndName(query).getFileId() : "null");
         return fileManageMapper.selectDirectoryByPathAndName(query);
     }
 
@@ -688,24 +722,32 @@ public class FileManageServiceImpl implements IFileManageService {
      * @param fileManage  创建者
      * @return 创建的目录对象
      */
-    private FileManage createDirectory(String parentId, String currentPath, String dirName , FileManage fileManage) {
-        // 创建新目录
+    private FileManage createDirectory(String parentId, String currentPath, String dirName, FileManage fileManage) {
         FileManage dir = new FileManage();
         dir.setFileId(String.valueOf(IdUtil.getSnowflake().nextId()));
         dir.setParentId(parentId);
-
         dir.setProjectName(fileManage.getProjectName());
         dir.setBusinessType(fileManage.getBusinessType());
-
         dir.setFileName(dirName);
         dir.setIsFolder("1");
         dir.setFileType("");
         dir.setFileSize(0L);
         dir.setCurrentPath(currentPath);
         dir.setRemark(fileManage.getRemark());
+        //为文件夹设置 filePath（使用 currentPath 或空字符串）
+        dir.setFilePath(currentPath);  // 或者 dir.setFilePath("");
 
-        // 插入目录记录
-        insertFileManage(dir);
+        dir.setCreateBy(SecurityUtils.getUsername());
+        dir.setCreateTime(DateUtils.getNowDate());
+        dir.setUpdateBy(SecurityUtils.getUsername());
+        dir.setUpdateTime(DateUtils.getNowDate());
+
+        // 插入目录
+        fileManageMapper.insertFileManage(dir);
+
+        // 添加日志
+        log.info("创建目录：{}，路径：{}，ID：{}", dirName, currentPath, dir.getFileId());
+
         return dir;
     }
 
