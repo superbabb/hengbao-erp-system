@@ -132,14 +132,14 @@ public class FileManageController extends BaseController
         {
             FileManage fileManage = fileManageService.selectFileManageById(fileId);
             if (fileManage != null) {
-                //检查大版本是否被删除
+                //检查大版本是否被废弃
                 if ("1".equals(fileManage.getDeleteFlag())) {
                     response.setContentType("application/json;charset=utf-8");
                     response.getWriter().write("{\"code\":500,\"msg\":\"文件已作废，无法下载\",\"data\":null}");
                     return;
                 }
                 FileVersion currentVersion = fileVersionService.selectCurrentVersionByFileId(fileId);
-                //检查小版本是否被删除
+                //检查小版本是否被废弃
                 if (currentVersion != null && "1".equals(currentVersion.getDeleteFlag())) {
                     response.setContentType("application/json;charset=utf-8");
                     response.getWriter().write("{\"code\":500,\"msg\":\"当前版本已作废，无法下载\",\"data\":null}");
@@ -150,9 +150,10 @@ public class FileManageController extends BaseController
                     return;
                 }
 
-                //返回文件
-                FileUtils.writeBytes(fileManage.getFilePath(), response.getOutputStream());
+                //返回文件，先设置响应头
                 FileUtils.setAttachmentResponseHeader(response, fileManage.getFileName());
+                FileUtils.writeBytes(fileManage.getFilePath(), response.getOutputStream());
+
 
                 //添加日志
                 fileOperLogService.insertFileOperLog(fileManage,"download",currentVersion.getVersionId(),currentVersion.getVersionNumber(),"下载最新版本："+currentVersion.getVersionName());

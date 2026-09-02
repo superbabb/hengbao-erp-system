@@ -695,13 +695,48 @@ export default {
         this.uploading = false;
       });
     },
-    handleDownload(row) {
-      downloadFile(row.fileId).then(res => {
-        this.handleDownloadResponse(res.data, row.fileName)
-      }).catch(err => {
-        this.handleDownloadError(err)
-      })
-    },
+handleDownload(row) {
+  downloadFile(row.fileId).then(res => {
+
+    // 如果res本身就是Blob（某些封装会直接返回data）
+    if (res instanceof Blob) {
+      this.downloadBlob(res, row.fileName);
+      return;
+    }
+    
+    // 如果res.data是Blob
+    if (res.data && res.data instanceof Blob) {
+      // 检查是否是JSON错误响应
+      if (res.data.type === 'application/json') {
+        const reader = new FileReader();
+        reader.onload = (e) => {
+          try {
+            const json = JSON.parse(e.target.result);
+            this.$message.error(json.msg || '下载失败');
+          } catch (e) {
+            this.$message.error('下载失败');
+          }
+        };
+        reader.readAsText(res.data);
+        return;
+      }
+      this.downloadBlob(res.data, row.fileName);
+      return;
+    }
+    
+    // 如果res.data是ArrayBuffer或Uint8Array
+    if (res.data) {
+      const blob = new Blob([res.data]);
+      this.downloadBlob(blob, row.fileName);
+      return;
+    }
+    
+    this.$message.error('未知的响应格式');
+  }).catch(err => {
+    console.error('下载错误:', err);
+    this.$message.error('下载失败');
+  });
+},
     handleDownloadVersion(row) {
       downloadVersionFile(row.versionId).then(res => {
         this.handleDownloadResponse(res.data, row.fileName || this.currentFile.fileName)
