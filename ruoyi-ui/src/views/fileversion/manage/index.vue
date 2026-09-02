@@ -5,43 +5,31 @@
     <div class="search-section">
       <el-form :model="queryParams" ref="queryForm" size="small" :inline="true" v-show="showSearch" label-width="80px">
         <el-form-item label="项目名称" prop="projectName">
-          <el-input v-model="queryParams.projectName" placeholder="输入项目名称" clearable
-                    @keyup.enter.native="handleQuery" class="modern-input"/>
+          <el-input v-model="queryParams.projectName" placeholder="输入项目名称" clearable @keyup.enter.native="handleQuery"
+            class="modern-input" />
         </el-form-item>
         <el-form-item label="文件名称" prop="fileName">
           <el-input v-model="queryParams.fileName" placeholder="搜索文件..." clearable @keyup.enter.native="handleQuery"
-                    prefix-icon="el-icon-search" class="modern-input"/>
+            prefix-icon="el-icon-search" class="modern-input" />
         </el-form-item>
         <el-form-item label="业务类型" prop="businessType">
           <el-select v-model="queryParams.businessType" placeholder="全部类型" clearable class="modern-select">
             <el-option v-for="dict in dict.type.sys_business_type" :key="dict.value" :label="dict.label"
-                       :value="dict.value"/>
+              :value="dict.value" />
           </el-select>
         </el-form-item>
         <el-form-item label="上传人" prop="createBy">
-          <el-select
-            v-model="queryParams.createBy"
-            placeholder="选择上传人"
-            clearable
-            filterable
-            remote
-            :remote-method="searchUser"
-            class="modern-select"
-            :loading="loadingUsers"
-          >
-            <el-option :key="'all'" :label="'- 全部用户 -'" :value="''"/>
-            <el-option :key="'self'" :label="'● 我自己'" :value="currentUserName"/>
-            <el-option
-              v-for="user in filteredUserOptions"
-              :key="user.userName"
-              :label="user.nickName + ' (' + user.userName + ')'"
-              :value="user.userName"
-            />
+          <el-select v-model="queryParams.createBy" placeholder="选择上传人" clearable filterable remote
+            :remote-method="searchUser" class="modern-select" :loading="loadingUsers">
+            <el-option :key="'all'" :label="'- 全部用户 -'" :value="''" />
+            <el-option :key="'self'" :label="'● 我自己'" :value="currentUserName" />
+            <el-option v-for="user in filteredUserOptions" :key="user.userName"
+              :label="user.nickName + ' (' + user.userName + ')'" :value="user.userName" />
           </el-select>
         </el-form-item>
         <el-form-item label="上传时间" prop="dateRange">
           <el-date-picker v-model="dateRange" type="daterange" range-separator="至" start-placeholder="开始日期"
-                          end-placeholder="结束日期" value-format="yyyy-MM-dd" class="modern-date"/>
+            end-placeholder="结束日期" value-format="yyyy-MM-dd" class="modern-date" />
         </el-form-item>
         <el-form-item>
           <el-button type="primary" icon="el-icon-search" size="small" @click="handleQuery" class="btn-search">搜索
@@ -55,33 +43,33 @@
     <div class="toolbar-section">
       <div class="toolbar-left">
         <el-button type="primary" icon="el-icon-back" size="small" @click="goBack" :disabled="currentPath === '/'"
-                   class="btn-back">返回上级
+          class="btn-back">返回上级
         </el-button>
         <div class="breadcrumb-modern">
           <span class="breadcrumb-item root" @click="goToRoot"><i class="el-icon-folder-opened"></i> 我的文件</span>
           <template v-for="(c, i) in breadcrumb">
             <span class="breadcrumb-sep"><i class="el-icon-arrow-right"></i></span>
             <span class="breadcrumb-item" @click="goToDirectory(c.path)"><i class="el-icon-folder"></i> {{
-                c.name
-              }}</span>
+              c.name
+            }}</span>
           </template>
         </div>
       </div>
       <div class="toolbar-right">
         <el-button type="primary" icon="el-icon-upload2" size="small" @click="handleAdd"
-                   v-hasPermi="['system:file:upload']" class="btn-upload">上传文件夹
+          v-hasPermi="['system:file:upload']" class="btn-upload">上传文件夹
         </el-button>
         <div class="view-toggle">
           <el-tooltip content="网格视图" placement="top">
             <button :class="['toggle-btn', viewMode === 'grid' ? 'active' : '']" @click="viewMode = 'grid'"><i
-              class="el-icon-s-grid"></i></button>
+                class="el-icon-s-grid"></i></button>
           </el-tooltip>
           <el-tooltip content="列表视图" placement="top">
             <button :class="['toggle-btn', viewMode === 'list' ? 'active' : '']" @click="viewMode = 'list'"><i
-              class="el-icon-s-unfold"></i></button>
+                class="el-icon-s-unfold"></i></button>
           </el-tooltip>
         </div>
-        <right-toolbar :showSearch.sync="showSearch" @queryTable="getList"/>
+        <right-toolbar :showSearch.sync="showSearch" @queryTable="getList" />
       </div>
     </div>
 
@@ -91,18 +79,15 @@
         <i class="el-icon-folder-opened"></i>
         <p>暂无文件</p>
       </div>
-      <div
-        v-for="item in fileList"
-        :key="item.fileId"
+      <div v-for="item in fileList" :key="item.fileId"
         :class="['file-card', { 'is-folder': item.isFolder === '1', 'is-invalid': item.deleteFlag === '1' }]"
-        @click="item.isFolder === '1' && enterDirectory(item)"
-      >
+        @click="item.isFolder === '1' && enterDirectory(item)">
         <div class="card-check">
           <el-checkbox :value="ids.includes(item.fileId)" @change="toggleSelect(item)"></el-checkbox>
         </div>
         <div class="card-icon">
           <i :class="item.isFolder === '1' ? 'el-icon-folder' : getFileIcon(item.fileType)"
-             :style="item.isFolder === '1' ? 'color:#FFC107' : getFileIconColor(item.fileType)"></i>
+            :style="item.isFolder === '1' ? 'color:#FFC107' : getFileIconColor(item.fileType)"></i>
         </div>
         <div class="card-body">
           <div v-if="item.projectName" class="card-project">
@@ -112,8 +97,8 @@
           <div class="card-meta">
             <el-tag v-if="item.isFolder === '1'" type="warning" size="mini" effect="light">文件夹</el-tag>
             <el-tag v-else :type="getFileTypeTagType(item.fileType)" size="mini" effect="light">{{
-                item.fileType || '未知'
-              }}
+              item.fileType || '未知'
+            }}
             </el-tag>
             <span v-if="item.isFolder !== '1'" class="meta-size">{{ formatFileSize(item.fileSize) }}</span>
           </div>
@@ -135,31 +120,31 @@
           <div class="card-actions" v-if="item.isFolder !== '1'">
             <el-tooltip content="下载" placement="top">
               <button class="action-btn" @click.stop="handleDownload(item)"
-                      :disabled="item.deleteFlag==='1' || item.currentVersionDeleteFlag==='1'"
-                      v-hasPermi="['system:file:download']"><i class="el-icon-download"></i></button>
+                :disabled="item.deleteFlag === '1' || item.currentVersionDeleteFlag === '1'"
+                v-hasPermi="['system:file:download']"><i class="el-icon-download"></i></button>
             </el-tooltip>
             <el-tooltip content="版本" placement="top">
-              <button class="action-btn" @click.stop="handleVersion(item)" :disabled="item.deleteFlag==='1'"
-                      v-hasPermi="['system:file:version']"><i class="el-icon-copy-document"></i></button>
+              <button class="action-btn" @click.stop="handleVersion(item)" :disabled="item.deleteFlag === '1'"
+                v-hasPermi="['system:file:version']"><i class="el-icon-copy-document"></i></button>
             </el-tooltip>
             <el-tooltip content="作废" placement="top">
               <button class="action-btn danger" @click.stop="handleInvalid(item)"
-                      :disabled="item.deleteFlag==='1' || item.hasPendingAudit==='1'"
-                      v-hasPermi="['system:file:invalid']"><i class="el-icon-lock"></i></button>
+                :disabled="item.deleteFlag === '1' || item.hasPendingAudit === '1'" v-hasPermi="['system:file:invalid']"><i
+                  class="el-icon-lock"></i></button>
             </el-tooltip>
             <el-tooltip content="取消作废" placement="top">
-              <button class="action-btn success" @click.stop="handleRestore(item)" :disabled="item.deleteFlag!=='1'"
-                      v-hasPermi="['system:file:restore']"><i class="el-icon-unlock"></i></button>
+              <button class="action-btn success" @click.stop="handleRestore(item)" :disabled="item.deleteFlag !== '1'"
+                v-hasPermi="['system:file:restore']"><i class="el-icon-unlock"></i></button>
             </el-tooltip>
             <el-tooltip content="删除" placement="top">
-              <button class="action-btn danger" @click.stop="handleDelete(item)"
-                      v-hasPermi="['system:file:remove']"><i class="el-icon-delete"></i></button>
+              <button class="action-btn danger" @click.stop="handleDelete(item)" v-hasPermi="['system:file:remove']"><i
+                  class="el-icon-delete"></i></button>
             </el-tooltip>
           </div>
           <div class="card-actions" v-else>
             <el-tooltip content="删除文件夹" placement="top">
               <button class="action-btn danger" @click.stop="handleDeleteFolder(item)"
-                      v-hasPermi="['system:file:remove']"><i class="el-icon-delete"></i></button>
+                v-hasPermi="['system:file:remove']"><i class="el-icon-delete"></i></button>
             </el-tooltip>
           </div>
         </div>
@@ -172,19 +157,16 @@
         <i class="el-icon-folder-opened"></i>
         <p>暂无文件</p>
       </div>
-      <div
-        v-for="item in fileList"
-        :key="item.fileId"
+      <div v-for="item in fileList" :key="item.fileId"
         :class="['list-row', { 'is-folder': item.isFolder === '1', 'is-invalid': item.deleteFlag === '1' }]"
-        @click="item.isFolder === '1' && enterDirectory(item)"
-      >
+        @click="item.isFolder === '1' && enterDirectory(item)">
         <div class="list-check">
           <el-checkbox :value="ids.includes(item.fileId)" @change="toggleSelect(item)"></el-checkbox>
         </div>
         <div class="list-project">{{ item.projectName || '--' }}</div>
         <div class="list-icon">
           <i :class="item.isFolder === '1' ? 'el-icon-folder' : getFileIcon(item.fileType)"
-             :style="item.isFolder === '1' ? 'color:#FFC107' : getFileIconColor(item.fileType)"></i>
+            :style="item.isFolder === '1' ? 'color:#FFC107' : getFileIconColor(item.fileType)"></i>
         </div>
         <div class="list-name">
           <span>{{ item.fileName }}</span>
@@ -200,54 +182,54 @@
         <div class="list-time">{{ item.createTime }}</div>
         <!--        <div class="list-downloads"><i class="el-icon-download"></i> {{ item.downloadCount || 0 }}</div>-->
         <div class="list-status">
-          <el-tag v-if="item.deleteFlag==='1'" type="danger" size="mini" effect="dark">已作废</el-tag>
-          <el-tag v-else-if="item.hasPendingAudit==='1'" type="info" size="mini" effect="dark">作废申请中</el-tag>
-          <el-tag v-else-if="item.currentVersionDeleteFlag==='1'" type="warning" size="mini" effect="dark">
+          <el-tag v-if="item.deleteFlag === '1'" type="danger" size="mini" effect="dark">已作废</el-tag>
+          <el-tag v-else-if="item.hasPendingAudit === '1'" type="info" size="mini" effect="dark">作废申请中</el-tag>
+          <el-tag v-else-if="item.currentVersionDeleteFlag === '1'" type="warning" size="mini" effect="dark">
             最新版本已作废
           </el-tag>
           <el-tag v-else type="success" size="mini" effect="dark">最新版本可下载</el-tag>
         </div>
         <div class="list-actions" v-if="item.isFolder !== '1'">
           <el-button size="mini" type="text" icon="el-icon-download" @click.stop="handleDownload(item)"
-                     v-hasPermi="['system:file:download']"
-                     :disabled="item.deleteFlag==='1' || item.currentVersionDeleteFlag==='1'">下载
+            v-hasPermi="['system:file:download']"
+            :disabled="item.deleteFlag === '1' || item.currentVersionDeleteFlag === '1'">下载
           </el-button>
           <el-button size="mini" type="text" icon="el-icon-copy-document" @click.stop="handleVersion(item)"
-                     v-hasPermi="['system:file:version']" :disabled="item.deleteFlag==='1'">版本
+            v-hasPermi="['system:file:version']" :disabled="item.deleteFlag === '1'">版本
           </el-button>
           <el-button size="mini" type="text" icon="el-icon-lock" @click.stop="handleInvalid(item)"
-                     v-hasPermi="['system:file:invalid']"
-                     :disabled="item.deleteFlag==='1' || item.hasPendingAudit==='1'" style="color:#F56C6C">作废
+            v-hasPermi="['system:file:invalid']" :disabled="item.deleteFlag === '1' || item.hasPendingAudit === '1'"
+            style="color:#F56C6C">作废
           </el-button>
           <el-button size="mini" type="text" icon="el-icon-unlock" @click.stop="handleRestore(item)"
-                     v-hasPermi="['system:file:restore']" :disabled="item.deleteFlag!=='1'" style="color:#67C23A">取消作废
+            v-hasPermi="['system:file:restore']" :disabled="item.deleteFlag !== '1'" style="color:#67C23A">取消作废
           </el-button>
           <el-button size="mini" type="text" icon="el-icon-delete" @click.stop="handleDelete(item)"
-                     v-hasPermi="['system:file:remove']" style="color:#E74C3C">删除
+            v-hasPermi="['system:file:remove']" style="color:#E74C3C">删除
           </el-button>
         </div>
         <div class="list-actions" v-else>
           <el-button size="mini" type="text" icon="el-icon-delete" @click.stop="handleDeleteFolder(item)"
-                     v-hasPermi="['system:file:remove']" style="color:#E74C3C">删除
+            v-hasPermi="['system:file:remove']" style="color:#E74C3C">删除
           </el-button>
         </div>
       </div>
     </div>
 
-    <pagination v-show="total>0" :total="total" :page.sync="queryParams.pageNum" :limit.sync="queryParams.pageSize"
-                @pagination="getList"/>
+    <pagination v-show="total > 0" :total="total" :page.sync="queryParams.pageNum" :limit.sync="queryParams.pageSize"
+      @pagination="getList" />
 
     <!-- 上传主对话框 -->
-    <el-dialog title="上传文件夹" :visible.sync="uploadVisible" width="700px" append-to-body
-               :close-on-click-modal="false" @close="beforeCloseUploadDialog" custom-class="modern-dialog">
+    <el-dialog title="上传文件夹" :visible.sync="uploadVisible" width="700px" append-to-body :close-on-click-modal="false"
+      @close="beforeCloseUploadDialog" custom-class="modern-dialog">
       <el-form ref="uploadForm" :model="folderFormData" label-width="100px">
         <el-form-item v-if="!currentDirId" label="业务类型">
           <el-select v-model="folderFormData.businessType" placeholder="请选择">
-            <el-option v-for="d in dict.type.sys_business_type" :key="d.value" :label="d.label" :value="d.value"/>
+            <el-option v-for="d in dict.type.sys_business_type" :key="d.value" :label="d.label" :value="d.value" />
           </el-select>
         </el-form-item>
         <el-form-item v-if="!currentDirId" label="项目名称">
-          <el-input v-model="folderFormData.projectName" placeholder="请输入"/>
+          <el-input v-model="folderFormData.projectName" placeholder="请输入" />
         </el-form-item>
         <el-form-item v-else label="当前目录">
           <span style="color: #606266">{{ currentPath }}</span>
@@ -255,29 +237,29 @@
         <el-form-item label="选择方式">
           <el-button type="primary" plain icon="el-icon-folder-opened" @click="openFolderChooser">选择文件夹</el-button>
           <input ref="folderInput" type="file" style="display:none" webkitdirectory directory multiple
-                 @change="onFolderSelected"/>
+            @change="onFolderSelected" />
         </el-form-item>
         <el-table v-if="selectedFolderFiles.length" :data="selectedFolderFiles" size="mini" max-height="180">
-          <el-table-column prop="name" label="文件名" show-overflow-tooltip/>
+          <el-table-column prop="name" label="文件名" show-overflow-tooltip />
           <el-table-column prop="size" label="大小" width="90">
             <template slot-scope="s">{{ formatFileSize(s.row.size) }}</template>
           </el-table-column>
         </el-table>
         <el-form-item label="备注">
-          <el-input v-model="folderFormData.remark" type="textarea" :rows="2" maxlength="200" show-word-limit/>
+          <el-input v-model="folderFormData.remark" type="textarea" :rows="2" maxlength="200" show-word-limit />
         </el-form-item>
       </el-form>
       <div slot="footer">
         <el-button type="success" icon="el-icon-upload" :disabled="!selectedFolderFiles.length || uploading"
-                   @click="confirmFolderUpload">确认上传
+          @click="confirmFolderUpload">确认上传
         </el-button>
-        <el-button @click="uploadVisible=false" icon="el-icon-close">取消</el-button>
+        <el-button @click="uploadVisible = false" icon="el-icon-close">取消</el-button>
       </div>
     </el-dialog>
 
     <!-- 版本管理 -->
     <el-dialog :title="versionTitle" :visible.sync="versionVisible" width="1200px" append-to-body
-               :close-on-click-modal="false" custom-class="modern-dialog version-dialog">
+      :close-on-click-modal="false" custom-class="modern-dialog version-dialog">
       <div class="version-header">
         <div class="version-file-info">
           <i class="el-icon-document" style="font-size:28px;color:#409EFF;margin-right:12px"></i>
@@ -287,42 +269,41 @@
           </div>
         </div>
         <el-button type="primary" size="small" icon="el-icon-plus" @click="handleAddVersion"
-                   v-hasPermi="['system:file:version']">上传新版本
+          v-hasPermi="['system:file:version']">上传新版本
         </el-button>
       </div>
       <div class="version-timeline">
         <div v-for="(v, idx) in versionList" :key="v.versionId"
-             :class="['version-card', { 'is-current': v.isCurrent === '1', 'is-invalid': v.deleteFlag === '1' }]">
+          :class="['version-card', { 'is-current': v.isCurrent === '1', 'is-invalid': v.deleteFlag === '1' }]">
           <div class="version-dot-wrap">
             <div
-              :class="['version-dot', v.isCurrent === '1' ? 'current' : (v.deleteFlag === '1' ? 'invalid' : 'normal')]"></div>
+              :class="['version-dot', v.isCurrent === '1' ? 'current' : (v.deleteFlag === '1' ? 'invalid' : 'normal')]">
+            </div>
             <div v-if="idx < versionList.length - 1" class="version-line"></div>
           </div>
           <div class="version-content">
             <div class="version-content-header">
               <div class="version-tags">
-                <el-tag v-if="v.isCurrent==='1'" type="success" size="mini" effect="dark">当前版本</el-tag>
-                <el-tag v-if="v.deleteFlag==='1'" type="danger" size="mini" effect="dark">已作废</el-tag>
+                <el-tag v-if="v.isCurrent === '1'" type="success" size="mini" effect="dark">当前版本</el-tag>
+                <el-tag v-if="v.deleteFlag === '1'" type="danger" size="mini" effect="dark">已作废</el-tag>
                 <el-tag size="mini" effect="plain" type="info">v{{ v.versionNumber }}</el-tag>
               </div>
               <div class="version-actions">
                 <el-button size="mini" type="text" icon="el-icon-download" @click="handleDownloadVersion(v)"
-                           v-hasPermi="['system:file:version:download']" :disabled="v.deleteFlag==='1'">下载
+                  v-hasPermi="['system:file:version:download']" :disabled="v.deleteFlag === '1'">下载
                 </el-button>
                 <el-button size="mini" type="text" icon="el-icon-check" @click="handleSetCurrentVersion(v)"
-                           v-hasPermi="['system:file:version:set']" :disabled="v.isCurrent==='1'||v.deleteFlag==='1'">
+                  v-hasPermi="['system:file:version:set']" :disabled="v.isCurrent === '1' || v.deleteFlag === '1'">
                   设为当前
                 </el-button>
                 <el-button size="mini" type="text" icon="el-icon-lock" @click="handleInvalidVersion(v)"
-                           v-hasPermi="['system:file:version:invalid']" :disabled="v.deleteFlag==='1'"
-                           style="color:#F56C6C">作废
+                  v-hasPermi="['system:file:version:invalid']" :disabled="v.deleteFlag === '1'" style="color:#F56C6C">作废
                 </el-button>
                 <el-button size="mini" type="text" icon="el-icon-unlock" @click="handleRestoreVersion(v)"
-                           v-hasPermi="['system:file:version:restore']" :disabled="v.deleteFlag!=='1'"
-                           style="color:#67C23A">取消作废
+                  v-hasPermi="['system:file:version:restore']" :disabled="v.deleteFlag !== '1'" style="color:#67C23A">取消作废
                 </el-button>
                 <el-button size="mini" type="text" icon="el-icon-delete" @click="handleDeleteVersion(v)"
-                           v-hasPermi="['system:file:version:remove']" style="color:#E74C3C">删除
+                  v-hasPermi="['system:file:version:remove']" style="color:#E74C3C">删除
                 </el-button>
               </div>
             </div>
@@ -356,58 +337,52 @@
 
     <!-- 上传新版本 -->
     <el-dialog title="上传新版本" :visible.sync="addVersionVisible" width="560px" append-to-body
-               :close-on-click-modal="false" custom-class="modern-dialog">
+      :close-on-click-modal="false" custom-class="modern-dialog">
       <el-form ref="versionForm" :model="versionForm" label-width="100px">
         <el-form-item label="版本名称" required>
-          <el-input v-model="versionForm.versionName" placeholder="请输入"/>
+          <el-input v-model="versionForm.versionName" placeholder="请输入" />
         </el-form-item>
         <el-form-item label="文件">
-          <el-upload ref="versionUpload" :action="versionUploadUrl" :headers="{Authorization:getToken()}"
-                     :data="versionForm" :limit="1" :file-list="versionFileList"
-                     :on-success="handleVersionUploadSuccess" :before-upload="beforeVersionUpload"
-                     :on-change="handleVersionFileChange" :auto-upload="false" drag>
-            <i class="el-icon-upload"/>
+          <el-upload ref="versionUpload" :action="versionUploadUrl" :headers="{ Authorization: getToken() }"
+            :data="versionForm" :limit="1" :file-list="versionFileList" :on-success="handleVersionUploadSuccess"
+            :before-upload="beforeVersionUpload" :on-change="handleVersionFileChange" :auto-upload="false" drag>
+            <i class="el-icon-upload" />
             <div class="el-upload__text">将文件拖到此处，或<em>点击上传</em></div>
           </el-upload>
         </el-form-item>
         <el-form-item label="版本描述">
-          <el-input v-model="versionForm.versionDesc" type="textarea" :rows="3" maxlength="200" show-word-limit/>
+          <el-input v-model="versionForm.versionDesc" type="textarea" :rows="3" maxlength="200" show-word-limit />
         </el-form-item>
       </el-form>
       <div slot="footer">
         <el-button type="primary" @click="submitVersionUpload" :disabled="uploading" icon="el-icon-upload2">上传
         </el-button>
-        <el-button @click="addVersionVisible=false" icon="el-icon-close">取消</el-button>
+        <el-button @click="addVersionVisible = false" icon="el-icon-close">取消</el-button>
       </div>
     </el-dialog>
 
     <!-- 作废审核申请 -->
-    <el-dialog :title="auditType === 'version' ? '版本作废审核申请' : '文件作废审核申请'"
-               :visible.sync="auditDialogVisible" width="480px" append-to-body :close-on-click-modal="false"
-               custom-class="modern-dialog">
+    <el-dialog :title="auditType === 'version' ? '版本作废审核申请' : '文件作废审核申请'" :visible.sync="auditDialogVisible"
+      width="480px" append-to-body :close-on-click-modal="false" custom-class="modern-dialog">
       <el-form :model="auditForm" label-width="100px">
         <el-form-item label="文件名称">
-          <el-input :value="auditForm.fileName" disabled/>
+          <el-input :value="auditForm.fileName" disabled />
         </el-form-item>
         <el-form-item label="项目名称">
-          <el-input :value="auditForm.projectName" disabled/>
+          <el-input :value="auditForm.projectName" disabled />
         </el-form-item>
         <el-form-item label="版本号">
-          <el-input :value="auditForm.versionNumber" disabled/>
+          <el-input :value="auditForm.versionNumber" disabled />
         </el-form-item>
         <el-form-item label="审核人员" required>
           <el-select v-model="auditForm.auditUserId" placeholder="请选择审核人员" filterable @change="handleAuditUserChange">
-            <el-option
-              v-for="user in auditUsers"
-              :key="user.userId"
-              :label="user.nickName + ' (' + user.userName + ')'"
-              :value="user.userId"
-            />
+            <el-option v-for="user in auditUsers" :key="user.userId" :label="user.nickName + ' (' + user.userName + ')'"
+              :value="user.userId" />
           </el-select>
         </el-form-item>
         <el-form-item label="申请理由">
-          <el-input v-model="auditForm.applyReason" type="textarea" :rows="3" placeholder="请输入作废理由（可选）"
-                    maxlength="200" show-word-limit/>
+          <el-input v-model="auditForm.applyReason" type="textarea" :rows="3" placeholder="请输入作废理由（可选）" maxlength="200"
+            show-word-limit />
         </el-form-item>
       </el-form>
       <div slot="footer">
@@ -437,7 +412,7 @@ import {
   restoreFile,
   restoreFileVersion
 } from '@/api/fileversion/file'
-import {getToken} from '@/utils/auth'
+import { getToken } from '@/utils/auth'
 
 export default {
   name: 'File',
@@ -464,20 +439,20 @@ export default {
         businessType: null,
         projectName: null,
         createBy: null,
-        params: {beginTime: null, endTime: null, parentPath: '/'}
+        params: { beginTime: null, endTime: null, parentPath: '/' }
       },
       uploadVisible: false,
       createFolderVisible: false,
       versionVisible: false,
       addVersionVisible: false,
-      folderForm: {folderName: null, remark: null},
+      folderForm: { folderName: null, remark: null },
       currentFile: {},
-      versionForm: {fileId: null, versionName: null, versionDesc: null},
+      versionForm: { fileId: null, versionName: null, versionDesc: null },
       versionFileList: [],
       versionTitle: '',
       versionUploadUrl: process.env.VUE_APP_BASE_API + '/system/file/upload/version',
       selectedFolderFiles: [],
-      folderFormData: {businessType: null, projectName: null, remark: null},
+      folderFormData: { businessType: null, projectName: null, remark: null },
       uploading: false,
       creatingFolder: false,
       userOptions: [],
@@ -513,7 +488,7 @@ export default {
     getToken,
     loadUserOptions() {
       listUsers().then(res => {
-        this.userOptions = res.data.map(u => ({userName: u.userName, nickName: u.nickName}))
+        this.userOptions = res.data.map(u => ({ userName: u.userName, nickName: u.nickName }))
         this.filteredUserOptions = this.userOptions
       })
     },
@@ -636,7 +611,7 @@ export default {
           remark: null
         };
       } else {
-        this.folderFormData = {businessType: null, projectName: null, remark: null};
+        this.folderFormData = { businessType: null, projectName: null, remark: null };
       }
       if (this.$refs.folderInput) {
         this.$refs.folderInput.value = '';
@@ -647,7 +622,7 @@ export default {
     },
     onFolderSelected(e) {
       const files = Array.from(e.target.files || []);
-      this.selectedFolderFiles = files.map(f => ({name: f.name, size: f.size, raw: f}));
+      this.selectedFolderFiles = files.map(f => ({ name: f.name, size: f.size, raw: f }));
     },
     beforeCloseUploadDialog() {
       this.selectedFolderFiles = [];
@@ -695,19 +670,59 @@ export default {
         this.uploading = false;
       });
     },
-handleDownload(row) {
-  downloadFile(row.fileId).then(res => {
+    handleDownload(row) {
+      downloadFile(row.fileId).then(res => {
+        console.log('下载响应:', res);
+        console.log('响应类型:', typeof res);
+        console.log('res.data:', res.data);
+        console.log('res.data类型:', res.data ? res.data.type : 'undefined');
+        console.log('res.headers:', res.headers);
 
-    // 如果res本身就是Blob（某些封装会直接返回data）
+        // 如果res本身就是Blob（某些封装会直接返回data）F
+        if (res instanceof Blob) {
+          this.downloadBlob(res, row.fileName);
+          return;
+        }
+
+        // 如果res.data是Blob
+        if (res.data && res.data instanceof Blob) {
+          // 检查是否是JSON错误响应
+          if (res.data.type === 'application/json') {
+            const reader = new FileReader();
+            reader.onload = (e) => {
+              try {
+                const json = JSON.parse(e.target.result);
+                this.$message.error(json.msg || '下载失败');
+              } catch (e) {
+                this.$message.error('下载失败');
+              }
+            };
+            reader.readAsText(res.data);
+            return;
+          }
+          this.downloadBlob(res.data, row.fileName);
+          return;
+        }
+
+        // 如果res.data是ArrayBuffer或Uint8Array
+        if (res.data) {
+          const blob = new Blob([res.data]);
+          this.downloadBlob(blob, row.fileName);
+          return;
+        }
+
+        this.$message.error('未知的响应格式');
+      }).catch(err => {
+        console.error('下载错误:', err);
+        this.$message.error('下载失败');
+      });
+    },
+handleDownloadVersion(row) {
+  downloadVersionFile(row.versionId).then(res => {
+    // res 就是 Blob 对象
     if (res instanceof Blob) {
-      this.downloadBlob(res, row.fileName);
-      return;
-    }
-    
-    // 如果res.data是Blob
-    if (res.data && res.data instanceof Blob) {
-      // 检查是否是JSON错误响应
-      if (res.data.type === 'application/json') {
+      // 检查是否是 JSON 错误响应
+      if (res.type === 'application/json') {
         const reader = new FileReader();
         reader.onload = (e) => {
           try {
@@ -717,33 +732,20 @@ handleDownload(row) {
             this.$message.error('下载失败');
           }
         };
-        reader.readAsText(res.data);
+        reader.readAsText(res);
         return;
       }
-      this.downloadBlob(res.data, row.fileName);
-      return;
+      
+      // 获取文件名：优先使用版本自己的文件名，否则使用父级文件名
+      const fileName = row.fileName || this.currentFile.fileName || '下载文件';
+      this.downloadBlob(res, fileName);
+    } else {
+      this.$message.error('未知响应格式');
     }
-    
-    // 如果res.data是ArrayBuffer或Uint8Array
-    if (res.data) {
-      const blob = new Blob([res.data]);
-      this.downloadBlob(blob, row.fileName);
-      return;
-    }
-    
-    this.$message.error('未知的响应格式');
   }).catch(err => {
-    console.error('下载错误:', err);
-    this.$message.error('下载失败');
+    this.handleDownloadError(err);
   });
 },
-    handleDownloadVersion(row) {
-      downloadVersionFile(row.versionId).then(res => {
-        this.handleDownloadResponse(res.data, row.fileName || this.currentFile.fileName)
-      }).catch(err => {
-        this.handleDownloadError(err)
-      })
-    },
     handleDownloadResponse(blob, name) {
       if (!blob) return;
       const reader = new FileReader();
@@ -803,7 +805,7 @@ handleDownload(row) {
     },
     handleAddVersion() {
       this.addVersionVisible = true;
-      this.versionForm = {fileId: this.currentFile.fileId, versionName: '', versionDesc: ''};
+      this.versionForm = { fileId: this.currentFile.fileId, versionName: '', versionDesc: '' };
       this.versionFileList = []
     },
     handleVersionFileChange(file, fileList) {
@@ -826,9 +828,6 @@ handleDownload(row) {
       } else {
         this.$message.error(res.msg);
       }
-    },
-    handleDownloadVersion(row) {
-      downloadVersionFile(row.versionId).then(r => this.downloadBlob(r.data, row.fileName || this.currentFile.fileName))
     },
     handleSetCurrentVersion(row) {
       this.$modal.confirm('确定设置为当前版本？').then(() => setCurrentVersion(row.versionId, row.fileId)).then(() => {
@@ -978,12 +977,12 @@ handleDownload(row) {
       let p = '';
       this.breadcrumb = arr.map(v => {
         p += `/${v}`;
-        return {name: v, path: p}
+        return { name: v, path: p }
       })
     },
     loadAuditUsers() {
       getAuditUsers().then(res => {
-        this.auditUsers = res.data.map(u => ({userId: u.userId, userName: u.userName, nickName: u.nickName}));
+        this.auditUsers = res.data.map(u => ({ userId: u.userId, userName: u.userName, nickName: u.nickName }));
       });
     },
     handleAuditUserChange(userId) {
@@ -1064,17 +1063,17 @@ handleDownload(row) {
   margin-bottom: 12px;
 }
 
-.modern-input >>> .el-input__inner,
-.modern-select >>> .el-input__inner,
-.modern-date >>> .el-input__inner {
+.modern-input>>>.el-input__inner,
+.modern-select>>>.el-input__inner,
+.modern-date>>>.el-input__inner {
   border-radius: var(--radius-sm);
   border-color: var(--border);
   transition: all 0.25s;
 }
 
-.modern-input >>> .el-input__inner:focus,
-.modern-select >>> .el-input__inner:focus,
-.modern-date >>> .el-input__inner:focus {
+.modern-input>>>.el-input__inner:focus,
+.modern-select>>>.el-input__inner:focus,
+.modern-date>>>.el-input__inner:focus {
   border-color: var(--primary);
   box-shadow: 0 0 0 3px var(--primary-bg);
 }
@@ -1521,34 +1520,34 @@ handleDownload(row) {
 /* =========================================
    7. 对话框美化
    ========================================= */
-.modern-dialog >>> .el-dialog {
+.modern-dialog>>>.el-dialog {
   border-radius: var(--radius) !important;
   overflow: hidden;
 }
 
-.modern-dialog >>> .el-dialog__header {
+.modern-dialog>>>.el-dialog__header {
   background: linear-gradient(135deg, var(--primary), var(--primary-light));
   padding: 16px 24px;
 }
 
-.modern-dialog >>> .el-dialog__title {
+.modern-dialog>>>.el-dialog__title {
   color: #fff;
   font-weight: 600;
 }
 
-.modern-dialog >>> .el-dialog__headerbtn .el-dialog__close {
+.modern-dialog>>>.el-dialog__headerbtn .el-dialog__close {
   color: rgba(255, 255, 255, 0.8);
 }
 
-.modern-dialog >>> .el-dialog__headerbtn .el-dialog__close:hover {
+.modern-dialog>>>.el-dialog__headerbtn .el-dialog__close:hover {
   color: #fff;
 }
 
-.modern-dialog >>> .el-dialog__body {
+.modern-dialog>>>.el-dialog__body {
   padding: 24px;
 }
 
-.modern-dialog >>> .el-dialog__footer {
+.modern-dialog>>>.el-dialog__footer {
   padding: 16px 24px;
   border-top: 1px solid var(--border);
 }
@@ -1556,7 +1555,7 @@ handleDownload(row) {
 /* =========================================
    8. 版本管理
    ========================================= */
-.version-dialog >>> .el-dialog {
+.version-dialog>>>.el-dialog {
   max-height: 85vh;
 }
 

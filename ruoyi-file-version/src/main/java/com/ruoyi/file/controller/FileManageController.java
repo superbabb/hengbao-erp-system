@@ -306,8 +306,10 @@ public class FileManageController extends BaseController
                     response.getWriter().write("{\"code\":500,\"msg\":\"版本已作废，无法下载\",\"data\":null}");
                     return;
                 }
-                FileUtils.writeBytes(version.getFilePath(), response.getOutputStream());
+                //先设置响应头
                 FileUtils.setAttachmentResponseHeader(response, version.getFileName());
+                FileUtils.writeBytes(version.getFilePath(), response.getOutputStream());
+
 
                 FileManage fileManage = fileManageService.selectFileManageById(version.getFileId());
                 fileOperLogService.insertFileOperLog(fileManage,"download_version",versionId,version.getVersionNumber(),"下载指定版本：" + version.getVersionName() );
