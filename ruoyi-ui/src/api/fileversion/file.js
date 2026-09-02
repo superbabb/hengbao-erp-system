@@ -77,6 +77,15 @@ export function delFolder(folderId) {
   })
 }
 
+// 新建文件夹
+export function createFolder(data) {
+  return request({
+    url: '/system/file/folder',
+    method: 'post',
+    data: data
+  })
+}
+
 // 作废文件
 export function invalidFile(fileIds) {
   return request({

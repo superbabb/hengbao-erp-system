@@ -56,8 +56,14 @@
         </div>
       </div>
       <div class="toolbar-right">
-        <el-button type="primary" icon="el-icon-upload2" size="small" @click="handleAdd"
+        <el-button type="primary" icon="el-icon-upload2" size="small" @click="openSingleUpload"
+          v-hasPermi="['system:file:upload']" class="btn-upload">上传文件
+        </el-button>
+        <el-button type="primary" icon="el-icon-folder-opened" size="small" @click="handleAdd"
           v-hasPermi="['system:file:upload']" class="btn-upload">上传文件夹
+        </el-button>
+        <el-button type="success" icon="el-icon-folder-add" size="small" @click="openCreateFolder"
+          v-hasPermi="['system:file:upload']" class="btn-new-folder">新建文件夹
         </el-button>
         <div class="view-toggle">
           <el-tooltip content="网格视图" placement="top">
@@ -218,6 +224,73 @@
 
     <pagination v-show="total > 0" :total="total" :page.sync="queryParams.pageNum" :limit.sync="queryParams.pageSize"
       @pagination="getList" />
+
+    <!-- 新建文件夹对话框 -->
+    <el-dialog title="新建文件夹" :visible.sync="createFolderVisible" width="480px" append-to-body
+      :close-on-click-modal="false" custom-class="modern-dialog">
+      <el-form ref="createFolderForm" :model="folderForm" label-width="100px">
+        <el-form-item label="当前目录">
+          <span style="color: #606266">{{ currentPath }}</span>
+        </el-form-item>
+        <el-form-item v-if="!currentDirId" label="业务类型">
+          <el-select v-model="folderForm.businessType" placeholder="请选择" clearable style="width:100%">
+            <el-option v-for="d in dict.type.sys_business_type" :key="d.value" :label="d.label" :value="d.value" />
+          </el-select>
+        </el-form-item>
+        <el-form-item v-if="!currentDirId" label="项目名称">
+          <el-input v-model="folderForm.projectName" placeholder="请输入" />
+        </el-form-item>
+        <el-form-item label="文件夹名称" prop="folderName" required>
+          <el-input v-model="folderForm.folderName" placeholder="请输入文件夹名称" maxlength="100" show-word-limit />
+        </el-form-item>
+        <el-form-item label="备注">
+          <el-input v-model="folderForm.remark" type="textarea" :rows="2" maxlength="200" show-word-limit />
+        </el-form-item>
+      </el-form>
+      <div slot="footer">
+        <el-button type="primary" icon="el-icon-folder-add" :disabled="creatingFolder"
+          @click="submitCreateFolder">确定
+        </el-button>
+        <el-button @click="createFolderVisible = false" icon="el-icon-close">取消</el-button>
+      </div>
+    </el-dialog>
+
+    <!-- 上传文件对话框 -->
+    <el-dialog title="上传文件" :visible.sync="singleUploadVisible" width="560px" append-to-body
+      :close-on-click-modal="false" @close="beforeCloseSingleUploadDialog" custom-class="modern-dialog">
+      <el-form ref="singleUploadForm" :model="singleFileForm" label-width="100px">
+        <el-form-item v-if="!currentDirId" label="业务类型">
+          <el-select v-model="singleFileForm.businessType" placeholder="请选择">
+            <el-option v-for="d in dict.type.sys_business_type" :key="d.value" :label="d.label" :value="d.value" />
+          </el-select>
+        </el-form-item>
+        <el-form-item v-if="!currentDirId" label="项目名称">
+          <el-input v-model="singleFileForm.projectName" placeholder="请输入" />
+        </el-form-item>
+        <el-form-item v-else label="当前目录">
+          <span style="color: #606266">{{ currentPath }}</span>
+        </el-form-item>
+        <el-form-item label="选择文件" required>
+          <el-button type="primary" plain icon="el-icon-document" @click="openSingleFileChooser">选择文件</el-button>
+          <input ref="singleFileInput" type="file" style="display:none" @change="onSingleFileSelected" />
+          <div v-if="selectedFile" style="margin-top:8px;display:flex;align-items:center;gap:8px;font-size:13px;color:#606266;">
+            <i class="el-icon-document" style="color:#409EFF;"></i>
+            <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:220px;">{{ selectedFile.name }}</span>
+            <span style="color:#909399;">{{ formatFileSize(selectedFile.size) }}</span>
+            <i class="el-icon-circle-close" style="color:#F56C6C;cursor:pointer;" @click="clearSelectedFile"></i>
+          </div>
+        </el-form-item>
+        <el-form-item label="备注">
+          <el-input v-model="singleFileForm.remark" type="textarea" :rows="2" maxlength="200" show-word-limit />
+        </el-form-item>
+      </el-form>
+      <div slot="footer">
+        <el-button type="primary" icon="el-icon-upload" :disabled="!selectedFile || uploading"
+          @click="confirmSingleUpload">确认上传
+        </el-button>
+        <el-button @click="singleUploadVisible = false" icon="el-icon-close">取消</el-button>
+      </div>
+    </el-dialog>
 
     <!-- 上传主对话框 -->
     <el-dialog title="上传文件夹" :visible.sync="uploadVisible" width="700px" append-to-body :close-on-click-modal="false"
@@ -403,6 +476,7 @@ import {
   setCurrentVersion,
   delFile,
   delFolder,
+  createFolder,
   delFileVersion,
   downloadFile,
   downloadVersionFile,
@@ -442,10 +516,11 @@ export default {
         params: { beginTime: null, endTime: null, parentPath: '/' }
       },
       uploadVisible: false,
+      singleUploadVisible: false,
       createFolderVisible: false,
       versionVisible: false,
       addVersionVisible: false,
-      folderForm: { folderName: null, remark: null },
+      folderForm: { folderName: null, remark: null, businessType: null, projectName: null },
       currentFile: {},
       versionForm: { fileId: null, versionName: null, versionDesc: null },
       versionFileList: [],
@@ -453,6 +528,8 @@ export default {
       versionUploadUrl: process.env.VUE_APP_BASE_API + '/system/file/upload/version',
       selectedFolderFiles: [],
       folderFormData: { businessType: null, projectName: null, remark: null },
+      singleFileForm: { businessType: null, projectName: null, remark: null },
+      selectedFile: null,
       uploading: false,
       creatingFolder: false,
       userOptions: [],
@@ -617,6 +694,54 @@ export default {
         this.$refs.folderInput.value = '';
       }
     },
+    openCreateFolder() {
+      this.createFolderVisible = true;
+      this.creatingFolder = false;
+      if (this.currentDirId) {
+        this.folderForm = {
+          folderName: null,
+          remark: null,
+          businessType: this.currentFolderInfo.businessType,
+          projectName: this.currentFolderInfo.projectName
+        };
+      } else {
+        this.folderForm = { folderName: null, remark: null, businessType: null, projectName: null };
+      }
+      this.$nextTick(() => {
+        if (this.$refs.createFolderForm) {
+          this.$refs.createFolderForm.clearValidate();
+        }
+      });
+    },
+    submitCreateFolder() {
+      const folderName = this.folderForm.folderName;
+      if (!folderName || !folderName.trim()) {
+        this.$message.error('请输入文件夹名称');
+        return;
+      }
+      this.creatingFolder = true;
+      const data = {
+        fileName: folderName.trim(),
+        remark: this.folderForm.remark,
+        parentId: this.currentDirId || 'root',
+        businessType: this.folderForm.businessType,
+        projectName: this.folderForm.projectName,
+        params: { parentPath: this.currentPath }
+      };
+      createFolder(data).then(res => {
+        if (res.code === 200) {
+          this.$message.success('新建文件夹成功');
+          this.createFolderVisible = false;
+          this.getList();
+        } else {
+          this.$message.error(res.msg);
+        }
+      }).catch(() => {
+        this.$message.error('新建文件夹失败');
+      }).finally(() => {
+        this.creatingFolder = false;
+      });
+    },
     openFolderChooser() {
       this.$refs.folderInput.click()
     },
@@ -666,6 +791,72 @@ export default {
         if (this.$refs.folderInput) {
           this.$refs.folderInput.value = '';
         }
+      }).finally(() => {
+        this.uploading = false;
+      });
+    },
+    openSingleUpload() {
+      this.singleUploadVisible = true;
+      this.selectedFile = null;
+      if (this.currentDirId) {
+        this.singleFileForm = {
+          businessType: this.currentFolderInfo.businessType,
+          projectName: this.currentFolderInfo.projectName,
+          remark: null
+        };
+      } else {
+        this.singleFileForm = { businessType: null, projectName: null, remark: null };
+      }
+      if (this.$refs.singleFileInput) {
+        this.$refs.singleFileInput.value = '';
+      }
+      this.$nextTick(() => {
+        if (this.$refs.singleUploadForm) {
+          this.$refs.singleUploadForm.clearValidate();
+        }
+      });
+    },
+    openSingleFileChooser() {
+      this.$refs.singleFileInput.click();
+    },
+    onSingleFileSelected(e) {
+      const files = e.target.files || [];
+      this.selectedFile = files.length ? files[0] : null;
+    },
+    clearSelectedFile() {
+      this.selectedFile = null;
+      if (this.$refs.singleFileInput) {
+        this.$refs.singleFileInput.value = '';
+      }
+    },
+    beforeCloseSingleUploadDialog() {
+      this.clearSelectedFile();
+    },
+    confirmSingleUpload() {
+      if (!this.selectedFile) {
+        this.$message.error('请选择要上传的文件');
+        return;
+      }
+      const fd = new FormData();
+      Object.keys(this.singleFileForm).forEach(k => {
+        if (this.singleFileForm[k] != null) fd.append(k, this.singleFileForm[k]);
+      });
+      fd.append('files', this.selectedFile, this.selectedFile.name);
+      if (this.currentDirId) {
+        fd.append('parentId', this.currentDirId);
+      }
+      fd.append('parentPath', this.currentPath);
+
+      this.uploading = true;
+      const uploadApi = this.currentDirId ? uploadBatchFilesInDirectory : uploadBatchFiles;
+
+      uploadApi(fd).then(res => {
+        this.$message.success('文件上传成功');
+        this.singleUploadVisible = false;
+        this.clearSelectedFile();
+        this.getList();
+      }).catch(() => {
+        this.$message.error('上传失败');
       }).finally(() => {
         this.uploading = false;
       });

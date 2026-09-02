@@ -69,6 +69,68 @@ public class FileManageServiceImpl implements IFileManageService {
     }
 
     /**
+     * 新建文件夹
+     *
+     * @param fileManage 文件夹信息
+     * @param parentPath 父目录路径
+     * @return 结果
+     */
+    @Override
+    public AjaxResult createFolder(FileManage fileManage, String parentPath) {
+        String folderName = fileManage.getFileName();
+        if (StringUtils.isEmpty(folderName)) {
+            return AjaxResult.error("文件夹名称不能为空");
+        }
+        folderName = folderName.trim();
+        if (folderName.isEmpty()) {
+            return AjaxResult.error("文件夹名称不能为空");
+        }
+
+        // 计算文件夹的 currentPath（数据库中以 / 开头、以 / 结尾，如 /dir1/dir2/）
+        String currentPath;
+        if (StringUtils.isEmpty(parentPath) || "/".equals(parentPath)) {
+            currentPath = "/" + folderName + "/";
+            fileManage.setParentId("root");
+        } else {
+            String cleanParent = parentPath.startsWith("/") ? parentPath.substring(1) : parentPath;
+            currentPath = "/" + cleanParent + "/" + folderName + "/";
+            if (StringUtils.isEmpty(fileManage.getParentId())) {
+                fileManage.setParentId("root");
+            }
+        }
+
+        // 校验同级目录下是否存在同名文件夹
+        FileManage query = new FileManage();
+        query.setCurrentPath(currentPath);
+        query.setFileName(folderName);
+        FileManage exist = fileManageMapper.selectDirectoryByPathAndName(query);
+        if (exist != null) {
+            return AjaxResult.error("同名文件夹已存在");
+        }
+
+        FileManage folder = new FileManage();
+        folder.setFileId(String.valueOf(IdUtil.getSnowflake().nextId()));
+        folder.setParentId(fileManage.getParentId());
+        folder.setProjectName(fileManage.getProjectName());
+        folder.setBusinessType(fileManage.getBusinessType());
+        folder.setFileName(folderName);
+        folder.setIsFolder("1");
+        folder.setFileType("");
+        folder.setFileSize(0L);
+        folder.setCurrentPath(currentPath);
+        folder.setFilePath(currentPath);
+        folder.setRemark(fileManage.getRemark());
+
+        folder.setCreateBy(SecurityUtils.getUsername());
+        folder.setCreateTime(DateUtils.getNowDate());
+        folder.setUpdateBy(SecurityUtils.getUsername());
+        folder.setUpdateTime(DateUtils.getNowDate());
+
+        fileManageMapper.insertFileManage(folder);
+        return AjaxResult.success("新建文件夹成功");
+    }
+
+    /**
      * 批量删除文件管理（包括版本和物理文件）
      *
      * @param fileIds 需要删除的文件管理ID

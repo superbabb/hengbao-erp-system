@@ -248,6 +248,20 @@ public class FileManageController extends BaseController
         }
     }
 
+    /**
+     * 新建文件夹
+     */
+    @PreAuthorize("@ss.hasPermi('system:file:upload')")
+    @Log(title = "文件管理", businessType = BusinessType.INSERT)
+    @PostMapping("/folder")
+    public AjaxResult createFolder(@RequestBody FileManage fileManage) {
+        String parentPath = null;
+        if (fileManage.getParams() != null && fileManage.getParams().containsKey("parentPath")) {
+            parentPath = (String) fileManage.getParams().get("parentPath");
+        }
+        return fileManageService.createFolder(fileManage, parentPath);
+    }
+
     //=======================================================查询文件=====================================================
     /**
      * .查询文件管理列表

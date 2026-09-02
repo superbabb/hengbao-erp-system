@@ -47,6 +47,15 @@ public interface IFileManageService
     public int insertFileManage(FileManage fileManage);
 
     /**
+     * 新建文件夹
+     *
+     * @param fileManage 文件夹信息
+     * @param parentPath 父目录路径
+     * @return 结果
+     */
+    public AjaxResult createFolder(FileManage fileManage, String parentPath);
+
+    /**
      * 修改文件管理
      * 
      * @param fileManage 文件管理
