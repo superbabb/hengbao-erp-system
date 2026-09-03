@@ -207,9 +207,9 @@ export default {
         this.$modal.msgError("只能上传 Office 文档格式 (Word/Excel/PPT/PDF)!");
         return false;
       }
-      const isLt10M = file.size / 1024 / 1024 < 10;
-      if (!isLt10M) {
-        this.$modal.msgError("上传文件大小不能超过 10MB!");
+      const isLt100M = file.size / 1024 / 1024 < 100;
+      if (!isLt100M) {
+        this.$modal.msgError("上传文件大小不能超过 100MB!");
         return false;
       }
       return true;

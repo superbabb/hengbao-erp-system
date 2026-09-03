@@ -88,9 +88,6 @@
       <div v-for="item in fileList" :key="item.fileId"
         :class="['file-card', { 'is-folder': item.isFolder === '1', 'is-invalid': item.deleteFlag === '1' }]"
         @click="item.isFolder === '1' && enterDirectory(item)">
-        <div class="card-check">
-          <el-checkbox :value="ids.includes(item.fileId)" @change="toggleSelect(item)"></el-checkbox>
-        </div>
         <div class="card-icon">
           <i :class="item.isFolder === '1' ? 'el-icon-folder' : getFileIcon(item.fileType)"
             :style="item.isFolder === '1' ? 'color:#FFC107' : getFileIconColor(item.fileType)"></i>
@@ -166,9 +163,6 @@
       <div v-for="item in fileList" :key="item.fileId"
         :class="['list-row', { 'is-folder': item.isFolder === '1', 'is-invalid': item.deleteFlag === '1' }]"
         @click="item.isFolder === '1' && enterDirectory(item)">
-        <div class="list-check">
-          <el-checkbox :value="ids.includes(item.fileId)" @change="toggleSelect(item)"></el-checkbox>
-        </div>
         <div class="list-project">{{ item.projectName || '--' }}</div>
         <div class="list-icon">
           <i :class="item.isFolder === '1' ? 'el-icon-folder' : getFileIcon(item.fileType)"
@@ -494,8 +488,6 @@ export default {
   data() {
     return {
       loading: true,
-      ids: [],
-      multiple: true,
       total: 0,
       fileList: [],
       versionList: [],
@@ -505,7 +497,7 @@ export default {
       currentDirId: null,
       currentFolderInfo: {},
       breadcrumb: [],
-      viewMode: 'grid', // grid | list
+      viewMode: 'list', // grid | list
       queryParams: {
         pageNum: 1,
         pageSize: 10,
@@ -667,15 +659,6 @@ export default {
         txt: '#909399'
       }
       return m[(t || '').toLowerCase()] || '#909399'
-    },
-    toggleSelect(item) {
-      const idx = this.ids.indexOf(item.fileId);
-      if (idx > -1) {
-        this.ids.splice(idx, 1);
-      } else {
-        this.ids.push(item.fileId);
-      }
-      this.multiple = this.ids.length === 0;
     },
     handleAdd() {
       this.uploadVisible = true;
@@ -1037,12 +1020,10 @@ handleDownloadVersion(row) {
       })
     },
     handleDelete(row) {
-      const ids = row.fileId || this.ids;
-      this.$modal.confirm('确定删除？').then(() => delFile(ids)).then(() => {
+      const fileId = row.fileId;
+      this.$modal.confirm('确定删除该文件（含其所有版本）？').then(() => delFile(fileId)).then(() => {
         this.getList();
         this.$message.success('删除成功');
-        this.ids = [];
-        this.multiple = true;
       })
     },
     handleDeleteFolder(row) {
@@ -1109,10 +1090,6 @@ handleDownloadVersion(row) {
           this.getVersionList(this.currentFile.fileId);
         });
       });
-    },
-    handleSelectionChange(s) {
-      this.ids = s.map(i => i.fileId);
-      this.multiple = !s.length
     },
     enterDirectory(row) {
       if (row.isFolder === '1') {
@@ -1439,12 +1416,6 @@ handleDownloadVersion(row) {
   opacity: 0.55;
 }
 
-.card-check {
-  position: absolute;
-  top: 12px;
-  left: 12px;
-}
-
 .card-icon {
   text-align: center;
   margin: 8px 0 16px;
@@ -1617,10 +1588,6 @@ handleDownloadVersion(row) {
   opacity: 0.55;
 }
 
-.list-check {
-  width: 36px;
-  flex-shrink: 0;
-}
 
 .list-icon {
   width: 36px;
