@@ -18,19 +18,19 @@
     <el-row :gutter="10" class="mb8">
       <el-col :span="1.5">
         <el-button type="primary" plain icon="el-icon-plus" size="mini" @click="handleAdd"
-          v-hasPermi="['system:file:add']">新增</el-button>
+          v-hasPermi="['templete:file:add']">新增</el-button>
       </el-col>
       <el-col :span="1.5">
         <el-button type="success" plain icon="el-icon-edit" size="mini" :disabled="single" @click="handleUpdate"
-          v-hasPermi="['system:file:edit']">修改</el-button>
+          v-hasPermi="['templete:file:edit']">修改</el-button>
       </el-col>
       <el-col :span="1.5">
         <el-button type="danger" plain icon="el-icon-delete" size="mini" :disabled="multiple" @click="handleDelete"
-          v-hasPermi="['system:file:remove']">删除</el-button>
+          v-hasPermi="['templete:file:remove']">删除</el-button>
       </el-col>
       <el-col :span="1.5">
         <el-button type="warning" plain icon="el-icon-download" size="mini" @click="handleExport"
-          v-hasPermi="['system:file:export']">导出</el-button>
+          v-hasPermi="['templete:file:export']">导出</el-button>
       </el-col>
       <right-toolbar :showSearch.sync="showSearch" @queryTable="getList"></right-toolbar>
     </el-row>
@@ -48,14 +48,14 @@
           <span v-else>-</span>
         </template>
       </el-table-column>
-      <el-table-column label="操作" align="center" class-name="small-padding fixed-width">
+      <el-table-column label="操作" align="center" width="200" class-name="small-padding fixed-width">
         <template slot-scope="scope">
           <el-button size="mini" type="text" icon="el-icon-download" @click="handleDownload(scope.row)"
-            v-hasPermi="['system:file:query']">下载</el-button>
+            v-hasPermi="['templete:file:query']">下载</el-button>
           <el-button size="mini" type="text" icon="el-icon-edit" @click="handleUpdate(scope.row)"
-            v-hasPermi="['system:file:edit']">修改</el-button>
+            v-hasPermi="['templete:file:edit']">修改</el-button>
           <el-button size="mini" type="text" icon="el-icon-delete" @click="handleDelete(scope.row)"
-            v-hasPermi="['system:file:remove']">删除</el-button>
+            v-hasPermi="['templete:file:remove']">删除</el-button>
         </template>
       </el-table-column>
     </el-table>
@@ -99,7 +99,7 @@
 </template>
 
 <script>
-import { listFile, getFile, delFile, addFile, updateFile, listAllTags } from "@/api/file/file"
+import { listFile, getFile, delFile, addFile, updateFile, listAllTags, downloadFile } from "@/api/file/file"
 
 export default {
   name: "File",
@@ -120,7 +120,6 @@ export default {
         pageSize: 10,
         fName: null,
         uploadTime: null,
-        fileContent: null,
         tagId: null
       },
       form: {},
@@ -128,7 +127,6 @@ export default {
         fId: [{ required: true, message: " 不能为空", trigger: "blur" }],
         fName: [{ required: true, message: " 不能为空", trigger: "blur" }],
         uploadTime: [{ required: true, message: " 不能为空", trigger: "blur" }],
-        fileContent: [{ required: true, message: " 不能为空", trigger: "blur" }],
         tagId: [{ required: true, message: " 不能为空", trigger: "blur" }]
       },
       uploadFiles: []
@@ -166,7 +164,6 @@ export default {
         fId: null,
         fName: null,
         uploadTime: null,
-        fileContent: null,
         tagId: null
       }
       this.resetForm("form")
@@ -195,8 +192,8 @@ export default {
       const fId = row.fId || this.ids
       getFile(fId).then(response => {
         this.form = response.data
-        if (this.form.fileContent) {
-          this.uploadFiles = [{ name: this.form.fName, url: 'data:application/octet-stream;base64,' + this.form.fileContent }];
+        if (this.form.filePath) {
+          this.uploadFiles = [{ name: this.form.fName }];
         }
         this.open = true
         this.title = "修改模板文件"
@@ -218,7 +215,7 @@ export default {
       return true;
     },
 
-    // 文件选择改变时读取二进制转 Base64
+    // 文件选择改变时
     handleFileChange(file, fileList) {
       this.uploadFiles = fileList.slice(-1);
 
@@ -246,84 +243,57 @@ export default {
           this.form.tagId = matchedType.tagId; // 自动填入 tagId
         }
       }
-
-
-      // 2. 读取文件转为 Base64 并保存
-      const reader = new FileReader();
-      reader.readAsDataURL(file.raw);
-      reader.onload = () => {
-        this.form.fileContent = reader.result.split(',')[1];
-      };
-      reader.onerror = () => {
-        this.$modal.msgError("文件读取失败，请重试！");
-      };
     },
     handleFileRemove(file, fileList) {
       this.uploadFiles = fileList;
-      this.form.fileContent = null;
     },
     handleHttpRequest(options) {
-      // 什么都不做，因为实际上我们通过 submitForm 手动提交 JSON
+      // 什么都不做，因为实际上我们通过 submitForm 手动提交 FormData
       // 这样文件在加入时就不会出现报错，也不会有任何网络请求发生
     },
 
-    // =========== 新增：下载并还原文件逻辑 ===========
+    // =========== 下载文件逻辑 ===========
     handleDownload(row) {
-      if (!row.fileContent) {
-        this.$modal.msgWarning("该文件内容为空，无法下载！");
-        return;
-      }
-
-      let base64Data = row.fileContent.replace(/\s/g, '');
-      if (base64Data.includes(',')) {
-        base64Data = base64Data.split(',')[1];
-      }
-
-      try {
-        const byteCharacters = atob(base64Data);
-        const byteNumbers = new Array(byteCharacters.length);
-        for (let i = 0; i < byteCharacters.length; i++) {
-          byteNumbers[i] = byteCharacters.charCodeAt(i);
-        }
-        const byteArray = new Uint8Array(byteNumbers);
-        const blob = new Blob([byteArray], { type: 'application/octet-stream' });
-
-        // 【修改点】直接用数据库里的 fName，因为它现在已经包含后缀了
-        const fileName = row.fName || "下载文件";
-
+      downloadFile(row.fId).then(res => {
+        const blob = res instanceof Blob ? res : new Blob([res]);
         const url = window.URL.createObjectURL(blob);
         const link = document.createElement('a');
         link.href = url;
-        link.setAttribute('download', fileName);
+        link.setAttribute('download', row.fName || '下载文件');
         document.body.appendChild(link);
         link.click();
         document.body.removeChild(link);
         window.URL.revokeObjectURL(url);
-      } catch (error) {
-        this.$modal.msgError("文件数据格式错误，无法下载！");
-      }
+      }).catch(() => {
+        this.$modal.msgError("下载失败！");
+      });
     },
 
     submitForm() {
       this.$refs["form"].validate(valid => {
         if (valid) {
-          if (this.uploadFiles.length === 0) {
+          const fileItem = this.uploadFiles.find(f => f.raw);
+          const file = fileItem ? fileItem.raw : null;
+
+          // 新增时必须上传文件
+          if (this.form.fId == null && !file) {
             this.$modal.msgError("请先上传文件！");
             return;
           }
-          if (this.form.fId != null) {
-            updateFile(this.form).then(response => {
-              this.$modal.msgSuccess("修改成功")
-              this.open = false
-              this.getList()
-            })
-          } else {
-            addFile(this.form).then(response => {
-              this.$modal.msgSuccess("新增成功")
-              this.open = false
-              this.getList()
-            })
-          }
+
+          const fd = new FormData();
+          if (this.form.fId != null) fd.append('fId', this.form.fId);
+          if (this.form.fName != null) fd.append('fName', this.form.fName);
+          if (this.form.tagId != null) fd.append('tagId', this.form.tagId);
+          if (file) fd.append('file', file);
+
+          const isEdit = this.form.fId != null;
+          const request = isEdit ? updateFile(fd) : addFile(fd);
+          request.then(response => {
+            this.$modal.msgSuccess(isEdit ? "修改成功" : "新增成功")
+            this.open = false
+            this.getList()
+          })
         }
       })
     },
@@ -337,7 +307,7 @@ export default {
       }).catch(() => { })
     },
     handleExport() {
-      this.download('system/file/export', {
+      this.download('templete/file/export', {
         ...this.queryParams
       }, `file_${new Date().getTime()}.xlsx`)
     }

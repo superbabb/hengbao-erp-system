@@ -132,7 +132,8 @@
         </el-table-column>
         <el-table-column label="操作" width="100" align="center" fixed="right">
           <template slot-scope="scope">
-            <el-button type="text" size="small" @click="handleDetail(scope.row)" class="detail-btn">详情</el-button>
+            <el-button type="text" size="small" @click="handleDetail(scope.row)" class="detail-btn"
+              v-hasPermi="['system:file:operlog:query']">详情</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -180,7 +181,8 @@
         </div>
         <div class="log-card-footer">
           <span class="log-time"><i class="el-icon-time"></i> {{ parseTime(log.operTime, '{y}-{m}-{d} {h}:{i}:{s}') }}</span>
-          <el-button type="text" size="mini" @click="handleDetail(log)" class="detail-btn">详情 <i class="el-icon-arrow-right"></i></el-button>
+          <el-button type="text" size="mini" @click="handleDetail(log)" class="detail-btn"
+            v-hasPermi="['system:file:operlog:query']">详情 <i class="el-icon-arrow-right"></i></el-button>
         </div>
       </div>
     </div>

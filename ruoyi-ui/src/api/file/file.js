@@ -22,7 +22,10 @@ export function addFile(data) {
   return request({
     url: '/templete/file',
     method: 'post',
-    data: data
+    data: data,
+    headers: {
+      'Content-Type': undefined
+    }
   })
 }
 
@@ -31,7 +34,10 @@ export function updateFile(data) {
   return request({
     url: '/templete/file',
     method: 'put',
-    data: data
+    data: data,
+    headers: {
+      'Content-Type': undefined
+    }
   })
 }
 
@@ -40,6 +46,15 @@ export function delFile(fId) {
   return request({
     url: '/templete/file/' + fId,
     method: 'delete'
+  })
+}
+
+// 下载模板文件
+export function downloadFile(fId) {
+  return request({
+    url: '/templete/file/download/' + fId,
+    method: 'get',
+    responseType: 'blob'
   })
 }
 

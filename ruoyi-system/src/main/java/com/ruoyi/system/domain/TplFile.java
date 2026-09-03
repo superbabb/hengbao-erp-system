@@ -26,9 +26,9 @@ public class TplFile extends BaseEntity
     @Excel(name = " ")
     private String uploadTime;
 
-    /**   */
-    @Excel(name = " ")
-    private String fileContent;
+    /** 文件存储路径 */
+    @Excel(name = "文件路径")
+    private String filePath;
 
     /**   */
     @Excel(name = " ")
@@ -64,14 +64,14 @@ public class TplFile extends BaseEntity
         return uploadTime;
     }
 
-    public void setFileContent(String fileContent)
+    public void setFilePath(String filePath)
     {
-        this.fileContent = fileContent;
+        this.filePath = filePath;
     }
 
-    public String getFileContent()
+    public String getFilePath()
     {
-        return fileContent;
+        return filePath;
     }
 
     public void setTagId(Long tagId) 
@@ -90,7 +90,7 @@ public class TplFile extends BaseEntity
             .append("fId", getfId())
             .append("fName", getfName())
             .append("uploadTime", getUploadTime())
-            .append("fileContent", getFileContent())
+            .append("filePath", getFilePath())
             .append("tagId", getTagId())
             .toString();
     }

@@ -8,12 +8,12 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <result property="fId"    column="f_id"    />
         <result property="fName"    column="f_name"    />
         <result property="uploadTime"    column="upload_time"    />
-        <result property="fileContent"    column="file_content"    />
+        <result property="filePath"    column="file_path"    />
         <result property="tagId"    column="tag_id"    />
     </resultMap>
 
     <sql id="selectTplFileVo">
-        select f_id, f_name, upload_time, file_content, tag_id from tpl_file
+        select f_id, f_name, upload_time, file_path, tag_id from tpl_file
     </sql>
 
     <select id="selectTplFileList" parameterType="TplFile" resultMap="TplFileResult">
@@ -21,7 +21,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <where>  
             <if test="fName != null  and fName != ''"> and f_name like concat('%', #{fName}, '%')</if>
             <if test="uploadTime != null  and uploadTime != ''"> and upload_time = #{uploadTime}</if>
-            <if test="fileContent != null  and fileContent != ''"> and file_content = #{fileContent}</if>
+            <if test="filePath != null  and filePath != ''"> and file_path = #{filePath}</if>
             <if test="tagId != null "> and tag_id = #{tagId}</if>
         </where>
     </select>
@@ -37,13 +37,13 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="fName != null and fName != ''">f_name,</if>
             <!-- upload_time 跟 GETDATE() 成对出现 -->
             upload_time,
-            <if test="fileContent != null and fileContent != ''">file_content,</if>
+            <if test="filePath != null and filePath != ''">file_path,</if>
             <if test="tagId != null">tag_id,</if>
         </trim>
         <trim prefix="values (" suffix=")" suffixOverrides=",">
             <if test="fName != null and fName != ''">#{fName},</if>
             GETDATE(),
-            <if test="fileContent != null and fileContent != ''">CONVERT(varbinary(max), #{fileContent}),</if>
+            <if test="filePath != null and filePath != ''">#{filePath},</if>
             <if test="tagId != null">#{tagId},</if>
         </trim>
     </insert>
@@ -52,7 +52,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         update tpl_file
         <trim prefix="SET" suffixOverrides=",">
             <if test="fName != null and fName != ''">f_name = #{fName},</if>
-        <if test="fileContent != null and fileContent != ''">file_content = #{fileContent},</if>
+        <if test="filePath != null and filePath != ''">file_path = #{filePath},</if>
             <if test="tagId != null">tag_id = #{tagId},</if>
         </trim>
         where f_id = #{fId}

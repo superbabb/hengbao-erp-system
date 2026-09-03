@@ -8,6 +8,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
+import com.ruoyi.common.annotation.Anonymous;
 import com.ruoyi.common.constant.Constants;
 import com.ruoyi.common.core.domain.AjaxResult;
 import com.ruoyi.common.core.domain.entity.SysMenu;
@@ -48,7 +49,15 @@ public class SysLoginController
     private ISysConfigService configService;
 
     /**
-     * 登录方法
+     * 普通用户（ghost）一键登录使用的预设密码：
+     * 请将下方占位符替换为 ghost 账号在 sys_user 表中的真实明文密码。
+     */
+    private static final String GHOST_PASSWORD = "FpX,+#,r8wk65{YPPU*";
+
+    /**
+     * 登录方法（含身份登录）
+     * 请求体带 roleKey 时按身份登录：验证码 + 账号密码 + 角色(roleKey)匹配校验；
+     * 不带 roleKey 时走原有登录流程（验证码 + 账号密码）。
      * 
      * @param loginBody 登录信息
      * @return 结果
@@ -58,9 +67,30 @@ public class SysLoginController
     {
         AjaxResult ajax = AjaxResult.success();
         // 生成令牌
-        String token = loginService.login(loginBody.getUsername(), loginBody.getPassword(), loginBody.getCode(),
-                loginBody.getUuid());
+        String token;
+        if (StringUtils.isNotEmpty(loginBody.getRoleKey()))
+        {
+            token = loginService.loginByRoleWithCaptcha(loginBody.getUsername(), loginBody.getPassword(),
+                    loginBody.getCode(), loginBody.getUuid(), loginBody.getRoleKey());
+        }
+        else
+        {
+            token = loginService.login(loginBody.getUsername(), loginBody.getPassword(), loginBody.getCode(),
+                    loginBody.getUuid());
+        }
         ajax.put(Constants.TOKEN, token);
+        return ajax;
+    }
+
+    /**
+     * 普通用户（ghost）一键登录（免验证码、免输入账号密码）
+     */
+    @Anonymous
+    @PostMapping("/login/guest")
+    public AjaxResult guest()
+    {
+        AjaxResult ajax = AjaxResult.success();
+        ajax.put(Constants.TOKEN, loginService.loginByRoleNoCaptcha("ghost", GHOST_PASSWORD, "ghost"));
         return ajax;
     }
 

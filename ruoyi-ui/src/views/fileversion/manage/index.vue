@@ -259,12 +259,12 @@
     <el-dialog title="上传文件" :visible.sync="singleUploadVisible" width="560px" append-to-body
       :close-on-click-modal="false" @close="beforeCloseSingleUploadDialog" custom-class="modern-dialog">
       <el-form ref="singleUploadForm" :model="singleFileForm" label-width="100px">
-        <el-form-item v-if="!currentDirId" label="业务类型">
+        <el-form-item v-if="!currentDirId" label="业务类型" required>
           <el-select v-model="singleFileForm.businessType" placeholder="请选择">
             <el-option v-for="d in dict.type.sys_business_type" :key="d.value" :label="d.label" :value="d.value" />
           </el-select>
         </el-form-item>
-        <el-form-item v-if="!currentDirId" label="项目名称">
+        <el-form-item v-if="!currentDirId" label="项目名称" required>
           <el-input v-model="singleFileForm.projectName" placeholder="请输入" />
         </el-form-item>
         <el-form-item v-else label="当前目录">
@@ -296,12 +296,12 @@
     <el-dialog title="上传文件夹" :visible.sync="uploadVisible" width="700px" append-to-body :close-on-click-modal="false"
       @close="beforeCloseUploadDialog" custom-class="modern-dialog">
       <el-form ref="uploadForm" :model="folderFormData" label-width="100px">
-        <el-form-item v-if="!currentDirId" label="业务类型">
+        <el-form-item v-if="!currentDirId" label="业务类型" required>
           <el-select v-model="folderFormData.businessType" placeholder="请选择">
             <el-option v-for="d in dict.type.sys_business_type" :key="d.value" :label="d.label" :value="d.value" />
           </el-select>
         </el-form-item>
-        <el-form-item v-if="!currentDirId" label="项目名称">
+        <el-form-item v-if="!currentDirId" label="项目名称" required>
           <el-input v-model="folderFormData.projectName" placeholder="请输入" />
         </el-form-item>
         <el-form-item v-else label="当前目录">
@@ -757,6 +757,11 @@ export default {
     },
     confirmFolderUpload() {
       if (!this.selectedFolderFiles.length) return;
+      // 业务类型/项目名称必填（根目录需手动填写；子目录已在进入目录时自动继承）
+      if (!this.folderFormData.businessType || !this.folderFormData.projectName) {
+        this.$message.error('请选择业务类型并填写项目名称后再上传');
+        return;
+      }
       const fd = new FormData();
       Object.keys(this.folderFormData).forEach(k => {
         if (this.folderFormData[k] != null) fd.append(k, this.folderFormData[k]);
@@ -835,6 +840,11 @@ export default {
     confirmSingleUpload() {
       if (!this.selectedFile) {
         this.$message.error('请选择要上传的文件');
+        return;
+      }
+      // 业务类型/项目名称必填（根目录需手动填写；子目录已在进入目录时自动继承）
+      if (!this.singleFileForm.businessType || !this.singleFileForm.projectName) {
+        this.$message.error('请选择业务类型并填写项目名称后再上传');
         return;
       }
       const fd = new FormData();

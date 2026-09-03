@@ -23,7 +23,7 @@
           icon="el-icon-plus"
           size="mini"
           @click="handleAdd"
-          v-hasPermi="['system:tag:add']"
+          v-hasPermi="['templete:tag:add']"
         >新增</el-button>
       </el-col>
       <el-col :span="1.5">
@@ -34,7 +34,7 @@
           size="mini"
           :disabled="single"
           @click="handleUpdate"
-          v-hasPermi="['system:tag:edit']"
+          v-hasPermi="['templete:tag:edit']"
         >修改</el-button>
       </el-col>
       <el-col :span="1.5">
@@ -45,7 +45,7 @@
           size="mini"
           :disabled="multiple"
           @click="handleDelete"
-          v-hasPermi="['system:tag:remove']"
+          v-hasPermi="['templete:tag:remove']"
         >删除</el-button>
       </el-col>
       <el-col :span="1.5">
@@ -55,7 +55,7 @@
           icon="el-icon-download"
           size="mini"
           @click="handleExport"
-          v-hasPermi="['system:tag:export']"
+          v-hasPermi="['templete:tag:export']"
         >导出</el-button>
       </el-col>
       <right-toolbar :showSearch.sync="showSearch" @queryTable="getList"></right-toolbar>
@@ -66,21 +66,21 @@
       <el-table-column label=" id" align="center" prop="tagId" />
       <el-table-column label=" tag名称" align="center" prop="tagName" />
       <el-table-column label=" 创建时间" align="center" prop="tagCreateTime" />
-      <el-table-column label="操作" align="center" class-name="small-padding fixed-width">
+      <el-table-column label="操作" align="center" width="150" class-name="small-padding fixed-width">
         <template slot-scope="scope">
           <el-button
             size="mini"
             type="text"
             icon="el-icon-edit"
             @click="handleUpdate(scope.row)"
-            v-hasPermi="['system:tag:edit']"
+            v-hasPermi="['templete:tag:edit']"
           >修改</el-button>
           <el-button
             size="mini"
             type="text"
             icon="el-icon-delete"
             @click="handleDelete(scope.row)"
-            v-hasPermi="['system:tag:remove']"
+            v-hasPermi="['templete:tag:remove']"
           >删除</el-button>
         </template>
       </el-table-column>
@@ -248,7 +248,7 @@ export default {
     },
     /** 导出按钮操作 */
     handleExport() {
-      this.download('system/tag/export', {
+      this.download('templete/tag/export', {
         ...this.queryParams
       }, `tag_${new Date().getTime()}.xlsx`)
     }

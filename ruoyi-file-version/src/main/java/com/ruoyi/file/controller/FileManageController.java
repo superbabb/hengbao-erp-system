@@ -190,7 +190,7 @@ public class FileManageController extends BaseController
     /**
      * 4.取消作废文件
      */
-    @PreAuthorize("@ss.hasPermi('system:file:invalid')")
+    @PreAuthorize("@ss.hasPermi('system:file:restore')")
     @Log(title = "文件管理", businessType = BusinessType.UPDATE)
     @PutMapping("/restore/{fileIds}")
     public AjaxResult restore(@PathVariable String[] fileIds) {
@@ -377,7 +377,7 @@ public class FileManageController extends BaseController
     /**
      * 取消作废文件版本
      */
-    @PreAuthorize("@ss.hasPermi('system:file:version:invalid')")
+    @PreAuthorize("@ss.hasPermi('system:file:version:restore')")
     @Log(title = "文件版本", businessType = BusinessType.UPDATE)
     @PutMapping("/version/restore/{versionIds}")
     public AjaxResult restoreVersion(@PathVariable String[] versionIds) {

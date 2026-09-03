@@ -48,3 +48,4 @@ ruoyi-admin/src/main/resources/application-druid.yml
 !*/build/*.html
 !*/build/*.xml
 /.idea/inspectionProfiles/Project_Default.xml
+/.codewhale/

@@ -1,5 +1,6 @@
 package com.ruoyi.framework.web.service;
 
+import java.util.Set;
 import javax.annotation.Resource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.authentication.AuthenticationManager;
@@ -26,6 +27,7 @@ import com.ruoyi.framework.manager.AsyncManager;
 import com.ruoyi.framework.manager.factory.AsyncFactory;
 import com.ruoyi.framework.security.context.AuthenticationContextHolder;
 import com.ruoyi.system.service.ISysConfigService;
+import com.ruoyi.system.service.ISysRoleService;
 import com.ruoyi.system.service.ISysUserService;
 
 /**
@@ -51,6 +53,9 @@ public class SysLoginService
     @Autowired
     private ISysConfigService configService;
 
+    @Autowired
+    private ISysRoleService roleService;
+
     /**
      * 登录验证
      * 
@@ -64,6 +69,69 @@ public class SysLoginService
     {
         // 验证码校验
         validateCaptcha(username, code, uuid);
+        // 登录认证（不校验验证码，仅校验账号密码）
+        LoginUser loginUser = authenticateLogin(username, password);
+        AsyncManager.me().execute(AsyncFactory.recordLogininfor(username, Constants.LOGIN_SUCCESS, MessageUtils.message("user.login.success")));
+        recordLoginInfo(loginUser.getUserId());
+        // 生成token
+        return tokenService.createToken(loginUser);
+    }
+
+    /**
+     * 按身份角色登录（保留验证码）：除校验验证码与账号密码外，还校验该账号是否拥有指定的角色(roleKey)
+     *
+     * @param username 用户名
+     * @param password 密码
+     * @param code 验证码
+     * @param uuid 唯一标识
+     * @param roleKey 要求的角色标识，如 bussiness / tech / develop
+     * @return token
+     */
+    public String loginByRoleWithCaptcha(String username, String password, String code, String uuid, String roleKey)
+    {
+        // 验证码校验
+        validateCaptcha(username, code, uuid);
+        return doLoginByRole(username, password, roleKey);
+    }
+
+    /**
+     * 按身份角色登录（免验证码）：仅用于普通用户(ghost)一键登录等内部可信场景
+     *
+     * @param username 用户名
+     * @param password 密码
+     * @param roleKey 要求的角色标识
+     * @return token
+     */
+    public String loginByRoleNoCaptcha(String username, String password, String roleKey)
+    {
+        return doLoginByRole(username, password, roleKey);
+    }
+
+    /**
+     * 按身份登录公共流程：认证账号密码 + 校验角色是否匹配
+     */
+    private String doLoginByRole(String username, String password, String roleKey)
+    {
+        // 登录认证
+        LoginUser loginUser = authenticateLogin(username, password);
+        // 校验账号角色是否匹配目标身份
+        Set<String> roleKeys = roleService.selectRolePermissionByUserId(loginUser.getUserId());
+        if (roleKeys == null || !roleKeys.contains(roleKey))
+        {
+            AsyncManager.me().execute(AsyncFactory.recordLogininfor(username, Constants.LOGIN_FAIL, "账号角色与所选身份不匹配"));
+            throw new ServiceException("该账号不属于所选身份，请选择正确的身份入口登录");
+        }
+        AsyncManager.me().execute(AsyncFactory.recordLogininfor(username, Constants.LOGIN_SUCCESS, MessageUtils.message("user.login.success")));
+        recordLoginInfo(loginUser.getUserId());
+        // 生成token
+        return tokenService.createToken(loginUser);
+    }
+
+    /**
+     * 账号密码认证（不校验验证码），认证成功返回登录用户
+     */
+    private LoginUser authenticateLogin(String username, String password)
+    {
         // 登录前置校验
         loginPreCheck(username, password);
         // 用户验证
@@ -92,11 +160,7 @@ public class SysLoginService
         {
             AuthenticationContextHolder.clearContext();
         }
-        AsyncManager.me().execute(AsyncFactory.recordLogininfor(username, Constants.LOGIN_SUCCESS, MessageUtils.message("user.login.success")));
-        LoginUser loginUser = (LoginUser) authentication.getPrincipal();
-        recordLoginInfo(loginUser.getUserId());
-        // 生成token
-        return tokenService.createToken(loginUser);
+        return (LoginUser) authentication.getPrincipal();
     }
 
     /**

@@ -2,6 +2,7 @@ package com.ruoyi.system.service;
 
 import java.util.List;
 import com.ruoyi.system.domain.TplFile;
+import org.springframework.web.multipart.MultipartFile;
 
 /**
  * 模板文件Service接口
@@ -30,18 +31,20 @@ public interface ITplFileService
     /**
      * 新增模板文件
      * 
+     * @param file 上传的文件
      * @param tplFile 模板文件
      * @return 结果
      */
-    public int insertTplFile(TplFile tplFile);
+    public int insertTplFile(MultipartFile file, TplFile tplFile);
 
     /**
      * 修改模板文件
      * 
+     * @param file 上传的文件（可为空，为空则不替换原文件）
      * @param tplFile 模板文件
      * @return 结果
      */
-    public int updateTplFile(TplFile tplFile);
+    public int updateTplFile(MultipartFile file, TplFile tplFile);
 
     /**
      * 批量删除模板文件

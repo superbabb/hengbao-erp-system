@@ -58,3 +58,28 @@ export function getCodeImg() {
     timeout: 20000
   })
 }
+
+// 按身份登录（商务/技术/开发用户专属登录页，与 /login 流程一致：账号+密码+验证码，仅额外带 roleKey）
+export function loginByRole(data) {
+  return request({
+    url: '/login',
+    headers: {
+      isToken: false,
+      repeatSubmit: false
+    },
+    method: 'post',
+    data: data
+  })
+}
+
+// 普通用户（ghost）一键登录
+export function guestLogin() {
+  return request({
+    url: '/login/guest',
+    headers: {
+      isToken: false,
+      repeatSubmit: false
+    },
+    method: 'post'
+  })
+}
