@@ -1,8 +1,26 @@
 <template>
   <div class="app-container file-management">
 
+    <!-- 上传进度提示（固定在页面右上方，上传期间显示，按文件数量推进） -->
+    <transition name="el-fade-in">
+      <div v-if="uploadProgress.visible" class="upload-progress-card">
+        <div class="upload-progress-header">
+          <span class="upload-progress-title">{{ uploadProgress.title }}</span>
+          <i class="el-icon-close upload-progress-close" @click="closeUploadProgress"></i>
+        </div>
+        <!-- ✅ 正确：status="success" 是固定字符串 -->
+        <el-progress :percentage="uploadProgress.percent" status="success" :stroke-width="8" />
+        <div class="upload-progress-detail">
+          <span v-if="uploadProgress.batchCount > 1">批次 {{ uploadProgress.batchIndex }}/{{ uploadProgress.batchCount
+            }}</span>
+          <span>文件 {{ uploadProgress.done }}/{{ uploadProgress.total }}</span>
+          <span v-if="uploadProgress.fail > 0" class="upload-progress-fail">失败 {{ uploadProgress.fail }} 个</span>
+        </div>
+      </div>
+    </transition>
+
     <!-- 搜索区域 -->
-    <div class="search-section">
+    <div class="search-section" v-if="!isGhost">
       <el-form :model="queryParams" ref="queryForm" size="small" :inline="true" v-show="showSearch" label-width="80px">
         <el-form-item label="项目名称" prop="projectName">
           <el-input v-model="queryParams.projectName" placeholder="输入项目名称" clearable @keyup.enter.native="handleQuery"
@@ -51,7 +69,7 @@
             <span class="breadcrumb-sep"><i class="el-icon-arrow-right"></i></span>
             <span class="breadcrumb-item" @click="goToDirectory(c.path)"><i class="el-icon-folder"></i> {{
               c.name
-            }}</span>
+              }}</span>
           </template>
         </div>
       </div>
@@ -75,7 +93,7 @@
                 class="el-icon-s-unfold"></i></button>
           </el-tooltip>
         </div>
-        <right-toolbar :showSearch.sync="showSearch" @queryTable="getList" />
+        <right-toolbar :showSearch.sync="showSearch" :search="!isGhost" @queryTable="getList" />
       </div>
     </div>
 
@@ -101,7 +119,7 @@
             <el-tag v-if="item.isFolder === '1'" type="warning" size="mini" effect="light">文件夹</el-tag>
             <el-tag v-else :type="getFileTypeTagType(item.fileType)" size="mini" effect="light">{{
               item.fileType || '未知'
-            }}
+              }}
             </el-tag>
             <span v-if="item.isFolder !== '1'" class="meta-size">{{ formatFileSize(item.fileSize) }}</span>
           </div>
@@ -132,8 +150,8 @@
             </el-tooltip>
             <el-tooltip content="作废" placement="top">
               <button class="action-btn danger" @click.stop="handleInvalid(item)"
-                :disabled="item.deleteFlag === '1' || item.hasPendingAudit === '1'" v-hasPermi="['system:file:invalid']"><i
-                  class="el-icon-lock"></i></button>
+                :disabled="item.deleteFlag === '1' || item.hasPendingAudit === '1'"
+                v-hasPermi="['system:file:invalid']"><i class="el-icon-lock"></i></button>
             </el-tooltip>
             <el-tooltip content="取消作废" placement="top">
               <button class="action-btn success" @click.stop="handleRestore(item)" :disabled="item.deleteFlag !== '1'"
@@ -242,8 +260,7 @@
         </el-form-item>
       </el-form>
       <div slot="footer">
-        <el-button type="primary" icon="el-icon-folder-add" :disabled="creatingFolder"
-          @click="submitCreateFolder">确定
+        <el-button type="primary" icon="el-icon-folder-add" :disabled="creatingFolder" @click="submitCreateFolder">确定
         </el-button>
         <el-button @click="createFolderVisible = false" icon="el-icon-close">取消</el-button>
       </div>
@@ -267,9 +284,12 @@
         <el-form-item label="选择文件" required>
           <el-button type="primary" plain icon="el-icon-document" @click="openSingleFileChooser">选择文件</el-button>
           <input ref="singleFileInput" type="file" style="display:none" @change="onSingleFileSelected" />
-          <div v-if="selectedFile" style="margin-top:8px;display:flex;align-items:center;gap:8px;font-size:13px;color:#606266;">
+          <div v-if="selectedFile"
+            style="margin-top:8px;display:flex;align-items:center;gap:8px;font-size:13px;color:#606266;">
             <i class="el-icon-document" style="color:#409EFF;"></i>
-            <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:220px;">{{ selectedFile.name }}</span>
+            <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:220px;">{{
+              selectedFile.name
+              }}</span>
             <span style="color:#909399;">{{ formatFileSize(selectedFile.size) }}</span>
             <i class="el-icon-circle-close" style="color:#F56C6C;cursor:pointer;" @click="clearSelectedFile"></i>
           </div>
@@ -367,7 +387,8 @@
                   v-hasPermi="['system:file:version:invalid']" :disabled="v.deleteFlag === '1'" style="color:#F56C6C">作废
                 </el-button>
                 <el-button size="mini" type="text" icon="el-icon-unlock" @click="handleRestoreVersion(v)"
-                  v-hasPermi="['system:file:version:restore']" :disabled="v.deleteFlag !== '1'" style="color:#67C23A">取消作废
+                  v-hasPermi="['system:file:version:restore']" :disabled="v.deleteFlag !== '1'"
+                  style="color:#67C23A">取消作废
                 </el-button>
                 <el-button size="mini" type="text" icon="el-icon-delete" @click="handleDeleteVersion(v)"
                   v-hasPermi="['system:file:version:remove']" style="color:#E74C3C">删除
@@ -481,6 +502,12 @@ import {
   restoreFileVersion
 } from '@/api/fileversion/file'
 import { getToken } from '@/utils/auth'
+import { mapGetters } from 'vuex'
+
+// 大批量上传时按批次拆分请求：每批最多 100 个文件，
+// 且每批总大小不超过 2GB（先到先切），避免超出 Tomcat/网关的单次请求默认限制
+const UPLOAD_BATCH_MAX_COUNT = 50
+const UPLOAD_BATCH_MAX_SIZE = 2 * 1024 * 1024 * 1024
 
 export default {
   name: 'File',
@@ -509,6 +536,20 @@ export default {
       },
       uploadVisible: false,
       singleUploadVisible: false,
+      // 上传进度提示（页面右上方进度条卡片，按文件数量推进）
+      uploadProgress: {
+        visible: false,
+        title: '正在上传文件',
+        status: 'success',
+        percent: 0,
+        done: 0,
+        total: 0,
+        batchIndex: 0,
+        batchCount: 0,
+        success: 0,
+        fail: 0
+      },
+      progressTimer: null,
       createFolderVisible: false,
       versionVisible: false,
       addVersionVisible: false,
@@ -542,11 +583,18 @@ export default {
       auditType: 'file'
     }
   },
+  computed: {
+    ...mapGetters(['roles']),
+    // 是否为普通用户(ghost)：游客身份只读，隐藏筛选栏与搜索开关
+    isGhost() {
+      return Array.isArray(this.roles) && this.roles.includes('ghost');
+    }
+  },
   created() {
     this.currentUserName = this.$store.state.user.name
-    this.queryParams.createBy = this.currentUserName
+    this.queryParams.createBy = ''
     const end = new Date(), start = new Date();
-    start.setDate(end.getDate() - 7)
+    start.setDate(end.getDate() - 3650)
     this.dateRange = [this.parseTime(start, '{y}-{m}-{d}'), this.parseTime(end, '{y}-{m}-{d}')]
     this.queryParams.params.beginTime = this.dateRange[0];
     this.queryParams.params.endTime = this.dateRange[1]
@@ -745,43 +793,210 @@ export default {
         this.$message.error('请选择业务类型并填写项目名称后再上传');
         return;
       }
+
+      // 按数量/总大小把文件拆成多批，避免一次性请求过大超出 Tomcat/网关的默认限制
+      const batches = this.splitUploadBatches(this.selectedFolderFiles);
+      // 根据是否在根目录选择不同的接口
+      const uploadApi = this.currentDirId ? uploadBatchFilesInDirectory : uploadBatchFiles;
+
+      // 点击确认后立即关闭上传窗口，防止用户误以为失败而再次提交同一批文件
+      this.uploadVisible = false;
+      this.beforeCloseUploadDialog();
+
+      this.uploading = true;
+      this.uploadFolderInBatches(uploadApi, batches).finally(() => {
+        this.uploading = false;
+      });
+    },
+
+    // 把待上传文件按每批最大数量（100）和总大小（2GB）切成多批，先到先切
+    splitUploadBatches(files) {
+      const batches = [];
+      let batch = [];
+      let batchSize = 0;
+      files.forEach(item => {
+        const size = (item.raw && item.raw.size) || item.size || 0;
+        if (batch.length > 0 &&
+          (batch.length >= UPLOAD_BATCH_MAX_COUNT || batchSize + size > UPLOAD_BATCH_MAX_SIZE)) {
+          batches.push(batch);
+          batch = [];
+          batchSize = 0;
+        }
+        batch.push(item);
+        batchSize += size;
+      });
+      if (batch.length > 0) {
+        batches.push(batch);
+      }
+      return batches;
+    },
+
+    // 构建一批文件的上传表单（携带业务类型、项目名称及目录信息）
+    buildUploadFormData(batchFiles) {
       const fd = new FormData();
       Object.keys(this.folderFormData).forEach(k => {
         if (this.folderFormData[k] != null) fd.append(k, this.folderFormData[k]);
       });
-      this.selectedFolderFiles.forEach(item => {
+      batchFiles.forEach(item => {
         const file = item.raw;
         fd.append('files', file, file.webkitRelativePath || file.name);
       });
       fd.append('isFolder', 'true');
-
-      // 添加当前目录信息
       if (this.currentDirId) {
         fd.append('parentId', this.currentDirId);
       }
       fd.append('parentPath', this.currentPath);
+      return fd;
+    },
 
-      this.uploading = true;
+    // 逐批上传：单批失败不影响其他批次，请求级失败自动重试一次，进度条按文件数量推进
+    async uploadFolderInBatches(uploadApi, batches) {
+      const totalBatches = batches.length;
+      const totalFiles = batches.reduce((sum, b) => sum + b.length, 0);
+      let successCount = 0;
+      let failCount = 0;
+      const failures = []; // 收集失败文件明细（文件名 + 原因），用于排查
 
-      // 根据是否在根目录选择不同的接口
-      const uploadApi = this.currentDirId ? uploadBatchFilesInDirectory : uploadBatchFiles;
+      this.openUploadProgress(totalBatches, totalFiles);
 
-      uploadApi(fd).then(res => {
-        this.$message.success('文件夹上传成功');
+      for (let i = 0; i < totalBatches; i++) {
+        const batch = batches[i];
+        let batchSuccess = 0;
+        let batchFail = 0;
+        let attempt = 0;
+        // 网络抖动/超时等请求级失败重试一次；业务级部分失败不重试
+        while (attempt < 2) {
+          attempt++;
+          try {
+            const res = await uploadApi(this.buildUploadFormData(batch));
+            const result = this.collectBatchFailures(res, batch);
+            batchSuccess = batch.length - result.failCount;
+            batchFail = result.failCount;
+            if (result.failures.length > 0 && failures.length < 500) {
+              failures.push(...result.failures.slice(0, 500 - failures.length));
+            }
+            break;
+          } catch (e) {
+            batchFail = batch.length;
+            if (attempt < 2) {
+              // 稍等后重试一次，避免瞬时抖动导致整批被记为失败
+              await new Promise(resolve => setTimeout(resolve, 300));
+            } else if (failures.length < 500) {
+              failures.push({ name: `第${i + 1}批（${batch.length}个文件）`, msg: (e && e.message) || '请求失败' });
+            }
+          }
+        }
+        successCount += batchSuccess;
+        failCount += batchFail;
+        this.updateUploadProgress(i + 1, successCount, failCount);
+      }
+
+      // 输出失败明细到控制台，方便排查
+      if (failures.length > 0) {
+        console.warn(`文件上传失败明细（共 ${failCount} 个，仅列出前 ${failures.length} 条）：`, failures);
+      }
+
+      if (failCount === 0) {
+        this.finishUploadProgress('success', `上传完成：共 ${totalFiles} 个文件`);
+        this.$message.success(`文件夹上传成功，共 ${totalFiles} 个文件`);
         this.uploadVisible = false;
         this.selectedFolderFiles = [];
         if (this.$refs.folderInput) {
           this.$refs.folderInput.value = '';
         }
         this.getList();
-      }).catch(() => {
-        this.$message.error('上传失败');
-        if (this.$refs.folderInput) {
-          this.$refs.folderInput.value = '';
+      } else if (successCount > 0) {
+        // 上传窗口已在点击确认后关闭；如需重试请重新选择文件夹，已存在的文件会被拒绝并提示
+        this.finishUploadProgress('warning', `部分文件上传失败：成功 ${successCount} 个，失败 ${failCount} 个`);
+        this.$message.warning(`部分文件上传失败：成功 ${successCount} 个，失败 ${failCount} 个${this.summarizeFailureReasons(failures)}。详细清单见浏览器控制台`);
+        this.getList();
+      } else {
+        this.finishUploadProgress('exception', `上传失败：共 ${totalFiles} 个文件`);
+        this.$message.error(`上传失败，共 ${totalFiles} 个文件未能上传${this.summarizeFailureReasons(failures)}`);
+      }
+    },
+
+    // 统计后端返回结果中失败的文件，并收集失败明细（后端按文件逐个返回 code，200 为成功）
+    collectBatchFailures(res, batch) {
+      if (!res || !Array.isArray(res.data)) {
+        return { failCount: batch.length, failures: [] };
+      }
+      const failures = [];
+      res.data.forEach((item, idx) => {
+        if (item.code !== 200) {
+          const name = (item.data && item.data.fileName)
+            || (batch[idx] && batch[idx].name)
+            || `第${idx + 1}个文件`;
+          failures.push({ name, msg: item.message || item.msg || '未知错误' });
         }
-      }).finally(() => {
-        this.uploading = false;
       });
+      return { failCount: failures.length, failures };
+    },
+
+    // 汇总失败原因（去重，最多展示 5 条，用于提示消息）
+    summarizeFailureReasons(failures) {
+      const seen = [];
+      const samples = [];
+      for (const f of failures) {
+        if (samples.length >= 5) break;
+        if (!seen.includes(f.msg)) {
+          seen.push(f.msg);
+          samples.push(`${f.name}：${f.msg}`);
+        }
+      }
+      return samples.length > 0 ? '。失败原因示例：' + samples.join('；') : '';
+    },
+
+    // 打开进度条提示（无论文件多少都显示，即使只有 1 个文件）
+    openUploadProgress(batchCount, totalFiles) {
+      if (this.progressTimer) {
+        clearTimeout(this.progressTimer);
+        this.progressTimer = null;
+      }
+      this.uploadProgress = {
+        visible: true,
+        title: '正在上传文件',
+        status: '',
+        percent: 0,
+        done: 0,
+        total: totalFiles,
+        batchIndex: 0,
+        batchCount,
+        success: 0,
+        fail: 0
+      };
+    },
+
+    // 每批结束后按已处理文件数量更新进度
+    updateUploadProgress(batchIndex, success, fail) {
+      const done = success + fail;
+      this.uploadProgress.batchIndex = batchIndex;
+      this.uploadProgress.success = success;
+      this.uploadProgress.fail = fail;
+      this.uploadProgress.done = done;
+      this.uploadProgress.percent = this.uploadProgress.total > 0
+        ? Math.floor((done / this.uploadProgress.total) * 100)
+        : 0;
+    },
+
+    // 上传结束：切换进度条状态并在短暂停留后自动关闭
+    finishUploadProgress(status, title) {
+      this.uploadProgress.status = status;
+      this.uploadProgress.title = title;
+      this.uploadProgress.percent = 100;
+      this.progressTimer = setTimeout(() => {
+        this.uploadProgress.visible = false;
+        this.progressTimer = null;
+      }, status === 'success' ? 3000 : 6000);
+    },
+
+    // 手动关闭进度条
+    closeUploadProgress() {
+      if (this.progressTimer) {
+        clearTimeout(this.progressTimer);
+        this.progressTimer = null;
+      }
+      this.uploadProgress.visible = false;
     },
     openSingleUpload() {
       this.singleUploadVisible = true;
@@ -901,35 +1116,35 @@ export default {
         this.$message.error('下载失败');
       });
     },
-handleDownloadVersion(row) {
-  downloadVersionFile(row.versionId).then(res => {
-    // res 就是 Blob 对象
-    if (res instanceof Blob) {
-      // 检查是否是 JSON 错误响应
-      if (res.type === 'application/json') {
-        const reader = new FileReader();
-        reader.onload = (e) => {
-          try {
-            const json = JSON.parse(e.target.result);
-            this.$message.error(json.msg || '下载失败');
-          } catch (e) {
-            this.$message.error('下载失败');
+    handleDownloadVersion(row) {
+      downloadVersionFile(row.versionId).then(res => {
+        // res 就是 Blob 对象
+        if (res instanceof Blob) {
+          // 检查是否是 JSON 错误响应
+          if (res.type === 'application/json') {
+            const reader = new FileReader();
+            reader.onload = (e) => {
+              try {
+                const json = JSON.parse(e.target.result);
+                this.$message.error(json.msg || '下载失败');
+              } catch (e) {
+                this.$message.error('下载失败');
+              }
+            };
+            reader.readAsText(res);
+            return;
           }
-        };
-        reader.readAsText(res);
-        return;
-      }
-      
-      // 获取文件名：优先使用版本自己的文件名，否则使用父级文件名
-      const fileName = row.fileName || this.currentFile.fileName || '下载文件';
-      this.downloadBlob(res, fileName);
-    } else {
-      this.$message.error('未知响应格式');
-    }
-  }).catch(err => {
-    this.handleDownloadError(err);
-  });
-},
+
+          // 获取文件名：优先使用版本自己的文件名，否则使用父级文件名
+          const fileName = row.fileName || this.currentFile.fileName || '下载文件';
+          this.downloadBlob(res, fileName);
+        } else {
+          this.$message.error('未知响应格式');
+        }
+      }).catch(err => {
+        this.handleDownloadError(err);
+      });
+    },
     handleDownloadResponse(blob, name) {
       if (!blob) return;
       const reader = new FileReader();
@@ -1978,5 +2193,59 @@ handleDownloadVersion(row) {
   background: var(--card-bg);
   border-radius: var(--radius);
   box-shadow: var(--shadow-sm);
+}
+
+/* =========================================
+   11. 上传进度提示卡片（页面右上方）
+   ========================================= */
+.upload-progress-card {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  width: 340px;
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-lg);
+  padding: 14px 16px;
+  z-index: 3000;
+}
+
+.upload-progress-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+.upload-progress-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.upload-progress-close {
+  cursor: pointer;
+  font-size: 14px;
+  color: var(--text-light);
+}
+
+.upload-progress-close:hover {
+  color: var(--text-primary);
+}
+
+.upload-progress-detail {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  display: flex;
+}
+
+.upload-progress-detail span+span {
+  margin-left: 14px;
+}
+
+.upload-progress-fail {
+  color: var(--danger);
 }
 </style>

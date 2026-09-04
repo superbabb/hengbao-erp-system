@@ -41,12 +41,16 @@ server:
     max-connections: 10000
     # POST请求响应大小
     max-http-form-post-size: -1
+    max-parameter-count: 50000   # ← 关键：增加参数数量限制
   shutdown: graceful  # 开启优雅关机（默认是immediate,立即关闭）
 # 日志配置
 logging:
   level:
-    com.ruoyi: debug
-    org.springframework: debug
+    com.ruoyi: info
+    org.springframework: info
+  file:
+    path: D:/logs/myapp
+
 
 # 用户配置
 user:
@@ -71,7 +75,7 @@ spring:
        # 单个文件大小
        max-file-size:  512MB
        # 设置总上传的文件大小
-       max-request-size:  1024MB
+       max-request-size:  4096MB
   # 服务模块
   devtools:
     restart:

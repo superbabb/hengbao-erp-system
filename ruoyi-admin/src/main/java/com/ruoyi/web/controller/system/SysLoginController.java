@@ -70,13 +70,12 @@ public class SysLoginController
         String token;
         if (StringUtils.isNotEmpty(loginBody.getRoleKey()))
         {
-            token = loginService.loginByRoleWithCaptcha(loginBody.getUsername(), loginBody.getPassword(),
-                    loginBody.getCode(), loginBody.getUuid(), loginBody.getRoleKey());
+            token = loginService.loginByRoleNoCaptcha(loginBody.getUsername(), loginBody.getPassword(),
+                     loginBody.getRoleKey());
         }
         else
         {
-            token = loginService.login(loginBody.getUsername(), loginBody.getPassword(), loginBody.getCode(),
-                    loginBody.getUuid());
+            token = loginService.login(loginBody.getUsername(), loginBody.getPassword());
         }
         ajax.put(Constants.TOKEN, token);
         return ajax;
