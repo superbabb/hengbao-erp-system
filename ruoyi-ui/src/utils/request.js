@@ -40,6 +40,13 @@ service.interceptors.request.use(config => {
     config.url = url
   }
   if (!isRepeatSubmit && (config.method === 'post' || config.method === 'put')) {
+    // FormData（文件上传等）无法通过 JSON 序列化进行相同性比较，序列化结果恒为“{}”，
+    // 会误判分批上传等场景为重复提交，因此这类请求跳过防重复提交校验
+    if (config.data instanceof FormData) {
+      // 文件上传可能耗时较长，关闭全局 10s 超时，避免大批量/大文件上传被客户端中断
+      config.timeout = 0
+      return config
+    }
     const requestObj = {
       url: config.url,
       data: typeof config.data === 'object' ? JSON.stringify(config.data) : config.data,

@@ -35,7 +35,7 @@
           <svg-icon slot="prefix" icon-class="password" class="el-input__icon input-icon" />
         </el-input>
       </el-form-item>
-      <el-form-item prop="code" v-if="captchaEnabled">
+      <el-form-item prop="code" v-if="false">
         <div class="captcha-row">
           <el-input
             v-model="loginForm.code"
@@ -45,9 +45,9 @@
           >
             <svg-icon slot="prefix" icon-class="validCode" class="el-input__icon input-icon" />
           </el-input>
-          <div class="login-code">
+          <!-- <div class="login-code">
             <img :src="codeUrl" @click="getCode" class="login-code-img"/>
-          </div>
+          </div> -->
         </div>
       </el-form-item>
       <el-checkbox v-if="!currentRole" v-model="loginForm.rememberMe" style="margin:0px 0px 25px 0px;">记住密码</el-checkbox>
@@ -78,7 +78,7 @@
 </template>
 
 <script>
-import { getCodeImg, loginByRole, guestLogin } from "@/api/login"
+import { loginByRole, guestLogin } from "@/api/login"
 import { setToken } from "@/utils/auth"
 import Cookies from "js-cookie"
 import { encrypt, decrypt } from '@/utils/jsencrypt'
@@ -109,7 +109,7 @@ export default {
         password: [
           { required: true, trigger: "blur", message: "请输入您的密码" }
         ],
-        code: [{ required: true, trigger: "change", message: "请输入验证码" }]
+        code: [{ required: false, trigger: "change", message: "请输入验证码" }]
       },
       loading: false,
       // 是否显示身份选择页
@@ -122,7 +122,7 @@ export default {
         { roleKey: 'develop', roleName: '开发用户' }
       ],
       // 验证码开关
-      captchaEnabled: true,
+      captchaEnabled: false,
       // 注册开关
       register: false,
       redirect: undefined
@@ -164,28 +164,28 @@ export default {
       this.showRoleSelect = false
       this.loginForm.username = ''
       this.loginForm.password = ''
-      this.loginForm.code = ''
+      //this.loginForm.code = ''
       // 身份登录与管理员登录一致，需要验证码
-      this.getCode()
+      // this.getCode()
     },
     switchToAdminLogin() {
       this.currentRole = null
       this.showRoleSelect = false
-      this.getCode()
+      // this.getCode()
     },
     backToRoleSelect() {
       this.showRoleSelect = true
       this.currentRole = null
     },
-    getCode() {
-      getCodeImg().then(res => {
-        this.captchaEnabled = res.captchaEnabled === undefined ? true : res.captchaEnabled
-        if (this.captchaEnabled) {
-          this.codeUrl = "data:image/gif;base64," + res.img
-          this.loginForm.uuid = res.uuid
-        }
-      })
-    },
+    // getCode() {
+    //   getCodeImg().then(res => {
+    //     this.captchaEnabled = res.captchaEnabled === undefined ? true : res.captchaEnabled
+    //     if (this.captchaEnabled) {
+    //       this.codeUrl = "data:image/gif;base64," + res.img
+    //       this.loginForm.uuid = res.uuid
+    //     }
+    //   })
+    // },
     getCookie() {
       const username = Cookies.get("username")
       const password = Cookies.get("password")
@@ -214,8 +214,8 @@ export default {
         loginByRole({
           username: this.loginForm.username,
           password: this.loginForm.password,
-          code: this.loginForm.code,
-          uuid: this.loginForm.uuid,
+          // code: this.loginForm.code,
+          // uuid: this.loginForm.uuid,
           roleKey: this.currentRole.roleKey
         }).then(res => {
           setToken(res.token)

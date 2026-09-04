@@ -72,9 +72,11 @@ public class FileManageController extends BaseController
 
         for (MultipartFile file : files) {
             AjaxResult uploadResult = fileManageService.uploadFile(file, fileManage);
-            //只对新增的和更新的文件维护日志
-            if (uploadResult.get("code").equals(200) && !uploadResult.get("message") .equals("文件内容相同，无需创建新版本")) {
+            //只对新增的和更新的文件维护日志；重复上传（内容相同）会被拒绝
+            if (uploadResult.get("code").equals(200)) {
                 fileOperLogService.insertFileOperLog(fileManage,"upload",null,"1","上传初始版本");
+            } else {
+                log.error("文件上传失败：{}，原因：{}", file.getOriginalFilename(), uploadResult.get("msg"));
             }
             uploadResults.add(uploadResult);
         }
@@ -107,11 +109,13 @@ public class FileManageController extends BaseController
         for (MultipartFile file : files) {
             //1.上传文件
             AjaxResult uploadResult = fileManageService.uploadFileInDirectory(file, fileManage, parentId, parentPath);
-            //只对新增的和更新的维护日志
-            if (uploadResult.get("code").equals(200) && !uploadResult.get("message").equals("文件内容相同，无需创建新版本")) {
+            //只对新增的和更新的维护日志；重复上传（内容相同）会被拒绝
+            if (uploadResult.get("code").equals(200)) {
 
                 //2.添加日志
                 fileOperLogService.insertFileOperLog(fileManage,"upload",null,"1","上传初始版本");
+            } else {
+                log.error("文件上传失败：{}，原因：{}", file.getOriginalFilename(), uploadResult.get("msg"));
             }
             uploadResults.add(uploadResult);
         }

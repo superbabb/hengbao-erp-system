@@ -86,34 +86,41 @@ public class FileManageServiceImpl implements IFileManageService {
             return AjaxResult.error("文件夹名称不能为空");
         }
 
-        // 计算文件夹的 currentPath（数据库中以 / 开头、以 / 结尾，如 /dir1/dir2/）
-        String currentPath;
+        // 计算文件夹所在父路径前缀（以 / 开头、以 / 结尾），后面再拼自身名称
+        String parentPathPrefix;
         if (StringUtils.isEmpty(parentPath) || "/".equals(parentPath)) {
-            currentPath = "/" + folderName + "/";
+            parentPathPrefix = "/";
             fileManage.setParentId("root");
         } else {
             String cleanParent = parentPath.startsWith("/") ? parentPath.substring(1) : parentPath;
-            currentPath = "/" + cleanParent + "/" + folderName + "/";
+            parentPathPrefix = "/" + cleanParent + "/";
             if (StringUtils.isEmpty(fileManage.getParentId())) {
                 fileManage.setParentId("root");
             }
         }
 
-        // 校验同级目录下是否存在同名文件夹
-        FileManage query = new FileManage();
-        query.setCurrentPath(currentPath);
-        query.setFileName(folderName);
-        FileManage exist = fileManageMapper.selectDirectoryByPathAndName(query);
-        if (exist != null) {
-            return AjaxResult.error("同名文件夹已存在");
+        // 允许同级重名：自动追加序号后缀，如 文件夹(2)、文件夹(3)，直到不冲突
+        String finalFolderName = folderName;
+        int seq = 1;
+        while (true) {
+            FileManage query = new FileManage();
+            query.setCurrentPath(parentPathPrefix + finalFolderName + "/");
+            query.setFileName(finalFolderName);
+            FileManage exist = fileManageMapper.selectDirectoryByPathAndName(query);
+            if (exist == null) {
+                break;
+            }
+            seq++;
+            finalFolderName = folderName + "(" + seq + ")";
         }
+        String currentPath = parentPathPrefix + finalFolderName + "/";
 
         FileManage folder = new FileManage();
         folder.setFileId(String.valueOf(IdUtil.getSnowflake().nextId()));
         folder.setParentId(fileManage.getParentId());
         folder.setProjectName(fileManage.getProjectName());
         folder.setBusinessType(fileManage.getBusinessType());
-        folder.setFileName(folderName);
+        folder.setFileName(finalFolderName);
         folder.setIsFolder("1");
         folder.setFileType("");
         folder.setFileSize(0L);
@@ -127,7 +134,7 @@ public class FileManageServiceImpl implements IFileManageService {
         folder.setUpdateTime(DateUtils.getNowDate());
 
         fileManageMapper.insertFileManage(folder);
-        return AjaxResult.success("新建文件夹成功");
+        return AjaxResult.success("新建文件夹成功：" + finalFolderName);
     }
 
     /**
@@ -434,6 +441,7 @@ public class FileManageServiceImpl implements IFileManageService {
             }
         }
         catch (Exception e) {
+            log.error("文件上传失败：{}", file.getOriginalFilename(), e);
             return AjaxResult.error(e.getMessage());
         }
     }
@@ -498,6 +506,7 @@ public class FileManageServiceImpl implements IFileManageService {
             return createNewFile(file, fileInfo, fileManage);
         }
         catch (Exception e) {
+            log.error("文件上传失败：{}", file.getOriginalFilename(), e);
             return AjaxResult.error(e.getMessage());
         }
     }
@@ -567,7 +576,8 @@ public class FileManageServiceImpl implements IFileManageService {
         if (currentVersion != null) {
             // 比较文件内容
             if (isFileContentSame(file, currentVersion.getFilePath())) {
-                return buildResult(existingFile,"文件内容相同，无需创建新版本");
+                // 内容相同视为重复上传：明确拒绝并提示，不静默跳过、不创建新版本
+                return AjaxResult.error("文件已存在且内容相同，拒绝重复上传");
             }
             // 文件内容不同，创建新版本
             return uploadNewVersion(file, fileInfo, existingFile);
