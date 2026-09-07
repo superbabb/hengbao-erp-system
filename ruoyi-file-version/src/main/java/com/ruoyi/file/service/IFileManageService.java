@@ -1,5 +1,6 @@
 package com.ruoyi.file.service;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import com.ruoyi.common.core.domain.AjaxResult;
 import com.ruoyi.file.domain.FileManage;
@@ -131,6 +132,49 @@ public interface IFileManageService
      * @return 结果
      */
     public int restoreFileByIds(String[] fileIds);
+
+    /**
+     * 修改文件路径（移动到目标目录）
+     *
+     * @param fileId 文件ID
+     * @param targetPath 目标目录路径（以 / 开头、以 / 结尾）
+     * @return 结果
+     */
+    public AjaxResult moveFile(String fileId, String targetPath);
+
+    /**
+     * 保存文件标签（全量覆盖）
+     *
+     * @param fileId 文件ID
+     * @param tags   标签值列表
+     * @return 结果
+     */
+    public int saveFileTags(String fileId, List<String> tags);
+
+    /**
+     * 设置文件夹标签并级联到所有子文件/子文件夹（仅追加它们缺失的新增标签）
+     *
+     * @param folderId 文件夹ID
+     * @param tags     标签值列表
+     * @return 结果
+     */
+    public int saveFolderTagsWithCascade(String folderId, List<String> tags);
+
+    /**
+     * 查询文件标签值列表
+     *
+     * @param fileId 文件ID
+     * @return 标签值列表
+     */
+    public List<String> selectFileTags(String fileId);
+
+    /**
+     * 递归收集文件夹下的所有文件（含子文件夹），用于下载打包
+     *
+     * @param folderId 文件夹ID
+     * @return 有序 Map：zip 内相对路径（含文件夹名/文件名） -> 文件信息
+     */
+    public LinkedHashMap<String, FileManage> collectFolderFilesForDownload(String folderId);
 
 
 }

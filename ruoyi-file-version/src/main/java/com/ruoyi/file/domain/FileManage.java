@@ -3,6 +3,8 @@ package com.ruoyi.file.domain;
 import com.ruoyi.common.core.domain.BaseEntity;
 import lombok.Data;
 
+import java.util.List;
+
 /**
  * 文件管理表 sys_file
  * 
@@ -26,7 +28,11 @@ public class FileManage extends BaseEntity
     private String projectName;
 
     /** 业务类型(制版文件等) */
+    @Deprecated
     private String businessType;
+
+    /** 文件标签（dict_value 列表，多标签） */
+    private List<String> tags;
 
     /** 文件名称 */
     private String fileName;

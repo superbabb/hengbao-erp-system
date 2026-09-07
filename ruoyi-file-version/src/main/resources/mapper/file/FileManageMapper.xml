@@ -9,8 +9,6 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <result property="parentId"     column="parent_id"     />
         <result property="projectId"    column="project_id"    />
         <result property="projectName"  column="project_name"  />
-        <result property="businessType" column="business_type" />
-
         <result property="fileName"     column="file_name"     />
         <result property="isFolder"     column="is_folder"     />
         <result property="fileType"     column="file_type"     />
@@ -28,6 +26,10 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <result property="createByNickName" column="create_by_nick_name" />
         <result property="currentVersionDeleteFlag" column="current_version_delete_flag" />
         <result property="hasPendingAudit" column="has_pending_audit" />
+
+
+        <collection property="tags" ofType="string" javaType="list" column="file_id"
+                    select="com.ruoyi.file.mapper.FileDictMapper.selectDictValuesByFileId" />
     </resultMap>
 
     <insert id="insertFileManage" parameterType="FileManage" useGeneratedKeys="false" keyProperty="fileId">
@@ -37,7 +39,6 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="parentId != null and parentId != ''">parent_id,</if>
             <if test="projectId != null and projectId != ''">project_id,</if>
             <if test="projectName != null and projectName != ''">project_name,</if>
-            <if test="businessType != null and businessType != ''">business_type,</if>
             <if test="fileName != null and fileName != ''">file_name,</if>
             <if test="isFolder != null and isFolder != ''">is_folder,</if>
             <if test="fileType != null and fileType != ''">file_type,</if>
@@ -57,7 +58,6 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="parentId != null and parentId != ''">#{parentId},</if>
             <if test="projectId != null and projectId != ''">#{projectId},</if>
             <if test="projectName != null and projectName != ''">#{projectName},</if>
-            <if test="businessType != null and businessType != ''">#{businessType},</if>
 
             <if test="fileName != null and fileName != ''">#{fileName},</if>
             <if test="isFolder != null and isFolder != ''">#{isFolder},</if>
@@ -106,7 +106,6 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="parentId != null and parentId != ''">parent_id = #{parentId},</if>
             <if test="projectId != null and projectId != ''">project_id = #{projectId},</if>
             <if test="projectName != null and projectName != ''">project_name = #{projectName},</if>
-            <if test="businessType != null and businessType != ''">business_type = #{businessType},</if>
             <if test="fileName != null and fileName != ''">file_name = #{fileName},</if>
             <if test="isFolder != null and isFolder != ''">is_folder = #{isFolder},</if>
 
@@ -127,7 +126,6 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                sf.parent_id,
                sf.project_id,
                sf.project_name,
-               sf.business_type,
                sf.file_name,
                sf.is_folder,
                sf.file_type,
@@ -168,8 +166,9 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                     </otherwise>
                 </choose>
             </if>
-            <if test="businessType != null and businessType != ''">
-                AND sf.business_type = #{businessType}
+            <if test="tags != null and tags.size > 0">
+                AND EXISTS (SELECT 1 FROM file_dict fd WHERE fd.file_id = sf.file_id AND fd.dict_value IN
+                <foreach collection="tags" item="tag" open="(" separator="," close=")">#{tag}</foreach>)
             </if>
             <if test="projectId != null and projectId != ''">
                 AND sf.project_id = #{projectId}
@@ -205,5 +204,19 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         where sf.is_folder = '1'
         and sf.file_name = #{fileName}
         and sf.current_path = #{currentPath}
+    </select>
+
+    <!-- 根据父目录ID和文件名精确查询文件/文件夹（用于移动同名冲突检测） -->
+    <select id="selectFileManageByParentIdAndFileName" resultMap="FileManageResult">
+        <include refid="selectFileManageVo" />
+        where sf.file_name = #{fileName}
+        <choose>
+            <when test="parentId eq 'root'">
+                AND (sf.parent_id = 'root' OR sf.parent_id IS NULL OR sf.parent_id = '')
+            </when>
+            <otherwise>
+                AND sf.parent_id = #{parentId}
+            </otherwise>
+        </choose>
     </select>
 </mapper>

@@ -53,7 +53,9 @@ public class FileOperLogServiceImpl implements IFileOperLogService {
         FileOperLog fileOperLog = new FileOperLog();
         fileOperLog.setFileId(fileManage.getFileId());
         fileOperLog.setProjectName(fileManage.getProjectName());
-        fileOperLog.setBusinessType(fileManage.getBusinessType());
+        // 多标签：逗号拼接记录到日志（冗余字段）
+        fileOperLog.setBusinessType(fileManage.getTags() == null || fileManage.getTags().isEmpty()
+                ? "" : String.join(",", fileManage.getTags()));
         fileOperLog.setFileName(fileManage.getCurrentPath() + fileManage.getFileName());
 
         fileOperLog.setVersionId(versionId);

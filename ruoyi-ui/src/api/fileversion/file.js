@@ -102,6 +102,32 @@ export function restoreFile(fileIds) {
   })
 }
 
+// 修改文件路径（移动到目标目录）
+export function moveFile(fileId, targetPath) {
+  return request({
+    url: '/system/file/move/' + fileId,
+    method: 'put',
+    params: { targetPath }
+  })
+}
+
+// 查询文件标签
+export function getFileTags(fileId) {
+  return request({
+    url: '/system/file/tag/' + fileId,
+    method: 'get'
+  })
+}
+
+// 设置文件标签（全量覆盖）
+export function setFileTags(fileId, tags) {
+  return request({
+    url: '/system/file/tag/' + fileId,
+    method: 'put',
+    data: { tags }
+  })
+}
+
 // 删除文件版本
 export function delFileVersion(versionIds) {
   return request({
@@ -193,5 +219,27 @@ export function getAuditUsers() {
   return request({
     url: '/system/file/audit/users',
     method: 'get'
+  })
+}
+
+// 批量下载文件（打包为 zip）
+export function downloadBatchFiles(fileIds) {
+  return request({
+    url: '/system/file/download/batch',
+    method: 'post',
+    data: { fileIds: fileIds },
+    responseType: 'blob',
+    validateStatus: function(status) {
+      return status >= 200 && status < 300
+    }
+  })
+}
+
+// 批量删除文件（可能删除大量文件/文件夹，关闭超时避免前端提前报错而后端仍在删除）
+export function batchRemoveFile(fileIds) {
+  return request({
+    url: '/system/file/batch/' + fileIds,
+    method: 'delete',
+    timeout: 0
   })
 }

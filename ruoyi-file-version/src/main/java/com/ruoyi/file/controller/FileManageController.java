@@ -1,8 +1,16 @@
 package com.ruoyi.file.controller;
 
+import java.io.File;
+import java.io.FileInputStream;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 import javax.servlet.http.HttpServletResponse;
 
 import cn.hutool.core.util.IdUtil;
@@ -136,6 +144,11 @@ public class FileManageController extends BaseController
         {
             FileManage fileManage = fileManageService.selectFileManageById(fileId);
             if (fileManage != null) {
+                // 文件夹：递归打包下载（含所有子文件及目录结构）
+                if ("1".equals(fileManage.getIsFolder())) {
+                    downloadFolderAsZip(fileManage, response);
+                    return;
+                }
                 //检查大版本是否被废弃
                 if ("1".equals(fileManage.getDeleteFlag())) {
                     response.setContentType("application/json;charset=utf-8");
@@ -171,6 +184,58 @@ public class FileManageController extends BaseController
         {
             e.printStackTrace();
         }
+    }
+
+    /**
+     * 2.1 批量下载文件（打包为 zip）
+     */
+    @PreAuthorize("@ss.hasPermi('system:file:batchDownload')")
+    @Log(title = "文件管理", businessType = BusinessType.OTHER)
+    @PostMapping("/download/batch")
+    public void downloadBatchFiles(@RequestBody Map<String, Object> body, HttpServletResponse response) {
+        // 解析文件ID列表
+        List<String> fileIds = new ArrayList<>();
+        Object idsObj = body.get("fileIds");
+        if (idsObj instanceof List) {
+            for (Object id : (List<?>) idsObj) {
+                if (id != null && String.valueOf(id).trim().length() > 0) {
+                    fileIds.add(String.valueOf(id).trim());
+                }
+            }
+        }
+        if (fileIds.isEmpty()) {
+            writeDownloadError(response, "请选择要下载的文件");
+            return;
+        }
+
+        // 展开条目：文件夹递归收集其子文件（保留目录结构），文件直接加入
+        LinkedHashMap<String, FileManage> entries = new LinkedHashMap<>();
+        for (String fileId : fileIds) {
+            FileManage fm = fileManageService.selectFileManageById(fileId);
+            if (fm == null) {
+                continue;
+            }
+            if ("1".equals(fm.getIsFolder())) {
+                entries.putAll(fileManageService.collectFolderFilesForDownload(fileId));
+            } else {
+                entries.put(fm.getFileName(), fm);
+            }
+        }
+        if (entries.isEmpty()) {
+            writeDownloadError(response, "所选文件均不可下载（可能为空或已作废）");
+            return;
+        }
+
+        // 打包下载
+        String zipName = "文件打包下载_" + System.currentTimeMillis() + ".zip";
+        response.setContentType("application/zip");
+        try {
+            FileUtils.setAttachmentResponseHeader(response, zipName);
+        } catch (Exception e) {
+            log.error("设置下载响应头失败", e);
+            return;
+        }
+        writeZipEntries(entries, response);
     }
 
     /**
@@ -210,6 +275,61 @@ public class FileManageController extends BaseController
     }
 
     /**
+     * 5.修改文件路径（移动到目标目录）
+     */
+    @PreAuthorize("@ss.hasPermi('system:file:move')")
+    @Log(title = "文件管理", businessType = BusinessType.UPDATE)
+    @PutMapping("/move/{fileId}")
+    public AjaxResult moveFile(@PathVariable String fileId, @RequestParam String targetPath) {
+        AjaxResult result = fileManageService.moveFile(fileId, targetPath);
+        if ((int) result.get("code") == 200) {
+            FileManage fileManage = fileManageService.selectFileManageById(fileId);
+            if (fileManage != null) {
+                fileOperLogService.insertFileOperLog(fileManage, "move", null, null, "修改路径：" + targetPath);
+            }
+        }
+        return result;
+    }
+
+    /**
+     * 查询文件标签
+     */
+    @PreAuthorize("@ss.hasPermi('system:file:tag')")
+    @GetMapping("/tag/{fileId}")
+    public AjaxResult getFileTags(@PathVariable String fileId) {
+        return AjaxResult.success(fileManageService.selectFileTags(fileId));
+    }
+
+    /**
+     * 设置文件标签（全量覆盖）
+     */
+    @PreAuthorize("@ss.hasPermi('system:file:tag')")
+    @Log(title = "文件管理", businessType = BusinessType.UPDATE)
+    @PutMapping("/tag/{fileId}")
+    public AjaxResult setFileTags(@PathVariable String fileId, @RequestBody Map<String, Object> body) {
+        Object tagsObj = body.get("tags");
+        List<String> tags = new ArrayList<>();
+        if (tagsObj instanceof List) {
+            for (Object t : (List<?>) tagsObj) {
+                if (t != null) {
+                    tags.add(String.valueOf(t));
+                }
+            }
+        }
+        FileManage fileManage = fileManageService.selectFileManageById(fileId);
+        // 文件夹打标签时级联到所有子文件/子文件夹（仅追加它们缺失的新增标签）
+        if (fileManage != null && "1".equals(fileManage.getIsFolder())) {
+            fileManageService.saveFolderTagsWithCascade(fileId, tags);
+        } else {
+            fileManageService.saveFileTags(fileId, tags);
+        }
+        if (fileManage != null) {
+            fileOperLogService.insertFileOperLog(fileManage, "set_tag", null, null, "设置标签：" + String.join(",", tags));
+        }
+        return AjaxResult.success("设置标签成功");
+    }
+
+    /**
      * 删除文件
      */
     @PreAuthorize("@ss.hasPermi('system:file:remove')")
@@ -233,6 +353,40 @@ public class FileManageController extends BaseController
         }
         
         return toAjax(result);
+    }
+
+    /**
+     * 批量删除文件
+     */
+    @PreAuthorize("@ss.hasPermi('system:file:batchRemove')")
+    @Log(title = "文件管理", businessType = BusinessType.DELETE)
+    @DeleteMapping("/batch/{fileIds}")
+    public AjaxResult batchRemove(@PathVariable String[] fileIds) {
+        int total = 0;
+        for (String fileId : fileIds) {
+            try {
+                FileManage fm = fileManageService.selectFileManageById(fileId);
+                if (fm == null) {
+                    continue;
+                }
+                if ("1".equals(fm.getIsFolder())) {
+                    int r = fileManageService.deleteFolderAndAllContent(fileId);
+                    if (r > 0) {
+                        total += r;
+                        fileOperLogService.insertFileOperLog(fm, "delete", null, null, "批量删除文件夹：" + fm.getFileName());
+                    }
+                } else {
+                    int r = fileManageService.deleteFileManageAndFileByIds(new String[]{fileId});
+                    if (r > 0) {
+                        total += r;
+                        fileOperLogService.insertFileOperLog(fm, "delete", null, null, "批量删除文件");
+                    }
+                }
+            } catch (Exception e) {
+                log.error("批量删除失败，fileId=" + fileId, e);
+            }
+        }
+        return toAjax(total);
     }
 
     /**
@@ -446,5 +600,100 @@ public class FileManageController extends BaseController
     public AjaxResult getAllUsers() {
         List<com.ruoyi.common.core.domain.entity.SysUser> users = sysUserMapper.selectAllUserList();
         return AjaxResult.success(users);
+    }
+
+    /**
+     * 写下载失败的错误响应（JSON）
+     */
+    private void writeDownloadError(HttpServletResponse response, String msg) {
+        try {
+            response.setContentType("application/json;charset=utf-8");
+            response.getWriter().write("{\"code\":500,\"msg\":\"" + msg + "\",\"data\":null}");
+        } catch (Exception e) {
+            log.error("写入错误响应失败", e);
+        }
+    }
+
+    /**
+     * 计算 zip 内不重复的文件条目名（支持带目录路径），重名时仅给文件名加（1）、（2）…
+     */
+    private String resolveZipEntryName(String entryName, Set<String> usedNames) {
+        String candidate = entryName;
+        int index = 1;
+        while (usedNames.contains(candidate)) {
+            String dir = FilenameUtils.getPathNoEndSeparator(entryName);
+            String base = FilenameUtils.getBaseName(entryName);
+            String ext = FilenameUtils.getExtension(entryName);
+            String newName = base + "（" + index + "）" + (ext == null || ext.isEmpty() ? "" : "." + ext);
+            candidate = (dir == null || dir.isEmpty() ? "" : dir + "/") + newName;
+            index++;
+        }
+        usedNames.add(candidate);
+        return candidate;
+    }
+
+    /**
+     * 下载单个文件夹：递归打包所有子文件（保留目录结构）为 zip
+     */
+    private void downloadFolderAsZip(FileManage folder, HttpServletResponse response) {
+        LinkedHashMap<String, FileManage> entries = fileManageService.collectFolderFilesForDownload(folder.getFileId());
+        if (entries.isEmpty()) {
+            writeDownloadError(response, "文件夹为空或无可下载文件");
+            return;
+        }
+        String zipName = (folder.getFileName() == null || folder.getFileName().isEmpty() ? "文件夹" : folder.getFileName()) + ".zip";
+        response.setContentType("application/zip");
+        try {
+            FileUtils.setAttachmentResponseHeader(response, zipName);
+        } catch (Exception e) {
+            log.error("设置下载响应头失败", e);
+            return;
+        }
+        writeZipEntries(entries, response);
+        // 记录文件夹下载日志
+        fileOperLogService.insertFileOperLog(folder, "download", null, null, "下载文件夹：" + folder.getFileName());
+    }
+
+    /**
+     * 将条目写入 zip 输出流（跳过作废、无当前版本、物理文件丢失的文件），并记录日志与下载次数
+     */
+    private void writeZipEntries(LinkedHashMap<String, FileManage> entries, HttpServletResponse response) {
+        Set<String> usedNames = new HashSet<>();
+        try (ZipOutputStream zos = new ZipOutputStream(response.getOutputStream())) {
+            for (Map.Entry<String, FileManage> e : entries.entrySet()) {
+                FileManage fm = e.getValue();
+                if (fm == null || "1".equals(fm.getDeleteFlag())) {
+                    continue;
+                }
+                if (fm.getFilePath() == null || fm.getFilePath().isEmpty()) {
+                    continue;
+                }
+                File physicalFile = new File(fm.getFilePath());
+                if (!physicalFile.exists() || !physicalFile.isFile()) {
+                    continue;
+                }
+                FileVersion cv = fileVersionService.selectCurrentVersionByFileId(fm.getFileId());
+                if (cv == null || "1".equals(cv.getDeleteFlag())) {
+                    continue;
+                }
+                String entryName = resolveZipEntryName(e.getKey(), usedNames);
+                try (FileInputStream fis = new FileInputStream(physicalFile)) {
+                    zos.putNextEntry(new ZipEntry(entryName));
+                    byte[] buffer = new byte[8192];
+                    int len;
+                    while ((len = fis.read(buffer)) > 0) {
+                        zos.write(buffer, 0, len);
+                    }
+                    zos.closeEntry();
+                }
+                // 记录日志并累加下载次数
+                fileOperLogService.insertFileOperLog(fm, "download", cv.getVersionId(), cv.getVersionNumber(),
+                        "下载：" + cv.getVersionName());
+                fileVersionService.incrementDownloadCount(cv.getVersionId());
+            }
+            zos.finish();
+        } catch (Exception e) {
+            log.error("下载打包失败", e);
+        }
     }
 }

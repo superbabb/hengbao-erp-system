@@ -16,6 +16,8 @@ import com.ruoyi.common.utils.file.FileUploadUtils;
 import com.ruoyi.common.utils.file.FileUtils;
 import com.ruoyi.file.domain.FileManage;
 import com.ruoyi.file.domain.FileVersion;
+import com.ruoyi.file.domain.FileDict;
+import com.ruoyi.file.mapper.FileDictMapper;
 import com.ruoyi.file.mapper.FileManageMapper;
 import com.ruoyi.file.mapper.FileVersionMapper;
 import com.ruoyi.file.service.IFileManageService;
@@ -39,6 +41,9 @@ import org.springframework.web.multipart.MultipartFile;
 public class FileManageServiceImpl implements IFileManageService {
     @Autowired
     private FileManageMapper fileManageMapper;
+
+    @Autowired
+    private FileDictMapper fileDictMapper;
 
     @Autowired
     private FileVersionMapper fileVersionMapper;
@@ -119,7 +124,6 @@ public class FileManageServiceImpl implements IFileManageService {
         folder.setFileId(String.valueOf(IdUtil.getSnowflake().nextId()));
         folder.setParentId(fileManage.getParentId());
         folder.setProjectName(fileManage.getProjectName());
-        folder.setBusinessType(fileManage.getBusinessType());
         folder.setFileName(finalFolderName);
         folder.setIsFolder("1");
         folder.setFileType("");
@@ -134,6 +138,7 @@ public class FileManageServiceImpl implements IFileManageService {
         folder.setUpdateTime(DateUtils.getNowDate());
 
         fileManageMapper.insertFileManage(folder);
+        saveFileTags(folder.getFileId(), fileManage.getTags());
         return AjaxResult.success("新建文件夹成功：" + finalFolderName);
     }
 
@@ -175,6 +180,9 @@ public class FileManageServiceImpl implements IFileManageService {
                 // 4. 删除版本表数据
                 fileVersionService.deleteFileVersionByFileId(fileId);
                 
+                // 5. 删除文件标签关联
+                fileDictMapper.deleteFileDictByFileId(fileId);
+
                 // 5. 删除文件管理表数据
                 fileManageMapper.deleteFileManageById(fileId);
                 
@@ -210,6 +218,12 @@ public class FileManageServiceImpl implements IFileManageService {
     private int deleteFolderRecursively(String folderId) {
         int count = 0;
 
+        // 幂等：文件夹已不存在（可能被并发或重复删除），直接跳过，避免 NPE 与重复删除
+        FileManage folder = fileManageMapper.selectFileManageById(folderId);
+        if (folder == null) {
+            return 0;
+        }
+
         // 1. 获取该文件夹下的所有子项（文件和子文件夹）
         FileManage query = new FileManage();
         query.setParentId(folderId);
@@ -217,7 +231,6 @@ public class FileManageServiceImpl implements IFileManageService {
 
         //如果该文件夹下面查不到文件了，说明该文件夹为空，此时删除文件夹并且记录日志即可
         if (children == null || children.isEmpty()) {
-            FileManage folder= fileManageMapper.selectFileManageById(folderId);
             //删除空文件夹，如果非空则报错
             // 删除物理文件夹（如果存在）
             if (folder.getFilePath() != null && !folder.getFilePath().isEmpty()) {
@@ -232,6 +245,7 @@ public class FileManageServiceImpl implements IFileManageService {
                     }
                 }
             }
+            fileDictMapper.deleteFileDictByFileId(folderId);
             fileManageMapper.deleteFileManageById(folderId);
             fileOperLogService.insertFileOperLog(folder,"delete_file",null,null,"删除空文件夹：" + folder.getCurrentPath());
             return 1;
@@ -252,7 +266,8 @@ public class FileManageServiceImpl implements IFileManageService {
             }
         }
 
-        // 3. 删除当前文件夹记录
+        // 3. 删除当前文件夹记录及标签关联
+        fileDictMapper.deleteFileDictByFileId(folderId);
         fileManageMapper.deleteFileManageById(folderId);
         count++;
 
@@ -288,6 +303,9 @@ public class FileManageServiceImpl implements IFileManageService {
 
         // 删除版本表数据
         fileVersionService.deleteFileVersionByFileId(fileId);
+
+        // 删除文件标签关联
+        fileDictMapper.deleteFileDictByFileId(fileId);
 
         // 删除文件管理表数据
         fileManageMapper.deleteFileManageById(fileId);
@@ -426,7 +444,12 @@ public class FileManageServiceImpl implements IFileManageService {
             // 1. 解析文件信息
             FileInfo fileInfo = FileInfo.fromMultipartFile(file);
 
-            // 2. 处理文件夹命名规则，在最外层目录上加上项目名称(F1452邮储龙年借记卡（adminxm）/来稿/)
+            // 1.1 根目录不允许直接上传裸文件（没有所属文件夹），给出明确提示
+            if (fileInfo.getRelativePath() == null || fileInfo.getRelativePath().isEmpty()) {
+                return AjaxResult.error("文件缺少所属文件夹，不能直接上传到根目录，请先进入目标文件夹后再上传");
+            }
+
+            // 2. 处理相对路径（保持原路径，不再拼接项目名）
             processRelativePath(fileInfo, fileManage);
 
             // 3. 检查是否存在相同文件
@@ -512,39 +535,15 @@ public class FileManageServiceImpl implements IFileManageService {
     }
 
     /**
-     * 1.4处理相对路径，添加项目名后缀
+     * 1.4处理相对路径（保持原路径，不再拼接项目名）
      *
-     * @return 处理后的相对路径
+     * @param fileInfo   文件信息
+     * @param fileManage 文件管理信息
      */
     private void processRelativePath(FileInfo fileInfo, FileManage fileManage) {
-        String relativePath= fileInfo.getRelativePath();
-        String projectName=fileManage.getProjectName();
-
-        if (relativePath == null || relativePath.isEmpty() || projectName == null || projectName.isEmpty()) {
-            return ;
-        }
-
-        // 分割路径，只处理最顶层目录
-        String[] pathParts = relativePath.split("/");
-        StringBuilder processedPath = new StringBuilder();
-
-        for (int i = 0; i < pathParts.length; i++) {
-            String dirName = pathParts[i];
-            if (dirName == null || dirName.isEmpty()) {
-                continue;
-            }
-
-            if (i == 0) {
-                // 只处理最顶层目录，添加项目名后缀（格式：目录名（项目名称））
-                String processedDirName = dirName + "（" + projectName + "）";
-                processedPath.append(processedDirName).append("/");
-            } else {
-                // 其他层级目录保持不变
-                processedPath.append(dirName).append("/");
-            }
-        }
-
-        fileInfo.setProcessedRelativePath(processedPath.toString());
+        String relativePath = fileInfo.getRelativePath();
+        // 项目名已有独立列（project_name）保存，不再拼接在文件夹名后，保持原相对路径
+        fileInfo.setProcessedRelativePath(relativePath == null ? "" : relativePath);
     }
 
     /**
@@ -737,6 +736,7 @@ public class FileManageServiceImpl implements IFileManageService {
 
         // 保存到数据库
         insertFileManage(fileManage);
+        saveFileTags(fileId, fileManage.getTags());
     }
 
     /**
@@ -799,7 +799,6 @@ public class FileManageServiceImpl implements IFileManageService {
         dir.setFileId(String.valueOf(IdUtil.getSnowflake().nextId()));
         dir.setParentId(parentId);
         dir.setProjectName(fileManage.getProjectName());
-        dir.setBusinessType(fileManage.getBusinessType());
         dir.setFileName(dirName);
         dir.setIsFolder("1");
         dir.setFileType("");
@@ -816,6 +815,7 @@ public class FileManageServiceImpl implements IFileManageService {
 
         // 插入目录
         fileManageMapper.insertFileManage(dir);
+        saveFileTags(dir.getFileId(), fileManage.getTags());
 
         // 添加日志
         log.info("创建目录：{}，路径：{}，ID：{}", dirName, currentPath, dir.getFileId());
@@ -1022,5 +1022,274 @@ public class FileManageServiceImpl implements IFileManageService {
     @Override
     public int restoreFileByIds(String[] fileIds) {
         return fileManageMapper.restoreFileByIds(fileIds);
+    }
+
+    /**
+     * 修改文件路径（移动到目标目录，仅更新逻辑目录归属，不移动物理文件）
+     *
+     * @param fileId 文件ID
+     * @param targetPath 目标目录路径（以 / 开头、以 / 结尾）
+     * @return 结果
+     */
+    @Override
+    public AjaxResult moveFile(String fileId, String targetPath) {
+        FileManage fileManage = fileManageMapper.selectFileManageById(fileId);
+        if (fileManage == null || !"0".equals(fileManage.getIsFolder())) {
+            return AjaxResult.error("文件不存在或不是文件，无法修改路径");
+        }
+        if (StringUtils.isEmpty(targetPath)) {
+            return AjaxResult.error("目标路径不能为空");
+        }
+        // 规范化目标路径：以 / 开头、以 / 结尾
+        String normalized = targetPath.trim();
+        if (!normalized.startsWith("/")) {
+            normalized = "/" + normalized;
+        }
+        if (!normalized.endsWith("/")) {
+            normalized = normalized + "/";
+        }
+        // 解析目标目录 ID
+        String targetParentId = resolveDirectoryPath(normalized, SecurityUtils.getUsername());
+        if (targetParentId == null) {
+            return AjaxResult.error("目标目录不存在，请先创建该目录");
+        }
+        String originalName = fileManage.getFileName();
+        fileManage.setCurrentPath(normalized);
+        fileManage.setParentId(targetParentId);
+        // 同名冲突检测：目标目录下已存在同名文件/文件夹时，自动加（1）、（2）…
+        String newName = resolveConflictFileName(targetParentId, originalName, fileId);
+        fileManage.setFileName(newName);
+        fileManage.setUpdateBy(SecurityUtils.getUsername());
+        fileManage.setUpdateTime(DateUtils.getNowDate());
+        fileManageMapper.updateFileManage(fileManage);
+        if (!Objects.equals(newName, originalName)) {
+            return AjaxResult.success("修改路径成功，目标目录存在同名文件，已自动重命名为 " + newName);
+        }
+        return AjaxResult.success("修改路径成功");
+    }
+
+    /**
+     * 保存文件标签（全量覆盖）
+     *
+     * @param fileId 文件ID
+     * @param tags   标签值列表
+     * @return 结果
+     */
+    @Override
+    public int saveFileTags(String fileId, List<String> tags) {
+        if (fileId == null || fileId.isEmpty()) {
+            return 0;
+        }
+        fileDictMapper.deleteFileDictByFileId(fileId);
+        if (tags == null || tags.isEmpty()) {
+            return 0;
+        }
+        String username = SecurityUtils.getUsername();
+        Date now = DateUtils.getNowDate();
+        List<FileDict> list = new ArrayList<>();
+        for (String tag : tags) {
+            if (tag == null || tag.trim().isEmpty()) {
+                continue;
+            }
+            FileDict fd = new FileDict();
+            fd.setFileTagId(String.valueOf(IdUtil.getSnowflake().nextId()));
+            fd.setFileId(fileId);
+            fd.setDictValue(tag.trim());
+            fd.setCreateBy(username);
+            fd.setCreateTime(now);
+            list.add(fd);
+        }
+        return list.isEmpty() ? 0 : fileDictMapper.batchInsertFileDict(list);
+    }
+
+    /**
+     * 查询文件标签值列表
+     *
+     * @param fileId 文件ID
+     * @return 标签值列表
+     */
+    @Override
+    public List<String> selectFileTags(String fileId) {
+        return fileDictMapper.selectDictValuesByFileId(fileId);
+    }
+
+    /**
+     * 设置文件夹标签并级联到所有子文件/子文件夹（仅追加它们缺失的新增标签）
+     *
+     * @param folderId 文件夹ID
+     * @param tags     标签值列表
+     * @return 结果
+     */
+    @Override
+    @Transactional
+    public int saveFolderTagsWithCascade(String folderId, List<String> tags) {
+        // 1. 计算本次新增的标签（新标签 - 旧标签）
+        List<String> oldTags = fileDictMapper.selectDictValuesByFileId(folderId);
+        Set<String> oldSet = oldTags == null ? new HashSet<>() : new HashSet<>(oldTags);
+        List<String> addedTags = new ArrayList<>();
+        if (tags != null) {
+            for (String tag : tags) {
+                if (tag != null && !tag.trim().isEmpty() && !oldSet.contains(tag.trim())) {
+                    addedTags.add(tag.trim());
+                }
+            }
+        }
+
+        // 2. 保存文件夹自身的标签（全量覆盖）
+        int count = saveFileTags(folderId, tags);
+
+        // 3. 级联：给所有子文件/子文件夹追加它们缺失的新增标签
+        if (!addedTags.isEmpty()) {
+            cascadeAddTags(folderId, addedTags);
+        }
+        return count;
+    }
+
+    /**
+     * 递归给指定文件夹下的所有子项（含子文件夹递归）追加缺失的标签
+     *
+     * @param parentFolderId 父文件夹ID
+     * @param tags           需要追加的标签值列表
+     */
+    private void cascadeAddTags(String parentFolderId, List<String> tags) {
+        // 清除可能残留的分页参数，确保递归查询能获取全部子项
+        PageHelper.clearPage();
+        FileManage query = new FileManage();
+        query.setParentId(parentFolderId);
+        List<FileManage> children = fileManageMapper.selectFileManageList(query);
+        if (children == null || children.isEmpty()) {
+            return;
+        }
+        for (FileManage child : children) {
+            addMissingTags(child.getFileId(), tags);
+            if ("1".equals(child.getIsFolder())) {
+                cascadeAddTags(child.getFileId(), tags);
+            }
+        }
+    }
+
+    /**
+     * 追加文件/文件夹缺失的标签（不删除已有标签）
+     *
+     * @param fileId 文件/文件夹ID
+     * @param tags   需要追加的标签值列表
+     */
+    private void addMissingTags(String fileId, List<String> tags) {
+        if (fileId == null || fileId.isEmpty() || tags == null || tags.isEmpty()) {
+            return;
+        }
+        List<String> existing = fileDictMapper.selectDictValuesByFileId(fileId);
+        Set<String> existingSet = existing == null ? new HashSet<>() : new HashSet<>(existing);
+        String username = SecurityUtils.getUsername();
+        Date now = DateUtils.getNowDate();
+        List<FileDict> toInsert = new ArrayList<>();
+        for (String tag : tags) {
+            if (tag == null || tag.trim().isEmpty() || existingSet.contains(tag.trim())) {
+                continue;
+            }
+            FileDict fd = new FileDict();
+            fd.setFileTagId(String.valueOf(IdUtil.getSnowflake().nextId()));
+            fd.setFileId(fileId);
+            fd.setDictValue(tag.trim());
+            fd.setCreateBy(username);
+            fd.setCreateTime(now);
+            toInsert.add(fd);
+            existingSet.add(tag.trim());
+        }
+        if (!toInsert.isEmpty()) {
+            fileDictMapper.batchInsertFileDict(toInsert);
+        }
+    }
+
+    /**
+     * 移动文件时解析目标目录下不冲突的文件名，同名时自动加（1）、（2）…
+     *
+     * @param parentId      目标父目录ID
+     * @param fileName      原文件名
+     * @param excludeFileId 需要排除的文件ID（自身）
+     * @return 不冲突的文件名
+     */
+    private String resolveConflictFileName(String parentId, String fileName, String excludeFileId) {
+        if (fileName == null || fileName.isEmpty()) {
+            return fileName;
+        }
+        // 原名不冲突则直接返回
+        if (!hasNameConflict(parentId, fileName, excludeFileId)) {
+            return fileName;
+        }
+        String baseName = FilenameUtils.getBaseName(fileName);
+        String extension = FilenameUtils.getExtension(fileName);
+        String extPart = extension == null || extension.isEmpty() ? "" : "." + extension;
+        int index = 1;
+        String candidate;
+        do {
+            candidate = baseName + "（" + index + "）" + extPart;
+            index++;
+        } while (hasNameConflict(parentId, candidate, excludeFileId));
+        return candidate;
+    }
+
+    /**
+     * 判断目标父目录下是否已存在同名文件/文件夹（排除自身）
+     *
+     * @param parentId      目标父目录ID
+     * @param fileName      文件名
+     * @param excludeFileId 需要排除的文件ID（自身）
+     * @return true 表示存在同名冲突
+     */
+    private boolean hasNameConflict(String parentId, String fileName, String excludeFileId) {
+        List<FileManage> list = fileManageMapper.selectFileManageByParentIdAndFileName(parentId, fileName);
+        if (list == null || list.isEmpty()) {
+            return false;
+        }
+        for (FileManage f : list) {
+            if (f.getFileId() != null && f.getFileId().equals(excludeFileId)) {
+                continue;
+            }
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * 递归收集文件夹下的所有文件（含子文件夹），用于下载打包
+     *
+     * @param folderId 文件夹ID
+     * @return 有序 Map：zip 内相对路径（含文件夹名/文件名） -> 文件信息
+     */
+    @Override
+    public LinkedHashMap<String, FileManage> collectFolderFilesForDownload(String folderId) {
+        LinkedHashMap<String, FileManage> result = new LinkedHashMap<>();
+        FileManage folder = fileManageMapper.selectFileManageById(folderId);
+        if (folder == null || !"1".equals(folder.getIsFolder())) {
+            return result;
+        }
+        String rootName = folder.getFileName() == null || folder.getFileName().isEmpty() ? "文件夹" : folder.getFileName();
+        collectFolderFilesRecursive(folderId, rootName, result);
+        return result;
+    }
+
+    /**
+     * 递归收集文件夹下的文件，relativePrefix 为当前文件夹在 zip 内的相对路径
+     */
+    private void collectFolderFilesRecursive(String folderId, String relativePrefix, LinkedHashMap<String, FileManage> result) {
+        PageHelper.clearPage();
+        FileManage query = new FileManage();
+        query.setParentId(folderId);
+        List<FileManage> children = fileManageMapper.selectFileManageList(query);
+        if (children == null || children.isEmpty()) {
+            return;
+        }
+        for (FileManage child : children) {
+            if (child.getFileName() == null || child.getFileName().isEmpty()) {
+                continue;
+            }
+            String childPath = relativePrefix + "/" + child.getFileName();
+            if ("1".equals(child.getIsFolder())) {
+                collectFolderFilesRecursive(child.getFileId(), childPath, result);
+            } else {
+                result.put(childPath, child);
+            }
+        }
     }
 }

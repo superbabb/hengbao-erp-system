@@ -30,8 +30,8 @@
           <el-input v-model="queryParams.fileName" placeholder="搜索文件..." clearable @keyup.enter.native="handleQuery"
             prefix-icon="el-icon-search" class="modern-input" />
         </el-form-item>
-        <el-form-item label="业务类型" prop="businessType">
-          <el-select v-model="queryParams.businessType" placeholder="全部类型" clearable class="modern-select">
+        <el-form-item label="业务类型" prop="tags">
+          <el-select v-model="queryParams.tags" multiple collapse-tags placeholder="全部类型" clearable class="modern-select">
             <el-option v-for="dict in dict.type.sys_business_type" :key="dict.value" :label="dict.label"
               :value="dict.value" />
           </el-select>
@@ -74,14 +74,27 @@
         </div>
       </div>
       <div class="toolbar-right">
-        <el-button type="primary" icon="el-icon-upload2" size="small" @click="openSingleUpload"
-          v-hasPermi="['system:file:upload']" class="btn-upload">上传文件
-        </el-button>
-        <el-button type="primary" icon="el-icon-folder-opened" size="small" @click="handleAdd"
-          v-hasPermi="['system:file:upload']" class="btn-upload">上传文件夹
-        </el-button>
+        <el-dropdown v-hasPermi="['system:file:upload']" trigger="click" @command="handleUploadCommand">
+          <el-button type="primary" icon="el-icon-upload2" size="small" class="btn-upload">
+            上传<i class="el-icon-arrow-down el-icon--right"></i>
+          </el-button>
+          <el-dropdown-menu slot="dropdown">
+            <el-dropdown-item command="single" icon="el-icon-upload2">上传文件</el-dropdown-item>
+            <el-dropdown-item command="folder" icon="el-icon-folder-opened">上传文件夹</el-dropdown-item>
+            <el-dropdown-item command="batch" icon="el-icon-files">批量上传</el-dropdown-item>
+          </el-dropdown-menu>
+        </el-dropdown>
         <el-button type="success" icon="el-icon-folder-add" size="small" @click="openCreateFolder"
           v-hasPermi="['system:file:upload']" class="btn-new-folder">新建文件夹
+        </el-button>
+        <el-button v-if="canBatchDownload && canBatchRemove" type="warning" icon="el-icon-s-check" size="small"
+          @click="enterBatchMode(null)" class="btn-upload">批量操作
+        </el-button>
+        <el-button v-else-if="canBatchDownload" type="warning" icon="el-icon-download" size="small"
+          @click="enterBatchMode('download')" class="btn-upload">批量下载
+        </el-button>
+        <el-button v-else-if="canBatchRemove" type="danger" icon="el-icon-delete" size="small"
+          @click="enterBatchMode('remove')" class="btn-upload">批量删除
         </el-button>
         <div class="view-toggle">
           <el-tooltip content="网格视图" placement="top">
@@ -97,6 +110,22 @@
       </div>
     </div>
 
+    <!-- 批量选择操作栏（进入批量模式后显示） -->
+    <div v-if="batchMode" class="batch-toolbar">
+      <span class="batch-toolbar-text">已选择 {{ selectedIds.length }} 个文件</span>
+      <template v-if="batchAction === null">
+        <el-button type="primary" size="mini" icon="el-icon-download"
+          @click="batchDownload">下载</el-button>
+        <el-button type="danger" size="mini" icon="el-icon-delete"
+          @click="batchRemove">删除</el-button>
+      </template>
+      <template v-else>
+        <el-button type="primary" size="mini" icon="el-icon-check"
+          @click="confirmBatch">{{ batchAction === 'download' ? '确认下载' : '确认删除' }}</el-button>
+      </template>
+      <el-button size="mini" icon="el-icon-close" @click="exitBatchMode">取消</el-button>
+    </div>
+
     <!-- 文件列表 - 网格视图 -->
     <div v-if="viewMode === 'grid'" class="file-grid" v-loading="loading">
       <div v-if="fileList.length === 0 && !loading" class="empty-state">
@@ -106,6 +135,9 @@
       <div v-for="item in fileList" :key="item.fileId"
         :class="['file-card', { 'is-folder': item.isFolder === '1', 'is-invalid': item.deleteFlag === '1' }]"
         @click="item.isFolder === '1' && enterDirectory(item)">
+        <el-checkbox v-if="batchMode" class="file-checkbox"
+          :value="selectedIds.includes(item.fileId)"
+          @change="toggleSelect(item)" @click.native.stop></el-checkbox>
         <div class="card-icon">
           <i :class="item.isFolder === '1' ? 'el-icon-folder' : getFileIcon(item.fileType)"
             :style="item.isFolder === '1' ? 'color:#FFC107' : getFileIconColor(item.fileType)"></i>
@@ -121,6 +153,8 @@
               item.fileType || '未知'
               }}
             </el-tag>
+            <el-tag v-for="(t, ti) in getTagLabels(item.tags)" :key="'t' + ti" size="mini" effect="plain"
+              style="margin-left:4px">{{ t }}</el-tag>
             <span v-if="item.isFolder !== '1'" class="meta-size">{{ formatFileSize(item.fileSize) }}</span>
           </div>
           <div class="card-info">
@@ -148,6 +182,14 @@
               <button class="action-btn" @click.stop="handleVersion(item)" :disabled="item.deleteFlag === '1'"
                 v-hasPermi="['system:file:version']"><i class="el-icon-copy-document"></i></button>
             </el-tooltip>
+            <el-tooltip content="修改路径" placement="top">
+              <button class="action-btn" @click.stop="handleMovePath(item)" :disabled="item.deleteFlag === '1'"
+                v-hasPermi="['system:file:move']"><i class="el-icon-edit-outline"></i></button>
+            </el-tooltip>
+            <el-tooltip content="设置标签" placement="top">
+              <button class="action-btn" @click.stop="handleSetTags(item)"
+                v-hasPermi="['system:file:tag']"><i class="el-icon-price-tag"></i></button>
+            </el-tooltip>
             <el-tooltip content="作废" placement="top">
               <button class="action-btn danger" @click.stop="handleInvalid(item)"
                 :disabled="item.deleteFlag === '1' || item.hasPendingAudit === '1'"
@@ -163,6 +205,14 @@
             </el-tooltip>
           </div>
           <div class="card-actions" v-else>
+            <el-tooltip content="下载" placement="top">
+              <button class="action-btn" @click.stop="handleDownload(item)"
+                v-hasPermi="['system:file:download']"><i class="el-icon-download"></i></button>
+            </el-tooltip>
+            <el-tooltip content="设置标签" placement="top">
+              <button class="action-btn" @click.stop="handleSetTags(item)"
+                v-hasPermi="['system:file:tag']"><i class="el-icon-price-tag"></i></button>
+            </el-tooltip>
             <el-tooltip content="删除文件夹" placement="top">
               <button class="action-btn danger" @click.stop="handleDeleteFolder(item)"
                 v-hasPermi="['system:file:remove']"><i class="el-icon-delete"></i></button>
@@ -181,6 +231,11 @@
       <div v-for="item in fileList" :key="item.fileId"
         :class="['list-row', { 'is-folder': item.isFolder === '1', 'is-invalid': item.deleteFlag === '1' }]"
         @click="item.isFolder === '1' && enterDirectory(item)">
+        <div v-if="batchMode" class="list-checkbox">
+          <el-checkbox
+            :value="selectedIds.includes(item.fileId)"
+            @change="toggleSelect(item)" @click.native.stop></el-checkbox>
+        </div>
         <div class="list-project">{{ item.projectName || '--' }}</div>
         <div class="list-icon">
           <i :class="item.isFolder === '1' ? 'el-icon-folder' : getFileIcon(item.fileType)"
@@ -194,6 +249,8 @@
           <el-tag v-else :type="getFileTypeTagType(item.fileType)" size="mini" effect="light" style="margin-left:8px">
             {{ item.fileType || '未知' }}
           </el-tag>
+          <el-tag v-for="(t, ti) in getTagLabels(item.tags)" :key="'t' + ti" size="mini" effect="plain"
+            style="margin-left:4px">{{ t }}</el-tag>
         </div>
         <div class="list-size">{{ item.isFolder === '1' ? '--' : formatFileSize(item.fileSize) }}</div>
         <div class="list-user">{{ item.createByNickName }}({{ item.createBy }})</div>
@@ -215,6 +272,12 @@
           <el-button size="mini" type="text" icon="el-icon-copy-document" @click.stop="handleVersion(item)"
             v-hasPermi="['system:file:version']" :disabled="item.deleteFlag === '1'">版本
           </el-button>
+          <el-button size="mini" type="text" icon="el-icon-edit-outline" @click.stop="handleMovePath(item)"
+            v-hasPermi="['system:file:move']" :disabled="item.deleteFlag === '1'">修改路径
+          </el-button>
+          <el-button size="mini" type="text" icon="el-icon-price-tag" @click.stop="handleSetTags(item)"
+            v-hasPermi="['system:file:tag']">设置标签
+          </el-button>
           <el-button size="mini" type="text" icon="el-icon-lock" @click.stop="handleInvalid(item)"
             v-hasPermi="['system:file:invalid']" :disabled="item.deleteFlag === '1' || item.hasPendingAudit === '1'"
             style="color:#F56C6C">作废
@@ -227,6 +290,12 @@
           </el-button>
         </div>
         <div class="list-actions" v-else>
+          <el-button size="mini" type="text" icon="el-icon-download" @click.stop="handleDownload(item)"
+            v-hasPermi="['system:file:download']">下载
+          </el-button>
+          <el-button size="mini" type="text" icon="el-icon-price-tag" @click.stop="handleSetTags(item)"
+            v-hasPermi="['system:file:tag']">设置标签
+          </el-button>
           <el-button size="mini" type="text" icon="el-icon-delete" @click.stop="handleDeleteFolder(item)"
             v-hasPermi="['system:file:remove']" style="color:#E74C3C">删除
           </el-button>
@@ -245,7 +314,7 @@
           <span style="color: #606266">{{ currentPath }}</span>
         </el-form-item>
         <el-form-item v-if="!currentDirId" label="业务类型">
-          <el-select v-model="folderForm.businessType" placeholder="请选择" clearable style="width:100%">
+          <el-select v-model="folderForm.tags" multiple collapse-tags placeholder="请选择" clearable style="width:100%">
             <el-option v-for="d in dict.type.sys_business_type" :key="d.value" :label="d.label" :value="d.value" />
           </el-select>
         </el-form-item>
@@ -271,7 +340,7 @@
       :close-on-click-modal="false" @close="beforeCloseSingleUploadDialog" custom-class="modern-dialog">
       <el-form ref="singleUploadForm" :model="singleFileForm" label-width="100px">
         <el-form-item v-if="!currentDirId" label="业务类型" required>
-          <el-select v-model="singleFileForm.businessType" placeholder="请选择">
+          <el-select v-model="singleFileForm.tags" multiple collapse-tags placeholder="请选择">
             <el-option v-for="d in dict.type.sys_business_type" :key="d.value" :label="d.label" :value="d.value" />
           </el-select>
         </el-form-item>
@@ -287,12 +356,17 @@
           <div v-if="selectedFile"
             style="margin-top:8px;display:flex;align-items:center;gap:8px;font-size:13px;color:#606266;">
             <i class="el-icon-document" style="color:#409EFF;"></i>
-            <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:220px;">{{
+            <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:180px;">{{
               selectedFile.name
               }}</span>
             <span style="color:#909399;">{{ formatFileSize(selectedFile.size) }}</span>
             <i class="el-icon-circle-close" style="color:#F56C6C;cursor:pointer;" @click="clearSelectedFile"></i>
           </div>
+        </el-form-item>
+        <el-form-item label="新文件名" v-if="selectedFile" required>
+          <el-input v-model="singleNewBaseName" placeholder="请输入新文件名（不含扩展名）">
+            <template slot="append">{{ getSingleFileExt() }}</template>
+          </el-input>
         </el-form-item>
         <el-form-item label="备注">
           <el-input v-model="singleFileForm.remark" type="textarea" :rows="2" maxlength="200" show-word-limit />
@@ -307,11 +381,11 @@
     </el-dialog>
 
     <!-- 上传主对话框 -->
-    <el-dialog title="上传文件夹" :visible.sync="uploadVisible" width="700px" append-to-body :close-on-click-modal="false"
+    <el-dialog :title="stripTopLevel ? '批量上传' : '上传文件夹'" :visible.sync="uploadVisible" width="700px" append-to-body :close-on-click-modal="false"
       @close="beforeCloseUploadDialog" custom-class="modern-dialog">
       <el-form ref="uploadForm" :model="folderFormData" label-width="100px">
         <el-form-item v-if="!currentDirId" label="业务类型" required>
-          <el-select v-model="folderFormData.businessType" placeholder="请选择">
+          <el-select v-model="folderFormData.tags" multiple collapse-tags placeholder="请选择">
             <el-option v-for="d in dict.type.sys_business_type" :key="d.value" :label="d.label" :value="d.value" />
           </el-select>
         </el-form-item>
@@ -326,8 +400,26 @@
           <input ref="folderInput" type="file" style="display:none" webkitdirectory directory multiple
             @change="onFolderSelected" />
         </el-form-item>
+        <el-form-item label="目录结构" v-if="folderTree.length">
+          <el-tree :data="folderTree" node-key="path" default-expand-all class="dir-tree">
+            <template slot-scope="{ data }">
+              <span class="dir-tree-node">
+                <i class="el-icon-folder" style="color:#FFC107;margin-right:4px;"></i>
+                <el-input v-model="data.newName" size="mini" class="dir-tree-input" placeholder="目录名" />
+              </span>
+            </template>
+          </el-tree>
+        </el-form-item>
         <el-table v-if="selectedFolderFiles.length" :data="selectedFolderFiles" size="mini" max-height="180">
-          <el-table-column prop="name" label="文件名" show-overflow-tooltip />
+          <el-table-column label="路径" show-overflow-tooltip>
+            <template slot-scope="s">{{ getFileNewDir(s.row) ? '/' + getFileNewDir(s.row) : '(根目录)' }}</template>
+          </el-table-column>
+          <el-table-column label="文件名">
+            <template slot-scope="s">
+              <el-input v-model="s.row.newBaseName" size="mini" placeholder="文件名" />
+              <span v-if="s.row.ext" style="margin-left:4px;color:#909399;">.{{ s.row.ext }}</span>
+            </template>
+          </el-table-column>
           <el-table-column prop="size" label="大小" width="90">
             <template slot-scope="s">{{ formatFileSize(s.row.size) }}</template>
           </el-table-column>
@@ -341,6 +433,42 @@
           @click="confirmFolderUpload">确认上传
         </el-button>
         <el-button @click="uploadVisible = false" icon="el-icon-close">取消</el-button>
+      </div>
+    </el-dialog>
+
+    <!-- 修改路径对话框 -->
+    <el-dialog title="修改路径" :visible.sync="moveDialogVisible" width="480px" append-to-body
+      :close-on-click-modal="false" custom-class="modern-dialog">
+      <el-form label-width="90px">
+        <el-form-item label="文件名称">
+          <span style="color:#606266">{{ moveForm.fileName }}</span>
+        </el-form-item>
+        <el-form-item label="当前路径">
+          <span style="color:#909399">{{ moveForm.currentPath }}</span>
+        </el-form-item>
+        <el-form-item label="目标路径" required>
+          <el-input v-model="moveForm.targetPath" placeholder="以 / 开头、以 / 结尾，如 /项目A/业务1/" clearable />
+        </el-form-item>
+      </el-form>
+      <div slot="footer">
+        <el-button type="primary" icon="el-icon-check" :loading="moveLoading" @click="submitMove">确定</el-button>
+        <el-button @click="moveDialogVisible = false" icon="el-icon-close">取消</el-button>
+      </div>
+    </el-dialog>
+
+    <!-- 设置标签对话框 -->
+    <el-dialog title="设置标签" :visible.sync="tagDialogVisible" width="480px" append-to-body
+      :close-on-click-modal="false" custom-class="modern-dialog">
+      <el-form label-width="90px">
+        <el-form-item label="标签" required>
+          <el-select v-model="tagForm.tags" multiple placeholder="请选择标签" style="width:100%">
+            <el-option v-for="d in dict.type.sys_business_type" :key="d.value" :label="d.label" :value="d.value" />
+          </el-select>
+        </el-form-item>
+      </el-form>
+      <div slot="footer">
+        <el-button type="primary" icon="el-icon-check" :loading="tagLoading" @click="submitSetTags">确定</el-button>
+        <el-button @click="tagDialogVisible = false" icon="el-icon-close">取消</el-button>
       </div>
     </el-dialog>
 
@@ -499,9 +627,15 @@ import {
   addAudit,
   getAuditUsers,
   restoreFile,
-  restoreFileVersion
+  restoreFileVersion,
+  moveFile,
+  getFileTags,
+  setFileTags,
+  downloadBatchFiles,
+  batchRemoveFile
 } from '@/api/fileversion/file'
 import { getToken } from '@/utils/auth'
+import { checkPermi } from '@/utils/permission'
 import { mapGetters } from 'vuex'
 
 // 大批量上传时按批次拆分请求：每批最多 100 个文件，
@@ -529,7 +663,7 @@ export default {
         pageNum: 1,
         pageSize: 10,
         fileName: null,
-        businessType: null,
+        tags: [],
         projectName: null,
         createBy: null,
         params: { beginTime: null, endTime: null, parentPath: '/' }
@@ -553,17 +687,27 @@ export default {
       createFolderVisible: false,
       versionVisible: false,
       addVersionVisible: false,
-      folderForm: { folderName: null, remark: null, businessType: null, projectName: null },
+      folderForm: { folderName: null, remark: null, tags: [], projectName: null },
       currentFile: {},
       versionForm: { fileId: null, versionName: null, versionDesc: null },
       versionFileList: [],
       versionTitle: '',
       versionUploadUrl: process.env.VUE_APP_BASE_API + '/system/file/upload/version',
       selectedFolderFiles: [],
-      folderFormData: { businessType: null, projectName: null, remark: null },
-      singleFileForm: { businessType: null, projectName: null, remark: null },
+      folderTree: [],
+      dirNodes: {},
+      folderFormData: { tags: [], projectName: null, remark: null },
+      stripTopLevel: false, // 批量上传：是否剥去所选文件夹的第一层目录
+      singleFileForm: { tags: [], projectName: null, remark: null },
       selectedFile: null,
+      singleNewBaseName: '',
       uploading: false,
+      moveDialogVisible: false,
+      moveForm: { fileId: null, fileName: null, currentPath: null, targetPath: null },
+      moveLoading: false,
+      tagDialogVisible: false,
+      tagForm: { fileId: null, tags: [] },
+      tagLoading: false,
       creatingFolder: false,
       userOptions: [],
       filteredUserOptions: [],
@@ -580,7 +724,11 @@ export default {
         auditUserNickName: '',
         applyReason: ''
       },
-      auditType: 'file'
+      auditType: 'file',
+      // 批量选择模式（仅在选择批量下载/删除时显示复选框）
+      batchMode: false,
+      batchAction: null, // 'download' | 'remove'
+      selectedIds: []
     }
   },
   computed: {
@@ -588,6 +736,13 @@ export default {
     // 是否为普通用户(ghost)：游客身份只读，隐藏筛选栏与搜索开关
     isGhost() {
       return Array.isArray(this.roles) && this.roles.includes('ghost');
+    },
+    // 批量操作相关权限（用于“合并/不合并”判断）
+    canBatchDownload() {
+      return checkPermi(['system:file:batchDownload']);
+    },
+    canBatchRemove() {
+      return checkPermi(['system:file:batchRemove']);
     }
   },
   created() {
@@ -714,12 +869,12 @@ export default {
       // 如果在子目录中，自动填充业务类型和项目名称
       if (this.currentDirId) {
         this.folderFormData = {
-          businessType: this.currentFolderInfo.businessType,
+          tags: this.currentFolderInfo.tags || [],
           projectName: this.currentFolderInfo.projectName,
           remark: null
         };
       } else {
-        this.folderFormData = { businessType: null, projectName: null, remark: null };
+        this.folderFormData = { tags: [], projectName: null, remark: null };
       }
       if (this.$refs.folderInput) {
         this.$refs.folderInput.value = '';
@@ -732,11 +887,11 @@ export default {
         this.folderForm = {
           folderName: null,
           remark: null,
-          businessType: this.currentFolderInfo.businessType,
+          tags: this.currentFolderInfo.tags || [],
           projectName: this.currentFolderInfo.projectName
         };
       } else {
-        this.folderForm = { folderName: null, remark: null, businessType: null, projectName: null };
+        this.folderForm = { folderName: null, remark: null, tags: [], projectName: null };
       }
       this.$nextTick(() => {
         if (this.$refs.createFolderForm) {
@@ -755,7 +910,7 @@ export default {
         fileName: folderName.trim(),
         remark: this.folderForm.remark,
         parentId: this.currentDirId || 'root',
-        businessType: this.folderForm.businessType,
+        tags: this.folderForm.tags || [],
         projectName: this.folderForm.projectName,
         params: { parentPath: this.currentPath }
       };
@@ -776,12 +931,19 @@ export default {
     openFolderChooser() {
       this.$refs.folderInput.click()
     },
+    openBatchUpload() {
+      // 批量上传：剥去所选文件夹的第一层目录（如“大区”），让其下子目录成为最高级目录
+      this.stripTopLevel = true;
+      this.handleAdd();
+    },
     onFolderSelected(e) {
       const files = Array.from(e.target.files || []);
       this.selectedFolderFiles = files.map(f => ({ name: f.name, size: f.size, raw: f }));
+      this.buildDirNodes();
     },
     beforeCloseUploadDialog() {
       this.selectedFolderFiles = [];
+      this.stripTopLevel = false;
       if (this.$refs.folderInput) {
         this.$refs.folderInput.value = '';
       }
@@ -789,8 +951,13 @@ export default {
     confirmFolderUpload() {
       if (!this.selectedFolderFiles.length) return;
       // 业务类型/项目名称必填（根目录需手动填写；子目录已在进入目录时自动继承）
-      if (!this.folderFormData.businessType || !this.folderFormData.projectName) {
+      if (!this.folderFormData.tags || !this.folderFormData.tags.length || !this.folderFormData.projectName) {
         this.$message.error('请选择业务类型并填写项目名称后再上传');
+        return;
+      }
+
+      // 提交前校验：文件名/目录名不能为空、不能含斜杠
+      if (!this.validateUploadNames()) {
         return;
       }
 
@@ -807,6 +974,77 @@ export default {
       this.uploadFolderInBatches(uploadApi, batches).finally(() => {
         this.uploading = false;
       });
+    },
+
+    // 剥去相对路径的第一层目录：如 “大区/项目分类A/xxx.pdf” -> “项目分类A/xxx.pdf”
+    stripFirstLevel(path) {
+      if (!path) return path;
+      const idx = path.indexOf('/');
+      return idx === -1 ? path : path.substring(idx + 1);
+    },
+
+    // 根据所选文件构建目录树，并为每个文件解析出可编辑的新主名/扩展名/各级目录路径
+    buildDirNodes() {
+      this.dirNodes = {};
+      const getOrCreate = (path, name, parentPath) => {
+        if (!this.dirNodes[path]) {
+          this.dirNodes[path] = { path, name, newName: name, parentPath, children: [] };
+        }
+        return this.dirNodes[path];
+      };
+      this.selectedFolderFiles.forEach(item => {
+        const fullPath = item.raw.webkitRelativePath || item.raw.name || item.name;
+        const rel = this.stripTopLevel ? this.stripFirstLevel(fullPath) : fullPath;
+        const parts = rel.split('/').filter(s => s !== '');
+        const fileName = parts.pop() || '';
+        const dotIdx = fileName.lastIndexOf('.');
+        const ext = dotIdx > 0 ? fileName.substring(dotIdx + 1) : '';
+        const baseName = ext ? fileName.substring(0, dotIdx) : fileName;
+        item.newBaseName = baseName;
+        item.ext = ext;
+        item.dirSegmentPaths = [];
+        let acc = '';
+        parts.forEach((seg, idx) => {
+          acc = acc ? acc + '/' + seg : seg;
+          const path = '/' + acc + '/';
+          const parentPath = idx === 0 ? null : '/' + acc.substring(0, acc.lastIndexOf('/')) + '/';
+          getOrCreate(path, seg, parentPath);
+          item.dirSegmentPaths.push(path);
+        });
+      });
+      const nodes = Object.values(this.dirNodes);
+      nodes.forEach(n => {
+        if (n.parentPath && this.dirNodes[n.parentPath]) {
+          this.dirNodes[n.parentPath].children.push(n);
+        }
+      });
+      this.folderTree = nodes.filter(n => !n.parentPath);
+    },
+
+    // 返回文件重命名后的目录路径（不带前导斜杠，与原始 webkitRelativePath 一致；无目录则为空串）
+    getFileNewDir(item) {
+      const segs = item.dirSegmentPaths || [];
+      const names = segs.map(p => (this.dirNodes[p] && this.dirNodes[p].newName) || '');
+      return names.join('/') + (names.length ? '/' : '');
+    },
+
+    // 上传前校验：文件名/目录名不能为空、不能含斜杠
+    validateUploadNames() {
+      for (const item of this.selectedFolderFiles) {
+        const bn = (item.newBaseName || '').trim();
+        if (!bn) { this.$message.error('存在空文件名，请检查后重试'); return false; }
+        if (bn.indexOf('/') !== -1 || bn.indexOf('\\') !== -1) { this.$message.error('文件名不能包含斜杠'); return false; }
+        item.newBaseName = bn;
+      }
+      const paths = Object.keys(this.dirNodes);
+      for (const path of paths) {
+        const n = this.dirNodes[path];
+        const name = (n.newName || '').trim();
+        if (!name) { this.$message.error('目录名不能为空'); return false; }
+        if (name.indexOf('/') !== -1 || name.indexOf('\\') !== -1) { this.$message.error('目录名不能包含斜杠'); return false; }
+        n.newName = name;
+      }
+      return true;
     },
 
     // 把待上传文件按每批最大数量（100）和总大小（2GB）切成多批，先到先切
@@ -831,15 +1069,23 @@ export default {
       return batches;
     },
 
-    // 构建一批文件的上传表单（携带业务类型、项目名称及目录信息）
+    // 构建一批文件的上传表单（携带业务类型、项目名称及目录信息，文件名/目录名按用户修改后的取值）
     buildUploadFormData(batchFiles) {
       const fd = new FormData();
       Object.keys(this.folderFormData).forEach(k => {
-        if (this.folderFormData[k] != null) fd.append(k, this.folderFormData[k]);
+        const v = this.folderFormData[k];
+        if (v == null) return;
+        if (k === 'tags' && Array.isArray(v)) {
+          v.forEach(t => fd.append('tags', t));
+        } else {
+          fd.append(k, v);
+        }
       });
       batchFiles.forEach(item => {
         const file = item.raw;
-        fd.append('files', file, file.webkitRelativePath || file.name);
+        const newDir = this.getFileNewDir(item);
+        const newFileName = item.newBaseName + (item.ext ? '.' + item.ext : '');
+        fd.append('files', file, newDir + newFileName);
       });
       fd.append('isFolder', 'true');
       if (this.currentDirId) {
@@ -1003,12 +1249,12 @@ export default {
       this.selectedFile = null;
       if (this.currentDirId) {
         this.singleFileForm = {
-          businessType: this.currentFolderInfo.businessType,
+          tags: this.currentFolderInfo.tags || [],
           projectName: this.currentFolderInfo.projectName,
           remark: null
         };
       } else {
-        this.singleFileForm = { businessType: null, projectName: null, remark: null };
+        this.singleFileForm = { tags: [], projectName: null, remark: null };
       }
       if (this.$refs.singleFileInput) {
         this.$refs.singleFileInput.value = '';
@@ -1025,12 +1271,22 @@ export default {
     onSingleFileSelected(e) {
       const files = e.target.files || [];
       this.selectedFile = files.length ? files[0] : null;
+      if (this.selectedFile) {
+        const dotIdx = this.selectedFile.name.lastIndexOf('.');
+        this.singleNewBaseName = dotIdx > 0 ? this.selectedFile.name.substring(0, dotIdx) : this.selectedFile.name;
+      }
     },
     clearSelectedFile() {
       this.selectedFile = null;
+      this.singleNewBaseName = '';
       if (this.$refs.singleFileInput) {
         this.$refs.singleFileInput.value = '';
       }
+    },
+    getSingleFileExt() {
+      if (!this.selectedFile) return '';
+      const dotIdx = this.selectedFile.name.lastIndexOf('.');
+      return dotIdx > 0 ? '.' + this.selectedFile.name.substring(dotIdx + 1) : '';
     },
     beforeCloseSingleUploadDialog() {
       this.clearSelectedFile();
@@ -1041,15 +1297,30 @@ export default {
         return;
       }
       // 业务类型/项目名称必填（根目录需手动填写；子目录已在进入目录时自动继承）
-      if (!this.singleFileForm.businessType || !this.singleFileForm.projectName) {
+      if (!this.singleFileForm.tags || !this.singleFileForm.tags.length || !this.singleFileForm.projectName) {
         this.$message.error('请选择业务类型并填写项目名称后再上传');
+        return;
+      }
+      const baseName = (this.singleNewBaseName || '').trim();
+      if (!baseName) {
+        this.$message.error('请输入新文件名');
+        return;
+      }
+      if (baseName.indexOf('/') !== -1 || baseName.indexOf('\\') !== -1) {
+        this.$message.error('文件名不能包含斜杠');
         return;
       }
       const fd = new FormData();
       Object.keys(this.singleFileForm).forEach(k => {
-        if (this.singleFileForm[k] != null) fd.append(k, this.singleFileForm[k]);
+        const v = this.singleFileForm[k];
+        if (v == null) return;
+        if (k === 'tags' && Array.isArray(v)) {
+          v.forEach(t => fd.append('tags', t));
+        } else {
+          fd.append(k, v);
+        }
       });
-      fd.append('files', this.selectedFile, this.selectedFile.name);
+      fd.append('files', this.selectedFile, baseName + this.getSingleFileExt());
       if (this.currentDirId) {
         fd.append('parentId', this.currentDirId);
       }
@@ -1059,6 +1330,13 @@ export default {
       const uploadApi = this.currentDirId ? uploadBatchFilesInDirectory : uploadBatchFiles;
 
       uploadApi(fd).then(res => {
+        // 后端按文件逐个返回结果，即使请求成功也可能存在文件级失败（如裸文件上传到根目录），不能直接提示成功
+        const fileResult = res && Array.isArray(res.data) ? res.data[0] : null;
+        if (res.code !== 200 || (fileResult && fileResult.code !== 200)) {
+          this.$message.error((fileResult && (fileResult.message || fileResult.msg)) || res.msg || '上传失败');
+          this.getList();
+          return;
+        }
         this.$message.success('文件上传成功');
         this.singleUploadVisible = false;
         this.clearSelectedFile();
@@ -1070,6 +1348,7 @@ export default {
       });
     },
     handleDownload(row) {
+      const downloadName = row.isFolder === '1' ? (row.fileName + '.zip') : row.fileName;
       downloadFile(row.fileId).then(res => {
         console.log('下载响应:', res);
         console.log('响应类型:', typeof res);
@@ -1079,7 +1358,7 @@ export default {
 
         // 如果res本身就是Blob（某些封装会直接返回data）F
         if (res instanceof Blob) {
-          this.downloadBlob(res, row.fileName);
+          this.downloadBlob(res, downloadName);
           return;
         }
 
@@ -1099,14 +1378,14 @@ export default {
             reader.readAsText(res.data);
             return;
           }
-          this.downloadBlob(res.data, row.fileName);
+          this.downloadBlob(res.data, downloadName);
           return;
         }
 
         // 如果res.data是ArrayBuffer或Uint8Array
         if (res.data) {
           const blob = new Blob([res.data]);
-          this.downloadBlob(blob, row.fileName);
+          this.downloadBlob(blob, downloadName);
           return;
         }
 
@@ -1275,6 +1554,155 @@ export default {
         });
       });
     },
+    handleMovePath(item) {
+      this.moveForm = {
+        fileId: item.fileId,
+        fileName: item.fileName,
+        currentPath: item.currentPath,
+        targetPath: item.currentPath
+      };
+      this.moveDialogVisible = true;
+    },
+    submitMove() {
+      const targetPath = (this.moveForm.targetPath || '').trim();
+      if (!targetPath) {
+        this.$message.error('请输入目标路径');
+        return;
+      }
+      this.moveLoading = true;
+      moveFile(this.moveForm.fileId, targetPath).then(res => {
+        if (res.code === 200) {
+          this.$message.success(res.msg || '修改路径成功');
+          this.moveDialogVisible = false;
+          this.getList();
+        } else {
+          this.$message.error(res.msg || '修改路径失败');
+        }
+      }).catch(() => {
+        this.$message.error('修改路径失败');
+      }).finally(() => {
+        this.moveLoading = false;
+      });
+    },
+    // 上传下拉选择（上传文件 / 上传文件夹 / 批量上传）
+    handleUploadCommand(command) {
+      if (command === 'single') {
+        this.openSingleUpload();
+      } else if (command === 'folder') {
+        this.handleAdd();
+      } else if (command === 'batch') {
+        this.openBatchUpload();
+      }
+    },
+    // ===== 批量选择模式（批量下载/批量删除）=====
+    enterBatchMode(action) {
+      this.batchMode = true;
+      this.batchAction = action;
+      this.selectedIds = [];
+    },
+    exitBatchMode() {
+      this.batchMode = false;
+      this.batchAction = null;
+      this.selectedIds = [];
+    },
+    toggleSelect(item) {
+      const idx = this.selectedIds.indexOf(item.fileId);
+      if (idx >= 0) {
+        this.selectedIds.splice(idx, 1);
+      } else {
+        this.selectedIds.push(item.fileId);
+      }
+    },
+    confirmBatch() {
+      if (!this.selectedIds.length) {
+        this.$message.warning('请先选择要操作的文件');
+        return;
+      }
+      if (this.batchAction === 'download') {
+        this.batchDownload();
+      } else if (this.batchAction === 'remove') {
+        this.batchRemove();
+      }
+    },
+    batchDownload() {
+      if (!this.selectedIds.length) {
+        this.$message.warning('请先选择要下载的文件');
+        return;
+      }
+      const ids = this.selectedIds.slice();
+      downloadBatchFiles(ids).then(res => {
+        if (res instanceof Blob) {
+          if (res.type === 'application/json') {
+            const reader = new FileReader();
+            reader.onload = (e) => {
+              try {
+                const json = JSON.parse(e.target.result);
+                this.$message.error(json.msg || '批量下载失败');
+              } catch (err) {
+                this.$message.error('批量下载失败');
+              }
+            };
+            reader.readAsText(res);
+            return;
+          }
+          this.downloadBlob(res, '文件打包下载.zip');
+        } else {
+          this.$message.error('批量下载失败');
+        }
+      }).catch(() => {
+        this.$message.error('批量下载失败');
+      }).finally(() => {
+        this.exitBatchMode();
+      });
+    },
+    batchRemove() {
+      if (!this.selectedIds.length) {
+        this.$message.warning('请先选择要删除的文件');
+        return;
+      }
+      const ids = this.selectedIds.join(',');
+      this.$confirm(
+        '确定删除选中的 ' + this.selectedIds.length + ' 个文件/文件夹（含所有版本与子内容）？此操作不可恢复！',
+        '危险操作',
+        { confirmButtonText: '确定删除', cancelButtonText: '取消', type: 'warning' }
+      ).then(() => {
+        return batchRemoveFile(ids).then(() => {
+          this.$message.success('批量删除成功');
+        }).catch(() => {
+          // 请求失败（如网络中断）：仍刷新列表，避免“后端已删、前端还显示”的幽灵数据
+          this.$message.error('批量删除请求异常，已刷新列表，请核对结果');
+        }).finally(() => {
+          this.getList();
+          this.exitBatchMode();
+        });
+      }).catch(() => {});
+    },
+    getTagLabels(tags) {
+      if (!tags || !tags.length) return [];
+      const map = {};
+      (this.dict.type.sys_business_type || []).forEach(d => { map[d.value] = d.label; });
+      return tags.map(t => map[t] || t);
+    },
+    handleSetTags(item) {
+      this.tagForm = { fileId: item.fileId, tags: (item.tags || []).slice() };
+      this.tagDialogVisible = true;
+    },
+    submitSetTags() {
+      this.tagLoading = true;
+      setFileTags(this.tagForm.fileId, this.tagForm.tags || []).then(res => {
+        if (res.code === 200) {
+          this.$message.success('设置标签成功');
+          this.tagDialogVisible = false;
+          this.getList();
+        } else {
+          this.$message.error(res.msg || '设置标签失败');
+        }
+      }).catch(() => {
+        this.$message.error('设置标签失败');
+      }).finally(() => {
+        this.tagLoading = false;
+      });
+    },
     handleDeleteVersion(row) {
       this.$modal.confirm('确定删除版本？').then(() => delFileVersion(row.versionId)).then(() => {
         this.$message.success('删除成功');
@@ -1310,7 +1738,7 @@ export default {
       if (row.isFolder === '1') {
         this.currentDirId = row.fileId;
         this.currentFolderInfo = {
-          businessType: row.businessType,
+          tags: row.tags || [],
           projectName: row.projectName
         };
         this.currentPath = this.currentPath === '/' ? `/${row.fileName}` : `${this.currentPath}/${row.fileName}`;
@@ -1332,7 +1760,7 @@ export default {
         if (folderItem) {
           this.currentDirId = folderItem.fileId;
           this.currentFolderInfo = {
-            businessType: folderItem.businessType,
+            tags: folderItem.tags || [],
             projectName: folderItem.projectName
           };
         }
@@ -2247,5 +2675,59 @@ export default {
 
 .upload-progress-fail {
   color: var(--danger);
+}
+
+/* 上传目录树重命名 */
+.dir-tree {
+  max-height: 180px;
+  overflow: auto;
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 6px;
+}
+
+.dir-tree-node {
+  display: flex;
+  align-items: center;
+}
+
+.dir-tree-input {
+  width: 170px;
+}
+
+/* =========================================
+   批量选择模式（批量下载/批量删除）
+   ========================================= */
+.batch-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px;
+  margin-bottom: 12px;
+  background: var(--primary-bg, #ecf5ff);
+  border: 1px solid var(--primary-light, #b3d8ff);
+  border-radius: var(--radius);
+}
+
+.batch-toolbar-text {
+  flex: 1;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--primary);
+}
+
+.file-checkbox {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 2;
+}
+
+.list-checkbox {
+  width: 32px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
 }
 </style>

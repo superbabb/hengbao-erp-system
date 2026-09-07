@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+"http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.file.mapper.FileDictMapper">
+
+    <insert id="insertFileDict" parameterType="FileDict">
+        insert into file_dict (file_tag_id, file_id, dict_value, create_by, create_time)
+        values (#{fileTagId}, #{fileId}, #{dictValue}, #{createBy}, #{createTime})
+    </insert>
+
+    <insert id="batchInsertFileDict">
+        insert into file_dict (file_tag_id, file_id, dict_value, create_by, create_time) values
+        <foreach collection="list" item="item" separator=",">
+            (#{item.fileTagId}, #{item.fileId}, #{item.dictValue}, #{item.createBy}, #{item.createTime})
+        </foreach>
+    </insert>
+
+    <delete id="deleteFileDictByFileId" parameterType="String">
+        delete from file_dict where file_id = #{fileId}
+    </delete>
+
+    <select id="selectDictValuesByFileId" parameterType="String" resultType="String">
+        select dict_value from file_dict where file_id = #{fileId}
+    </select>
+
+</mapper>

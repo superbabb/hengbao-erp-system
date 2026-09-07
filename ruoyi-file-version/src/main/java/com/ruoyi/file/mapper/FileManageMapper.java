@@ -1,6 +1,7 @@
 package com.ruoyi.file.mapper;
 
 import com.ruoyi.file.domain.FileManage;
+import org.apache.ibatis.annotations.Param;
 import java.util.List;
 
 /**
@@ -98,4 +99,13 @@ public interface FileManageMapper {
     public FileManage selectDirectoryByPathAndName(FileManage fileManage);
 
     List<FileManage> selectFileManageListByParam(FileManage dirQuery);
+
+    /**
+     * 根据父目录ID和文件名精确查询文件/文件夹（用于移动同名冲突检测）
+     *
+     * @param parentId 父目录ID
+     * @param fileName 文件名
+     * @return 文件管理集合
+     */
+    List<FileManage> selectFileManageByParentIdAndFileName(@Param("parentId") String parentId, @Param("fileName") String fileName);
 }

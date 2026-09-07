@@ -46,8 +46,8 @@ server:
 # 日志配置
 logging:
   level:
-    com.ruoyi: info
-    org.springframework: info
+    com.ruoyi: debug
+    org.springframework: debug
   file:
     path: D:/logs/myapp
 
