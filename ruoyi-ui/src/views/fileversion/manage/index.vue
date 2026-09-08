@@ -12,7 +12,7 @@
         <el-progress :percentage="uploadProgress.percent" status="success" :stroke-width="8" />
         <div class="upload-progress-detail">
           <span v-if="uploadProgress.batchCount > 1">批次 {{ uploadProgress.batchIndex }}/{{ uploadProgress.batchCount
-            }}</span>
+          }}</span>
           <span>文件 {{ uploadProgress.done }}/{{ uploadProgress.total }}</span>
           <span v-if="uploadProgress.fail > 0" class="upload-progress-fail">失败 {{ uploadProgress.fail }} 个</span>
         </div>
@@ -31,7 +31,8 @@
             prefix-icon="el-icon-search" class="modern-input" />
         </el-form-item>
         <el-form-item label="业务类型" prop="tags">
-          <el-select v-model="queryParams.tags" multiple collapse-tags placeholder="全部类型" clearable class="modern-select">
+          <el-select v-model="queryParams.tags" multiple collapse-tags placeholder="全部类型" clearable
+            class="modern-select">
             <el-option v-for="dict in dict.type.sys_business_type" :key="dict.value" :label="dict.label"
               :value="dict.value" />
           </el-select>
@@ -69,7 +70,7 @@
             <span class="breadcrumb-sep"><i class="el-icon-arrow-right"></i></span>
             <span class="breadcrumb-item" @click="goToDirectory(c.path)"><i class="el-icon-folder"></i> {{
               c.name
-              }}</span>
+            }}</span>
           </template>
         </div>
       </div>
@@ -98,11 +99,11 @@
         </el-button>
         <div class="view-toggle">
           <el-tooltip content="网格视图" placement="top">
-            <button :class="['toggle-btn', viewMode === 'grid' ? 'active' : '']" @click="viewMode = 'grid'"><i
+            <button :class="['toggle-btn', viewMode === 'grid' ? 'active' : '']" @click="switchView('grid')"><i
                 class="el-icon-s-grid"></i></button>
           </el-tooltip>
           <el-tooltip content="列表视图" placement="top">
-            <button :class="['toggle-btn', viewMode === 'list' ? 'active' : '']" @click="viewMode = 'list'"><i
+            <button :class="['toggle-btn', viewMode === 'list' ? 'active' : '']" @click="switchView('list')"><i
                 class="el-icon-s-unfold"></i></button>
           </el-tooltip>
         </div>
@@ -114,197 +115,202 @@
     <div v-if="batchMode" class="batch-toolbar">
       <span class="batch-toolbar-text">已选择 {{ selectedIds.length }} 个文件</span>
       <template v-if="batchAction === null">
-        <el-button type="primary" size="mini" icon="el-icon-download"
-          @click="batchDownload">下载</el-button>
-        <el-button type="danger" size="mini" icon="el-icon-delete"
-          @click="batchRemove">删除</el-button>
+        <el-button type="primary" size="mini" icon="el-icon-download" @click="batchDownload">下载</el-button>
+        <el-button type="danger" size="mini" icon="el-icon-delete" @click="batchRemove">删除</el-button>
       </template>
       <template v-else>
-        <el-button type="primary" size="mini" icon="el-icon-check"
-          @click="confirmBatch">{{ batchAction === 'download' ? '确认下载' : '确认删除' }}</el-button>
+        <el-button type="primary" size="mini" icon="el-icon-check" @click="confirmBatch">{{ batchAction === 'download' ?
+          '确认下载' : '确认删除' }}</el-button>
       </template>
       <el-button size="mini" icon="el-icon-close" @click="exitBatchMode">取消</el-button>
     </div>
 
     <!-- 文件列表 - 网格视图 -->
-    <div v-if="viewMode === 'grid'" class="file-grid" v-loading="loading">
+    <div v-if="viewMode === 'grid'" class="virtual-scroll" ref="scrollContainer" @scroll="onScroll" v-loading="loading">
       <div v-if="fileList.length === 0 && !loading" class="empty-state">
         <i class="el-icon-folder-opened"></i>
         <p>暂无文件</p>
       </div>
-      <div v-for="item in fileList" :key="item.fileId"
-        :class="['file-card', { 'is-folder': item.isFolder === '1', 'is-invalid': item.deleteFlag === '1' }]"
-        @click="item.isFolder === '1' && enterDirectory(item)">
-        <el-checkbox v-if="batchMode" class="file-checkbox"
-          :value="selectedIds.includes(item.fileId)"
-          @change="toggleSelect(item)" @click.native.stop></el-checkbox>
-        <div class="card-icon">
-          <i :class="item.isFolder === '1' ? 'el-icon-folder' : getFileIcon(item.fileType)"
-            :style="item.isFolder === '1' ? 'color:#FFC107' : getFileIconColor(item.fileType)"></i>
-        </div>
-        <div class="card-body">
-          <div v-if="item.projectName" class="card-project">
-            <i class="el-icon-s-grid"></i> {{ item.projectName }}
-          </div>
-          <div class="card-name" :title="item.fileName">{{ item.fileName }}</div>
-          <div class="card-meta">
-            <el-tag v-if="item.isFolder === '1'" type="warning" size="mini" effect="light">文件夹</el-tag>
-            <el-tag v-else :type="getFileTypeTagType(item.fileType)" size="mini" effect="light">{{
-              item.fileType || '未知'
-              }}
-            </el-tag>
-            <el-tag v-for="(t, ti) in getTagLabels(item.tags)" :key="'t' + ti" size="mini" effect="plain"
-              style="margin-left:4px">{{ t }}</el-tag>
-            <span v-if="item.isFolder !== '1'" class="meta-size">{{ formatFileSize(item.fileSize) }}</span>
-          </div>
-          <div class="card-info">
-            <span class="info-item"><i class="el-icon-user"></i> {{ item.createByNickName }}({{ item.createBy }})</span>
-            <span class="info-item"><i class="el-icon-time"></i> {{ item.createTime }}</span>
-          </div>
-        </div>
-        <div class="card-footer">
-          <div class="card-stats">
-            <!--            <span v-if="item.isFolder !== '1'" class="stat-item"><i class="el-icon-download"></i> {{ item.downloadCount || 0 }}</span>-->
-            <el-tag v-if="item.deleteFlag === '1'" type="danger" size="mini" effect="dark">已作废</el-tag>
-            <el-tag v-else-if="item.hasPendingAudit === '1'" type="info" size="mini" effect="dark">作废申请中</el-tag>
-            <el-tag v-else-if="item.currentVersionDeleteFlag === '1'" type="warning" size="mini" effect="dark">
-              最新版本已作废
-            </el-tag>
-            <el-tag v-else type="success" size="mini" effect="dark">最新版本可下载</el-tag>
-          </div>
-          <div class="card-actions" v-if="item.isFolder !== '1'">
-            <el-tooltip content="下载" placement="top">
-              <button class="action-btn" @click.stop="handleDownload(item)"
-                :disabled="item.deleteFlag === '1' || item.currentVersionDeleteFlag === '1'"
-                v-hasPermi="['system:file:download']"><i class="el-icon-download"></i></button>
-            </el-tooltip>
-            <el-tooltip content="版本" placement="top">
-              <button class="action-btn" @click.stop="handleVersion(item)" :disabled="item.deleteFlag === '1'"
-                v-hasPermi="['system:file:version']"><i class="el-icon-copy-document"></i></button>
-            </el-tooltip>
-            <el-tooltip content="修改路径" placement="top">
-              <button class="action-btn" @click.stop="handleMovePath(item)" :disabled="item.deleteFlag === '1'"
-                v-hasPermi="['system:file:move']"><i class="el-icon-edit-outline"></i></button>
-            </el-tooltip>
-            <el-tooltip content="设置标签" placement="top">
-              <button class="action-btn" @click.stop="handleSetTags(item)"
-                v-hasPermi="['system:file:tag']"><i class="el-icon-price-tag"></i></button>
-            </el-tooltip>
-            <el-tooltip content="作废" placement="top">
-              <button class="action-btn danger" @click.stop="handleInvalid(item)"
-                :disabled="item.deleteFlag === '1' || item.hasPendingAudit === '1'"
-                v-hasPermi="['system:file:invalid']"><i class="el-icon-lock"></i></button>
-            </el-tooltip>
-            <el-tooltip content="取消作废" placement="top">
-              <button class="action-btn success" @click.stop="handleRestore(item)" :disabled="item.deleteFlag !== '1'"
-                v-hasPermi="['system:file:restore']"><i class="el-icon-unlock"></i></button>
-            </el-tooltip>
-            <el-tooltip content="删除" placement="top">
-              <button class="action-btn danger" @click.stop="handleDelete(item)" v-hasPermi="['system:file:remove']"><i
-                  class="el-icon-delete"></i></button>
-            </el-tooltip>
-          </div>
-          <div class="card-actions" v-else>
-            <el-tooltip content="下载" placement="top">
-              <button class="action-btn" @click.stop="handleDownload(item)"
-                v-hasPermi="['system:file:download']"><i class="el-icon-download"></i></button>
-            </el-tooltip>
-            <el-tooltip content="设置标签" placement="top">
-              <button class="action-btn" @click.stop="handleSetTags(item)"
-                v-hasPermi="['system:file:tag']"><i class="el-icon-price-tag"></i></button>
-            </el-tooltip>
-            <el-tooltip content="删除文件夹" placement="top">
-              <button class="action-btn danger" @click.stop="handleDeleteFolder(item)"
-                v-hasPermi="['system:file:remove']"><i class="el-icon-delete"></i></button>
-            </el-tooltip>
+      <div v-else class="virtual-scroll-inner" :style="{ height: gridTotalHeight + 'px' }">
+        <div class="file-grid virtual-scroll-content"
+          :style="{ gridTemplateColumns: 'repeat(' + gridColumns + ', 1fr)', transform: 'translateY(' + gridOffsetY + 'px)' }">
+          <div v-for="item in gridVisibleItems" :key="item.fileId"
+            :class="['file-card', { 'is-folder': item.isFolder === '1', 'is-invalid': item.deleteFlag === '1' }]"
+            @click="item.isFolder === '1' && enterDirectory(item)">
+            <el-checkbox v-if="batchMode" class="file-checkbox" :value="selectedIds.includes(item.fileId)"
+              @change="toggleSelect(item)" @click.native.stop></el-checkbox>
+            <div class="card-icon">
+              <i :class="item.isFolder === '1' ? 'el-icon-folder' : getFileIcon(item.fileType)"
+                :style="item.isFolder === '1' ? 'color:#FFC107' : getFileIconColor(item.fileType)"></i>
+            </div>
+            <div class="card-body">
+              <div v-if="item.projectName" class="card-project">
+                <i class="el-icon-s-grid"></i> {{ item.projectName }}
+              </div>
+              <div class="card-name" :title="item.fileName">{{ item.fileName }}</div>
+              <div class="card-meta">
+                <el-tag v-if="item.isFolder === '1'" type="warning" size="mini" effect="light">文件夹</el-tag>
+                <el-tag v-else :type="getFileTypeTagType(item.fileType)" size="mini" effect="light">{{
+                  item.fileType || '未知'
+                }}
+                </el-tag>
+                <el-tag v-for="(t, ti) in getTagLabels(item.tags)" :key="'t' + ti" size="mini" effect="plain"
+                  style="margin-left:4px">{{ t }}</el-tag>
+                <span v-if="item.isFolder !== '1'" class="meta-size">{{ formatFileSize(item.fileSize) }}</span>
+              </div>
+              <div class="card-info">
+                <span class="info-item"><i class="el-icon-user"></i> {{ item.createByNickName }}({{ item.createBy
+                }})</span>
+                <span class="info-item"><i class="el-icon-time"></i> {{ item.createTime }}</span>
+              </div>
+            </div>
+            <div class="card-footer">
+              <div class="card-stats">
+                <!--            <span v-if="item.isFolder !== '1'" class="stat-item"><i class="el-icon-download"></i> {{ item.downloadCount || 0 }}</span>-->
+                <el-tag v-if="item.deleteFlag === '1'" type="danger" size="mini" effect="dark">已作废</el-tag>
+                <el-tag v-else-if="item.hasPendingAudit === '1'" type="info" size="mini" effect="dark">作废申请中</el-tag>
+                <el-tag v-else-if="item.currentVersionDeleteFlag === '1'" type="warning" size="mini" effect="dark">
+                  最新版本已作废
+                </el-tag>
+                <el-tag v-else type="success" size="mini" effect="dark">最新版本可下载</el-tag>
+              </div>
+              <div class="card-actions" v-if="item.isFolder !== '1'">
+                <el-tooltip content="下载" placement="top">
+                  <button class="action-btn" @click.stop="handleDownload(item)"
+                    :disabled="item.deleteFlag === '1' || item.currentVersionDeleteFlag === '1'"
+                    v-hasPermi="['system:file:download']"><i class="el-icon-download"></i></button>
+                </el-tooltip>
+                <el-tooltip content="版本" placement="top">
+                  <button class="action-btn" @click.stop="handleVersion(item)" :disabled="item.deleteFlag === '1'"
+                    v-hasPermi="['system:file:version']"><i class="el-icon-copy-document"></i></button>
+                </el-tooltip>
+                <el-tooltip content="修改路径" placement="top">
+                  <button class="action-btn" @click.stop="handleMovePath(item)" :disabled="item.deleteFlag === '1'"
+                    v-hasPermi="['system:file:move']"><i class="el-icon-edit-outline"></i></button>
+                </el-tooltip>
+                <el-tooltip content="设置标签" placement="top">
+                  <button class="action-btn" @click.stop="handleSetTags(item)" v-hasPermi="['system:file:tag']"><i
+                      class="el-icon-price-tag"></i></button>
+                </el-tooltip>
+                <el-tooltip content="作废" placement="top">
+                  <button class="action-btn danger" @click.stop="handleInvalid(item)"
+                    :disabled="item.deleteFlag === '1' || item.hasPendingAudit === '1'"
+                    v-hasPermi="['system:file:invalid']"><i class="el-icon-lock"></i></button>
+                </el-tooltip>
+                <el-tooltip content="取消作废" placement="top">
+                  <button class="action-btn success" @click.stop="handleRestore(item)"
+                    :disabled="item.deleteFlag !== '1'" v-hasPermi="['system:file:restore']"><i
+                      class="el-icon-unlock"></i></button>
+                </el-tooltip>
+                <el-tooltip content="删除" placement="top">
+                  <button class="action-btn danger" @click.stop="handleDelete(item)"
+                    v-hasPermi="['system:file:remove']"><i class="el-icon-delete"></i></button>
+                </el-tooltip>
+              </div>
+              <div class="card-actions" v-else>
+                <el-tooltip content="下载" placement="top">
+                  <button class="action-btn" @click.stop="handleDownload(item)" v-hasPermi="['system:file:download']"><i
+                      class="el-icon-download"></i></button>
+                </el-tooltip>
+                <el-tooltip content="设置标签" placement="top">
+                  <button class="action-btn" @click.stop="handleSetTags(item)" v-hasPermi="['system:file:tag']"><i
+                      class="el-icon-price-tag"></i></button>
+                </el-tooltip>
+                <el-tooltip content="删除文件夹" placement="top">
+                  <button class="action-btn danger" @click.stop="handleDeleteFolder(item)"
+                    v-hasPermi="['system:file:remove']"><i class="el-icon-delete"></i></button>
+                </el-tooltip>
+              </div>
+            </div>
           </div>
         </div>
       </div>
     </div>
 
     <!-- 文件列表 - 列表视图 -->
-    <div v-if="viewMode === 'list'" class="file-list-view" v-loading="loading">
+    <div v-if="viewMode === 'list'" class="virtual-scroll" ref="scrollContainer" @scroll="onScroll" v-loading="loading">
       <div v-if="fileList.length === 0 && !loading" class="empty-state">
         <i class="el-icon-folder-opened"></i>
         <p>暂无文件</p>
       </div>
-      <div v-for="item in fileList" :key="item.fileId"
-        :class="['list-row', { 'is-folder': item.isFolder === '1', 'is-invalid': item.deleteFlag === '1' }]"
-        @click="item.isFolder === '1' && enterDirectory(item)">
-        <div v-if="batchMode" class="list-checkbox">
-          <el-checkbox
-            :value="selectedIds.includes(item.fileId)"
-            @change="toggleSelect(item)" @click.native.stop></el-checkbox>
-        </div>
-        <div class="list-project">{{ item.projectName || '--' }}</div>
-        <div class="list-icon">
-          <i :class="item.isFolder === '1' ? 'el-icon-folder' : getFileIcon(item.fileType)"
-            :style="item.isFolder === '1' ? 'color:#FFC107' : getFileIconColor(item.fileType)"></i>
-        </div>
-        <div class="list-name">
-          <span>{{ item.fileName }}</span>
-          <el-tag v-if="item.isFolder === '1'" type="warning" size="mini" effect="light" style="margin-left:8px">
-            文件夹
-          </el-tag>
-          <el-tag v-else :type="getFileTypeTagType(item.fileType)" size="mini" effect="light" style="margin-left:8px">
-            {{ item.fileType || '未知' }}
-          </el-tag>
-          <el-tag v-for="(t, ti) in getTagLabels(item.tags)" :key="'t' + ti" size="mini" effect="plain"
-            style="margin-left:4px">{{ t }}</el-tag>
-        </div>
-        <div class="list-size">{{ item.isFolder === '1' ? '--' : formatFileSize(item.fileSize) }}</div>
-        <div class="list-user">{{ item.createByNickName }}({{ item.createBy }})</div>
-        <div class="list-time">{{ item.createTime }}</div>
-        <!--        <div class="list-downloads"><i class="el-icon-download"></i> {{ item.downloadCount || 0 }}</div>-->
-        <div class="list-status">
-          <el-tag v-if="item.deleteFlag === '1'" type="danger" size="mini" effect="dark">已作废</el-tag>
-          <el-tag v-else-if="item.hasPendingAudit === '1'" type="info" size="mini" effect="dark">作废申请中</el-tag>
-          <el-tag v-else-if="item.currentVersionDeleteFlag === '1'" type="warning" size="mini" effect="dark">
-            最新版本已作废
-          </el-tag>
-          <el-tag v-else type="success" size="mini" effect="dark">最新版本可下载</el-tag>
-        </div>
-        <div class="list-actions" v-if="item.isFolder !== '1'">
-          <el-button size="mini" type="text" icon="el-icon-download" @click.stop="handleDownload(item)"
-            v-hasPermi="['system:file:download']"
-            :disabled="item.deleteFlag === '1' || item.currentVersionDeleteFlag === '1'">下载
-          </el-button>
-          <el-button size="mini" type="text" icon="el-icon-copy-document" @click.stop="handleVersion(item)"
-            v-hasPermi="['system:file:version']" :disabled="item.deleteFlag === '1'">版本
-          </el-button>
-          <el-button size="mini" type="text" icon="el-icon-edit-outline" @click.stop="handleMovePath(item)"
-            v-hasPermi="['system:file:move']" :disabled="item.deleteFlag === '1'">修改路径
-          </el-button>
-          <el-button size="mini" type="text" icon="el-icon-price-tag" @click.stop="handleSetTags(item)"
-            v-hasPermi="['system:file:tag']">设置标签
-          </el-button>
-          <el-button size="mini" type="text" icon="el-icon-lock" @click.stop="handleInvalid(item)"
-            v-hasPermi="['system:file:invalid']" :disabled="item.deleteFlag === '1' || item.hasPendingAudit === '1'"
-            style="color:#F56C6C">作废
-          </el-button>
-          <el-button size="mini" type="text" icon="el-icon-unlock" @click.stop="handleRestore(item)"
-            v-hasPermi="['system:file:restore']" :disabled="item.deleteFlag !== '1'" style="color:#67C23A">取消作废
-          </el-button>
-          <el-button size="mini" type="text" icon="el-icon-delete" @click.stop="handleDelete(item)"
-            v-hasPermi="['system:file:remove']" style="color:#E74C3C">删除
-          </el-button>
-        </div>
-        <div class="list-actions" v-else>
-          <el-button size="mini" type="text" icon="el-icon-download" @click.stop="handleDownload(item)"
-            v-hasPermi="['system:file:download']">下载
-          </el-button>
-          <el-button size="mini" type="text" icon="el-icon-price-tag" @click.stop="handleSetTags(item)"
-            v-hasPermi="['system:file:tag']">设置标签
-          </el-button>
-          <el-button size="mini" type="text" icon="el-icon-delete" @click.stop="handleDeleteFolder(item)"
-            v-hasPermi="['system:file:remove']" style="color:#E74C3C">删除
-          </el-button>
+      <div v-else class="virtual-scroll-inner" :style="{ height: listTotalHeight + 'px' }">
+        <div class="file-list-view virtual-scroll-content" :style="{ transform: 'translateY(' + listOffsetY + 'px)' }">
+          <div v-for="item in listVisibleItems" :key="item.fileId"
+            :class="['list-row', { 'is-folder': item.isFolder === '1', 'is-invalid': item.deleteFlag === '1' }]"
+            @click="item.isFolder === '1' && enterDirectory(item)">
+            <div v-if="batchMode" class="list-checkbox">
+              <el-checkbox :value="selectedIds.includes(item.fileId)" @change="toggleSelect(item)"
+                @click.native.stop></el-checkbox>
+            </div>
+            <div class="list-project">{{ item.projectName || '--' }}</div>
+            <div class="list-icon">
+              <i :class="item.isFolder === '1' ? 'el-icon-folder' : getFileIcon(item.fileType)"
+                :style="item.isFolder === '1' ? 'color:#FFC107' : getFileIconColor(item.fileType)"></i>
+            </div>
+            <div class="list-name">
+              <span>{{ item.fileName }}</span>
+              <el-tag v-if="item.isFolder === '1'" type="warning" size="mini" effect="light" style="margin-left:8px">
+                文件夹
+              </el-tag>
+              <el-tag v-else :type="getFileTypeTagType(item.fileType)" size="mini" effect="light"
+                style="margin-left:8px">
+                {{ item.fileType || '未知' }}
+              </el-tag>
+              <el-tag v-for="(t, ti) in getTagLabels(item.tags)" :key="'t' + ti" size="mini" effect="plain"
+                style="margin-left:4px">{{ t }}</el-tag>
+            </div>
+            <div class="list-size">{{ item.isFolder === '1' ? '--' : formatFileSize(item.fileSize) }}</div>
+            <div class="list-user">{{ item.createByNickName }}({{ item.createBy }})</div>
+            <div class="list-time">{{ item.createTime }}</div>
+            <!--        <div class="list-downloads"><i class="el-icon-download"></i> {{ item.downloadCount || 0 }}</div>-->
+            <div class="list-status">
+              <el-tag v-if="item.deleteFlag === '1'" type="danger" size="mini" effect="dark">已作废</el-tag>
+              <el-tag v-else-if="item.hasPendingAudit === '1'" type="info" size="mini" effect="dark">作废申请中</el-tag>
+              <el-tag v-else-if="item.currentVersionDeleteFlag === '1'" type="warning" size="mini" effect="dark">
+                最新版本已作废
+              </el-tag>
+              <el-tag v-else type="success" size="mini" effect="dark">最新版本可下载</el-tag>
+            </div>
+            <div class="list-actions" v-if="item.isFolder !== '1'">
+              <el-button size="mini" type="text" icon="el-icon-download" @click.stop="handleDownload(item)"
+                v-hasPermi="['system:file:download']"
+                :disabled="item.deleteFlag === '1' || item.currentVersionDeleteFlag === '1'">下载
+              </el-button>
+              <el-button size="mini" type="text" icon="el-icon-copy-document" @click.stop="handleVersion(item)"
+                v-hasPermi="['system:file:version']" :disabled="item.deleteFlag === '1'">版本
+              </el-button>
+              <el-button size="mini" type="text" icon="el-icon-edit-outline" @click.stop="handleMovePath(item)"
+                v-hasPermi="['system:file:move']" :disabled="item.deleteFlag === '1'">修改路径
+              </el-button>
+              <el-button size="mini" type="text" icon="el-icon-price-tag" @click.stop="handleSetTags(item)"
+                v-hasPermi="['system:file:tag']">设置标签
+              </el-button>
+              <el-button size="mini" type="text" icon="el-icon-lock" @click.stop="handleInvalid(item)"
+                v-hasPermi="['system:file:invalid']" :disabled="item.deleteFlag === '1' || item.hasPendingAudit === '1'"
+                style="color:#F56C6C">作废
+              </el-button>
+              <el-button size="mini" type="text" icon="el-icon-unlock" @click.stop="handleRestore(item)"
+                v-hasPermi="['system:file:restore']" :disabled="item.deleteFlag !== '1'" style="color:#67C23A">取消作废
+              </el-button>
+              <el-button size="mini" type="text" icon="el-icon-delete" @click.stop="handleDelete(item)"
+                v-hasPermi="['system:file:remove']" style="color:#E74C3C">删除
+              </el-button>
+            </div>
+            <div class="list-actions" v-else>
+              <el-button size="mini" type="text" icon="el-icon-download" @click.stop="handleDownload(item)"
+                v-hasPermi="['system:file:download']">下载
+              </el-button>
+              <el-button size="mini" type="text" icon="el-icon-price-tag" @click.stop="handleSetTags(item)"
+                v-hasPermi="['system:file:tag']">设置标签
+              </el-button>
+              <el-button size="mini" type="text" icon="el-icon-delete" @click.stop="handleDeleteFolder(item)"
+                v-hasPermi="['system:file:remove']" style="color:#E74C3C">删除
+              </el-button>
+            </div>
+          </div>
         </div>
       </div>
     </div>
-
-    <pagination v-show="total > 0" :total="total" :page.sync="queryParams.pageNum" :limit.sync="queryParams.pageSize"
-      @pagination="getList" />
 
     <!-- 新建文件夹对话框 -->
     <el-dialog title="新建文件夹" :visible.sync="createFolderVisible" width="480px" append-to-body
@@ -313,12 +319,12 @@
         <el-form-item label="当前目录">
           <span style="color: #606266">{{ currentPath }}</span>
         </el-form-item>
-        <el-form-item v-if="!currentDirId" label="业务类型">
+        <el-form-item v-if="!currentDirId" label="业务类型" required>
           <el-select v-model="folderForm.tags" multiple collapse-tags placeholder="请选择" clearable style="width:100%">
             <el-option v-for="d in dict.type.sys_business_type" :key="d.value" :label="d.label" :value="d.value" />
           </el-select>
         </el-form-item>
-        <el-form-item v-if="!currentDirId" label="项目名称">
+        <el-form-item v-if="!currentDirId" label="项目名称" required>
           <el-input v-model="folderForm.projectName" placeholder="请输入" />
         </el-form-item>
         <el-form-item label="文件夹名称" prop="folderName" required>
@@ -358,7 +364,7 @@
             <i class="el-icon-document" style="color:#409EFF;"></i>
             <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:180px;">{{
               selectedFile.name
-              }}</span>
+            }}</span>
             <span style="color:#909399;">{{ formatFileSize(selectedFile.size) }}</span>
             <i class="el-icon-circle-close" style="color:#F56C6C;cursor:pointer;" @click="clearSelectedFile"></i>
           </div>
@@ -381,15 +387,15 @@
     </el-dialog>
 
     <!-- 上传主对话框 -->
-    <el-dialog :title="stripTopLevel ? '批量上传' : '上传文件夹'" :visible.sync="uploadVisible" width="700px" append-to-body :close-on-click-modal="false"
-      @close="beforeCloseUploadDialog" custom-class="modern-dialog">
+    <el-dialog :title="stripTopLevel ? '批量上传' : '上传文件夹'" :visible.sync="uploadVisible" width="700px" append-to-body
+      :close-on-click-modal="false" @close="beforeCloseUploadDialog" custom-class="modern-dialog">
       <el-form ref="uploadForm" :model="folderFormData" label-width="100px">
-        <el-form-item v-if="!currentDirId" label="业务类型" required>
+        <el-form-item v-if="currentDirId" label="业务类型" required>
           <el-select v-model="folderFormData.tags" multiple collapse-tags placeholder="请选择">
             <el-option v-for="d in dict.type.sys_business_type" :key="d.value" :label="d.label" :value="d.value" />
           </el-select>
         </el-form-item>
-        <el-form-item v-if="!currentDirId" label="项目名称" required>
+        <el-form-item v-if="currentDirId" label="项目名称" required>
           <el-input v-model="folderFormData.projectName" placeholder="请输入" />
         </el-form-item>
         <el-form-item v-else label="当前目录">
@@ -437,8 +443,8 @@
     </el-dialog>
 
     <!-- 修改路径对话框 -->
-    <el-dialog title="修改路径" :visible.sync="moveDialogVisible" width="480px" append-to-body
-      :close-on-click-modal="false" custom-class="modern-dialog">
+    <el-dialog title="修改路径" :visible.sync="moveDialogVisible" width="480px" append-to-body :close-on-click-modal="false"
+      custom-class="modern-dialog">
       <el-form label-width="90px">
         <el-form-item label="文件名称">
           <span style="color:#606266">{{ moveForm.fileName }}</span>
@@ -457,8 +463,8 @@
     </el-dialog>
 
     <!-- 设置标签对话框 -->
-    <el-dialog title="设置标签" :visible.sync="tagDialogVisible" width="480px" append-to-body
-      :close-on-click-modal="false" custom-class="modern-dialog">
+    <el-dialog title="设置标签" :visible.sync="tagDialogVisible" width="480px" append-to-body :close-on-click-modal="false"
+      custom-class="modern-dialog">
       <el-form label-width="90px">
         <el-form-item label="标签" required>
           <el-select v-model="tagForm.tags" multiple placeholder="请选择标签" style="width:100%">
@@ -643,6 +649,12 @@ import { mapGetters } from 'vuex'
 const UPLOAD_BATCH_MAX_COUNT = 50
 const UPLOAD_BATCH_MAX_SIZE = 2 * 1024 * 1024 * 1024
 
+// 虚拟滚动相关常量（去掉分页后，只渲染可视区域内的项）
+const LIST_ROW_HEIGHT = 52      // 列表视图每行高度（px，需与 .list-row 实际高度一致）
+const GRID_CARD_HEIGHT = 260    // 网格视图卡片固定高度（px，需与 .file-card 固定高度一致）
+const GRID_GAP = 16             // 网格卡片间距（px）
+const VIRTUAL_OVERSCAN = 8      // 虚拟滚动上下缓冲行数
+
 export default {
   name: 'File',
   dicts: ['sys_business_type'],
@@ -657,8 +669,13 @@ export default {
       currentPath: '/',
       currentDirId: null,
       currentFolderInfo: {},
+      dirStack: [], // 目录栈：记录每层目录的 { fileId, tags, projectName }，用于返回上级/面包屑跳转时恢复自动填充信息
       breadcrumb: [],
       viewMode: 'list', // grid | list
+      // 虚拟滚动（去掉分页后，只渲染可视区域内的项）
+      scrollTop: 0,
+      viewportHeight: 600,
+      gridColumns: 4,
       queryParams: {
         pageNum: 1,
         pageSize: 10,
@@ -743,6 +760,44 @@ export default {
     },
     canBatchRemove() {
       return checkPermi(['system:file:batchRemove']);
+    },
+    // ===== 虚拟滚动计算（列表视图：固定行高）=====
+    listVisibleStart() {
+      return Math.max(0, Math.floor(this.scrollTop / LIST_ROW_HEIGHT) - VIRTUAL_OVERSCAN);
+    },
+    listVisibleEnd() {
+      return Math.min(this.fileList.length, Math.ceil((this.scrollTop + this.viewportHeight) / LIST_ROW_HEIGHT) + VIRTUAL_OVERSCAN);
+    },
+    listVisibleItems() {
+      return this.fileList.slice(this.listVisibleStart, this.listVisibleEnd);
+    },
+    listTotalHeight() {
+      return this.fileList.length * LIST_ROW_HEIGHT;
+    },
+    listOffsetY() {
+      return this.listVisibleStart * LIST_ROW_HEIGHT;
+    },
+    // ===== 虚拟滚动计算（网格视图：固定卡片高度 + 固定列数）=====
+    gridRowHeight() {
+      return GRID_CARD_HEIGHT + GRID_GAP;
+    },
+    gridTotalRows() {
+      return Math.ceil(this.fileList.length / this.gridColumns);
+    },
+    gridVisibleStartRow() {
+      return Math.max(0, Math.floor(this.scrollTop / this.gridRowHeight) - VIRTUAL_OVERSCAN);
+    },
+    gridVisibleEndRow() {
+      return Math.min(this.gridTotalRows, Math.ceil((this.scrollTop + this.viewportHeight) / this.gridRowHeight) + VIRTUAL_OVERSCAN);
+    },
+    gridVisibleItems() {
+      return this.fileList.slice(this.gridVisibleStartRow * this.gridColumns, this.gridVisibleEndRow * this.gridColumns);
+    },
+    gridTotalHeight() {
+      return this.gridTotalRows * this.gridRowHeight;
+    },
+    gridOffsetY() {
+      return this.gridVisibleStartRow * this.gridRowHeight;
     }
   },
   created() {
@@ -756,8 +811,45 @@ export default {
     this.getList()
     this.loadUserOptions()
   },
+  mounted() {
+    this.updateViewport();
+    this.updateGridColumns();
+    window.addEventListener('resize', this.handleResize);
+  },
+  beforeDestroy() {
+    window.removeEventListener('resize', this.handleResize);
+  },
   methods: {
     getToken,
+    // ===== 虚拟滚动 =====
+    onScroll(e) {
+      this.scrollTop = e.target.scrollTop;
+    },
+    updateViewport() {
+      const el = this.$refs.scrollContainer;
+      this.viewportHeight = el ? el.clientHeight : 600;
+    },
+    updateGridColumns() {
+      const el = this.$refs.scrollContainer;
+      if (!el) {
+        this.gridColumns = 4;
+        return;
+      }
+      const width = el.clientWidth - 32; // 减去容器左右 padding
+      this.gridColumns = Math.max(1, Math.floor((width + GRID_GAP) / (260 + GRID_GAP)));
+    },
+    handleResize() {
+      this.updateViewport();
+      this.updateGridColumns();
+    },
+    switchView(mode) {
+      this.viewMode = mode;
+      this.scrollTop = 0;
+      this.$nextTick(() => {
+        this.updateViewport();
+        this.updateGridColumns();
+      });
+    },
     loadUserOptions() {
       listUsers().then(res => {
         this.userOptions = res.data.map(u => ({ userName: u.userName, nickName: u.nickName }))
@@ -781,6 +873,12 @@ export default {
         this.fileList = res.rows;
         this.total = res.total;
         this.loading = false
+        // 虚拟滚动：数据更新后回到顶部，并重算可视区高度/网格列数
+        this.scrollTop = 0;
+        this.$nextTick(() => {
+          this.updateViewport();
+          this.updateGridColumns();
+        });
       })
     },
     handleQuery() {
@@ -865,7 +963,11 @@ export default {
     },
     handleAdd() {
       this.uploadVisible = true;
+      // 重置所有相关数据
       this.selectedFolderFiles = [];
+      this.folderTree = [];
+      this.dirNodes = {};
+      this.stripTopLevel = false;
       // 如果在子目录中，自动填充业务类型和项目名称
       if (this.currentDirId) {
         this.folderFormData = {
@@ -905,6 +1007,17 @@ export default {
         this.$message.error('请输入文件夹名称');
         return;
       }
+      // 根目录新建文件夹时，业务类型与项目名称必填（子目录已自动继承当前目录）
+      if (!this.currentDirId) {
+        if (!this.folderForm.tags || !this.folderForm.tags.length) {
+          this.$message.error('请选择业务类型');
+          return;
+        }
+        if (!this.folderForm.projectName || !this.folderForm.projectName.trim()) {
+          this.$message.error('请输入项目名称');
+          return;
+        }
+      }
       this.creatingFolder = true;
       const data = {
         fileName: folderName.trim(),
@@ -943,6 +1056,10 @@ export default {
     },
     beforeCloseUploadDialog() {
       this.selectedFolderFiles = [];
+      // 清空目录树
+      this.folderTree = [];
+      // 清空目录节点
+      this.dirNodes = {};
       this.stripTopLevel = false;
       if (this.$refs.folderInput) {
         this.$refs.folderInput.value = '';
@@ -1675,7 +1792,7 @@ export default {
           this.getList();
           this.exitBatchMode();
         });
-      }).catch(() => {});
+      }).catch(() => { });
     },
     getTagLabels(tags) {
       if (!tags || !tags.length) return [];
@@ -1736,6 +1853,14 @@ export default {
     },
     enterDirectory(row) {
       if (row.isFolder === '1') {
+        // 进入子目录前，把当前目录的完整信息压入栈，便于返回上级时恢复自动填充
+        if (this.currentDirId) {
+          this.dirStack.push({
+            fileId: this.currentDirId,
+            tags: (this.currentFolderInfo.tags || []).slice(),
+            projectName: this.currentFolderInfo.projectName
+          });
+        }
         this.currentDirId = row.fileId;
         this.currentFolderInfo = {
           tags: row.tags || [],
@@ -1748,21 +1873,33 @@ export default {
     },
     goToDirectory(p) {
       this.currentPath = p;
-      // 更新当前目录信息
       if (p === '/') {
         this.currentDirId = null;
         this.currentFolderInfo = {};
+        this.dirStack = [];
       } else {
         const pathParts = p.split('/').filter(Boolean);
-        const lastFolderName = pathParts[pathParts.length - 1];
-        // 查找当前列表中的目录信息
-        const folderItem = this.fileList.find(item => item.isFolder === '1' && item.fileName === lastFolderName);
-        if (folderItem) {
-          this.currentDirId = folderItem.fileId;
+        const level = pathParts.length;
+        // 优先从目录栈恢复目标目录的信息（上级目录不在当前列表中，需依赖栈）
+        const stackItem = this.dirStack[level - 1];
+        if (stackItem) {
+          this.currentDirId = stackItem.fileId;
           this.currentFolderInfo = {
-            tags: folderItem.tags || [],
-            projectName: folderItem.projectName
+            tags: stackItem.tags || [],
+            projectName: stackItem.projectName
           };
+          this.dirStack = this.dirStack.slice(0, level - 1);
+        } else {
+          // 兜底：从当前列表查找（同层目录点击等场景）
+          const lastFolderName = pathParts[pathParts.length - 1];
+          const folderItem = this.fileList.find(item => item.isFolder === '1' && item.fileName === lastFolderName);
+          if (folderItem) {
+            this.currentDirId = folderItem.fileId;
+            this.currentFolderInfo = {
+              tags: folderItem.tags || [],
+              projectName: folderItem.projectName
+            };
+          }
         }
       }
       this.updateBreadcrumb();
@@ -1772,19 +1909,23 @@ export default {
       this.currentPath = '/';
       this.currentDirId = null;
       this.currentFolderInfo = {};
+      this.dirStack = [];
       this.breadcrumb = [];
       this.getList()
     },
     goBack() {
       if (this.currentPath === '/') return;
       const pathParts = this.currentPath.split('/').filter(Boolean);
-      if (pathParts.length === 1) {
-        this.currentPath = '/';
+      pathParts.pop();
+      this.currentPath = pathParts.length === 0 ? '/' : '/' + pathParts.join('/');
+      // 弹出目录栈，恢复上级目录的自动填充信息
+      if (this.dirStack.length > 0) {
+        const prev = this.dirStack.pop();
+        this.currentDirId = prev.fileId;
+        this.currentFolderInfo = { tags: prev.tags || [], projectName: prev.projectName };
+      } else {
         this.currentDirId = null;
         this.currentFolderInfo = {};
-      } else {
-        pathParts.pop();
-        this.currentPath = '/' + pathParts.join('/');
       }
       this.updateBreadcrumb();
       this.getList();
@@ -2021,13 +2162,39 @@ export default {
 }
 
 /* =========================================
+   3.5 虚拟滚动容器（去掉分页后，列表在固定高度内滚动）
+   ========================================= */
+.virtual-scroll {
+  height: calc(100vh - 300px);
+  min-height: 200px;
+  overflow-y: auto;
+  background: var(--card-bg);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-sm);
+}
+
+.virtual-scroll-inner {
+  position: relative;
+  width: 100%;
+}
+
+.virtual-scroll-content {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  will-change: transform;
+}
+
+/* =========================================
    4. 网格视图
    ========================================= */
 .file-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  grid-template-columns: repeat(4, 1fr);
+  /* 默认 4 列，实际列数由 JS 动态计算覆盖 */
   gap: 16px;
-  min-height: 200px;
+  padding: 16px;
 }
 
 .file-card {
@@ -2039,6 +2206,10 @@ export default {
   transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
   cursor: default;
   border: 2px solid transparent;
+  height: 260px;
+  /* 固定高度，配合虚拟滚动 */
+  overflow: hidden;
+  /* 超出内容截断 */
 }
 
 .file-card:hover {
@@ -2200,16 +2371,20 @@ export default {
    5. 列表视图
    ========================================= */
 .file-list-view {
-  background: var(--card-bg);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow-sm);
+  background: transparent;
+  /* 背景由 virtual-scroll 容器提供 */
+  border-radius: 0;
+  box-shadow: none;
   overflow: hidden;
 }
 
 .list-row {
   display: flex;
   align-items: center;
-  padding: 14px 20px;
+  height: 52px;
+  /* 固定行高，配合虚拟滚动（需与 JS 常量 LIST_ROW_HEIGHT 一致） */
+  padding: 0 20px;
+  box-sizing: border-box;
   border-bottom: 1px solid var(--border);
   transition: all 0.2s;
   cursor: default;

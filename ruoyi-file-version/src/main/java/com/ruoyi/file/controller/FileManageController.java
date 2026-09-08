@@ -422,16 +422,12 @@ public class FileManageController extends BaseController
 
     //=======================================================查询文件=====================================================
     /**
-     * .查询文件管理列表
+     * .查询文件管理列表（不分页，返回当前目录下全部文件/文件夹）
      */
     @PreAuthorize("@ss.hasPermi('system:file:list')")
     @GetMapping("/list")
-    public TableDataInfo list(FileManage fileManage, @RequestParam(defaultValue = "1") Integer pageNum, @RequestParam(defaultValue = "10") Integer pageSize) {
-        // 打印分页参数，排查是否接收到前端传递的值
-        log.info("分页参数：pageNum={}, pageSize={}", pageNum, pageSize);
-        
-        // 传递分页参数给Service，在Service内部的主查询前调用startPage()
-        List<FileManage> list = fileManageService.selectFileManageList(fileManage, pageNum, pageSize);
+    public TableDataInfo list(FileManage fileManage) {
+        List<FileManage> list = fileManageService.selectFileManageList(fileManage);
         return getDataTable(list);
     }
 

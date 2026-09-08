@@ -392,41 +392,50 @@ public class FileManageServiceImpl implements IFileManageService {
      */
     @Override
     public List<FileManage> selectFileManageList(FileManage fileManage, Integer pageNum, Integer pageSize) {
-        // 2.特殊处理路径查询 - 优先使用params中的parentPath，否则使用currentPath
-        String parentPath = null;
-        if (fileManage.getParams() != null && fileManage.getParams().containsKey("parentPath")) {
-            parentPath = (String) fileManage.getParams().get("parentPath");
+        // 解析父目录ID（parentPath → parentId）
+        if (!resolveParentId(fileManage)) {
+            return java.util.Collections.emptyList();
         }
-
-        //3.获取当前文件id
-        if (parentPath != null && !parentPath.isEmpty()) {
-            if ("/".equals(parentPath)) {
-                // 根目录查询时，使用root标识
-                fileManage.setParentId("root");
-            } else {
-                // 非根目录路径，需要解析路径获取目录ID
-                String dirId = resolveDirectoryPath(parentPath+"/", fileManage.getCreateBy());
-                if (dirId != null) {
-                    // 找到目录，使用目录ID作为查询条件
-                    fileManage.setParentId(dirId);
-                } else {
-                    // 目录不存在，返回空列表
-                    return java.util.Collections.emptyList();
-                }
-            }
-        }
-
-        //4.在所有辅助查询之后，主查询之前调用startPage()
+        // 在所有辅助查询之后，主查询之前调用startPage()
         PageHelper.startPage(pageNum, pageSize);
-
-        //5.执行主查询，此时会应用分页参数
+        // 执行主查询，此时会应用分页参数
         return fileManageMapper.selectFileManageList(fileManage);
     }
 
     @Override
     public List<FileManage> selectFileManageList(FileManage fileManage) {
-        // 不带分页的查询方法，直接调用带分页的方法，传入默认值
-        return selectFileManageList(fileManage, 1, Integer.MAX_VALUE);
+        // 不带分页：解析父目录ID后直接查询全部
+        if (!resolveParentId(fileManage)) {
+            return java.util.Collections.emptyList();
+        }
+        PageHelper.clearPage();
+        return fileManageMapper.selectFileManageList(fileManage);
+    }
+
+    /**
+     * 解析父目录ID（优先使用 params.parentPath，解析成 parentId；根目录用 root 标识）
+     *
+     * @param fileManage 文件管理
+     * @return true 表示目录存在（或无需解析）；false 表示目录不存在
+     */
+    private boolean resolveParentId(FileManage fileManage) {
+        String parentPath = null;
+        if (fileManage.getParams() != null && fileManage.getParams().containsKey("parentPath")) {
+            parentPath = (String) fileManage.getParams().get("parentPath");
+        }
+        if (parentPath == null || parentPath.isEmpty()) {
+            return true;
+        }
+        if ("/".equals(parentPath)) {
+            fileManage.setParentId("root");
+            return true;
+        }
+        String dirId = resolveDirectoryPath(parentPath + "/", fileManage.getCreateBy());
+        if (dirId != null) {
+            fileManage.setParentId(dirId);
+            return true;
+        }
+        return false;
     }
 
 
