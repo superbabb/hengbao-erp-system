@@ -58,13 +58,12 @@ public interface FileManageMapper {
      */
     public int deleteFileManageByIds(String[] fileIds);
 
-    /**
+    /*
      * 根据项目ID查询文件列表
      * 
      * @param projectId 项目ID
      * @return 文件列表
      */
-    public List<FileManage> selectFileManageByProjectId(String projectId);
 
     /**
      * 作废文件

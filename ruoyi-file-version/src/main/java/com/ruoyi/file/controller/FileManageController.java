@@ -3,6 +3,7 @@ package com.ruoyi.file.controller;
 import java.io.File;
 import java.io.FileInputStream;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Date;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -356,12 +357,32 @@ public class FileManageController extends BaseController
     }
 
     /**
-     * 批量删除文件
+     * 批量删除文件（POST + JSON 请求体传 fileIds，避免 ID 过多拼在 URL 导致 414）
+     */
+    @PreAuthorize("@ss.hasPermi('system:file:batchRemove')")
+    @Log(title = "文件管理", businessType = BusinessType.DELETE)
+    @PostMapping("/batchRemove")
+    public AjaxResult batchRemoveByBody(@RequestBody List<String> fileIds) {
+        if (fileIds == null || fileIds.isEmpty()) {
+            return AjaxResult.error("请选择要删除的文件");
+        }
+        return toAjax(doBatchRemove(fileIds));
+    }
+
+    /**
+     * 批量删除文件（兼容旧版 URL 传参，ID 较多时请改用 POST /batchRemove）
      */
     @PreAuthorize("@ss.hasPermi('system:file:batchRemove')")
     @Log(title = "文件管理", businessType = BusinessType.DELETE)
     @DeleteMapping("/batch/{fileIds}")
     public AjaxResult batchRemove(@PathVariable String[] fileIds) {
+        return toAjax(doBatchRemove(Arrays.asList(fileIds)));
+    }
+
+    /**
+     * 执行批量删除：文件删文件，文件夹递归删除全部子内容（幂等，已删除的静默跳过）
+     */
+    private int doBatchRemove(List<String> fileIds) {
         int total = 0;
         for (String fileId : fileIds) {
             try {
@@ -386,7 +407,7 @@ public class FileManageController extends BaseController
                 log.error("批量删除失败，fileId=" + fileId, e);
             }
         }
-        return toAjax(total);
+        return total;
     }
 
     /**

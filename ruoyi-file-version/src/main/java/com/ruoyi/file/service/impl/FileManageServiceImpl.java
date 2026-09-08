@@ -632,8 +632,9 @@ public class FileManageServiceImpl implements IFileManageService {
         // 生成版本序号（4位数字，前面补0）
         int newVersionSeq = versionCount + 1;
         String versionSeq = String.format("%04d", newVersionSeq);
-        // 拼接版本序号生成新文件名（格式：原文件名_时间戳_版本序号.后缀）
-        String newFileName = fileInfo.getBaseName() + "_" + fileInfo.getTimestamp() + "_" + versionSeq + "." + fileInfo.getExtension();
+        // 拼接版本序号生成新文件名（格式：原文件名_时间戳_版本序号[.后缀]，无后缀时不加尾点）
+        String extSuffix = StringUtils.isEmpty(fileInfo.getExtension()) ? "" : "." + fileInfo.getExtension();
+        String newFileName = fileInfo.getBaseName() + "_" + fileInfo.getTimestamp() + "_" + versionSeq + extSuffix;
 
         // 上传文件路径：按照 年/月/周 层级存储
         // 2. 获取原有文件路径
@@ -691,8 +692,9 @@ public class FileManageServiceImpl implements IFileManageService {
      * 1.7创建新文件
      */
     private AjaxResult createNewFile(MultipartFile file, FileInfo fileInfo, FileManage fileManage) throws Exception {
-        // 生成新文件名 (99_20260526143704_0001.txt)
-        String newFileName = fileInfo.getBaseName() + "_" + fileInfo.getTimestamp() + "_" + "0001" + "." + fileInfo.getExtension();
+        // 生成新文件名 (99_20260526143704_0001.txt)，无后缀时不加尾点
+        String extSuffix = StringUtils.isEmpty(fileInfo.getExtension()) ? "" : "." + fileInfo.getExtension();
+        String newFileName = fileInfo.getBaseName() + "_" + fileInfo.getTimestamp() + "_" + "0001" + extSuffix;
         // 上传文件
         String uploadDirPath = RuoYiConfig.getUploadPath() + DateUtils.datePathByWeek() + "/" + fileInfo.getProcessedRelativePath();
         fileInfo.setNewFileName(newFileName);

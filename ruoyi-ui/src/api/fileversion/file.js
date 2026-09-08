@@ -235,11 +235,12 @@ export function downloadBatchFiles(fileIds) {
   })
 }
 
-// 批量删除文件（可能删除大量文件/文件夹，关闭超时避免前端提前报错而后端仍在删除）
+// 批量删除文件（POST + JSON 请求体传 fileIds，避免 ID 过多拼在 URL 导致 414）
 export function batchRemoveFile(fileIds) {
   return request({
-    url: '/system/file/batch/' + fileIds,
-    method: 'delete',
+    url: '/system/file/batchRemove',
+    method: 'post',
+    data: fileIds,
     timeout: 0
   })
 }

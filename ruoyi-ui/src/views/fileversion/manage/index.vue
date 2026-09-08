@@ -113,6 +113,8 @@
 
     <!-- 批量选择操作栏（进入批量模式后显示） -->
     <div v-if="batchMode" class="batch-toolbar">
+      <el-checkbox class="batch-check-all" :value="isAllSelected" :indeterminate="isIndeterminate"
+        @change="toggleSelectAll">全选</el-checkbox>
       <span class="batch-toolbar-text">已选择 {{ selectedIds.length }} 个文件</span>
       <template v-if="batchAction === null">
         <el-button type="primary" size="mini" icon="el-icon-download" @click="batchDownload">下载</el-button>
@@ -184,23 +186,23 @@
                   <button class="action-btn" @click.stop="handleVersion(item)" :disabled="item.deleteFlag === '1'"
                     v-hasPermi="['system:file:version']"><i class="el-icon-copy-document"></i></button>
                 </el-tooltip>
-                <el-tooltip content="修改路径" placement="top">
-                  <button class="action-btn" @click.stop="handleMovePath(item)" :disabled="item.deleteFlag === '1'"
-                    v-hasPermi="['system:file:move']"><i class="el-icon-edit-outline"></i></button>
-                </el-tooltip>
-                <el-tooltip content="设置标签" placement="top">
-                  <button class="action-btn" @click.stop="handleSetTags(item)" v-hasPermi="['system:file:tag']"><i
-                      class="el-icon-price-tag"></i></button>
-                </el-tooltip>
-                <el-tooltip content="作废" placement="top">
+                <el-dropdown trigger="click" @command="handleFileMore($event, item)"
+                  v-hasPermi="['system:file:move', 'system:file:tag']">
+                  <button class="action-btn" title="更多操作" @click.stop><i class="el-icon-more"></i></button>
+                  <el-dropdown-menu slot="dropdown">
+                    <el-dropdown-item command="move" :disabled="item.deleteFlag === '1'"
+                      v-hasPermi="['system:file:move']">修改路径</el-dropdown-item>
+                    <el-dropdown-item command="tag" v-hasPermi="['system:file:tag']">设置标签</el-dropdown-item>
+                  </el-dropdown-menu>
+                </el-dropdown>
+                <el-tooltip v-if="item.deleteFlag !== '1'" content="作废" placement="top">
                   <button class="action-btn danger" @click.stop="handleInvalid(item)"
-                    :disabled="item.deleteFlag === '1' || item.hasPendingAudit === '1'"
+                    :disabled="item.hasPendingAudit === '1'"
                     v-hasPermi="['system:file:invalid']"><i class="el-icon-lock"></i></button>
                 </el-tooltip>
-                <el-tooltip content="取消作废" placement="top">
+                <el-tooltip v-else content="取消作废" placement="top">
                   <button class="action-btn success" @click.stop="handleRestore(item)"
-                    :disabled="item.deleteFlag !== '1'" v-hasPermi="['system:file:restore']"><i
-                      class="el-icon-unlock"></i></button>
+                    v-hasPermi="['system:file:restore']"><i class="el-icon-unlock"></i></button>
                 </el-tooltip>
                 <el-tooltip content="删除" placement="top">
                   <button class="action-btn danger" @click.stop="handleDelete(item)"
@@ -279,18 +281,21 @@
               <el-button size="mini" type="text" icon="el-icon-copy-document" @click.stop="handleVersion(item)"
                 v-hasPermi="['system:file:version']" :disabled="item.deleteFlag === '1'">版本
               </el-button>
-              <el-button size="mini" type="text" icon="el-icon-edit-outline" @click.stop="handleMovePath(item)"
-                v-hasPermi="['system:file:move']" :disabled="item.deleteFlag === '1'">修改路径
+              <el-dropdown trigger="click" @command="handleFileMore($event, item)"
+                v-hasPermi="['system:file:move', 'system:file:tag']">
+                <el-button size="mini" type="text" icon="el-icon-more">更多</el-button>
+                <el-dropdown-menu slot="dropdown">
+                  <el-dropdown-item command="move" :disabled="item.deleteFlag === '1'"
+                    v-hasPermi="['system:file:move']">修改路径</el-dropdown-item>
+                  <el-dropdown-item command="tag" v-hasPermi="['system:file:tag']">设置标签</el-dropdown-item>
+                </el-dropdown-menu>
+              </el-dropdown>
+              <el-button v-if="item.deleteFlag !== '1'" size="mini" type="text" icon="el-icon-lock"
+                @click.stop="handleInvalid(item)" v-hasPermi="['system:file:invalid']"
+                :disabled="item.hasPendingAudit === '1'" style="color:#F56C6C">作废
               </el-button>
-              <el-button size="mini" type="text" icon="el-icon-price-tag" @click.stop="handleSetTags(item)"
-                v-hasPermi="['system:file:tag']">设置标签
-              </el-button>
-              <el-button size="mini" type="text" icon="el-icon-lock" @click.stop="handleInvalid(item)"
-                v-hasPermi="['system:file:invalid']" :disabled="item.deleteFlag === '1' || item.hasPendingAudit === '1'"
-                style="color:#F56C6C">作废
-              </el-button>
-              <el-button size="mini" type="text" icon="el-icon-unlock" @click.stop="handleRestore(item)"
-                v-hasPermi="['system:file:restore']" :disabled="item.deleteFlag !== '1'" style="color:#67C23A">取消作废
+              <el-button v-else size="mini" type="text" icon="el-icon-unlock" @click.stop="handleRestore(item)"
+                v-hasPermi="['system:file:restore']" style="color:#67C23A">取消作废
               </el-button>
               <el-button size="mini" type="text" icon="el-icon-delete" @click.stop="handleDelete(item)"
                 v-hasPermi="['system:file:remove']" style="color:#E74C3C">删除
@@ -390,16 +395,16 @@
     <el-dialog :title="stripTopLevel ? '批量上传' : '上传文件夹'" :visible.sync="uploadVisible" width="700px" append-to-body
       :close-on-click-modal="false" @close="beforeCloseUploadDialog" custom-class="modern-dialog">
       <el-form ref="uploadForm" :model="folderFormData" label-width="100px">
-        <el-form-item v-if="currentDirId" label="业务类型" required>
+        <el-form-item label="当前目录">
+          <span style="color: #606266">{{ currentPath }}</span>
+        </el-form-item>
+        <el-form-item label="业务类型" required>
           <el-select v-model="folderFormData.tags" multiple collapse-tags placeholder="请选择">
             <el-option v-for="d in dict.type.sys_business_type" :key="d.value" :label="d.label" :value="d.value" />
           </el-select>
         </el-form-item>
-        <el-form-item v-if="currentDirId" label="项目名称" required>
+        <el-form-item label="项目名称" required>
           <el-input v-model="folderFormData.projectName" placeholder="请输入" />
-        </el-form-item>
-        <el-form-item v-else label="当前目录">
-          <span style="color: #606266">{{ currentPath }}</span>
         </el-form-item>
         <el-form-item label="选择方式">
           <el-button type="primary" plain icon="el-icon-folder-opened" @click="openFolderChooser">选择文件夹</el-button>
@@ -761,6 +766,14 @@ export default {
     canBatchRemove() {
       return checkPermi(['system:file:batchRemove']);
     },
+    // 批量选择模式：是否已全选当前目录下的所有文件/文件夹
+    isAllSelected() {
+      return this.fileList.length > 0 && this.selectedIds.length === this.fileList.length;
+    },
+    // 批量选择模式：部分选中（用于全选框半选态）
+    isIndeterminate() {
+      return this.selectedIds.length > 0 && this.selectedIds.length < this.fileList.length;
+    },
     // ===== 虚拟滚动计算（列表视图：固定行高）=====
     listVisibleStart() {
       return Math.max(0, Math.floor(this.scrollTop / LIST_ROW_HEIGHT) - VIRTUAL_OVERSCAN);
@@ -1067,7 +1080,7 @@ export default {
     },
     confirmFolderUpload() {
       if (!this.selectedFolderFiles.length) return;
-      // 业务类型/项目名称必填（根目录需手动填写；子目录已在进入目录时自动继承）
+      // 业务类型/项目名称必填：子目录自动填充可编辑，根目录需手动填写
       if (!this.folderFormData.tags || !this.folderFormData.tags.length || !this.folderFormData.projectName) {
         this.$message.error('请选择业务类型并填写项目名称后再上传');
         return;
@@ -1704,6 +1717,11 @@ export default {
     // 上传下拉选择（上传文件 / 上传文件夹 / 批量上传）
     handleUploadCommand(command) {
       if (command === 'single') {
+        // 根目录不能直接上传单个文件（裸文件无所属文件夹），给出提示并阻止打开弹窗
+        if (!this.currentDirId) {
+          this.$message.warning('不能在根目录直接上传单个文件，请先进入目标文件夹');
+          return;
+        }
         this.openSingleUpload();
       } else if (command === 'folder') {
         this.handleAdd();
@@ -1728,6 +1746,22 @@ export default {
         this.selectedIds.splice(idx, 1);
       } else {
         this.selectedIds.push(item.fileId);
+      }
+    },
+    // 全选/取消全选当前目录下的所有文件与文件夹
+    toggleSelectAll(val) {
+      if (val) {
+        this.selectedIds = this.fileList.map(item => item.fileId);
+      } else {
+        this.selectedIds = [];
+      }
+    },
+    // 文件卡片/列表“更多”下拉：修改路径 / 设置标签
+    handleFileMore(cmd, item) {
+      if (cmd === 'move') {
+        this.handleMovePath(item);
+      } else if (cmd === 'tag') {
+        this.handleSetTags(item);
       }
     },
     confirmBatch() {
@@ -1777,7 +1811,7 @@ export default {
         this.$message.warning('请先选择要删除的文件');
         return;
       }
-      const ids = this.selectedIds.join(',');
+      const ids = this.selectedIds.slice();
       this.$confirm(
         '确定删除选中的 ' + this.selectedIds.length + ' 个文件/文件夹（含所有版本与子内容）？此操作不可恢复！',
         '危险操作',

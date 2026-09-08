@@ -54,7 +54,8 @@ public class FileInfo {
         String relativePath = FilenameUtils.getPath(originalFileName);
         String baseName = FilenameUtils.getBaseName(originalFileName);
         String extension = FilenameUtils.getExtension(originalFileName);
-        String fullFileName = baseName + "." + extension;
+        // 无后缀文件不拼接尾点，避免产生 "README." 这类文件名
+        String fullFileName = (extension == null || extension.isEmpty()) ? baseName : baseName + "." + extension;
         long size = file.getSize();
         return new FileInfo(relativePath, baseName, extension, fullFileName, size);
     }

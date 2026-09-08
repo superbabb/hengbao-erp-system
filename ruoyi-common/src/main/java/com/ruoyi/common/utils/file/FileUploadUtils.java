@@ -289,6 +289,11 @@ public class FileUploadUtils
 
         String fileName = file.getOriginalFilename();
         String extension = getExtension(file);
+        // 无后缀文件（既无扩展名，也无法从 MIME 类型推断）默认放行，支持无后缀上传
+        if (StringUtils.isEmpty(extension))
+        {
+            return;
+        }
         if (allowedExtension != null && !isAllowedExtension(extension, allowedExtension))
         {
             if (allowedExtension == MimeTypeUtils.IMAGE_EXTENSION)
