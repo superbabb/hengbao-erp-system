@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import com.ruoyi.common.utils.DateUtils;
 import com.ruoyi.common.utils.SecurityUtils;
 import com.ruoyi.file.domain.FileVersion;
+import com.ruoyi.file.mapper.FileDictMapper;
 import com.ruoyi.file.mapper.FileVersionMapper;
 import com.ruoyi.file.service.IFileVersionService;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -23,6 +24,9 @@ import org.springframework.transaction.annotation.Transactional;
 public class FileVersionServiceImpl implements IFileVersionService {
     @Autowired
     private FileVersionMapper fileVersionMapper;
+
+    @Autowired
+    private FileDictMapper fileDictMapper;
 
     /**
      * 查询文件版本
@@ -177,7 +181,18 @@ public class FileVersionServiceImpl implements IFileVersionService {
     @Override
     public List<FileVersion> selectFileVersionByFileId(String fileId)
     {
-        return fileVersionMapper.selectFileVersionByFileId(fileId);
+        List<FileVersion> list = fileVersionMapper.selectFileVersionByFileId(fileId);
+        // 标签填充：当前阶段标签为文件级，所有版本共享同一组标签。
+        // 未来若改为“版本级标签独立管理”，只需把这里改为按 versionId 查询（见改造方案文档），并为每个版本单独填充。
+        if (list != null && !list.isEmpty()) {
+            List<String> tags = fileDictMapper.selectDictValuesByFileId(fileId);
+            if (tags != null && !tags.isEmpty()) {
+                for (FileVersion v : list) {
+                    v.setTags(tags);
+                }
+            }
+        }
+        return list;
     }
 
     /**

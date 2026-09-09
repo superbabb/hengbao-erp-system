@@ -3,6 +3,8 @@ package com.ruoyi.file.domain;
 import com.ruoyi.common.core.domain.BaseEntity;
 import lombok.Data;
 
+import java.util.List;
+
 /**
  * 文件版本表 sys_file_version
  * 
@@ -45,4 +47,7 @@ public class FileVersion extends BaseEntity
 
     /** 下载次数 */
     private Integer downloadCount;
+
+    /** 标签值列表（dict_value）。当前阶段为文件级标签，所有版本共享；未来改为版本级独立管理 */
+    private List<String> tags;
 }

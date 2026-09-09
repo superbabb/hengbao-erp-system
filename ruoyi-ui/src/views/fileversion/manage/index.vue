@@ -519,6 +519,12 @@
                 <el-tag v-if="v.isCurrent === '1'" type="success" size="mini" effect="dark">当前版本</el-tag>
                 <el-tag v-if="v.deleteFlag === '1'" type="danger" size="mini" effect="dark">已作废</el-tag>
                 <el-tag size="mini" effect="plain" type="info">v{{ v.versionNumber }}</el-tag>
+                <el-tag v-for="(t, ti) in getVisibleTags(v.tags)" :key="'vt' + ti" size="mini" effect="plain"
+                  type="warning" style="margin-left:4px">{{ t }}</el-tag>
+                <el-tooltip v-if="getMoreTagCount(v.tags) > 0" :content="getAllTagText(v.tags)" placement="top">
+                  <el-tag size="mini" effect="plain" type="warning" style="margin-left:4px;cursor:pointer">+{{
+                    getMoreTagCount(v.tags) }}</el-tag>
+                </el-tooltip>
               </div>
               <div class="version-actions">
                 <el-button size="mini" type="text" icon="el-icon-download" @click="handleDownloadVersion(v)"
