@@ -48,18 +48,6 @@ export default {
           desc: "文件下载、目录管理与多版本控制",
           icon: "el-icon-folder-opened",
           path: "/fileversion/manage"
-        },
-        {
-          name: "模板文件",
-          desc: "公共模板文件",
-          icon: "el-icon-document",
-          path: "/templete/file"
-        },
-        {
-          name: "模板标签",
-          desc: "维护模板文件的分类标签",
-          icon: "el-icon-collection-tag",
-          path: "/templete/templete/tag"
         }
       ]
     };

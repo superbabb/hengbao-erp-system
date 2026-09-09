@@ -57,6 +57,9 @@ public class FileManageServiceImpl implements IFileManageService {
     // 定义时间戳格式（yyyyMMddHHmmss：年-月-日-时-分-秒，比如20260106134906）
     private static final SimpleDateFormat TIMESTAMP_FORMAT = new SimpleDateFormat("yyyyMMddHHmmss");
 
+    // 定义日期格式（yyyyMMdd），用于搜索日期范围内存比较（与原 SQL CONVERT(varchar(10), create_time, 112) 一致）
+    private static final SimpleDateFormat DATE_FORMAT = new SimpleDateFormat("yyyyMMdd");
+
     /**
      * 新增文件管理
      *
@@ -376,12 +379,9 @@ public class FileManageServiceImpl implements IFileManageService {
      */
     @Override
     public FileManage selectFileManageById(String fileId) {
-        FileManage fileManage = fileManageMapper.selectFileManageById(fileId);
-        // 验证文件是否属于当前用户
-        if (fileManage != null && !com.ruoyi.common.utils.SecurityUtils.getUsername().equals(fileManage.getCreateBy())) {
-            return null;
-        }
-        return fileManage;
+        // 按 ID 查询不做创建者过滤：列表查询同样展示所有文件，具体操作权限由各接口的 @PreAuthorize 控制。
+        // 之前“非创建者返回 null”会导致有下载权限的用户下载他人文件时得到空响应（空文件）
+        return fileManageMapper.selectFileManageById(fileId);
     }
 
     /**
@@ -396,20 +396,196 @@ public class FileManageServiceImpl implements IFileManageService {
         if (!resolveParentId(fileManage)) {
             return java.util.Collections.emptyList();
         }
-        // 在所有辅助查询之后，主查询之前调用startPage()
+        // 搜索态：递归命中子孙，但按“逐层浏览”返回当前目录直属的命中项 + 含命中文件夹（剪枝后数量才确定，忽略分页）
+        if (isSearchMode(fileManage)) {
+            return searchFileList(fileManage);
+        }
+        // 浏览态：仅当前目录直属子项，正常分页
         PageHelper.startPage(pageNum, pageSize);
-        // 执行主查询，此时会应用分页参数
         return fileManageMapper.selectFileManageList(fileManage);
     }
 
     @Override
     public List<FileManage> selectFileManageList(FileManage fileManage) {
-        // 不带分页：解析父目录ID后直接查询全部
+        // 不带分页：解析父目录ID后直接查询
         if (!resolveParentId(fileManage)) {
             return java.util.Collections.emptyList();
         }
         PageHelper.clearPage();
+        // 搜索态：递归命中子孙，但按“逐层浏览”返回当前目录直属的命中项 + 含命中文件夹
+        if (isSearchMode(fileManage)) {
+            return searchFileList(fileManage);
+        }
+        // 浏览态：仅当前目录直属子项
         return fileManageMapper.selectFileManageList(fileManage);
+    }
+
+    /**
+     * 是否存在搜索条件（有筛选即进入“搜索态”，命中需覆盖当前目录及其所有子孙）
+     */
+    private boolean isSearchMode(FileManage fileManage) {
+        return StringUtils.isNotEmpty(fileManage.getProjectName())
+                || StringUtils.isNotEmpty(fileManage.getFileName())
+                || StringUtils.isNotEmpty(fileManage.getCreateBy())
+                || StringUtils.isNotEmpty(fileManage.getProjectId())
+                || StringUtils.isNotEmpty(fileManage.getIsFolder())
+                || (fileManage.getTags() != null && !fileManage.getTags().isEmpty())
+                || hasDateRange(fileManage);
+    }
+
+    /**
+     * 搜索态查询：先查当前目录所有子孙全集，内存判定命中并向上标记祖先，
+     * 最终只返回当前目录直属的“命中项 + 含命中文件夹”（Windows 式逐层浏览，不缩进铺开）。
+     *
+     * @param query 已解析 parentId 的查询条件
+     * @return 当前目录直属的命中项 + 含命中文件夹
+     */
+    private List<FileManage> searchFileList(FileManage query) {
+        List<FileManage> all = fileManageMapper.selectFileManageDescendants(query);
+        if (all == null || all.isEmpty()) {
+            return java.util.Collections.emptyList();
+        }
+        String currentDirId = query.getParentId();
+
+        // 建 fileId 索引
+        Map<String, FileManage> index = new HashMap<>();
+        for (FileManage n : all) {
+            index.put(n.getFileId(), n);
+        }
+
+        // 命中判定 + 向上标记祖先（中间文件夹）
+        Set<String> matched = new HashSet<>();
+        Set<String> containsMatch = new HashSet<>();
+        for (FileManage n : all) {
+            if (matches(n, query)) {
+                matched.add(n.getFileId());
+                String p = n.getParentId();
+                while (p != null && !p.isEmpty() && !p.equals(currentDirId) && index.containsKey(p)) {
+                    containsMatch.add(p);
+                    p = index.get(p).getParentId();
+                }
+            }
+        }
+
+        // 返回当前目录直属项：命中 或 含命中的文件夹
+        List<FileManage> result = new ArrayList<>();
+        for (FileManage n : all) {
+            if (!isChildOf(currentDirId, n.getParentId())) {
+                continue;
+            }
+            if (matched.contains(n.getFileId()) || containsMatch.contains(n.getFileId())) {
+                n.setIsMatch(matched.contains(n.getFileId()));
+                n.setHasMatch(containsMatch.contains(n.getFileId()));
+                result.add(n);
+            }
+        }
+
+        // 排序：文件夹在前、文件在后、创建时间倒序
+        result.sort((a, b) -> {
+            int fa = "1".equals(a.getIsFolder()) ? 0 : 1;
+            int fb = "1".equals(b.getIsFolder()) ? 0 : 1;
+            if (fa != fb) {
+                return fa - fb;
+            }
+            Date ta = a.getCreateTime();
+            Date tb = b.getCreateTime();
+            if (ta == null && tb == null) return 0;
+            if (ta == null) return 1;
+            if (tb == null) return -1;
+            return tb.compareTo(ta);
+        });
+        return result;
+    }
+
+    /**
+     * 判断节点是否命中筛选条件（与原 SQL 筛选逻辑保持一致）
+     */
+    private boolean matches(FileManage node, FileManage query) {
+        if (StringUtils.isNotEmpty(query.getProjectName())
+                && (node.getProjectName() == null || !node.getProjectName().contains(query.getProjectName()))) {
+            return false;
+        }
+        if (StringUtils.isNotEmpty(query.getFileName())
+                && (node.getFileName() == null || !node.getFileName().contains(query.getFileName()))) {
+            return false;
+        }
+        if (StringUtils.isNotEmpty(query.getProjectId())
+                && !query.getProjectId().equals(node.getProjectId())) {
+            return false;
+        }
+        if (StringUtils.isNotEmpty(query.getCreateBy())
+                && !query.getCreateBy().equals(node.getCreateBy())) {
+            return false;
+        }
+        if (StringUtils.isNotEmpty(query.getIsFolder())
+                && !query.getIsFolder().equals(node.getIsFolder())) {
+            return false;
+        }
+        // 标签：节点标签与筛选标签有交集
+        if (query.getTags() != null && !query.getTags().isEmpty()) {
+            List<String> nodeTags = node.getTags();
+            boolean any = false;
+            if (nodeTags != null) {
+                for (String t : query.getTags()) {
+                    if (nodeTags.contains(t)) {
+                        any = true;
+                        break;
+                    }
+                }
+            }
+            if (!any) {
+                return false;
+            }
+        }
+        // 日期范围
+        if (hasDateRange(query) && !inDateRange(node, query)) {
+            return false;
+        }
+        return true;
+    }
+
+    /**
+     * 判断节点创建时间是否落在筛选日期范围内（与原 SQL 的 CONVERT(varchar(10), create_time, 112) 比较一致）
+     */
+    private boolean inDateRange(FileManage node, FileManage query) {
+        if (node.getCreateTime() == null) {
+            return false;
+        }
+        Map<String, Object> params = query.getParams();
+        String begin = params == null ? null : toStringSafe(params.get("beginTime"));
+        String end = params == null ? null : toStringSafe(params.get("endTime"));
+        String nodeDate = DATE_FORMAT.format(node.getCreateTime());
+        if (StringUtils.isNotEmpty(begin) && nodeDate.compareTo(begin.replace("-", "")) < 0) {
+            return false;
+        }
+        if (StringUtils.isNotEmpty(end) && nodeDate.compareTo(end.replace("-", "")) > 0) {
+            return false;
+        }
+        return true;
+    }
+
+    private String toStringSafe(Object o) {
+        return o == null ? null : o.toString();
+    }
+
+    /**
+     * 判断 parentId 是否为指定目录（dirId）的直接子项（根目录兼容 parentId 为 root/NULL/空串）
+     */
+    private boolean isChildOf(String dirId, String parentId) {
+        if (dirId == null || dirId.isEmpty() || "root".equals(dirId)) {
+            return parentId == null || parentId.isEmpty() || "root".equals(parentId);
+        }
+        return dirId.equals(parentId);
+    }
+
+    private boolean hasDateRange(FileManage fileManage) {
+        if (fileManage.getParams() == null) {
+            return false;
+        }
+        Object begin = fileManage.getParams().get("beginTime");
+        Object end = fileManage.getParams().get("endTime");
+        return (begin != null && StringUtils.isNotEmpty(begin.toString()))
+                || (end != null && StringUtils.isNotEmpty(end.toString()));
     }
 
     /**
@@ -732,14 +908,22 @@ public class FileManageServiceImpl implements IFileManageService {
         // 设置文件基本信息
         fileManage.setFileId(fileId);
         //重要：存当前文件的文件夹目录信息到数据库
-        fileManage.setParentId(determineParentId(processedRelativePath, fileManage));
+        // 仅“文件夹/批量上传”（relativePath 非空）需要检查同名文件夹；单文件上传（relativePath 空）复用目录即可
+        boolean isFolderUpload = fileInfo.getRelativePath() != null && !fileInfo.getRelativePath().isEmpty();
+        fileManage.setParentId(determineParentId(processedRelativePath, fileManage, isFolderUpload));
         fileManage.setFileName(fileInfo.getFullFileName());
         fileManage.setIsFolder("0");
         fileManage.setFileType(fileType);
         fileManage.setFileSize(fileSize);
 
         fileManage.setCurrentPath(currentPath);
-        fileManage.setFilePath(uploadDirPath + newFileName);
+        // 确保目录与文件名之间有分隔符：子目录单文件上传时 uploadDirPath 可能不含尾斜杠，
+        // 否则会生成 “.../目录文件名” 这类错误路径，导致下载找不到物理文件而返回空文件
+        String filePath = uploadDirPath;
+        if (!filePath.endsWith("/") && !filePath.endsWith("\\")) {
+            filePath = filePath + "/";
+        }
+        fileManage.setFilePath(filePath + newFileName);
 
         log.info("文件路径: {}", fileManage.getFilePath());
         log.info("uploadDirPath: {}", uploadDirPath);
@@ -752,8 +936,10 @@ public class FileManageServiceImpl implements IFileManageService {
 
     /**
      * 1.8.1确定父目录ID
+     *
+     * @param checkDuplicate 是否检查同名文件夹（文件夹/批量上传为 true，单文件上传为 false）
      */
-    private String determineParentId(String processedRelativePath, FileManage fileManage) {
+    private String determineParentId(String processedRelativePath, FileManage fileManage, boolean checkDuplicate) {
         if (processedRelativePath.isEmpty()) {
             return "root"; // 根目录下的文件
         }
@@ -761,7 +947,10 @@ public class FileManageServiceImpl implements IFileManageService {
         String currentDirPath = processedRelativePath.startsWith("/") ? "" : "/";
         String[] pathParts = processedRelativePath.split("/");
         // 如果fileManage已有parentId且不为root，则从该parentId开始；否则从root开始
-        String parentId = (fileManage.getParentId() != null && !fileManage.getParentId().isEmpty() && !"root".equals(fileManage.getParentId())) ? fileManage.getParentId() : "root";
+        String startDirId = (fileManage.getParentId() != null && !fileManage.getParentId().isEmpty() && !"root".equals(fileManage.getParentId())) ? fileManage.getParentId() : "root";
+        String parentId = startDirId;
+        // 本次上传（同一请求内多个文件）已创建的目录，用于区分“本次刚创建可复用”与“历史已存在应拒绝”
+        Set<String> createdDirs = getCreatedDirs(fileManage);
 
         // 解析相对路径，逐级创建或查找目录
         for (String dirName : pathParts) {
@@ -771,11 +960,15 @@ public class FileManageServiceImpl implements IFileManageService {
 
             currentDirPath += dirName + "/";
 
-            // 查找当前目录是否已存在
+            // 查找当前目录是否已存在（同名文件夹不分项目，全局同名应拒绝）
             FileManage dir = findDirectoryByPathAndName(currentDirPath, dirName);
             if (dir == null) {
                 // 目录不存在，创建新目录
                 dir = createDirectory(parentId, currentDirPath, dirName,  fileManage);
+                createdDirs.add(dir.getFileId());
+            } else if (checkDuplicate && !createdDirs.contains(dir.getFileId()) && !dir.getFileId().equals(startDirId)) {
+                // 目录已存在（历史数据，非本次创建、非起点目录本身）：取消拼接项目名后同名应拒绝
+                throw new RuntimeException("文件夹 \"" + dirName + "\" 已存在，请勿重复上传同名文件夹");
             }
             parentId = dir.getFileId();
         }
@@ -784,16 +977,34 @@ public class FileManageServiceImpl implements IFileManageService {
     }
 
     /**
-     * 1.8.2根据路径和名称查找目录
+     * 获取本次上传已创建的目录 fileId 集合（挂在 params 上，同一请求内多个文件共享）
+     */
+    @SuppressWarnings("unchecked")
+    private Set<String> getCreatedDirs(FileManage fileManage) {
+        if (fileManage.getParams() == null) {
+            fileManage.setParams(new HashMap<>());
+        }
+        Object o = fileManage.getParams().get("createdDirs");
+        if (o instanceof Set) {
+            return (Set<String>) o;
+        }
+        Set<String> set = new HashSet<>();
+        fileManage.getParams().put("createdDirs", set);
+        return set;
+    }
+
+    /**
+     * 1.8.2根据路径和名称查询目录
      *
      * @return 目录信息
      */
     private FileManage findDirectoryByPathAndName(String currentPath, String dirName) {
         FileManage query = new FileManage();
         query.setCurrentPath(currentPath);
-        query.setFileName(dirName);    log.debug("查找目录：currentPath={}, dirName={}", currentPath, dirName);
-        log.debug("查找结果：{}", fileManageMapper.selectDirectoryByPathAndName(query) != null ? fileManageMapper.selectDirectoryByPathAndName(query).getFileId() : "null");
-        return fileManageMapper.selectDirectoryByPathAndName(query);
+        query.setFileName(dirName);
+        FileManage exist = fileManageMapper.selectDirectoryByPathAndName(query);
+        log.debug("查找目录：currentPath={}, dirName={}, 结果：{}", currentPath, dirName, exist != null ? exist.getFileId() : "null");
+        return exist;
     }
 
     /**

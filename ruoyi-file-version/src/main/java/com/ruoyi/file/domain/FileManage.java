@@ -66,4 +66,10 @@ public class FileManage extends BaseEntity
     
     /** 是否有待审核的作废申请(0:无 1:有) */
     private String hasPendingAudit;
+
+    /** 搜索态：自身是否命中筛选条件（仅内存标记，不落库，用于前端进入目录时决定是否清空搜索） */
+    private Boolean isMatch;
+
+    /** 搜索态：是否为“包含命中项”的中间文件夹（仅内存标记，不落库） */
+    private Boolean hasMatch;
 }

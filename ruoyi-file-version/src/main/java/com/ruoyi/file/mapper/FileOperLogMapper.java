@@ -60,6 +60,13 @@ public interface FileOperLogMapper {
     public int deleteFileOperLogByOperIds(Long[] operIds);
 
     /**
+     * 清空文件操作记录
+     * 
+     * @return 结果
+     */
+    public int cleanFileOperLog();
+
+    /**
      * 统计文件操作记录
      * 
      * @param fileOperLog 文件操作记录

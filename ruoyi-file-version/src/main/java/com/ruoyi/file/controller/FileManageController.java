@@ -22,6 +22,7 @@ import com.ruoyi.file.service.IFileVersionService;
 import com.ruoyi.system.mapper.SysUserMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DeadlockLoserDataAccessException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.transaction.annotation.Transactional;
@@ -144,42 +145,52 @@ public class FileManageController extends BaseController
         try
         {
             FileManage fileManage = fileManageService.selectFileManageById(fileId);
-            if (fileManage != null) {
-                // 文件夹：递归打包下载（含所有子文件及目录结构）
-                if ("1".equals(fileManage.getIsFolder())) {
-                    downloadFolderAsZip(fileManage, response);
-                    return;
-                }
-                //检查大版本是否被废弃
-                if ("1".equals(fileManage.getDeleteFlag())) {
-                    response.setContentType("application/json;charset=utf-8");
-                    response.getWriter().write("{\"code\":500,\"msg\":\"文件已作废，无法下载\",\"data\":null}");
-                    return;
-                }
-                FileVersion currentVersion = fileVersionService.selectCurrentVersionByFileId(fileId);
-                //检查小版本是否被废弃
-                if (currentVersion != null && "1".equals(currentVersion.getDeleteFlag())) {
-                    response.setContentType("application/json;charset=utf-8");
-                    response.getWriter().write("{\"code\":500,\"msg\":\"当前版本已作废，无法下载\",\"data\":null}");
-                    return;
-                }else if(currentVersion == null){
-                    response.setContentType("application/json;charset=utf-8");
-                    response.getWriter().write("{\"code\":500,\"msg\":\"当前文件已无最新版本，无法下载\",\"data\":null}");
-                    return;
-                }
-
-                //返回文件，先设置响应头
-                FileUtils.setAttachmentResponseHeader(response, fileManage.getFileName());
-                FileUtils.writeBytes(fileManage.getFilePath(), response.getOutputStream());
-
-
-                //添加日志
-                fileOperLogService.insertFileOperLog(fileManage,"download",currentVersion.getVersionId(),currentVersion.getVersionNumber(),"下载最新版本："+currentVersion.getVersionName());
-
-                //增加对应版本的下载次数
-                if (currentVersion != null) {
-                    fileVersionService.incrementDownloadCount(currentVersion.getVersionId());}
+            if (fileManage == null) {
+                // 文件不存在，返回明确错误，避免空响应导致前端下载空文件
+                writeDownloadError(response, "文件不存在或已被删除");
+                return;
             }
+            // 文件夹：递归打包下载（含所有子文件及目录结构）
+            if ("1".equals(fileManage.getIsFolder())) {
+                downloadFolderAsZip(fileManage, response);
+                return;
+            }
+            //检查大版本是否被废弃
+            if ("1".equals(fileManage.getDeleteFlag())) {
+                response.setContentType("application/json;charset=utf-8");
+                response.getWriter().write("{\"code\":500,\"msg\":\"文件已作废，无法下载\",\"data\":null}");
+                return;
+            }
+            FileVersion currentVersion = fileVersionService.selectCurrentVersionByFileId(fileId);
+            //检查小版本是否被废弃
+            if (currentVersion != null && "1".equals(currentVersion.getDeleteFlag())) {
+                response.setContentType("application/json;charset=utf-8");
+                response.getWriter().write("{\"code\":500,\"msg\":\"当前版本已作废，无法下载\",\"data\":null}");
+                return;
+            }else if(currentVersion == null){
+                response.setContentType("application/json;charset=utf-8");
+                response.getWriter().write("{\"code\":500,\"msg\":\"当前文件已无最新版本，无法下载\",\"data\":null}");
+                return;
+            }
+
+            // 下载前校验物理文件是否存在，避免因路径错误/文件被删导致返回空文件
+            File physicalFile = new File(fileManage.getFilePath());
+            if (!physicalFile.exists() || !physicalFile.isFile()) {
+                writeDownloadError(response, "物理文件缺失，无法下载");
+                return;
+            }
+
+            //返回文件，先设置响应头
+            FileUtils.setAttachmentResponseHeader(response, fileManage.getFileName());
+            FileUtils.writeBytes(fileManage.getFilePath(), response.getOutputStream());
+
+
+            //添加日志
+            fileOperLogService.insertFileOperLog(fileManage,"download",currentVersion.getVersionId(),currentVersion.getVersionNumber(),"下载最新版本："+currentVersion.getVersionName());
+
+            //增加对应版本的下载次数
+            if (currentVersion != null) {
+                fileVersionService.incrementDownloadCount(currentVersion.getVersionId());}
         }
         catch (Exception e)
         {
@@ -380,31 +391,54 @@ public class FileManageController extends BaseController
     }
 
     /**
-     * 执行批量删除：文件删文件，文件夹递归删除全部子内容（幂等，已删除的静默跳过）
+     * 执行批量删除：文件删文件，文件夹递归删除全部子内容（幂等，已删除的静默跳过；
+     * 并发删除同一批文件时 SQL Server 可能发生死锁，对死锁牺牲品自动重试）
      */
     private int doBatchRemove(List<String> fileIds) {
         int total = 0;
         for (String fileId : fileIds) {
-            try {
-                FileManage fm = fileManageService.selectFileManageById(fileId);
-                if (fm == null) {
-                    continue;
-                }
-                if ("1".equals(fm.getIsFolder())) {
-                    int r = fileManageService.deleteFolderAndAllContent(fileId);
-                    if (r > 0) {
-                        total += r;
-                        fileOperLogService.insertFileOperLog(fm, "delete", null, null, "批量删除文件夹：" + fm.getFileName());
+            int attempt = 0;
+            boolean done = false;
+            while (!done && attempt < 3) {
+                attempt++;
+                try {
+                    FileManage fm = fileManageService.selectFileManageById(fileId);
+                    if (fm == null) {
+                        // 已被删除（可能被并发的另一次删除处理掉），静默跳过
+                        done = true;
+                        break;
                     }
-                } else {
-                    int r = fileManageService.deleteFileManageAndFileByIds(new String[]{fileId});
-                    if (r > 0) {
-                        total += r;
-                        fileOperLogService.insertFileOperLog(fm, "delete", null, null, "批量删除文件");
+                    if ("1".equals(fm.getIsFolder())) {
+                        int r = fileManageService.deleteFolderAndAllContent(fileId);
+                        if (r > 0) {
+                            total += r;
+                            fileOperLogService.insertFileOperLog(fm, "delete", null, null, "批量删除文件夹：" + fm.getFileName());
+                        }
+                    } else {
+                        int r = fileManageService.deleteFileManageAndFileByIds(new String[]{fileId});
+                        if (r > 0) {
+                            total += r;
+                            fileOperLogService.insertFileOperLog(fm, "delete", null, null, "批量删除文件");
+                        }
                     }
+                    done = true;
+                } catch (DeadlockLoserDataAccessException e) {
+                    // SQL Server 死锁牺牲品：等待片刻后自动重试（并发重复删除时的典型现象）
+                    log.warn("批量删除遭遇死锁，第 {} 次重试，fileId={}", attempt, fileId);
+                    if (attempt >= 3) {
+                        log.error("批量删除死锁重试耗尽，fileId=" + fileId, e);
+                    } else {
+                        try {
+                            Thread.sleep(300L * attempt);
+                        } catch (InterruptedException ie) {
+                            Thread.currentThread().interrupt();
+                            break;
+                        }
+                    }
+                } catch (Exception e) {
+                    log.error("批量删除失败，fileId=" + fileId, e);
+                    done = true;
                 }
-            } catch (Exception e) {
-                log.error("批量删除失败，fileId=" + fileId, e);
             }
         }
         return total;

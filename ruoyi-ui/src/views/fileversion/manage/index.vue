@@ -156,8 +156,11 @@
                   item.fileType || '未知'
                 }}
                 </el-tag>
-                <el-tag v-for="(t, ti) in getTagLabels(item.tags)" :key="'t' + ti" size="mini" effect="plain"
+                <el-tag v-for="(t, ti) in getVisibleTags(item.tags)" :key="'t' + ti" size="mini" effect="plain"
                   style="margin-left:4px">{{ t }}</el-tag>
+                <el-tooltip v-if="getMoreTagCount(item.tags) > 0" :content="getAllTagText(item.tags)" placement="top">
+                  <el-tag size="mini" effect="plain" style="margin-left:4px;cursor:pointer">+{{ getMoreTagCount(item.tags) }}</el-tag>
+                </el-tooltip>
                 <span v-if="item.isFolder !== '1'" class="meta-size">{{ formatFileSize(item.fileSize) }}</span>
               </div>
               <div class="card-info">
@@ -258,8 +261,11 @@
                 style="margin-left:8px">
                 {{ item.fileType || '未知' }}
               </el-tag>
-              <el-tag v-for="(t, ti) in getTagLabels(item.tags)" :key="'t' + ti" size="mini" effect="plain"
+              <el-tag v-for="(t, ti) in getVisibleTags(item.tags)" :key="'t' + ti" size="mini" effect="plain"
                 style="margin-left:4px">{{ t }}</el-tag>
+              <el-tooltip v-if="getMoreTagCount(item.tags) > 0" :content="getAllTagText(item.tags)" placement="top">
+                <el-tag size="mini" effect="plain" style="margin-left:4px;cursor:pointer">+{{ getMoreTagCount(item.tags) }}</el-tag>
+              </el-tooltip>
             </div>
             <div class="list-size">{{ item.isFolder === '1' ? '--' : formatFileSize(item.fileSize) }}</div>
             <div class="list-user">{{ item.createByNickName }}({{ item.createBy }})</div>
@@ -690,6 +696,8 @@ export default {
         createBy: null,
         params: { beginTime: null, endTime: null, parentPath: '/' }
       },
+      // 命中文件夹后是否清空搜索切回浏览态（后期若需“不清空搜索”，置为 false 即可，保留余地）
+      clearSearchOnEnterMatch: true,
       uploadVisible: false,
       singleUploadVisible: false,
       // 上传进度提示（页面右上方进度条卡片，按文件数量推进）
@@ -750,7 +758,8 @@ export default {
       // 批量选择模式（仅在选择批量下载/删除时显示复选框）
       batchMode: false,
       batchAction: null, // 'download' | 'remove'
-      selectedIds: []
+      selectedIds: [],
+      removing: false // 删除进行中：防止用户等待时重复点击删除导致并发死锁
     }
   },
   computed: {
@@ -912,6 +921,16 @@ export default {
       this.queryParams.params.endTime = null;
       this.handleQuery()
     },
+    // 仅清空搜索条件（不含 parentPath），不立即触发查询（由后续 getList 触发）；用于进入命中文件夹时切回浏览态
+    clearSearchConditions() {
+      this.queryParams.projectName = null;
+      this.queryParams.fileName = null;
+      this.queryParams.tags = [];
+      this.queryParams.createBy = null;
+      this.dateRange = [];
+      this.queryParams.params.beginTime = null;
+      this.queryParams.params.endTime = null;
+    },
     getFileTypeTagType(type) {
       const m = {
         pdf: 'danger',
@@ -1059,8 +1078,9 @@ export default {
     },
     openBatchUpload() {
       // 批量上传：剥去所选文件夹的第一层目录（如“大区”），让其下子目录成为最高级目录
-      this.stripTopLevel = true;
+      // 注意：handleAdd 内部会把 stripTopLevel 重置为 false，因此先调 handleAdd 完成重置，再设为 true
       this.handleAdd();
+      this.stripTopLevel = true;
     },
     onFolderSelected(e) {
       const files = Array.from(e.target.files || []);
@@ -1090,6 +1110,12 @@ export default {
       if (!this.validateUploadNames()) {
         return;
       }
+
+      // 点击确认后上传窗口会关闭并清空 dirNodes，先把每个文件的最终目录固化到 item 上，
+      // 否则后续 buildUploadFormData 时目录结构已丢失，文件会被平铺到当前目录
+      this.selectedFolderFiles.forEach(item => {
+        item.finalDir = this.getFileNewDir(item);
+      });
 
       // 按数量/总大小把文件拆成多批，避免一次性请求过大超出 Tomcat/网关的默认限制
       const batches = this.splitUploadBatches(this.selectedFolderFiles);
@@ -1213,7 +1239,7 @@ export default {
       });
       batchFiles.forEach(item => {
         const file = item.raw;
-        const newDir = this.getFileNewDir(item);
+        const newDir = item.finalDir || '';
         const newFileName = item.newBaseName + (item.ext ? '.' + item.ext : '');
         fd.append('files', file, newDir + newFileName);
       });
@@ -1486,8 +1512,22 @@ export default {
         console.log('res.data类型:', res.data ? res.data.type : 'undefined');
         console.log('res.headers:', res.headers);
 
-        // 如果res本身就是Blob（某些封装会直接返回data）F
+        // 如果res本身就是Blob（某些封装会直接返回data）
         if (res instanceof Blob) {
+          // 后端错误时返回的是 JSON（content-type: application/json），识别后提示错误而非下载空文件
+          if (res.type === 'application/json') {
+            const reader = new FileReader();
+            reader.onload = (e) => {
+              try {
+                const json = JSON.parse(e.target.result);
+                this.$message.error(json.msg || '下载失败');
+              } catch (err) {
+                this.$message.error('下载失败');
+              }
+            };
+            reader.readAsText(res);
+            return;
+          }
           this.downloadBlob(res, downloadName);
           return;
         }
@@ -1644,17 +1684,35 @@ export default {
       })
     },
     handleDelete(row) {
+      if (this.removing) {
+        this.$message.warning('正在删除中，请稍候，勿重复操作');
+        return;
+      }
       const fileId = row.fileId;
-      this.$modal.confirm('确定删除该文件（含其所有版本）？').then(() => delFile(fileId)).then(() => {
+      this.$modal.confirm('确定删除该文件（含其所有版本）？').then(() => {
+        this.removing = true;
+        return delFile(fileId);
+      }).then(() => {
         this.getList();
         this.$message.success('删除成功');
-      })
+      }).finally(() => {
+        this.removing = false;
+      });
     },
     handleDeleteFolder(row) {
-      this.$modal.confirm('确定删除该文件夹及其所有内容？此操作不可恢复！').then(() => delFolder(row.fileId)).then(() => {
+      if (this.removing) {
+        this.$message.warning('正在删除中，请稍候，勿重复操作');
+        return;
+      }
+      this.$modal.confirm('确定删除该文件夹及其所有内容？此操作不可恢复！').then(() => {
+        this.removing = true;
+        return delFolder(row.fileId);
+      }).then(() => {
         this.getList();
         this.$message.success('删除成功');
-      })
+      }).finally(() => {
+        this.removing = false;
+      });
     },
     handleInvalid(row) {
       if (row.hasPendingAudit === '1') {
@@ -1807,6 +1865,10 @@ export default {
       });
     },
     batchRemove() {
+      if (this.removing) {
+        this.$message.warning('正在删除中，请稍候，勿重复操作');
+        return;
+      }
       if (!this.selectedIds.length) {
         this.$message.warning('请先选择要删除的文件');
         return;
@@ -1817,12 +1879,14 @@ export default {
         '危险操作',
         { confirmButtonText: '确定删除', cancelButtonText: '取消', type: 'warning' }
       ).then(() => {
+        this.removing = true;
         return batchRemoveFile(ids).then(() => {
           this.$message.success('批量删除成功');
         }).catch(() => {
           // 请求失败（如网络中断）：仍刷新列表，避免“后端已删、前端还显示”的幽灵数据
           this.$message.error('批量删除请求异常，已刷新列表，请核对结果');
         }).finally(() => {
+          this.removing = false;
           this.getList();
           this.exitBatchMode();
         });
@@ -1833,6 +1897,17 @@ export default {
       const map = {};
       (this.dict.type.sys_business_type || []).forEach(d => { map[d.value] = d.label; });
       return tags.map(t => map[t] || t);
+    },
+    // 标签折叠显示：最多展示前 2 个，其余用 +N 折叠，tooltip 显示全部
+    getVisibleTags(tags) {
+      return this.getTagLabels(tags).slice(0, 2);
+    },
+    getMoreTagCount(tags) {
+      const all = this.getTagLabels(tags);
+      return all.length > 2 ? all.length - 2 : 0;
+    },
+    getAllTagText(tags) {
+      return this.getTagLabels(tags).join('、');
     },
     handleSetTags(item) {
       this.tagForm = { fileId: item.fileId, tags: (item.tags || []).slice() };
@@ -1887,6 +1962,11 @@ export default {
     },
     enterDirectory(row) {
       if (row.isFolder === '1') {
+        // 进入“自身命中”的文件夹 → 清空搜索切回浏览态，显示其全部直属项（命中文件夹保留整棵子树）。
+        // 后期若需“不清空搜索”，将 clearSearchOnEnterMatch 置为 false 即可。
+        if (row.isMatch === true && this.clearSearchOnEnterMatch) {
+          this.clearSearchConditions();
+        }
         // 进入子目录前，把当前目录的完整信息压入栈，便于返回上级时恢复自动填充
         if (this.currentDirId) {
           this.dirStack.push({
@@ -2467,8 +2547,8 @@ export default {
 }
 
 .list-project {
-  flex: 1;
-  min-width: 0;
+  width: 110px;
+  flex-shrink: 0;
   font-size: 13px;
   color: var(--text-secondary);
   overflow: hidden;

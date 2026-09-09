@@ -33,6 +33,17 @@ public class FileOperLogController extends BaseController
     private IFileOperLogService fileOperLogService;
 
     /**
+     * 清空文件操作记录
+     */
+    @PreAuthorize("@ss.hasPermi('system:file:operlog:remove')")
+    @Log(title = "文件操作记录", businessType = BusinessType.CLEAN)
+    @DeleteMapping("/clean")
+    public AjaxResult clean()
+    {
+        return toAjax(fileOperLogService.cleanFileOperLog());
+    }
+
+    /**
      * .删除文件操作记录
      */
     @PreAuthorize("@ss.hasPermi('system:file:operlog:remove')")

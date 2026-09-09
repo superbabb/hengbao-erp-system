@@ -33,6 +33,14 @@ export function delFileOperLogs(operIds) {
   })
 }
 
+// 清空文件操作记录
+export function cleanFileOperLog() {
+  return request({
+    url: '/system/file/operlog/clean',
+    method: 'delete'
+  })
+}
+
 // 统计文件操作记录
 export function statsFileOperLog(query) {
   return request({

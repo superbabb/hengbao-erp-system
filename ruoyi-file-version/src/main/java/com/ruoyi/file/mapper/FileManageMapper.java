@@ -107,4 +107,12 @@ public interface FileManageMapper {
      * @return 文件管理集合
      */
     List<FileManage> selectFileManageByParentIdAndFileName(@Param("parentId") String parentId, @Param("fileName") String fileName);
+
+    /**
+     * 查询当前目录所有子孙（不带筛选条件，按 current_path 前缀匹配，用于搜索态内存剪枝）
+     *
+     * @param fileManage 含 params.parentPath 的查询对象
+     * @return 所有子孙集合（平铺）
+     */
+    List<FileManage> selectFileManageDescendants(FileManage fileManage);
 }

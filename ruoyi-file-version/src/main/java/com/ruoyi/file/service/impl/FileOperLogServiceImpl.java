@@ -74,6 +74,11 @@ public class FileOperLogServiceImpl implements IFileOperLogService {
     }
 
     @Override
+    public int cleanFileOperLog() {
+        return fileOperLogMapper.cleanFileOperLog();
+    }
+
+    @Override
     public int deleteFileOperLogByOperId(Long operId)
     {
         return fileOperLogMapper.deleteFileOperLogByOperId(operId);

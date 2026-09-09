@@ -88,6 +88,10 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         </foreach>
     </delete>
 
+    <delete id="cleanFileOperLog">
+        delete from sys_file_oper_log
+    </delete>
+
     <update id="updateFileOperLog" parameterType="FileOperLog">
         update sys_file_oper_log
         <trim prefix="SET" suffixOverrides=",">

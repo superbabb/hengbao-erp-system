@@ -56,6 +56,13 @@ public interface IFileOperLogService
     public int deleteFileOperLogByOperIds(Long[] operIds);
 
     /**
+     * 清空文件操作记录
+     * 
+     * @return 结果
+     */
+    public int cleanFileOperLog();
+
+    /**
      * 删除文件操作记录信息
      * 
      * @param operId 文件操作记录主键

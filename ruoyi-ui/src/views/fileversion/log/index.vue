@@ -64,6 +64,7 @@
     <div class="toolbar-section">
       <div class="toolbar-left">
         <el-button type="danger" icon="el-icon-delete" size="small" :disabled="multiple" @click="handleDelete" v-hasPermi="['system:file:operlog:remove']" class="btn-danger">批量删除</el-button>
+        <el-button type="danger" plain icon="el-icon-delete" size="small" @click="handleClean" v-hasPermi="['system:file:operlog:remove']" class="btn-clean">清空</el-button>
         <el-button type="warning" icon="el-icon-download" size="small" @click="handleExport" v-hasPermi="['system:file:operlog:export']" class="btn-export">导出</el-button>
       </div>
       <div class="toolbar-right">
@@ -245,7 +246,7 @@
 
 
 <script>
-import { listFileOperLog, delFileOperLog, delFileOperLogs, statsFileOperLog } from '@/api/fileversion/fileOperLog'
+import { listFileOperLog, delFileOperLog, delFileOperLogs, statsFileOperLog, cleanFileOperLog } from '@/api/fileversion/fileOperLog'
 export default {
   name: 'FileOperLog',
   dicts: ['sys_business_type'],
@@ -398,6 +399,16 @@ export default {
         this.getStats();
         this.clearSelection();
         this.$message.success('删除成功');
+      }).catch(() => {});
+    },
+    handleClean() {
+      this.$modal.confirm('确认清空全部操作记录？此操作不可恢复！').then(() => {
+        return cleanFileOperLog();
+      }).then(() => {
+        this.getList();
+        this.getStats();
+        this.clearSelection();
+        this.$message.success('清空成功');
       }).catch(() => {});
     },
     handleExport() {

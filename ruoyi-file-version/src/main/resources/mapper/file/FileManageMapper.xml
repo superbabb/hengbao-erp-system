@@ -156,16 +156,40 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <select id="selectFileManageList" parameterType="FileManage" resultMap="FileManageResult">
         <include refid="selectFileManageVo" />
         <where>
-            <if test="parentId != null and parentId != ''">
-                <choose>
-                    <when test="parentId eq 'root'">
-                        AND (sf.parent_id = 'root' OR sf.parent_id IS NULL OR sf.parent_id = '')
-                    </when>
-                    <otherwise>
-                        AND sf.parent_id = #{parentId}
-                    </otherwise>
-                </choose>
-            </if>
+            <choose>
+                <when test="params.recursive">
+                    <!-- 递归查询：按 current_path 前缀匹配当前目录及其所有子孙 -->
+                    <choose>
+                        <when test='params.parentPath != null and params.parentPath != "" and params.parentPath != "/"'>
+                            AND (
+                                sf.current_path = #{params.parentPath}
+                                OR sf.current_path = CONCAT(#{params.parentPath}, '/')
+                                OR sf.current_path LIKE CONCAT(#{params.parentPath}, '/%')
+                            )
+                            <if test="parentId != null and parentId != '' and parentId != 'root'">
+                                AND sf.file_id != #{parentId}
+                            </if>
+                        </when>
+                        <otherwise>
+                            <!-- 根目录：所有非根文件/文件夹 -->
+                            AND sf.current_path IS NOT NULL AND sf.current_path != '' AND sf.current_path != '/'
+                        </otherwise>
+                    </choose>
+                </when>
+                <otherwise>
+                    <!-- 非递归：仅当前目录直接子项 -->
+                    <if test="parentId != null and parentId != ''">
+                        <choose>
+                            <when test="parentId eq 'root'">
+                                AND (sf.parent_id = 'root' OR sf.parent_id IS NULL OR sf.parent_id = '')
+                            </when>
+                            <otherwise>
+                                AND sf.parent_id = #{parentId}
+                            </otherwise>
+                        </choose>
+                    </if>
+                </otherwise>
+            </choose>
             <if test="tags != null and tags.size > 0">
                 AND EXISTS (SELECT 1 FROM file_dict fd WHERE fd.file_id = sf.file_id AND fd.dict_value IN
                 <foreach collection="tags" item="tag" open="(" separator="," close=")">#{tag}</foreach>)
@@ -196,6 +220,26 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             </if>
         </where>
         order by sf.is_folder desc, sf.create_time desc
+    </select>
+
+    <!-- 查询当前目录所有子孙（不带筛选条件，按 current_path 前缀匹配） -->
+    <select id="selectFileManageDescendants" parameterType="FileManage" resultMap="FileManageResult">
+        <include refid="selectFileManageVo" />
+        <where>
+            <choose>
+                <when test='params.parentPath != null and params.parentPath != "" and params.parentPath != "/"'>
+                    <!-- 文件夹 current_path 带尾斜杠（如 /A/），文件 current_path 不带尾斜杠（如 /A），两者都要命中 -->
+                    AND (
+                        sf.current_path LIKE CONCAT(#{params.parentPath}, '/%')
+                        OR sf.current_path = #{params.parentPath}
+                    )
+                </when>
+                <otherwise>
+                    AND sf.current_path IS NOT NULL AND sf.current_path != '' AND sf.current_path != '/'
+                </otherwise>
+            </choose>
+        </where>
+        order by sf.current_path asc
     </select>
 
     <!-- 根据路径和名称查询目录 -->
