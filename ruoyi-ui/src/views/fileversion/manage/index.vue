@@ -1140,7 +1140,7 @@ export default {
         this.$refs.folderInput.value = '';
       }
     },
-    confirmFolderUpload() {
+    async confirmFolderUpload() {
       if (!this.selectedFolderFiles.length) return;
       // 业务类型/项目名称必填：子目录自动填充可编辑，根目录需手动填写
       if (!this.folderFormData.tags || !this.folderFormData.tags.length || !this.folderFormData.projectName) {
@@ -1159,6 +1159,24 @@ export default {
         item.finalDir = this.getFileNewDir(item);
       });
 
+      // 同名文件夹预检查（整个上传任务只做一次）：
+      // 分批上传时第一批会创建顶层目录，后续批次需要复用它们；若把“已存在”一律判为冲突，
+      // 后续批次会全部失败（报“文件夹已存在”）。因此先在目标目录侧统一确认一次，通过后各批次才跳过后端逐级检查。
+      this.uploading = true;
+      let conflicts = [];
+      try {
+        conflicts = await this.findTopFolderConflicts();
+      } catch (e) {
+        this.uploading = false;
+        this.$message.error('无法确认目标目录下是否存在同名文件夹，请稍后重试');
+        return;
+      }
+      if (conflicts.length) {
+        this.uploading = false;
+        this.$message.error(`文件夹 "${conflicts.join('、')}" 已存在，请勿重复上传同名文件夹`);
+        return;
+      }
+
       // 按数量/总大小把文件拆成多批，避免一次性请求过大超出 Tomcat/网关的默认限制
       const batches = this.splitUploadBatches(this.selectedFolderFiles);
       // 根据是否在根目录选择不同的接口
@@ -1168,7 +1186,6 @@ export default {
       this.uploadVisible = false;
       this.beforeCloseUploadDialog();
 
-      this.uploading = true;
       this.uploadFolderInBatches(uploadApi, batches).finally(() => {
         this.uploading = false;
       });
@@ -1267,8 +1284,26 @@ export default {
       return batches;
     },
 
+    // 上传文件夹前的同名冲突预检查：返回本次上传涉及的顶层目录名中，目标目录下已存在的部分。
+    // 整个上传任务只做一次（分批上传时后续批次直接复用第一批创建的目录，由后端 skipDuplicateCheck 控制）
+    async findTopFolderConflicts() {
+      const names = new Set();
+      this.selectedFolderFiles.forEach(item => {
+        const rel = item.finalDir || '';
+        const first = rel.split('/').filter(Boolean)[0];
+        if (first) names.add(first);
+      });
+      if (!names.size) return [];
+      const res = await listFile({ params: { parentPath: this.currentPath } });
+      const existing = ((res && res.rows) || [])
+        .filter(r => r.isFolder === '1')
+        .map(r => r.fileName);
+      return Array.from(names).filter(n => existing.includes(n));
+    },
+
     // 构建一批文件的上传表单（携带业务类型、项目名称及目录信息，文件名/目录名按用户修改后的取值）
-    buildUploadFormData(batchFiles) {
+    // isRetryUpload：请求级失败后的自动重试批次，通知后端把“已存在且内容相同”按“上次已成功”处理
+    buildUploadFormData(batchFiles, isRetryUpload) {
       const fd = new FormData();
       Object.keys(this.folderFormData).forEach(k => {
         const v = this.folderFormData[k];
@@ -1286,6 +1321,11 @@ export default {
         fd.append('files', file, newDir + newFileName);
       });
       fd.append('isFolder', 'true');
+      // 同名冲突已在上传任务开始前统一预检查；后续批次跳过后端逐级检查，直接复用本次任务创建的目录
+      fd.append('skipDuplicateCheck', 'true');
+      if (isRetryUpload) {
+        fd.append('retryUpload', 'true');
+      }
       if (this.currentDirId) {
         fd.append('parentId', this.currentDirId);
       }
@@ -1299,6 +1339,7 @@ export default {
       const totalFiles = batches.reduce((sum, b) => sum + b.length, 0);
       let successCount = 0;
       let failCount = 0;
+      let skipCount = 0; // 已存在且内容相同：服务端已有该文件，不计失败
       const failures = []; // 收集失败文件明细（文件名 + 原因），用于排查
 
       this.openUploadProgress(totalBatches, totalFiles);
@@ -1312,10 +1353,12 @@ export default {
         while (attempt < 2) {
           attempt++;
           try {
-            const res = await uploadApi(this.buildUploadFormData(batch));
+            // attempt === 2 表示这是请求级失败后的自动重试，后端据此把“已存在且内容相同”按跳过处理
+            const res = await uploadApi(this.buildUploadFormData(batch, attempt > 1));
             const result = this.collectBatchFailures(res, batch);
             batchSuccess = batch.length - result.failCount;
             batchFail = result.failCount;
+            skipCount += result.skippedCount || 0;
             if (result.failures.length > 0 && failures.length < 500) {
               failures.push(...result.failures.slice(0, 500 - failures.length));
             }
@@ -1339,10 +1382,11 @@ export default {
       if (failures.length > 0) {
         console.warn(`文件上传失败明细（共 ${failCount} 个，仅列出前 ${failures.length} 条）：`, failures);
       }
+      const skippedTip = skipCount > 0 ? `（其中 ${skipCount} 个文件服务端已存在，已跳过）` : '';
 
       if (failCount === 0) {
-        this.finishUploadProgress('success', `上传完成：共 ${totalFiles} 个文件`);
-        this.$message.success(`文件夹上传成功，共 ${totalFiles} 个文件`);
+        this.finishUploadProgress('success', `上传完成：共 ${totalFiles} 个文件${skippedTip}`);
+        this.$message.success(`文件夹上传成功，共 ${totalFiles} 个文件${skippedTip}`);
         this.uploadVisible = false;
         this.selectedFolderFiles = [];
         if (this.$refs.folderInput) {
@@ -1351,8 +1395,8 @@ export default {
         this.getList();
       } else if (successCount > 0) {
         // 上传窗口已在点击确认后关闭；如需重试请重新选择文件夹，已存在的文件会被拒绝并提示
-        this.finishUploadProgress('warning', `部分文件上传失败：成功 ${successCount} 个，失败 ${failCount} 个`);
-        this.$message.warning(`部分文件上传失败：成功 ${successCount} 个，失败 ${failCount} 个${this.summarizeFailureReasons(failures)}。详细清单见浏览器控制台`);
+        this.finishUploadProgress('warning', `部分文件上传失败：成功 ${successCount} 个，失败 ${failCount} 个${skippedTip}`);
+        this.$message.warning(`部分文件上传失败：成功 ${successCount} 个，失败 ${failCount} 个${skippedTip}${this.summarizeFailureReasons(failures)}。详细清单见浏览器控制台`);
         this.getList();
       } else {
         this.finishUploadProgress('exception', `上传失败：共 ${totalFiles} 个文件`);
@@ -1361,20 +1405,24 @@ export default {
     },
 
     // 统计后端返回结果中失败的文件，并收集失败明细（后端按文件逐个返回 code，200 为成功）
+    // skipped=true 表示后端认定该文件上次请求已成功（仅重试批次会返回），单独统计，不计失败
     collectBatchFailures(res, batch) {
       if (!res || !Array.isArray(res.data)) {
-        return { failCount: batch.length, failures: [] };
+        return { failCount: batch.length, failures: [], skippedCount: 0 };
       }
       const failures = [];
+      let skippedCount = 0;
       res.data.forEach((item, idx) => {
-        if (item.code !== 200) {
-          const name = (item.data && item.data.fileName)
-            || (batch[idx] && batch[idx].name)
-            || `第${idx + 1}个文件`;
-          failures.push({ name, msg: item.message || item.msg || '未知错误' });
+        if (item.code === 200) {
+          if (item.skipped === true) skippedCount++;
+          return;
         }
+        const name = (item.data && item.data.fileName)
+          || (batch[idx] && batch[idx].name)
+          || `第${idx + 1}个文件`;
+        failures.push({ name, msg: item.message || item.msg || '未知错误' });
       });
-      return { failCount: failures.length, failures };
+      return { failCount: failures.length, failures, skippedCount };
     },
 
     // 汇总失败原因（去重，最多展示 5 条，用于提示消息）

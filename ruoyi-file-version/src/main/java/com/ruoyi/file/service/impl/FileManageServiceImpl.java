@@ -645,9 +645,9 @@ public class FileManageServiceImpl implements IFileManageService {
             // 3. 检查是否存在相同文件
             FileManage existingFile = findExistingFile(fileInfo, fileManage);
 
-            // 4. 存在相同文件则更新版本
+            // 4. 同名文件不再自动创建新版本（版本更新请使用“上传新版本”），直接按重复上传处理
             if (existingFile != null) {
-                return handleExistingFile(file, fileInfo, existingFile);
+                return handleExistingFile(fileManage);
             }else {
                 // 5. 不存在相同文件，创建新文件
                 return createNewFile(file, fileInfo, fileManage);
@@ -710,9 +710,9 @@ public class FileManageServiceImpl implements IFileManageService {
             // 5. 检查是否存在相同文件
             FileManage existingFile = findExistingFile(fileInfo, fileManage);
 
-            // 6. 存在相同文件则更新版本
+            // 6. 同名文件不再自动创建新版本（版本更新请使用“上传新版本”），直接按重复上传处理
             if (existingFile != null) {
-                return handleExistingFile(file, fileInfo, existingFile);
+                return handleExistingFile(fileManage);
             }
 
             // 7. 不存在相同文件，创建新文件
@@ -758,125 +758,28 @@ public class FileManageServiceImpl implements IFileManageService {
     }
 
     /**
-     * 1.6处理已存在的文件
+     * 1.6已存在同名文件时的处理。
+     * 这里不再自动创建新版本（版本更新统一走“上传新版本”功能），一律拒绝；
+     * 只有前端自动重试的批次例外 —— 那说明上一次请求其实已经成功，按“已存在跳过”处理。
      */
-    private AjaxResult handleExistingFile(MultipartFile file, FileInfo fileInfo, FileManage existingFile) throws Exception {
-        FileVersion currentVersion = fileVersionService.selectCurrentVersionByFileId(existingFile.getFileId());
-        if (currentVersion != null) {
-            // 比较文件内容
-            if (isFileContentSame(file, currentVersion.getFilePath())) {
-                // 内容相同视为重复上传：明确拒绝并提示，不静默跳过、不创建新版本
-                return AjaxResult.error("文件已存在且内容相同，拒绝重复上传");
-            }
-            // 文件内容不同，创建新版本
-            return uploadNewVersion(file, fileInfo, existingFile);
+    private AjaxResult handleExistingFile(FileManage fileManage) {
+        if (isRetryUpload(fileManage)) {
+            AjaxResult skipped = AjaxResult.success("文件已存在，已跳过（自动重试）");
+            skipped.put("skipped", true);
+            return skipped;
         }
-        return AjaxResult.error("处理已存在文件失败,版本表中丢失数据");
+        return AjaxResult.error("文件已存在，请勿重复上传；如需更新文件内容请使用“上传新版本”");
     }
 
     /**
-     * 1.6.1比较文件内容是否相同
+     * 是否为“请求级失败后前端自动重试”的批次（前端重试时带 retryUpload=true）。
+     * 重试时“文件已存在且内容相同”说明上一次请求其实已经成功，应视为跳过而不是失败。
      */
-    private boolean isFileContentSame(MultipartFile newFile, String existingFilePath) throws Exception {
-        File existingFileObj = new File(existingFilePath);
-        if (existingFileObj.exists()) {
-            byte[] existingContent = Files.readAllBytes(existingFileObj.toPath());
-            byte[] newContent = newFile.getBytes();
-            return Arrays.equals(existingContent, newContent);
+    private boolean isRetryUpload(FileManage fileManage) {
+        if (fileManage == null || fileManage.getParams() == null) {
+            return false;
         }
-        return false;
-    }
-
-    /**
-     * 1.6.3上传新版本文件
-     *
-     * @param file         上传的文件
-     * @param existingFile 已存在的文件
-     * @return 结果
-     * @throws Exception 异常
-     */
-    private AjaxResult uploadNewVersion(MultipartFile file, FileInfo fileInfo, FileManage existingFile) throws Exception {
-        String fileId=existingFile.getFileId();
-        // 统计当前文件已存在的版本数量（包括已作废的）
-        String maxVersionNumber = fileVersionService.getMaxVersionNumberByFileId(fileId);
-        int versionCount = 0;
-        if (maxVersionNumber != null && !maxVersionNumber.isEmpty()) {
-            try {
-                versionCount = Integer.parseInt(maxVersionNumber);
-            } catch (NumberFormatException e) {
-                versionCount = fileVersionService.countVersionsByFileId(fileId);
-            }
-        } else {
-            versionCount = fileVersionService.countVersionsByFileId(fileId);
-        }
-
-        // 生成版本序号（4位数字，前面补0）
-        int newVersionSeq = versionCount + 1;
-        String versionSeq = String.format("%04d", newVersionSeq);
-        // 拼接版本序号生成新文件名（格式：原文件名_时间戳_版本序号[.后缀]，无后缀时不加尾点）
-        String extSuffix = StringUtils.isEmpty(fileInfo.getExtension()) ? "" : "." + fileInfo.getExtension();
-        String newFileName = fileInfo.getBaseName() + "_" + fileInfo.getTimestamp() + "_" + versionSeq + extSuffix;
-
-        // 上传文件路径：按照 年/月/周 层级存储
-        // 2. 获取原有文件路径
-        String oldFilePath = existingFile.getFilePath();
-        // 3. 核心逻辑：替换最后一个/之后的文件名
-        String newFilePath;
-        if (StringUtils.hasText(oldFilePath)) {
-            // 找到最后一个/的位置
-            int lastSlashIndex = oldFilePath.lastIndexOf("/");
-            if (lastSlashIndex != -1) {
-                // 截取最后一个/之前的部分 + 新文件名
-                newFilePath = oldFilePath.substring(0, lastSlashIndex + 1);
-            } else {
-                // 如果路径中没有/（纯文件名），直接使用新文件名
-                newFilePath = RuoYiConfig.getUploadPath() + DateUtils.datePathByWeek();
-            }
-        }
-        else {
-            // 如果原路径为空，使用新文件名作为完整路径
-            newFilePath = RuoYiConfig.getUploadPath() + DateUtils.datePathByWeek();
-        }
-        FileUploadUtils.upload(newFilePath, file, newFileName);
-
-        fileInfo.setNewFileName(newFileName);
-        fileInfo.setUploadDirPath(newFilePath);
-
-        // 继承：先取旧当前版本的有效标签（须在置旧版本为非当前之前取）
-        List<String> inheritedTags = selectFileTags(existingFile.getFileId());
-
-        // 所有旧版本设置为非当前版本
-        fileVersionMapper.updateFileVersionToNonCurrent(existingFile.getFileId());
-
-        // 保存新版本信息
-        FileVersion version = new FileVersion();
-        version.setVersionId(String.valueOf(IdUtil.getSnowflake().nextId()));
-        version.setFileId(existingFile.getFileId());
-
-        version.setFileName(newFileName);
-        version.setOriginalName(fileInfo.getFullFileName());
-        version.setIsCurrent("1");
-
-        version.setVersionName("版本 " + newVersionSeq);
-        version.setVersionNumber(String.valueOf(newVersionSeq));
-        version.setVersionDesc("文件更新版本");
-
-        version.setFileSize(file.getSize());
-        version.setFilePath(newFilePath + newFileName);
-
-        fileVersionService.insertFileVersion(version);
-
-        // 继承旧版本的标签到新版本
-        if (inheritedTags != null && !inheritedTags.isEmpty()) {
-            saveVersionTags(version.getVersionId(), existingFile.getFileId(), inheritedTags);
-        }
-
-        // 更新文件的最新信息
-        existingFile.setFileSize(file.getSize());
-        existingFile.setFilePath(version.getFilePath());
-        updateFileManage(existingFile);
-
-        return buildResult(existingFile,"文件内容不同，已创建新版本");
+        return Boolean.TRUE.equals(fileManage.getParams().get("retryUpload"));
     }
 
     /**
@@ -925,7 +828,10 @@ public class FileManageServiceImpl implements IFileManageService {
         //重要：存当前文件的文件夹目录信息到数据库
         // 仅“文件夹/批量上传”（relativePath 非空）需要检查同名文件夹；单文件上传（relativePath 空）复用目录即可
         boolean isFolderUpload = fileInfo.getRelativePath() != null && !fileInfo.getRelativePath().isEmpty();
-        fileManage.setParentId(determineParentId(processedRelativePath, fileManage, isFolderUpload));
+        // 前端在上传任务开始前已统一预检查同名冲突；同一任务的后续批次跳过逐级检查，
+        // 直接复用前一批刚创建的目录，避免被误判为“已存在”（分批上传必需）
+        boolean skipDuplicateCheck = isSkipDuplicateCheck(fileManage);
+        fileManage.setParentId(determineParentId(processedRelativePath, fileManage, isFolderUpload && !skipDuplicateCheck));
         fileManage.setFileName(fileInfo.getFullFileName());
         fileManage.setIsFolder("0");
         fileManage.setFileType(fileType);
@@ -1006,6 +912,18 @@ public class FileManageServiceImpl implements IFileManageService {
         Set<String> set = new HashSet<>();
         fileManage.getParams().put("createdDirs", set);
         return set;
+    }
+
+    /**
+     * 是否跳过逐级同名文件夹检查。
+     * 前端在上传任务开始前已对本次上传涉及的所有顶层目录名做过一次预检查，
+     * 后续批次传 skipDuplicateCheck=true，直接复用前一批创建的目录，避免被误判为“已存在”。
+     */
+    private boolean isSkipDuplicateCheck(FileManage fileManage) {
+        if (fileManage.getParams() == null) {
+            return false;
+        }
+        return Boolean.TRUE.equals(fileManage.getParams().get("skipDuplicateCheck"));
     }
 
     /**

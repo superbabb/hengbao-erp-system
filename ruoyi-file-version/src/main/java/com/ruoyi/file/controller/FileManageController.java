@@ -76,9 +76,23 @@ public class FileManageController extends BaseController
     @PreAuthorize("@ss.hasPermi('system:file:upload_batch')")
     @PostMapping("/upload/batch")
     @Transactional
-    public AjaxResult uploadBatchFiles(MultipartFile[] files, FileManage fileManage) {
+    public AjaxResult uploadBatchFiles(MultipartFile[] files, FileManage fileManage, Boolean skipDuplicateCheck,
+                                       Boolean retryUpload) {
         AjaxResult result = new AjaxResult();
         List<AjaxResult> uploadResults = new ArrayList<>();
+
+        if (fileManage.getParams() == null) {
+            fileManage.setParams(new java.util.HashMap<>());
+        }
+        // 上传文件夹/批量上传：前端已在上传任务开始前统一做过同名冲突预检查，
+        // 这里跳过逐级同名检查，避免同一任务的后续批次把前一批刚创建的目录误判为“已存在”
+        if (Boolean.TRUE.equals(skipDuplicateCheck)) {
+            fileManage.getParams().put("skipDuplicateCheck", Boolean.TRUE);
+        }
+        // 请求级失败后的自动重试批次：内容相同的“已存在”说明上一次请求已成功，按跳过处理
+        if (Boolean.TRUE.equals(retryUpload)) {
+            fileManage.getParams().put("retryUpload", Boolean.TRUE);
+        }
 
         for (MultipartFile file : files) {
             AjaxResult uploadResult = fileManageService.uploadFile(file, fileManage);
@@ -103,7 +117,8 @@ public class FileManageController extends BaseController
     @PreAuthorize("@ss.hasPermi('system:file:upload')")
     @PostMapping("/upload/batchInDirectory")
     @Transactional
-    public AjaxResult uploadBatchFilesInDirectory(MultipartFile[] files, FileManage fileManage, String parentId, String parentPath) {
+    public AjaxResult uploadBatchFilesInDirectory(MultipartFile[] files, FileManage fileManage, String parentId, String parentPath,
+                                                  Boolean skipDuplicateCheck, Boolean retryUpload) {
         fileManage.setParentId(parentId);
 
         // 初始化params并设置parentPath
@@ -111,6 +126,15 @@ public class FileManageController extends BaseController
             fileManage.setParams(new java.util.HashMap<>());
         }
         fileManage.getParams().put("parentPath", parentPath);
+
+        // 同上：前端已做过同名冲突预检查，后续批次跳过逐级同名检查以复用本次任务已创建的目录
+        if (Boolean.TRUE.equals(skipDuplicateCheck)) {
+            fileManage.getParams().put("skipDuplicateCheck", Boolean.TRUE);
+        }
+        // 请求级失败后的自动重试批次：内容相同的“已存在”说明上一次请求已成功，按跳过处理
+        if (Boolean.TRUE.equals(retryUpload)) {
+            fileManage.getParams().put("retryUpload", Boolean.TRUE);
+        }
 
 
         AjaxResult result = new AjaxResult();
