@@ -546,8 +546,9 @@ public class FileManageController extends BaseController
     @PreAuthorize("@ss.hasPermi('system:file:version')")
     @Log(title = "文件版本", businessType = BusinessType.INSERT)
     @PostMapping("/upload/version")
-    public AjaxResult uploadFileVersion(MultipartFile file, String fileId, String versionName, String versionDesc) {
-        AjaxResult result = fileManageService.uploadFileVersion(file, fileId, versionName, versionDesc);
+    public AjaxResult uploadFileVersion(MultipartFile file, String fileId, String versionName, String versionDesc,
+                                        String tags) {
+        AjaxResult result = fileManageService.uploadFileVersion(file, fileId, versionName, versionDesc, tags);
         if (result.get("code").equals(200)) {
             FileManage fileManage = fileManageService.selectFileManageById(fileId);
             FileOperLog operLog = new FileOperLog();

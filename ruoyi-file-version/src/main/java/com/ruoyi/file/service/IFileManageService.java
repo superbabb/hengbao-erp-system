@@ -113,9 +113,10 @@ public interface IFileManageService
      * @param fileId 文件ID
      * @param versionName 版本名称
      * @param versionDesc 版本描述
+     * @param tags 新版本标签（逗号分隔，可为空）
      * @return 结果
      */
-    public AjaxResult uploadFileVersion(MultipartFile file, String fileId, String versionName, String versionDesc);
+    public AjaxResult uploadFileVersion(MultipartFile file, String fileId, String versionName, String versionDesc, String tags);
 
     /**
      * 作废文件

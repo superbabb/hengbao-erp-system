@@ -149,7 +149,9 @@
               <div v-if="item.projectName" class="card-project">
                 <i class="el-icon-s-grid"></i> {{ item.projectName }}
               </div>
-              <div class="card-name" :title="item.currentVersionOriginalName || item.fileName">{{ item.currentVersionOriginalName || item.fileName }}</div>
+              <el-tooltip :content="item.currentVersionOriginalName || item.fileName" placement="top" :open-delay="300">
+                <div class="card-name">{{ item.currentVersionOriginalName || item.fileName }}</div>
+              </el-tooltip>
               <div class="card-meta">
                 <el-tag v-if="item.isFolder === '1'" type="warning" size="mini" effect="light">文件夹</el-tag>
                 <el-tag v-else :type="getFileTypeTagType(item.fileType)" size="mini" effect="light">{{
@@ -164,9 +166,13 @@
                 <span v-if="item.isFolder !== '1'" class="meta-size">{{ formatFileSize(item.fileSize) }}</span>
               </div>
               <div class="card-info">
-                <span class="info-item"><i class="el-icon-user"></i> {{ item.createByNickName }}({{ item.createBy
-                }})</span>
-                <span class="info-item"><i class="el-icon-time"></i> {{ item.createTime }}</span>
+                <span class="info-item"><i class="el-icon-user"></i>
+                  <el-tooltip :content="item.createByNickName + '(' + item.createBy + ')'" placement="top"
+                    :open-delay="300">
+                    <span>{{ item.createByNickName }}({{ item.createBy }})</span>
+                  </el-tooltip>
+                </span>
+                <span class="info-item"><i class="el-icon-time"></i> {{ parseTime(item.createTime, '{y}-{m}-{d}') }}</span>
               </div>
             </div>
             <div class="card-footer">
@@ -195,7 +201,8 @@
                   <el-dropdown-menu slot="dropdown">
                     <el-dropdown-item command="move" :disabled="item.deleteFlag === '1'"
                       v-hasPermi="['system:file:move']">修改路径</el-dropdown-item>
-                    <el-dropdown-item command="tag" v-hasPermi="['system:file:tag']">设置标签</el-dropdown-item>
+                    <el-dropdown-item command="tag" :disabled="item.deleteFlag === '1'"
+                      v-hasPermi="['system:file:tag']">设置标签</el-dropdown-item>
                   </el-dropdown-menu>
                 </el-dropdown>
                 <el-tooltip v-if="item.deleteFlag !== '1'" content="作废" placement="top">
@@ -218,8 +225,8 @@
                       class="el-icon-download"></i></button>
                 </el-tooltip>
                 <el-tooltip content="设置标签" placement="top">
-                  <button class="action-btn" @click.stop="handleSetTags(item)" v-hasPermi="['system:file:tag']"><i
-                      class="el-icon-price-tag"></i></button>
+                  <button class="action-btn" @click.stop="handleSetTags(item)" :disabled="item.deleteFlag === '1'"
+                    v-hasPermi="['system:file:tag']"><i class="el-icon-price-tag"></i></button>
                 </el-tooltip>
                 <el-tooltip content="删除文件夹" placement="top">
                   <button class="action-btn danger" @click.stop="handleDeleteFolder(item)"
@@ -253,7 +260,9 @@
                 :style="item.isFolder === '1' ? 'color:#FFC107' : getFileIconColor(item.fileType)"></i>
             </div>
             <div class="list-name">
-              <span>{{ item.currentVersionOriginalName || item.fileName }}</span>
+              <el-tooltip :content="item.currentVersionOriginalName || item.fileName" placement="top" :open-delay="300">
+                <span class="file-name-text">{{ item.currentVersionOriginalName || item.fileName }}</span>
+              </el-tooltip>
               <el-tag v-if="item.isFolder === '1'" type="warning" size="mini" effect="light" style="margin-left:8px">
                 文件夹
               </el-tag>
@@ -268,8 +277,13 @@
               </el-tooltip>
             </div>
             <div class="list-size">{{ item.isFolder === '1' ? '--' : formatFileSize(item.fileSize) }}</div>
-            <div class="list-user">{{ item.createByNickName }}({{ item.createBy }})</div>
-            <div class="list-time">{{ item.createTime }}</div>
+            <div class="list-user">
+              <el-tooltip :content="item.createByNickName + '(' + item.createBy + ')'" placement="top"
+                :open-delay="300">
+                <span>{{ item.createByNickName }}({{ item.createBy }})</span>
+              </el-tooltip>
+            </div>
+            <div class="list-time">{{ parseTime(item.createTime, '{y}-{m}-{d}') }}</div>
             <!--        <div class="list-downloads"><i class="el-icon-download"></i> {{ item.downloadCount || 0 }}</div>-->
             <div class="list-actions" v-if="item.isFolder !== '1'">
               <el-button size="mini" type="text" icon="el-icon-download" @click.stop="handleDownload(item)"
@@ -278,13 +292,14 @@
               </el-button>
               <el-dropdown trigger="click" @command="handleFileMore($event, item)"
                 v-hasPermi="['system:file:version', 'system:file:move', 'system:file:tag', 'system:file:invalid', 'system:file:restore', 'system:file:remove']">
-                <el-button size="mini" type="text" icon="el-icon-more">更多</el-button>
+                <el-button size="mini" type="text" icon="el-icon-more" @click.stop>更多</el-button>
                 <el-dropdown-menu slot="dropdown">
                   <el-dropdown-item command="version" :disabled="item.deleteFlag === '1'"
                     v-hasPermi="['system:file:version']">版本</el-dropdown-item>
                   <el-dropdown-item command="move" :disabled="item.deleteFlag === '1'"
                     v-hasPermi="['system:file:move']">修改路径</el-dropdown-item>
-                  <el-dropdown-item command="tag" v-hasPermi="['system:file:tag']">设置标签</el-dropdown-item>
+                  <el-dropdown-item command="tag" :disabled="item.deleteFlag === '1'"
+                    v-hasPermi="['system:file:tag']">设置标签</el-dropdown-item>
                   <el-dropdown-item v-if="item.deleteFlag !== '1'" command="invalid"
                     :disabled="item.hasPendingAudit === '1'" v-hasPermi="['system:file:invalid']">作废</el-dropdown-item>
                   <el-dropdown-item v-else command="restore"
@@ -299,9 +314,10 @@
               </el-button>
               <el-dropdown trigger="click" @command="handleFileMore($event, item)"
                 v-hasPermi="['system:file:tag', 'system:file:remove']">
-                <el-button size="mini" type="text" icon="el-icon-more">更多</el-button>
+                <el-button size="mini" type="text" icon="el-icon-more" @click.stop>更多</el-button>
                 <el-dropdown-menu slot="dropdown">
-                  <el-dropdown-item command="tag" v-hasPermi="['system:file:tag']">设置标签</el-dropdown-item>
+                  <el-dropdown-item command="tag" :disabled="item.deleteFlag === '1'"
+                    v-hasPermi="['system:file:tag']">设置标签</el-dropdown-item>
                   <el-dropdown-item command="removeFolder" v-hasPermi="['system:file:remove']">删除</el-dropdown-item>
                 </el-dropdown-menu>
               </el-dropdown>
@@ -479,12 +495,13 @@
 
     <!-- 版本管理 -->
     <el-dialog :title="versionTitle" :visible.sync="versionVisible" width="1200px" append-to-body
-      :close-on-click-modal="false" custom-class="modern-dialog version-dialog">
+      :close-on-click-modal="false" custom-class="modern-dialog version-dialog"
+      @close="handleVersionDialogClose">
       <div class="version-header">
         <div class="version-file-info">
           <i class="el-icon-document" style="font-size:28px;color:#409EFF;margin-right:12px"></i>
           <div>
-            <div class="version-file-name">{{ currentFile.fileName }}</div>
+            <div class="version-file-name">{{ versionDisplayFileName }}</div>
             <div class="version-file-meta">共 {{ versionList.length }} 个版本</div>
           </div>
         </div>
@@ -519,7 +536,7 @@
                   v-hasPermi="['system:file:version:download']" :disabled="v.deleteFlag === '1'">下载
                 </el-button>
                 <el-button size="mini" type="text" icon="el-icon-price-tag" @click="handleSetVersionTags(v)"
-                  v-hasPermi="['system:file:tag']">设置标签
+                  v-hasPermi="['system:file:tag']" :disabled="v.deleteFlag === '1'">设置标签
                 </el-button>
                 <el-button size="mini" type="text" icon="el-icon-check" @click="handleSetCurrentVersion(v)"
                   v-hasPermi="['system:file:version:set']" :disabled="v.isCurrent === '1' || v.deleteFlag === '1'">
@@ -579,6 +596,12 @@
             <i class="el-icon-upload" />
             <div class="el-upload__text">将文件拖到此处，或<em>点击上传</em></div>
           </el-upload>
+        </el-form-item>
+        <el-form-item label="标签">
+          <el-select v-model="versionForm.tags" multiple collapse-tags placeholder="请选择标签" style="width:100%"
+            clearable>
+            <el-option v-for="d in dict.type.sys_business_type" :key="d.value" :label="d.label" :value="d.value" />
+          </el-select>
         </el-form-item>
         <el-form-item label="版本描述">
           <el-input v-model="versionForm.versionDesc" type="textarea" :rows="3" maxlength="200" show-word-limit />
@@ -714,12 +737,12 @@ export default {
       progressTimer: null,
       createFolderVisible: false,
       versionVisible: false,
+      versionDialogDirty: false, // 版本弹窗内是否发生过会改变主列表展示的变更
       addVersionVisible: false,
       folderForm: { folderName: null, remark: null, tags: [], projectName: null },
       currentFile: {},
-      versionForm: { fileId: null, versionName: null, versionDesc: null },
+      versionForm: { fileId: null, versionName: null, versionDesc: null, tags: [] },
       versionFileList: [],
-      versionTitle: '',
       versionUploadUrl: process.env.VUE_APP_BASE_API + '/system/file/upload/version',
       selectedFolderFiles: [],
       folderTree: [],
@@ -762,6 +785,20 @@ export default {
   },
   computed: {
     ...mapGetters(['roles']),
+    // 版本管理弹窗展示的文件名：取当前版本（is_current = 1）的原始文件名，无则回退文件表文件名，
+    // 与列表页展示（fv.original_name）保持一致
+    versionDisplayFileName() {
+      const list = this.versionList || [];
+      const current = list.find(v => v.isCurrent === '1');
+      if (current && current.originalName) {
+        return current.originalName;
+      }
+      return this.currentFile.fileName || '';
+    },
+    versionTitle() {
+      const name = this.versionDisplayFileName;
+      return name ? name + ' - 版本管理' : '版本管理';
+    },
     // 是否为普通用户(ghost)：游客身份只读，隐藏筛选栏与搜索开关
     isGhost() {
       return Array.isArray(this.roles) && this.roles.includes('ghost');
@@ -886,7 +923,10 @@ export default {
         )
       }
     },
-    getList() {
+    getList(keepScroll) {
+      // keepScroll：刷新后保持当前滚动位置（用于弹窗关闭等就地刷新场景），默认回到顶部
+      const scrollContainer = keepScroll ? this.$refs.scrollContainer : null;
+      const prevScrollTop = scrollContainer ? scrollContainer.scrollTop : 0;
       this.loading = true
       this.queryParams.params.parentPath = this.currentPath;
       listFile(this.queryParams).then(res => {
@@ -896,6 +936,10 @@ export default {
         // 虚拟滚动：数据更新后回到顶部，并重算可视区高度/网格列数
         this.scrollTop = 0;
         this.$nextTick(() => {
+          if (scrollContainer) {
+            scrollContainer.scrollTop = prevScrollTop;
+            this.scrollTop = prevScrollTop;
+          }
           this.updateViewport();
           this.updateGridColumns();
         });
@@ -1640,9 +1684,17 @@ export default {
     },
     handleVersion(row) {
       this.currentFile = row;
-      this.versionTitle = row.fileName + ' - 版本管理';
+      this.versionDialogDirty = false; // 每次打开重置变更标记
       this.versionVisible = true;
       this.getVersionList(row.fileId)
+    },
+    // 版本管理弹窗关闭回调：
+    // 弹窗内“上传新版本 / 设为当前 / 提交作废申请 / 取消作废”都会改变主列表展示的文件名（跟随当前版本）
+    // 与状态，这里统一补一次刷新；未发生变更则跳过，避免无谓请求。刷新时保持滚动位置，避免列表跳回顶部。
+    handleVersionDialogClose() {
+      if (!this.versionDialogDirty) return;
+      this.versionDialogDirty = false;
+      this.getList(true);
     },
     getVersionList(id) {
       getFileVersionList(id).then(res => {
@@ -1651,7 +1703,15 @@ export default {
     },
     handleAddVersion() {
       this.addVersionVisible = true;
-      this.versionForm = { fileId: this.currentFile.fileId, versionName: '', versionDesc: '' };
+      // 标签默认继承“当前版本”（is_current = 1）的标签；无当前版本或该版本无标签时为空，上传前可修改
+      const prevVersion = (this.versionList || []).find(v => v.isCurrent === '1') || null;
+      const inheritedTags = (prevVersion && Array.isArray(prevVersion.tags)) ? prevVersion.tags.slice() : [];
+      this.versionForm = {
+        fileId: this.currentFile.fileId,
+        versionName: '',
+        versionDesc: '',
+        tags: inheritedTags
+      };
       this.versionFileList = []
     },
     handleVersionFileChange(file, fileList) {
@@ -1670,6 +1730,7 @@ export default {
       if (res.code === 200) {
         this.$message.success('上传成功');
         this.addVersionVisible = false;
+        this.versionDialogDirty = true; // 新版本会成为当前版本，主列表文件名随之变化
         this.getVersionList(this.currentFile.fileId);
       } else {
         this.$message.error(res.msg);
@@ -1678,6 +1739,7 @@ export default {
     handleSetCurrentVersion(row) {
       this.$modal.confirm('确定设置为当前版本？').then(() => setCurrentVersion(row.versionId, row.fileId)).then(() => {
         this.$message.success('设置成功');
+        this.versionDialogDirty = true; // 当前版本变化，主列表文件名随之变化
         this.getVersionList(this.currentFile.fileId)
       })
     },
@@ -1984,6 +2046,7 @@ export default {
       this.$modal.confirm('确定取消作废该版本？').then(() => {
         restoreFileVersion(row.versionId).then(() => {
           this.$message.success('取消作废成功');
+          this.versionDialogDirty = true; // 当前版本可下载状态可能变化
           this.getVersionList(this.currentFile.fileId);
         });
       });
@@ -2108,6 +2171,7 @@ export default {
           this.$message.success('审核申请已提交，请等待审核');
           this.auditDialogVisible = false;
           if (this.auditType === 'version') {
+            this.versionDialogDirty = true; // 作废申请状态会展示在主列表上
             this.getVersionList(this.currentFile.fileId);
           } else {
             this.getList();
@@ -2525,7 +2589,7 @@ export default {
   align-items: center;
   height: 52px;
   /* 固定行高，配合虚拟滚动（需与 JS 常量 LIST_ROW_HEIGHT 一致） */
-  padding: 0 20px;
+  padding: 0 14px;
   box-sizing: border-box;
   border-bottom: 1px solid var(--border);
   transition: all 0.2s;
@@ -2550,7 +2614,7 @@ export default {
 
 
 .list-icon {
-  width: 36px;
+  width: 30px;
   flex-shrink: 0;
 }
 
@@ -2566,7 +2630,9 @@ export default {
   gap: 4px;
 }
 
-.list-name span {
+.list-name .file-name-text {
+  flex: 1 1 auto;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2575,7 +2641,7 @@ export default {
 }
 
 .list-project {
-  width: 110px;
+  width: 78px;
   flex-shrink: 0;
   font-size: 13px;
   color: var(--text-secondary);
@@ -2585,21 +2651,24 @@ export default {
 }
 
 .list-size {
-  width: 80px;
+  width: 60px;
   text-align: center;
   font-size: 13px;
   color: var(--text-secondary);
 }
 
 .list-user {
-  width: 80px;
+  width: 72px;
   text-align: center;
   font-size: 13px;
   color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .list-time {
-  width: 160px;
+  width: 82px;
   text-align: center;
   font-size: 13px;
   color: var(--text-light);
@@ -2613,7 +2682,7 @@ export default {
 }
 
 .list-actions {
-  width: 130px;
+  width: 110px;
   text-align: right;
   flex-shrink: 0;
 }
@@ -2779,8 +2848,15 @@ export default {
 }
 
 .version-card.is-invalid .version-content {
-  opacity: 0.6;
   background: rgba(0, 0, 0, 0.02);
+}
+
+/* 已作废时只淡化版本正文信息；操作按钮区（删除/取消作废仍可用）保持正常亮度，
+   否则会被误认为按钮被禁用 */
+.version-card.is-invalid .version-file-name-row,
+.version-card.is-invalid .version-info-grid,
+.version-card.is-invalid .version-meta-row {
+  opacity: 0.6;
 }
 
 .version-content-header {

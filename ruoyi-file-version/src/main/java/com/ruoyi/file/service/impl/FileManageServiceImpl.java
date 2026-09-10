@@ -1145,10 +1145,11 @@ public class FileManageServiceImpl implements IFileManageService {
      * @param fileId      文件ID
      * @param versionName 版本名称
      * @param versionDesc 版本描述
+     * @param tags        新版本标签（逗号分隔；前端上传页面默认继承上一个版本的标签，上传前可修改，可为空）
      * @return 结果
      */
     @Override
-    public AjaxResult uploadFileVersion(MultipartFile file, String fileId, String versionName, String versionDesc) {
+    public AjaxResult uploadFileVersion(MultipartFile file, String fileId, String versionName, String versionDesc, String tags) {
         try {
             // 查询文件信息
             FileManage fileManage = fileManageMapper.selectFileManageById(fileId);
@@ -1208,8 +1209,22 @@ public class FileManageServiceImpl implements IFileManageService {
             }
             FileUploadUtils.upload(newFilePath, file, newFileName);
 
-            // 继承：先取旧当前版本的有效标签（须在置旧版本为非当前之前取）
-            List<String> inheritedTags = selectFileTags(fileId);
+            // 新版本的标签：优先使用前端上传页面传入的标签（前端默认已继承“上一个版本”的标签，上传前可修改）；
+            // tags 为 null 表示调用方未传（兼容旧调用），此时回退为继承文件级标签
+            List<String> inheritedTags;
+            if (tags != null) {
+                inheritedTags = new ArrayList<>();
+                for (String t : tags.split(",")) {
+                    String tag = t.trim();
+                    if (!tag.isEmpty() && !inheritedTags.contains(tag)) {
+                        inheritedTags.add(tag);
+                    }
+                }
+            }
+            else {
+                // 取旧当前版本的有效标签（须在置旧版本为非当前之前取）
+                inheritedTags = selectFileTags(fileId);
+            }
 
             // 所有旧版本设置为非当前版本
             fileVersionMapper.updateFileVersionToNonCurrent(fileId);
