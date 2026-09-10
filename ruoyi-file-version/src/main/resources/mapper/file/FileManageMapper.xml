@@ -25,11 +25,12 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 
         <result property="createByNickName" column="create_by_nick_name" />
         <result property="currentVersionDeleteFlag" column="current_version_delete_flag" />
+        <result property="currentVersionOriginalName" column="current_version_original_name" />
         <result property="hasPendingAudit" column="has_pending_audit" />
 
 
         <collection property="tags" ofType="string" javaType="list" column="file_id"
-                    select="com.ruoyi.file.mapper.FileDictMapper.selectDictValuesByFileId" />
+                    select="com.ruoyi.file.mapper.FileDictMapper.selectEffectiveTagsByFileId" />
     </resultMap>
 
     <insert id="insertFileManage" parameterType="FileManage" useGeneratedKeys="false" keyProperty="fileId">
@@ -142,10 +143,11 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 
                su.nick_name as create_by_nick_name,
                fv.delete_flag as current_version_delete_flag,
+               fv.original_name as current_version_original_name,
         case when EXISTS (select 1 from sys_file_audit fa where fa.file_id = sf.file_id and fa.audit_status = '0') then '1' else '0' end as has_pending_audit
         from sys_file sf 
         left join sys_user su on sf.create_by = su.user_name
-        left join (select file_id, delete_flag from sys_file_version where is_current = '1') fv on sf.file_id = fv.file_id
+        left join (select file_id, file_name, original_name, delete_flag from sys_file_version where is_current = '1') fv on sf.file_id = fv.file_id
     </sql>
 
     <select id="selectFileManageById" parameterType="String" resultMap="FileManageResult">
@@ -201,7 +203,8 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                 AND sf.project_name like concat('%', #{projectName}, '%')
             </if>
             <if test="fileName != null and fileName != ''">
-                AND sf.file_name like concat('%', #{fileName}, '%')
+                AND (sf.file_name like concat('%', #{fileName}, '%')
+                     OR fv.original_name like concat('%', #{fileName}, '%'))
             </if>
             <if test="isFolder != null and isFolder != ''">
                 AND sf.is_folder =  #{isFolder}

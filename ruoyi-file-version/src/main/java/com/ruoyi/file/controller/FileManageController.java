@@ -73,7 +73,7 @@ public class FileManageController extends BaseController
     /**
      * 1.批量上传文件
      */
-    @PreAuthorize("@ss.hasPermi('system:file:upload')")
+    @PreAuthorize("@ss.hasPermi('system:file:upload_batch')")
     @PostMapping("/upload/batch")
     @Transactional
     public AjaxResult uploadBatchFiles(MultipartFile[] files, FileManage fileManage) {
@@ -319,6 +319,60 @@ public class FileManageController extends BaseController
     @Log(title = "文件管理", businessType = BusinessType.UPDATE)
     @PutMapping("/tag/{fileId}")
     public AjaxResult setFileTags(@PathVariable String fileId, @RequestBody Map<String, Object> body) {
+        List<String> tags = extractTags(body);
+        FileManage fileManage = fileManageService.selectFileManageById(fileId);
+        // 文件夹打标签：记在文件级并级联到所有子项（子文件写入各自当前版本的版本级标签）
+        if (fileManage != null && "1".equals(fileManage.getIsFolder())) {
+            fileManageService.saveFolderTagsWithCascade(fileId, tags);
+        } else {
+            // 文件打标签：记在“当前版本”上（版本级）；无当前版本时回退文件级
+            FileVersion current = fileVersionService.selectCurrentVersionByFileId(fileId);
+            if (current != null) {
+                fileManageService.saveVersionTags(current.getVersionId(), fileId, tags);
+            } else {
+                fileManageService.saveFileTags(fileId, tags);
+            }
+        }
+        if (fileManage != null) {
+            fileOperLogService.insertFileOperLog(fileManage, "set_tag", null, null, "设置标签：" + String.join(",", tags));
+        }
+        return AjaxResult.success("设置标签成功");
+    }
+
+    /**
+     * 查询指定版本的标签
+     */
+    @PreAuthorize("@ss.hasPermi('system:file:tag')")
+    @GetMapping("/tag/version/{versionId}")
+    public AjaxResult getVersionTags(@PathVariable String versionId) {
+        return AjaxResult.success(fileManageService.selectVersionTags(versionId));
+    }
+
+    /**
+     * 设置指定版本的标签（全量覆盖）
+     */
+    @PreAuthorize("@ss.hasPermi('system:file:tag')")
+    @Log(title = "文件管理", businessType = BusinessType.UPDATE)
+    @PutMapping("/tag/version/{versionId}")
+    public AjaxResult setVersionTags(@PathVariable String versionId, @RequestBody Map<String, Object> body) {
+        List<String> tags = extractTags(body);
+        FileVersion version = fileVersionService.selectFileVersionById(versionId);
+        if (version == null) {
+            return AjaxResult.error("版本不存在");
+        }
+        fileManageService.saveVersionTags(versionId, version.getFileId(), tags);
+        FileManage fileManage = fileManageService.selectFileManageById(version.getFileId());
+        if (fileManage != null) {
+            fileOperLogService.insertFileOperLog(fileManage, "set_tag", versionId, version.getVersionNumber(),
+                    "设置版本标签：" + String.join(",", tags));
+        }
+        return AjaxResult.success("设置标签成功");
+    }
+
+    /**
+     * 从请求体提取标签列表
+     */
+    private List<String> extractTags(Map<String, Object> body) {
         Object tagsObj = body.get("tags");
         List<String> tags = new ArrayList<>();
         if (tagsObj instanceof List) {
@@ -328,17 +382,7 @@ public class FileManageController extends BaseController
                 }
             }
         }
-        FileManage fileManage = fileManageService.selectFileManageById(fileId);
-        // 文件夹打标签时级联到所有子文件/子文件夹（仅追加它们缺失的新增标签）
-        if (fileManage != null && "1".equals(fileManage.getIsFolder())) {
-            fileManageService.saveFolderTagsWithCascade(fileId, tags);
-        } else {
-            fileManageService.saveFileTags(fileId, tags);
-        }
-        if (fileManage != null) {
-            fileOperLogService.insertFileOperLog(fileManage, "set_tag", null, null, "设置标签：" + String.join(",", tags));
-        }
-        return AjaxResult.success("设置标签成功");
+        return tags;
     }
 
     /**
@@ -464,7 +508,7 @@ public class FileManageController extends BaseController
     /**
      * 新建文件夹
      */
-    @PreAuthorize("@ss.hasPermi('system:file:upload')")
+    @PreAuthorize("@ss.hasPermi('system:file:new_folder')")
     @Log(title = "文件管理", businessType = BusinessType.INSERT)
     @PostMapping("/folder")
     public AjaxResult createFolder(@RequestBody FileManage fileManage) {

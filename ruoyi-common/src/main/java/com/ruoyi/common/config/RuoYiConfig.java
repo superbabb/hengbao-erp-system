@@ -33,6 +33,9 @@ public class RuoYiConfig
     /** 验证码类型 */
     private static String captchaType;
 
+    /** 文件类型（扩展名）检查开关（false 时不校验上传文件类型，true 时启用校验） */
+    private static boolean fileExtensionCheckEnabled;
+
     public String getName()
     {
         return name;
@@ -99,6 +102,14 @@ public class RuoYiConfig
 
     public void setCaptchaType(String captchaType) {
         RuoYiConfig.captchaType = captchaType;
+    }
+
+    public static boolean isFileExtensionCheckEnabled() {
+        return fileExtensionCheckEnabled;
+    }
+
+    public void setFileExtensionCheckEnabled(boolean fileExtensionCheckEnabled) {
+        RuoYiConfig.fileExtensionCheckEnabled = fileExtensionCheckEnabled;
     }
 
     /**

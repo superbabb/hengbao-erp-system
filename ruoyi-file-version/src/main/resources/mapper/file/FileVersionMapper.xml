@@ -8,6 +8,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <id     property="versionId"     column="version_id"     />
         <result property="fileId"        column="file_id"        />
         <result property="fileName"       column="file_name"       />
+        <result property="originalName"  column="original_name"  />
         <result property="isCurrent"     column="is_current"     />
         <result property="versionName"   column="version_name"   />
         <result property="versionNumber" column="version_number" />
@@ -30,6 +31,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="versionId != null and versionId != ''">version_id,</if>
             <if test="fileId != null and fileId != ''">file_id,</if>
             <if test="fileName != null and fileName != ''">file_name,</if>
+            <if test="originalName != null and originalName != ''">original_name,</if>
             <if test="isCurrent != null and isCurrent != ''">is_current,</if>
             <if test="versionName != null and versionName != ''">version_name,</if>
             <if test="versionNumber != null and versionNumber != ''">version_number,</if>
@@ -47,6 +49,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="versionId != null and versionId != ''">#{versionId},</if>
             <if test="fileId != null and fileId != ''">#{fileId},</if>
             <if test="fileName != null and fileName != ''">#{fileName},</if>
+            <if test="originalName != null and originalName != ''">#{originalName},</if>
             <if test="isCurrent != null and isCurrent != ''">#{isCurrent},</if>
             <if test="versionName != null and versionName != ''">#{versionName},</if>
             <if test="versionNumber != null and versionNumber != ''">#{versionNumber},</if>
@@ -120,6 +123,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             version_id,
             file_id,
             file_name,
+            original_name,
             is_current,
             version_name,
             version_number,

@@ -152,6 +152,16 @@ public interface IFileManageService
     public int saveFileTags(String fileId, List<String> tags);
 
     /**
+     * 保存版本标签（全量覆盖，仅作用于指定版本）
+     *
+     * @param versionId 版本ID
+     * @param fileId    文件ID
+     * @param tags      标签值列表
+     * @return 结果
+     */
+    public int saveVersionTags(String versionId, String fileId, List<String> tags);
+
+    /**
      * 设置文件夹标签并级联到所有子文件/子文件夹（仅追加它们缺失的新增标签）
      *
      * @param folderId 文件夹ID
@@ -167,6 +177,14 @@ public interface IFileManageService
      * @return 标签值列表
      */
     public List<String> selectFileTags(String fileId);
+
+    /**
+     * 查询指定版本的标签值列表
+     *
+     * @param versionId 版本ID
+     * @return 标签值列表
+     */
+    public List<String> selectVersionTags(String versionId);
 
     /**
      * 递归收集文件夹下的所有文件（含子文件夹），用于下载打包

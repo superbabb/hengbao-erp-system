@@ -80,13 +80,13 @@
             上传<i class="el-icon-arrow-down el-icon--right"></i>
           </el-button>
           <el-dropdown-menu slot="dropdown">
-            <el-dropdown-item command="single" icon="el-icon-upload2">上传文件</el-dropdown-item>
-            <el-dropdown-item command="folder" icon="el-icon-folder-opened">上传文件夹</el-dropdown-item>
-            <el-dropdown-item command="batch" icon="el-icon-files">批量上传</el-dropdown-item>
+            <el-dropdown-item v-hasPermi="['system:file:upload']" command="single" icon="el-icon-upload2">上传文件</el-dropdown-item>
+            <el-dropdown-item v-hasPermi="['system:file:upload_batch']" command="folder" icon="el-icon-folder-opened">上传文件夹</el-dropdown-item>
+            <el-dropdown-item v-hasPermi="['system:file:upload_batch']" command="batch" icon="el-icon-files">批量上传</el-dropdown-item>
           </el-dropdown-menu>
         </el-dropdown>
         <el-button type="success" icon="el-icon-folder-add" size="small" @click="openCreateFolder"
-          v-hasPermi="['system:file:upload']" class="btn-new-folder">新建文件夹
+          v-hasPermi="['system:file:new_folder']" class="btn-new-folder">新建文件夹
         </el-button>
         <el-button v-if="canBatchDownload && canBatchRemove" type="warning" icon="el-icon-s-check" size="small"
           @click="enterBatchMode(null)" class="btn-upload">批量操作
@@ -149,7 +149,7 @@
               <div v-if="item.projectName" class="card-project">
                 <i class="el-icon-s-grid"></i> {{ item.projectName }}
               </div>
-              <div class="card-name" :title="item.fileName">{{ item.fileName }}</div>
+              <div class="card-name" :title="item.currentVersionOriginalName || item.fileName">{{ item.currentVersionOriginalName || item.fileName }}</div>
               <div class="card-meta">
                 <el-tag v-if="item.isFolder === '1'" type="warning" size="mini" effect="light">文件夹</el-tag>
                 <el-tag v-else :type="getFileTypeTagType(item.fileType)" size="mini" effect="light">{{
@@ -253,7 +253,7 @@
                 :style="item.isFolder === '1' ? 'color:#FFC107' : getFileIconColor(item.fileType)"></i>
             </div>
             <div class="list-name">
-              <span>{{ item.fileName }}</span>
+              <span>{{ item.currentVersionOriginalName || item.fileName }}</span>
               <el-tag v-if="item.isFolder === '1'" type="warning" size="mini" effect="light" style="margin-left:8px">
                 文件夹
               </el-tag>
@@ -271,52 +271,40 @@
             <div class="list-user">{{ item.createByNickName }}({{ item.createBy }})</div>
             <div class="list-time">{{ item.createTime }}</div>
             <!--        <div class="list-downloads"><i class="el-icon-download"></i> {{ item.downloadCount || 0 }}</div>-->
-            <div class="list-status">
-              <el-tag v-if="item.deleteFlag === '1'" type="danger" size="mini" effect="dark">已作废</el-tag>
-              <el-tag v-else-if="item.hasPendingAudit === '1'" type="info" size="mini" effect="dark">作废申请中</el-tag>
-              <el-tag v-else-if="item.currentVersionDeleteFlag === '1'" type="warning" size="mini" effect="dark">
-                最新版本已作废
-              </el-tag>
-              <el-tag v-else type="success" size="mini" effect="dark">最新版本可下载</el-tag>
-            </div>
             <div class="list-actions" v-if="item.isFolder !== '1'">
               <el-button size="mini" type="text" icon="el-icon-download" @click.stop="handleDownload(item)"
                 v-hasPermi="['system:file:download']"
                 :disabled="item.deleteFlag === '1' || item.currentVersionDeleteFlag === '1'">下载
               </el-button>
-              <el-button size="mini" type="text" icon="el-icon-copy-document" @click.stop="handleVersion(item)"
-                v-hasPermi="['system:file:version']" :disabled="item.deleteFlag === '1'">版本
-              </el-button>
               <el-dropdown trigger="click" @command="handleFileMore($event, item)"
-                v-hasPermi="['system:file:move', 'system:file:tag']">
+                v-hasPermi="['system:file:version', 'system:file:move', 'system:file:tag', 'system:file:invalid', 'system:file:restore', 'system:file:remove']">
                 <el-button size="mini" type="text" icon="el-icon-more">更多</el-button>
                 <el-dropdown-menu slot="dropdown">
+                  <el-dropdown-item command="version" :disabled="item.deleteFlag === '1'"
+                    v-hasPermi="['system:file:version']">版本</el-dropdown-item>
                   <el-dropdown-item command="move" :disabled="item.deleteFlag === '1'"
                     v-hasPermi="['system:file:move']">修改路径</el-dropdown-item>
                   <el-dropdown-item command="tag" v-hasPermi="['system:file:tag']">设置标签</el-dropdown-item>
+                  <el-dropdown-item v-if="item.deleteFlag !== '1'" command="invalid"
+                    :disabled="item.hasPendingAudit === '1'" v-hasPermi="['system:file:invalid']">作废</el-dropdown-item>
+                  <el-dropdown-item v-else command="restore"
+                    v-hasPermi="['system:file:restore']">取消作废</el-dropdown-item>
+                  <el-dropdown-item command="remove" v-hasPermi="['system:file:remove']">删除</el-dropdown-item>
                 </el-dropdown-menu>
               </el-dropdown>
-              <el-button v-if="item.deleteFlag !== '1'" size="mini" type="text" icon="el-icon-lock"
-                @click.stop="handleInvalid(item)" v-hasPermi="['system:file:invalid']"
-                :disabled="item.hasPendingAudit === '1'" style="color:#F56C6C">作废
-              </el-button>
-              <el-button v-else size="mini" type="text" icon="el-icon-unlock" @click.stop="handleRestore(item)"
-                v-hasPermi="['system:file:restore']" style="color:#67C23A">取消作废
-              </el-button>
-              <el-button size="mini" type="text" icon="el-icon-delete" @click.stop="handleDelete(item)"
-                v-hasPermi="['system:file:remove']" style="color:#E74C3C">删除
-              </el-button>
             </div>
             <div class="list-actions" v-else>
               <el-button size="mini" type="text" icon="el-icon-download" @click.stop="handleDownload(item)"
                 v-hasPermi="['system:file:download']">下载
               </el-button>
-              <el-button size="mini" type="text" icon="el-icon-price-tag" @click.stop="handleSetTags(item)"
-                v-hasPermi="['system:file:tag']">设置标签
-              </el-button>
-              <el-button size="mini" type="text" icon="el-icon-delete" @click.stop="handleDeleteFolder(item)"
-                v-hasPermi="['system:file:remove']" style="color:#E74C3C">删除
-              </el-button>
+              <el-dropdown trigger="click" @command="handleFileMore($event, item)"
+                v-hasPermi="['system:file:tag', 'system:file:remove']">
+                <el-button size="mini" type="text" icon="el-icon-more">更多</el-button>
+                <el-dropdown-menu slot="dropdown">
+                  <el-dropdown-item command="tag" v-hasPermi="['system:file:tag']">设置标签</el-dropdown-item>
+                  <el-dropdown-item command="removeFolder" v-hasPermi="['system:file:remove']">删除</el-dropdown-item>
+                </el-dropdown-menu>
+              </el-dropdown>
             </div>
           </div>
         </div>
@@ -530,6 +518,9 @@
                 <el-button size="mini" type="text" icon="el-icon-download" @click="handleDownloadVersion(v)"
                   v-hasPermi="['system:file:version:download']" :disabled="v.deleteFlag === '1'">下载
                 </el-button>
+                <el-button size="mini" type="text" icon="el-icon-price-tag" @click="handleSetVersionTags(v)"
+                  v-hasPermi="['system:file:tag']">设置标签
+                </el-button>
                 <el-button size="mini" type="text" icon="el-icon-check" @click="handleSetCurrentVersion(v)"
                   v-hasPermi="['system:file:version:set']" :disabled="v.isCurrent === '1' || v.deleteFlag === '1'">
                   设为当前
@@ -654,6 +645,7 @@ import {
   moveFile,
   getFileTags,
   setFileTags,
+  setVersionTags,
   downloadBatchFiles,
   batchRemoveFile
 } from '@/api/fileversion/file'
@@ -742,7 +734,7 @@ export default {
       moveForm: { fileId: null, fileName: null, currentPath: null, targetPath: null },
       moveLoading: false,
       tagDialogVisible: false,
-      tagForm: { fileId: null, tags: [] },
+      tagForm: { fileId: null, versionId: null, tags: [] },
       tagLoading: false,
       creatingFolder: false,
       userOptions: [],
@@ -1822,10 +1814,20 @@ export default {
     },
     // 文件卡片/列表“更多”下拉：修改路径 / 设置标签
     handleFileMore(cmd, item) {
-      if (cmd === 'move') {
+      if (cmd === 'version') {
+        this.handleVersion(item);
+      } else if (cmd === 'move') {
         this.handleMovePath(item);
       } else if (cmd === 'tag') {
         this.handleSetTags(item);
+      } else if (cmd === 'invalid') {
+        this.handleInvalid(item);
+      } else if (cmd === 'restore') {
+        this.handleRestore(item);
+      } else if (cmd === 'remove') {
+        this.handleDelete(item);
+      } else if (cmd === 'removeFolder') {
+        this.handleDeleteFolder(item);
       }
     },
     confirmBatch() {
@@ -1916,15 +1918,26 @@ export default {
       return this.getTagLabels(tags).join('、');
     },
     handleSetTags(item) {
-      this.tagForm = { fileId: item.fileId, tags: (item.tags || []).slice() };
+      this.tagForm = { fileId: item.fileId, versionId: null, tags: (item.tags || []).slice() };
+      this.tagDialogVisible = true;
+    },
+    // 版本卡片：设置该版本自己的标签
+    handleSetVersionTags(v) {
+      this.tagForm = { fileId: v.fileId, versionId: v.versionId, tags: (v.tags || []).slice() };
       this.tagDialogVisible = true;
     },
     submitSetTags() {
       this.tagLoading = true;
-      setFileTags(this.tagForm.fileId, this.tagForm.tags || []).then(res => {
+      const req = this.tagForm.versionId
+        ? setVersionTags(this.tagForm.versionId, this.tagForm.tags || [])
+        : setFileTags(this.tagForm.fileId, this.tagForm.tags || []);
+      req.then(res => {
         if (res.code === 200) {
           this.$message.success('设置标签成功');
           this.tagDialogVisible = false;
+          if (this.tagForm.versionId) {
+            this.getVersionList(this.currentFile.fileId);
+          }
           this.getList();
         } else {
           this.$message.error(res.msg || '设置标签失败');
@@ -1938,7 +1951,16 @@ export default {
     handleDeleteVersion(row) {
       this.$modal.confirm('确定删除版本？').then(() => delFileVersion(row.versionId)).then(() => {
         this.$message.success('删除成功');
-        this.getVersionList(this.currentFile.fileId)
+        const fileId = this.currentFile.fileId;
+        this.getList();
+        getFileVersionList(fileId).then(res => {
+          this.versionList = res.data || [];
+          if (this.versionList.length === 0) {
+            // 所有版本已删除：后端会一并删除文件条目，关闭版本弹窗并提示
+            this.versionVisible = false;
+            this.$message.info('该文件已无任何版本，文件条目已一并删除');
+          }
+        });
       })
     },
     handleInvalidVersion(row) {
@@ -2590,13 +2612,8 @@ export default {
   color: var(--text-light);
 }
 
-.list-status {
-  width: 70px;
-  text-align: center;
-}
-
 .list-actions {
-  width: 180px;
+  width: 130px;
   text-align: right;
   flex-shrink: 0;
 }

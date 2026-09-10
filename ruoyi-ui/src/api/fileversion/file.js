@@ -128,6 +128,23 @@ export function setFileTags(fileId, tags) {
   })
 }
 
+// 查询版本标签
+export function getVersionTags(versionId) {
+  return request({
+    url: '/system/file/tag/version/' + versionId,
+    method: 'get'
+  })
+}
+
+// 设置版本标签（全量覆盖）
+export function setVersionTags(versionId, tags) {
+  return request({
+    url: '/system/file/tag/version/' + versionId,
+    method: 'put',
+    data: { tags }
+  })
+}
+
 // 删除文件版本
 export function delFileVersion(versionIds) {
   return request({

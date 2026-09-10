@@ -9,6 +9,7 @@ import com.ruoyi.common.utils.DateUtils;
 import com.ruoyi.common.utils.SecurityUtils;
 import com.ruoyi.file.domain.FileVersion;
 import com.ruoyi.file.mapper.FileDictMapper;
+import com.ruoyi.file.mapper.FileManageMapper;
 import com.ruoyi.file.mapper.FileVersionMapper;
 import com.ruoyi.file.service.IFileVersionService;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -27,6 +28,9 @@ public class FileVersionServiceImpl implements IFileVersionService {
 
     @Autowired
     private FileDictMapper fileDictMapper;
+
+    @Autowired
+    private FileManageMapper fileManageMapper;
 
     /**
      * 查询文件版本
@@ -99,11 +103,16 @@ public class FileVersionServiceImpl implements IFileVersionService {
         int count = 0;
         // 记录所有涉及的文件夹路径，用于后续清理
         Set<String> folderPaths = new HashSet<>();
+        // 记录涉及的文件ID，用于后续判断“所有版本已删除”时级联删除文件条目
+        Set<String> affectedFileIds = new HashSet<>();
 
         for (String versionId : versionIds) {
             // 1. 获取版本信息
             FileVersion version = fileVersionMapper.selectFileVersionById(versionId);
             if (version != null) {
+                if (version.getFileId() != null) {
+                    affectedFileIds.add(version.getFileId());
+                }
                 // 2. 删除物理文件
                 if (version.getFilePath() != null && !version.getFilePath().isEmpty()) {
                     java.io.File physicalFile = new java.io.File(version.getFilePath());
@@ -117,10 +126,22 @@ public class FileVersionServiceImpl implements IFileVersionService {
                     }
                 }
                 
-                // 3. 删除版本表数据
+                // 3. 删除该版本的标签关联
+                fileDictMapper.deleteFileDictByVersionId(versionId);
+
+                // 4. 删除版本表数据
                 fileVersionMapper.deleteFileVersionById(versionId);
-                
+
                 count++;
+            }
+        }
+
+        // 5. 所有版本都已删除的文件：级联删除文件条目及其标签，避免残留“无任何版本”的幽灵条目。
+        //    并发安全：计数与删除均为幂等操作，多端同时删除时后到者影响 0 行、不报错。
+        for (String fileId : affectedFileIds) {
+            if (fileVersionMapper.countVersionsByFileId(fileId) == 0) {
+                fileDictMapper.deleteFileDictByFileId(fileId);
+                fileManageMapper.deleteFileManageById(fileId);
             }
         }
 
@@ -182,14 +203,15 @@ public class FileVersionServiceImpl implements IFileVersionService {
     public List<FileVersion> selectFileVersionByFileId(String fileId)
     {
         List<FileVersion> list = fileVersionMapper.selectFileVersionByFileId(fileId);
-        // 标签填充：当前阶段标签为文件级，所有版本共享同一组标签。
-        // 未来若改为“版本级标签独立管理”，只需把这里改为按 versionId 查询（见改造方案文档），并为每个版本单独填充。
         if (list != null && !list.isEmpty()) {
-            List<String> tags = fileDictMapper.selectDictValuesByFileId(fileId);
-            if (tags != null && !tags.isEmpty()) {
-                for (FileVersion v : list) {
-                    v.setTags(tags);
+            // 每个版本展示各自标签；该版本无版本级标签时回退文件级（兼容存量数据）
+            List<String> fileLevelTags = fileDictMapper.selectDictValuesByFileId(fileId);
+            for (FileVersion v : list) {
+                List<String> tags = fileDictMapper.selectDictValuesByVersionId(v.getVersionId());
+                if (tags == null || tags.isEmpty()) {
+                    tags = fileLevelTags;
                 }
+                v.setTags(tags);
             }
         }
         return list;

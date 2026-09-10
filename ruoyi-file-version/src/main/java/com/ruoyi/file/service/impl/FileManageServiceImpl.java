@@ -505,9 +505,14 @@ public class FileManageServiceImpl implements IFileManageService {
                 && (node.getProjectName() == null || !node.getProjectName().contains(query.getProjectName()))) {
             return false;
         }
-        if (StringUtils.isNotEmpty(query.getFileName())
-                && (node.getFileName() == null || !node.getFileName().contains(query.getFileName()))) {
-            return false;
+        if (StringUtils.isNotEmpty(query.getFileName())) {
+            // 文件名命中：匹配逻辑名（首次上传名）或当前版本原始名（列表显示名）
+            String q = query.getFileName();
+            boolean nameHit = (node.getFileName() != null && node.getFileName().contains(q))
+                    || (node.getCurrentVersionOriginalName() != null && node.getCurrentVersionOriginalName().contains(q));
+            if (!nameHit) {
+                return false;
+            }
         }
         if (StringUtils.isNotEmpty(query.getProjectId())
                 && !query.getProjectId().equals(node.getProjectId())) {
@@ -836,6 +841,10 @@ public class FileManageServiceImpl implements IFileManageService {
 
         fileInfo.setNewFileName(newFileName);
         fileInfo.setUploadDirPath(newFilePath);
+
+        // 继承：先取旧当前版本的有效标签（须在置旧版本为非当前之前取）
+        List<String> inheritedTags = selectFileTags(existingFile.getFileId());
+
         // 所有旧版本设置为非当前版本
         fileVersionMapper.updateFileVersionToNonCurrent(existingFile.getFileId());
 
@@ -845,6 +854,7 @@ public class FileManageServiceImpl implements IFileManageService {
         version.setFileId(existingFile.getFileId());
 
         version.setFileName(newFileName);
+        version.setOriginalName(fileInfo.getFullFileName());
         version.setIsCurrent("1");
 
         version.setVersionName("版本 " + newVersionSeq);
@@ -855,6 +865,11 @@ public class FileManageServiceImpl implements IFileManageService {
         version.setFilePath(newFilePath + newFileName);
 
         fileVersionService.insertFileVersion(version);
+
+        // 继承旧版本的标签到新版本
+        if (inheritedTags != null && !inheritedTags.isEmpty()) {
+            saveVersionTags(version.getVersionId(), existingFile.getFileId(), inheritedTags);
+        }
 
         // 更新文件的最新信息
         existingFile.setFileSize(file.getSize());
@@ -1054,6 +1069,8 @@ public class FileManageServiceImpl implements IFileManageService {
         version.setFileId(fileManage.getFileId());
 
         version.setFileName(fileInfo.getNewFileName());
+        // 原始文件名（上传时的名字，含扩展名），用于列表展示“最新文件名”
+        version.setOriginalName(fileInfo.getFullFileName());
         version.setIsCurrent("1");
 
         version.setVersionName("版本1");
@@ -1191,6 +1208,9 @@ public class FileManageServiceImpl implements IFileManageService {
             }
             FileUploadUtils.upload(newFilePath, file, newFileName);
 
+            // 继承：先取旧当前版本的有效标签（须在置旧版本为非当前之前取）
+            List<String> inheritedTags = selectFileTags(fileId);
+
             // 所有旧版本设置为非当前版本
             fileVersionMapper.updateFileVersionToNonCurrent(fileId);
 
@@ -1201,6 +1221,7 @@ public class FileManageServiceImpl implements IFileManageService {
             version.setFileId(fileId);
 
             version.setFileName(newFileName);
+            version.setOriginalName(file.getOriginalFilename());
             version.setIsCurrent("1");
             version.setVersionName("版本"+newVersionSeq+"("+versionName+")");
             version.setVersionNumber(String.valueOf(newVersionSeq));
@@ -1209,6 +1230,11 @@ public class FileManageServiceImpl implements IFileManageService {
             version.setFileSize(file.getSize());
             version.setFilePath(newFilePath + newFileName);
             fileVersionService.insertFileVersion(version);
+
+            // 继承旧版本的标签到新版本
+            if (inheritedTags != null && !inheritedTags.isEmpty()) {
+                saveVersionTags(version.getVersionId(), fileId, inheritedTags);
+            }
 
             // 更新文件的最新信息
             fileManage.setFileSize(file.getSize());
@@ -1302,21 +1328,27 @@ public class FileManageServiceImpl implements IFileManageService {
         if (fileId == null || fileId.isEmpty()) {
             return 0;
         }
-        fileDictMapper.deleteFileDictByFileId(fileId);
+        // 仅覆盖“文件级”标签（文件夹标签 / 无当前版本时的兜底），不触碰版本级标签
+        fileDictMapper.deleteFileLevelDictByFileId(fileId);
         if (tags == null || tags.isEmpty()) {
             return 0;
         }
         String username = SecurityUtils.getUsername();
         Date now = DateUtils.getNowDate();
+        Set<String> seen = new HashSet<>();
         List<FileDict> list = new ArrayList<>();
         for (String tag : tags) {
             if (tag == null || tag.trim().isEmpty()) {
                 continue;
             }
+            String v = tag.trim();
+            if (!seen.add(v)) {
+                continue;
+            }
             FileDict fd = new FileDict();
             fd.setFileTagId(String.valueOf(IdUtil.getSnowflake().nextId()));
             fd.setFileId(fileId);
-            fd.setDictValue(tag.trim());
+            fd.setDictValue(v);
             fd.setCreateBy(username);
             fd.setCreateTime(now);
             list.add(fd);
@@ -1325,14 +1357,71 @@ public class FileManageServiceImpl implements IFileManageService {
     }
 
     /**
-     * 查询文件标签值列表
+     * 保存版本标签（全量覆盖，仅作用于指定版本）
+     *
+     * @param versionId 版本ID
+     * @param fileId    文件ID
+     * @param tags      标签值列表
+     * @return 结果
+     */
+    @Override
+    public int saveVersionTags(String versionId, String fileId, List<String> tags) {
+        if (versionId == null || versionId.isEmpty()) {
+            return 0;
+        }
+        fileDictMapper.deleteFileDictByVersionId(versionId);
+        if (tags == null || tags.isEmpty()) {
+            return 0;
+        }
+        String username = SecurityUtils.getUsername();
+        Date now = DateUtils.getNowDate();
+        Set<String> seen = new HashSet<>();
+        List<FileDict> list = new ArrayList<>();
+        for (String tag : tags) {
+            if (tag == null || tag.trim().isEmpty()) {
+                continue;
+            }
+            String v = tag.trim();
+            if (!seen.add(v)) {
+                continue;
+            }
+            FileDict fd = new FileDict();
+            fd.setFileTagId(String.valueOf(IdUtil.getSnowflake().nextId()));
+            fd.setFileId(fileId);
+            fd.setVersionId(versionId);
+            fd.setDictValue(v);
+            fd.setCreateBy(username);
+            fd.setCreateTime(now);
+            list.add(fd);
+        }
+        return list.isEmpty() ? 0 : fileDictMapper.batchInsertFileDict(list);
+    }
+
+    /**
+     * 查询文件“有效标签”：当前版本有版本级标签则用版本级，否则回退文件级
      *
      * @param fileId 文件ID
      * @return 标签值列表
      */
     @Override
     public List<String> selectFileTags(String fileId) {
-        return fileDictMapper.selectDictValuesByFileId(fileId);
+        List<String> tags = fileDictMapper.selectEffectiveTagsByFileId(fileId);
+        if (tags == null || tags.isEmpty()) {
+            // 兼容：无当前版本时（如文件夹）取文件级标签
+            tags = fileDictMapper.selectDictValuesByFileId(fileId);
+        }
+        return tags;
+    }
+
+    /**
+     * 查询指定版本的标签值列表
+     *
+     * @param versionId 版本ID
+     * @return 标签值列表
+     */
+    @Override
+    public List<String> selectVersionTags(String versionId) {
+        return fileDictMapper.selectDictValuesByVersionId(versionId);
     }
 
     /**
@@ -1383,20 +1472,24 @@ public class FileManageServiceImpl implements IFileManageService {
             return;
         }
         for (FileManage child : children) {
-            addMissingTags(child.getFileId(), tags);
             if ("1".equals(child.getIsFolder())) {
+                // 子文件夹：标签记在文件级（并继续向下递归）
+                addMissingFileTags(child.getFileId(), tags);
                 cascadeAddTags(child.getFileId(), tags);
+            } else {
+                // 子文件：写入其“当前版本”的版本级标签
+                addMissingVersionTags(child.getFileId(), tags);
             }
         }
     }
 
     /**
-     * 追加文件/文件夹缺失的标签（不删除已有标签）
+     * 追加文件/文件夹缺失的“文件级”标签（不删除已有标签）
      *
      * @param fileId 文件/文件夹ID
      * @param tags   需要追加的标签值列表
      */
-    private void addMissingTags(String fileId, List<String> tags) {
+    private void addMissingFileTags(String fileId, List<String> tags) {
         if (fileId == null || fileId.isEmpty() || tags == null || tags.isEmpty()) {
             return;
         }
@@ -1412,6 +1505,46 @@ public class FileManageServiceImpl implements IFileManageService {
             FileDict fd = new FileDict();
             fd.setFileTagId(String.valueOf(IdUtil.getSnowflake().nextId()));
             fd.setFileId(fileId);
+            fd.setDictValue(tag.trim());
+            fd.setCreateBy(username);
+            fd.setCreateTime(now);
+            toInsert.add(fd);
+            existingSet.add(tag.trim());
+        }
+        if (!toInsert.isEmpty()) {
+            fileDictMapper.batchInsertFileDict(toInsert);
+        }
+    }
+
+    /**
+     * 追加文件“当前版本”缺失的版本级标签（不删除已有标签）；无当前版本时回退文件级
+     *
+     * @param fileId 文件ID
+     * @param tags   需要追加的标签值列表
+     */
+    private void addMissingVersionTags(String fileId, List<String> tags) {
+        if (fileId == null || fileId.isEmpty() || tags == null || tags.isEmpty()) {
+            return;
+        }
+        FileVersion current = fileVersionService.selectCurrentVersionByFileId(fileId);
+        if (current == null) {
+            addMissingFileTags(fileId, tags);
+            return;
+        }
+        String versionId = current.getVersionId();
+        List<String> existing = fileDictMapper.selectDictValuesByVersionId(versionId);
+        Set<String> existingSet = existing == null ? new HashSet<>() : new HashSet<>(existing);
+        String username = SecurityUtils.getUsername();
+        Date now = DateUtils.getNowDate();
+        List<FileDict> toInsert = new ArrayList<>();
+        for (String tag : tags) {
+            if (tag == null || tag.trim().isEmpty() || existingSet.contains(tag.trim())) {
+                continue;
+            }
+            FileDict fd = new FileDict();
+            fd.setFileTagId(String.valueOf(IdUtil.getSnowflake().nextId()));
+            fd.setFileId(fileId);
+            fd.setVersionId(versionId);
             fd.setDictValue(tag.trim());
             fd.setCreateBy(username);
             fd.setCreateTime(now);

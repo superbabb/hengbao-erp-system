@@ -164,40 +164,7 @@ export const dynamicRoutes = [
     ]
   },
   // 文件管理路由
-  {
-    path: '/templete/file',  // 改为 templete 保持一致
-    component: Layout,
-    hidden: false,
-    children: [
-      {
-        path: 'index',  // 或者直接用 '' 表示默认
-        component: () => import('@/views/templete/file/index.vue'),
-        name: 'TempleteFile',
-        meta: {
-          title: '文件管理',
-          icon: 'file',
-          activeMenu: '/templete/file'
-        }
-      }
-    ]
-  },
-  {
-    path: '/templete/tag',  // 改为 templete 保持一致
-    component: Layout,
-    hidden: false,
-    children: [
-      {
-        path: 'index',  // 或者直接用 '' 表示默认
-        component: () => import('@/views/templete/tag/index.vue'),
-        name: 'TempleteFileTag',
-        meta: {
-          title: '文件管理',
-          icon: 'file',
-          activeMenu: '/templete/tag'
-        }
-      }
-    ]
-  },
+
   {
     path: '/fileversion/manage',
     component: Layout,

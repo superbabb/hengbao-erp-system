@@ -21,8 +21,11 @@ public class FileVersion extends BaseEntity
     /** 文件ID */
     private String fileId;
 
-    /** 文件名称 */
+    /** 文件名称（版本物理名，含时间戳与版本序号） */
     private String fileName;
+
+    /** 原始文件名（上传时的文件名，含扩展名，用于列表展示） */
+    private String originalName;
 
     /** 版本名称 */
     private String versionName;

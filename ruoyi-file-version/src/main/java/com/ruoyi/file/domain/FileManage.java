@@ -63,6 +63,9 @@ public class FileManage extends BaseEntity
 
     /** 当前版本删除标记(0:可下载 1:已作废) */
     private String currentVersionDeleteFlag;
+
+    /** 当前版本的原始文件名（上传时的名字，用于列表展示“最新文件名”；无当前版本时为空） */
+    private String currentVersionOriginalName;
     
     /** 是否有待审核的作废申请(0:无 1:有) */
     private String hasPendingAudit;

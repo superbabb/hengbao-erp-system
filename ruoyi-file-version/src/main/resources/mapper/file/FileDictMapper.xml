@@ -5,14 +5,14 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 <mapper namespace="com.ruoyi.file.mapper.FileDictMapper">
 
     <insert id="insertFileDict" parameterType="FileDict">
-        insert into file_dict (file_tag_id, file_id, dict_value, create_by, create_time)
-        values (#{fileTagId}, #{fileId}, #{dictValue}, #{createBy}, #{createTime})
+        insert into file_dict (file_tag_id, file_id, version_id, dict_value, create_by, create_time)
+        values (#{fileTagId}, #{fileId}, #{versionId}, #{dictValue}, #{createBy}, #{createTime})
     </insert>
 
     <insert id="batchInsertFileDict">
-        insert into file_dict (file_tag_id, file_id, dict_value, create_by, create_time) values
+        insert into file_dict (file_tag_id, file_id, version_id, dict_value, create_by, create_time) values
         <foreach collection="list" item="item" separator=",">
-            (#{item.fileTagId}, #{item.fileId}, #{item.dictValue}, #{item.createBy}, #{item.createTime})
+            (#{item.fileTagId}, #{item.fileId}, #{item.versionId}, #{item.dictValue}, #{item.createBy}, #{item.createTime})
         </foreach>
     </insert>
 
@@ -20,8 +20,48 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         delete from file_dict where file_id = #{fileId}
     </delete>
 
+    <!-- 仅删除文件级标签（version_id 为空），不影响版本级标签 -->
+    <delete id="deleteFileLevelDictByFileId" parameterType="String">
+        delete from file_dict where file_id = #{fileId} and version_id is null
+    </delete>
+
+    <!-- 删除某版本的全部标签（版本级） -->
+    <delete id="deleteFileDictByVersionId" parameterType="String">
+        delete from file_dict where version_id = #{versionId}
+    </delete>
+
+    <!-- 文件级标签（version_id 为空），作为兼容/兜底 -->
     <select id="selectDictValuesByFileId" parameterType="String" resultType="String">
-        select dict_value from file_dict where file_id = #{fileId}
+        select dict_value from file_dict where file_id = #{fileId} and version_id is null
+    </select>
+
+    <!-- 版本级标签 -->
+    <select id="selectDictValuesByVersionId" parameterType="String" resultType="String">
+        select dict_value from file_dict where version_id = #{versionId}
+    </select>
+
+    <!-- 文件当前版本的“有效标签”：当前版本有版本级标签则用版本级，否则回退文件级 -->
+    <select id="selectEffectiveTagsByFileId" parameterType="String" resultType="String">
+        select fd.dict_value
+        from file_dict fd
+        where fd.file_id = #{fileId}
+          and (
+            fd.version_id = (
+                select top 1 v.version_id from sys_file_version v
+                where v.file_id = #{fileId} and v.is_current = '1'
+            )
+            or (
+              fd.version_id is null
+              and not exists (
+                  select 1 from file_dict fd3
+                  where fd3.file_id = #{fileId}
+                    and fd3.version_id = (
+                        select top 1 v2.version_id from sys_file_version v2
+                        where v2.file_id = #{fileId} and v2.is_current = '1'
+                    )
+              )
+            )
+          )
     </select>
 
 </mapper>

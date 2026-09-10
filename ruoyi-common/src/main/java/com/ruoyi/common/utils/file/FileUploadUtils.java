@@ -287,6 +287,12 @@ public class FileUploadUtils
             throw new FileSizeLimitExceededException(DEFAULT_MAX_SIZE / 1024 / 1024);
         }
 
+        // 文件类型（扩展名）检查开关：关闭时跳过扩展名校验，仅保留文件大小校验；需要时在配置中置为 true 即可恢复
+        if (!RuoYiConfig.isFileExtensionCheckEnabled())
+        {
+            return;
+        }
+
         String fileName = file.getOriginalFilename();
         String extension = getExtension(file);
         // 无后缀文件（既无扩展名，也无法从 MIME 类型推断）默认放行，支持无后缀上传

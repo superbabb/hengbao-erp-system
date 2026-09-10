@@ -14,6 +14,8 @@ ruoyi:
   addressEnabled: false
   # 验证码类型 math 数字计算 char 字符验证
   captchaType: char
+  # 文件类型（扩展名）检查开关：false 暂不校验上传文件类型，true 启用校验
+  fileExtensionCheckEnabled: false
 
 # 开发环境配置
 server:
@@ -46,8 +48,8 @@ server:
 # 日志配置
 logging:
   level:
-    com.ruoyi: info
-    org.springframework: info
+    com.ruoyi: debug
+    org.springframework: debug
 
 
 # 用户配置
