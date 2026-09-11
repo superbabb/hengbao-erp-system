@@ -1,6 +1,8 @@
 package com.ruoyi.file.mapper;
 
 import com.ruoyi.file.domain.FileDict;
+import org.apache.ibatis.annotations.Param;
+
 import java.util.List;
 
 /**
@@ -65,6 +67,15 @@ public interface FileDictMapper
      * @return 标签值列表
      */
     public List<String> selectEffectiveTagsByFileId(String fileId);
+
+    /**
+     * 批量查询多个文件当前版本的“有效标签”（语义同 selectEffectiveTagsByFileId，一次 IN 查询）。
+     * 用于列表/搜索场景按批回填标签，避免逐文件查询造成的 N+1。
+     *
+     * @param fileIds 文件ID集合（调用方需自行分批，SQL Server 单语句参数上限 2100）
+     * @return 每行含 fileId + dictValue
+     */
+    public List<FileDict> selectEffectiveTagsByFileIds(@Param("fileIds") List<String> fileIds);
 
     /**
      * 根据版本ID删除全部标签关联

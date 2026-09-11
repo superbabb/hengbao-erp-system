@@ -28,9 +28,8 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <result property="currentVersionOriginalName" column="current_version_original_name" />
         <result property="hasPendingAudit" column="has_pending_audit" />
 
-
-        <collection property="tags" ofType="string" javaType="list" column="file_id"
-                    select="com.ruoyi.file.mapper.FileDictMapper.selectEffectiveTagsByFileId" />
+        <!-- 注意：tags 不再通过嵌套 select 自动装配（那会造成“每条记录一次查询”的 N+1），
+             改由 FileManageServiceImpl.fillEffectiveTags() 按批一次性回填 -->
     </resultMap>
 
     <insert id="insertFileManage" parameterType="FileManage" useGeneratedKeys="false" keyProperty="fileId">

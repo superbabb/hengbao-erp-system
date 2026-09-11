@@ -64,4 +64,24 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
           )
     </select>
 
+    <!-- 批量版：一次取出多个文件当前版本的有效标签（版本级优先，回退文件级），避免逐文件查询 -->
+    <select id="selectEffectiveTagsByFileIds" resultType="com.ruoyi.file.domain.FileDict">
+        select fd.file_id as fileId, fd.dict_value as dictValue
+        from file_dict fd
+        left join sys_file_version cv
+          on cv.file_id = fd.file_id and cv.is_current = '1'
+        where fd.file_id in
+        <foreach collection="fileIds" item="fileId" open="(" separator="," close=")">#{fileId}</foreach>
+          and (
+            fd.version_id = cv.version_id
+            or (
+              fd.version_id is null
+              and not exists (
+                  select 1 from file_dict vd
+                  where vd.file_id = fd.file_id and vd.version_id = cv.version_id
+              )
+            )
+          )
+    </select>
+
 </mapper>

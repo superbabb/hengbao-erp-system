@@ -57,6 +57,9 @@ public class FileManageServiceImpl implements IFileManageService {
     // 定义时间戳格式（yyyyMMddHHmmss：年-月-日-时-分-秒，比如20260106134906）
     private static final SimpleDateFormat TIMESTAMP_FORMAT = new SimpleDateFormat("yyyyMMddHHmmss");
 
+    // 批量回填标签时单次 IN 查询的最大 fileId 数量（SQL Server 单语句参数上限 2100，留足余量）
+    private static final int TAG_QUERY_BATCH = 1000;
+
     // 定义日期格式（yyyyMMdd），用于搜索日期范围内存比较（与原 SQL CONVERT(varchar(10), create_time, 112) 一致）
     private static final SimpleDateFormat DATE_FORMAT = new SimpleDateFormat("yyyyMMdd");
 
@@ -381,7 +384,56 @@ public class FileManageServiceImpl implements IFileManageService {
     public FileManage selectFileManageById(String fileId) {
         // 按 ID 查询不做创建者过滤：列表查询同样展示所有文件，具体操作权限由各接口的 @PreAuthorize 控制。
         // 之前“非创建者返回 null”会导致有下载权限的用户下载他人文件时得到空响应（空文件）
-        return fileManageMapper.selectFileManageById(fileId);
+        FileManage fileManage = fileManageMapper.selectFileManageById(fileId);
+        fillEffectiveTags(fileManage == null ? null : Collections.singletonList(fileManage));
+        return fileManage;
+    }
+
+    /**
+     * 按批回填文件当前版本的“有效标签”（当前版本有版本级标签则用版本级，否则回退文件级）。
+     * <p>
+     * 替代原先 resultMap 里的嵌套 select collection —— 那种写法会让结果中每一条记录各查一次数据库，
+     * 一次列表请求就能执行几百上千条 SQL。这里改成对页内所有 fileId 做一次 IN 查询后在内存分组回填。
+     * <p>
+     * 注意：SQL Server 单条语句参数上限为 2100，所以按 {@link #TAG_QUERY_BATCH} 分批。
+     */
+    private void fillEffectiveTags(List<FileManage> list) {
+        if (list == null || list.isEmpty()) {
+            return;
+        }
+        // 去重且保持顺序，避免重复 ID 造成无谓的参数
+        Set<String> idSet = new LinkedHashSet<>();
+        for (FileManage f : list) {
+            if (f != null && StringUtils.isNotEmpty(f.getFileId())) {
+                idSet.add(f.getFileId());
+            }
+        }
+        if (idSet.isEmpty()) {
+            return;
+        }
+        List<String> fileIds = new ArrayList<>(idSet);
+
+        Map<String, List<String>> tagMap = new HashMap<>();
+        for (int i = 0; i < fileIds.size(); i += TAG_QUERY_BATCH) {
+            List<String> part = fileIds.subList(i, Math.min(i + TAG_QUERY_BATCH, fileIds.size()));
+            List<FileDict> rows = fileDictMapper.selectEffectiveTagsByFileIds(part);
+            if (rows == null) {
+                continue;
+            }
+            for (FileDict row : rows) {
+                if (row != null && row.getFileId() != null) {
+                    tagMap.computeIfAbsent(row.getFileId(), k -> new ArrayList<>()).add(row.getDictValue());
+                }
+            }
+        }
+
+        for (FileManage f : list) {
+            if (f == null) {
+                continue;
+            }
+            List<String> tags = tagMap.get(f.getFileId());
+            f.setTags(tags == null ? new ArrayList<>() : tags);
+        }
     }
 
     /**
@@ -402,7 +454,9 @@ public class FileManageServiceImpl implements IFileManageService {
         }
         // 浏览态：仅当前目录直属子项，正常分页
         PageHelper.startPage(pageNum, pageSize);
-        return fileManageMapper.selectFileManageList(fileManage);
+        List<FileManage> list = fileManageMapper.selectFileManageList(fileManage);
+        fillEffectiveTags(list);
+        return list;
     }
 
     @Override
@@ -417,7 +471,9 @@ public class FileManageServiceImpl implements IFileManageService {
             return searchFileList(fileManage);
         }
         // 浏览态：仅当前目录直属子项
-        return fileManageMapper.selectFileManageList(fileManage);
+        List<FileManage> list = fileManageMapper.selectFileManageList(fileManage);
+        fillEffectiveTags(list);
+        return list;
     }
 
     /**
@@ -445,6 +501,8 @@ public class FileManageServiceImpl implements IFileManageService {
         if (all == null || all.isEmpty()) {
             return java.util.Collections.emptyList();
         }
+        // 标签筛选依赖 tags，必须在 matches() 之前按批回填（否则筛选结果为空）
+        fillEffectiveTags(all);
         String currentDirId = query.getParentId();
 
         // 建 fileId 索引
