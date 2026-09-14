@@ -62,6 +62,9 @@ public class FileManageController extends BaseController
     private IFileOperLogService fileOperLogService;
 
     @Autowired
+    private com.ruoyi.file.service.IFileCheckService fileCheckService;
+
+    @Autowired
     private ServerConfig serverConfig;
 
     @Autowired
@@ -571,6 +574,31 @@ public class FileManageController extends BaseController
         startPage();
         List<FileManage> list = fileManageService.selectReqList(fileManage);
         return getDataTable(list);
+    }
+
+    /**
+     * .上传审核（通过 / 驳回）
+     * <p>
+     * 仅「待审核」状态的需求可审；审核意见必填。每次审核追加一行 {@code sys_file_check}，
+     * 多轮审核历史不覆盖。与「作废审核」分开：本接口用 {@code system:file:check:audit}。
+     */
+    @PreAuthorize("@ss.hasPermi('system:file:check:audit')")
+    @Log(title = "上传审核", businessType = BusinessType.UPDATE)
+    @PostMapping("/check")
+    public AjaxResult check(@RequestBody Map<String, Object> body) {
+        String fileId = body.get("fileId") == null ? null : String.valueOf(body.get("fileId"));
+        String checkResult = body.get("checkResult") == null ? null : String.valueOf(body.get("checkResult"));
+        String remark = body.get("remark") == null ? null : String.valueOf(body.get("remark"));
+        return fileCheckService.check(fileId, checkResult, remark);
+    }
+
+    /**
+     * .查询某需求的审核记录（详情页时间线用，按审核时间正序）
+     */
+    @PreAuthorize("@ss.hasPermi('system:file:check:list')")
+    @GetMapping("/check/list/{fileId}")
+    public AjaxResult checkList(@PathVariable("fileId") String fileId) {
+        return AjaxResult.success(fileCheckService.listByFileId(fileId));
     }
 
     /**
