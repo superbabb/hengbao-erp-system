@@ -40,6 +40,19 @@ public interface IFileManageService
     public List<FileManage> selectFileManageList(FileManage fileManage);
 
     /**
+     * 查询需求中心列表（扁平分页，不含文件夹）
+     * <p>
+     * 按当前登录角色决定可见状态集合与数据范围：
+     * 审核 = 待审核 / 已驳回 / 审核通过；商务 = 待审核 / 已驳回 / 审核通过 / 开发中 / 已完成（仅本人上传）；
+     * 技术 = 审核通过 / 已归档 / 开发中 / 已完成；管理员 = 全部。
+     * 若传入的 auditStatus 不在该角色的允许范围内，返回空列表（不做越权窥探）。
+     *
+     * @param fileManage 查询条件（auditStatus 为空表示「全部」，即该角色可见的所有状态）
+     * @return 需求集合
+     */
+    public List<FileManage> selectReqList(FileManage fileManage);
+
+    /**
      * 新增文件管理
      * 
      * @param fileManage 文件管理

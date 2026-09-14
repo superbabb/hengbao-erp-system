@@ -71,4 +71,10 @@ public class FileOperLog extends BaseEntity
     /** 操作时间 */
     @Excel(name = "操作时间", width = 30, dateFormat = "yyyy-MM-dd HH:mm:ss")
     private Date operTime;
+
+    /** 流转前状态（仅审核/归档/派发/完成等流转类操作有值，对应字典 req_status） */
+    private String beforeStatus;
+
+    /** 流转后状态（同上） */
+    private String afterStatus;
 }

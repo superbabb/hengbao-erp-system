@@ -50,6 +50,23 @@ public class FileOperLogServiceImpl implements IFileOperLogService {
 
     @Override
     public int insertFileOperLog(FileManage fileManage,String logType,String versionId,String versionNumber,String versionName) {
+        return insertFileOperLog(buildFileOperLog(fileManage, logType, versionId, versionNumber, versionName));
+    }
+
+    @Override
+    public int insertFileOperLog(FileManage fileManage, String logType, String versionId, String versionNumber,
+                                 String remark, String beforeStatus, String afterStatus) {
+        FileOperLog fileOperLog = buildFileOperLog(fileManage, logType, versionId, versionNumber, remark);
+        fileOperLog.setBeforeStatus(beforeStatus);
+        fileOperLog.setAfterStatus(afterStatus);
+        return insertFileOperLog(fileOperLog);
+    }
+
+    /**
+     * 由文件信息 + 日志参数构建日志对象（供两个重载共用）
+     */
+    private FileOperLog buildFileOperLog(FileManage fileManage, String logType, String versionId,
+                                         String versionNumber, String remark) {
         FileOperLog fileOperLog = new FileOperLog();
         fileOperLog.setFileId(fileManage.getFileId());
         fileOperLog.setProjectName(fileManage.getProjectName());
@@ -64,8 +81,8 @@ public class FileOperLogServiceImpl implements IFileOperLogService {
         fileOperLog.setFileSize(fileManage.getFileSize());
         fileOperLog.setOperType(logType);
 
-        fileOperLog.setRemark(versionName);
-        return insertFileOperLog(fileOperLog);
+        fileOperLog.setRemark(remark);
+        return fileOperLog;
     }
 
     @Override

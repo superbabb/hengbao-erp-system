@@ -27,6 +27,17 @@ public interface FileManageMapper {
     public List<FileManage> selectFileManageList(FileManage fileManage);
 
     /**
+     * 查询需求中心列表（扁平分页，不含文件夹）
+     * <p>
+     * 可见状态集合与数据范围由 Service 层按登录角色解析后经 {@code params} 注入：
+     * {@code statusList}（本次允许的状态集合）、{@code onlyMine}（仅本人上传时传登录名）。
+     *
+     * @param fileManage 查询条件
+     * @return 需求集合
+     */
+    public List<FileManage> selectReqList(FileManage fileManage);
+
+    /**
      * 新增文件管理
      * 
      * @param fileManage 文件管理
@@ -80,6 +91,18 @@ public interface FileManageMapper {
      * @return 结果
      */
     public int restoreFileByIds(String[] fileIds);
+
+    /**
+     * 按当前状态 CAS 更新需求流转状态（并发安全：仅当库中状态与期望值一致时才更新）
+     *
+     * @param fileId     文件ID
+     * @param fromStatus 期望的当前状态
+     * @param toStatus   目标状态
+     * @return 影响行数；0 表示状态已被并发修改
+     */
+    public int updateAuditStatusCas(@Param("fileId") String fileId,
+                                    @Param("fromStatus") String fromStatus,
+                                    @Param("toStatus") String toStatus);
 
     /**
      * 增加下载次数

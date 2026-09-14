@@ -40,6 +40,21 @@ public interface IFileOperLogService
     public int insertFileOperLog(FileManage fileManage,String logType,String versionId,String versionNumber,String versionName) ;
 
     /**
+     * 写入带「流转前后状态」的业务日志（用于审核 / 归档 / 派发 / 完成等流转类操作）
+     *
+     * @param fileManage   文件信息
+     * @param logType      操作类型（对应 sys_file_oper_log.oper_type）
+     * @param versionId    版本ID，可为空
+     * @param versionNumber 版本号，可为空
+     * @param remark       日志描述（如审核意见）
+     * @param beforeStatus 流转前状态（字典 req_status，可为空）
+     * @param afterStatus  流转后状态（字典 req_status，可为空）
+     * @return 结果
+     */
+    public int insertFileOperLog(FileManage fileManage, String logType, String versionId, String versionNumber,
+                                 String remark, String beforeStatus, String afterStatus);
+
+    /**
      * 修改文件操作记录
      * 
      * @param fileOperLog 文件操作记录

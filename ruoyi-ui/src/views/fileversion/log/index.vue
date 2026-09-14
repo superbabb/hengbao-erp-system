@@ -19,6 +19,19 @@
           <el-select v-model="queryParams.operType" placeholder="全部类型" clearable class="modern-select">
             <el-option label="上传" value="upload"/>
             <el-option label="下载" value="download"/>
+            <el-option label="删除" value="delete"/>
+            <el-option label="修改路径" value="move"/>
+            <el-option label="设置标签" value="set_tag"/>
+            <el-option label="上传版本" value="upload_version"/>
+            <el-option label="下载版本" value="download_version"/>
+            <el-option label="删除版本" value="delete_version"/>
+            <el-option label="作废文件" value="invalid"/>
+            <el-option label="作废版本" value="invalid_version"/>
+            <el-option label="取消作废文件" value="restore"/>
+            <el-option label="取消作废版本" value="restore_version"/>
+            <el-option label="提交作废申请" value="audit_apply"/>
+            <el-option label="作废审核通过" value="audit_pass"/>
+            <el-option label="作废审核驳回" value="audit_reject"/>
           </el-select>
         </el-form-item>
         <el-form-item label="操作人" prop="operUserName">
@@ -279,7 +292,12 @@ export default {
         'delete_version': '删除版本',
         'invalid_version': '作废版本',
         'restore_version': '取消作废版本',
-        'delete_file': '删除文件夹'
+        'delete_file': '删除文件夹',
+        'move': '修改路径',
+        'set_tag': '设置标签',
+        'audit_apply': '提交作废申请',
+        'audit_pass': '作废审核通过',
+        'audit_reject': '作废审核驳回'
       }
       return typeMap[operType] || '未知操作'
     },
@@ -295,7 +313,12 @@ export default {
         'delete_version': 'el-icon-delete',
         'invalid_version': 'el-icon-lock',
         'restore_version': 'el-icon-unlock',
-        'delete_file': 'el-icon-folder-delete'
+        'delete_file': 'el-icon-folder-delete',
+        'move': 'el-icon-rank',
+        'set_tag': 'el-icon-price-tag',
+        'audit_apply': 'el-icon-document-add',
+        'audit_pass': 'el-icon-check',
+        'audit_reject': 'el-icon-close'
       }
 
       console.log(iconMap[operType] || 'el-icon-help')
@@ -314,7 +337,12 @@ export default {
         'delete_version': 'danger',
         'invalid_version': 'warning',
         'restore_version': 'success',
-        'delete_file': 'danger'
+        'delete_file': 'danger',
+        'move': 'primary',
+        'set_tag': 'info',
+        'audit_apply': 'warning',
+        'audit_pass': 'success',
+        'audit_reject': 'danger'
       }
       return typeMap[operType] || 'default'
     },
@@ -330,7 +358,12 @@ export default {
         'delete_version': '删除版本',
         'invalid_version': '作废版本',
         'restore_version': '恢复版本',
-        'delete_file': '删除文件夹'
+        'delete_file': '删除文件夹',
+        'move': '改路径',
+        'set_tag': '设标签',
+        'audit_apply': '作废申请',
+        'audit_pass': '审核通过',
+        'audit_reject': '审核驳回'
       }
       return labelMap[operType] || '未知'
     },

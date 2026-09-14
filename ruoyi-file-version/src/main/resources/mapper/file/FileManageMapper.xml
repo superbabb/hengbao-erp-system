@@ -18,6 +18,9 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 
         <result property="remark"       column="remark"       />
         <result property="deleteFlag"    column="delete_flag"    />
+        <result property="auditStatus"   column="audit_status"   />
+        <result property="reqCode"       column="req_code"       />
+        <result property="currentDevId"  column="current_dev_id" />
         <result property="createBy"     column="create_by"     />
         <result property="createTime"   column="create_time"   />
         <result property="updateBy"     column="update_by"     />
@@ -47,6 +50,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="filePath != null and filePath != ''">file_path,</if>
             <if test="remark != null and remark != ''">remark,</if>
             delete_flag,
+            audit_status,
 
             <if test="createBy != null and createBy != ''">create_by,</if>
             <if test="createTime != null">create_time,</if>
@@ -67,6 +71,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="filePath != null and filePath != ''">#{filePath},</if>
             <if test="remark != null and remark != ''">#{remark},</if>
             '0',
+            #{auditStatus},
 
             <if test="createBy != null and createBy != ''">#{createBy},</if>
             <if test="createTime != null">#{createTime},</if>
@@ -98,6 +103,13 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <foreach item="fileId" collection="array" open="(" separator="," close=")">
             #{fileId}
         </foreach>
+    </update>
+
+    <!-- 需求流转状态 CAS：仅当库中状态与期望值一致时才更新，用于并发安全与幂等 -->
+    <update id="updateAuditStatusCas">
+        update sys_file
+        set audit_status = #{toStatus}, update_time = GETDATE()
+        where file_id = #{fileId} and audit_status = #{fromStatus}
     </update>
 
     <update id="updateFileManage" parameterType="FileManage">
@@ -135,6 +147,9 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 
                sf.remark,
                sf.delete_flag,
+               sf.audit_status,
+               sf.req_code,
+               sf.current_dev_id,
                sf.create_by,
                sf.create_time,
                sf.update_by,
@@ -220,8 +235,36 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="createBy != null and createBy != ''">
                 AND sf.create_by = #{createBy}
             </if>
+            <!-- 公开公示（项目下载页）：仅「已归档及以上」；文件夹无状态，始终豁免 -->
+            <if test="params.minAuditStatus != null and params.minAuditStatus != ''">
+                AND (sf.is_folder = '1' OR sf.audit_status &gt;= #{params.minAuditStatus})
+            </if>
         </where>
         order by sf.is_folder desc, sf.create_time desc
+    </select>
+
+    <!-- 需求中心：扁平需求列表（不含文件夹）。状态集合与数据范围由 Service 按登录角色注入 params -->
+    <select id="selectReqList" parameterType="FileManage" resultMap="FileManageResult">
+        <include refid="selectFileManageVo" />
+        <where>
+            AND sf.is_folder = '0'
+            AND (sf.delete_flag IS NULL OR sf.delete_flag = '0')
+            <if test="params.statusList != null and params.statusList.size > 0">
+                AND sf.audit_status IN
+                <foreach collection="params.statusList" item="st" open="(" separator="," close=")">#{st}</foreach>
+            </if>
+            <if test="params.onlyMine != null and params.onlyMine != ''">
+                AND sf.create_by = #{params.onlyMine}
+            </if>
+            <if test="fileName != null and fileName != ''">
+                AND (sf.file_name like concat('%', #{fileName}, '%')
+                     OR fv.original_name like concat('%', #{fileName}, '%'))
+            </if>
+            <if test="projectName != null and projectName != ''">
+                AND sf.project_name like concat('%', #{projectName}, '%')
+            </if>
+        </where>
+        order by sf.create_time desc
     </select>
 
     <!-- 查询当前目录所有子孙（不带筛选条件，按 current_path 前缀匹配） -->

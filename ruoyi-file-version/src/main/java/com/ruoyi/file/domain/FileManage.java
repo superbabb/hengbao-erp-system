@@ -55,6 +55,15 @@ public class FileManage extends BaseEntity
     /** 删除标记(0:有效 1:已作废) */
     private String deleteFlag;
 
+    /** 需求流转状态（10待审核/20已驳回/30审核通过/40已归档/50开发中/60已完成，对应字典 req_status） */
+    private String auditStatus;
+
+    /** 需求编号（归档时生成，未归档为空） */
+    private String reqCode;
+
+    /** 当前派发的开发用户ID（冗余，供列表展示） */
+    private Long currentDevId;
+
     /** 当前文件所使用的版本号 */
     private String versionId;
 

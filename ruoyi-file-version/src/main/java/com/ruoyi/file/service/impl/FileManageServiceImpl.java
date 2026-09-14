@@ -17,6 +17,7 @@ import com.ruoyi.common.utils.file.FileUtils;
 import com.ruoyi.file.domain.FileManage;
 import com.ruoyi.file.domain.FileVersion;
 import com.ruoyi.file.domain.FileDict;
+import com.ruoyi.file.domain.enums.ReqStatusEnum;
 import com.ruoyi.file.mapper.FileDictMapper;
 import com.ruoyi.file.mapper.FileManageMapper;
 import com.ruoyi.file.mapper.FileVersionMapper;
@@ -132,6 +133,8 @@ public class FileManageServiceImpl implements IFileManageService {
         folder.setProjectName(fileManage.getProjectName());
         folder.setFileName(finalFolderName);
         folder.setIsFolder("1");
+        // 文件夹不参与需求流转，状态置空（区别于文件的「待审核」）
+        folder.setAuditStatus(null);
         folder.setFileType("");
         folder.setFileSize(0L);
         folder.setCurrentPath(currentPath);
@@ -476,6 +479,73 @@ public class FileManageServiceImpl implements IFileManageService {
         return list;
     }
 
+    /** 需求中心：审核角色的可见状态 */
+    private static final List<String> REQ_STATUS_AUDIT = java.util.Arrays.asList(
+            ReqStatusEnum.PENDING.getCode(), ReqStatusEnum.REJECTED.getCode(), ReqStatusEnum.PASSED.getCode());
+
+    /** 需求中心：商务角色的可见状态（不含已归档 —— 商务视角中已归档与审核通过无区别） */
+    private static final List<String> REQ_STATUS_BUSSINESS = java.util.Arrays.asList(
+            ReqStatusEnum.PENDING.getCode(), ReqStatusEnum.REJECTED.getCode(), ReqStatusEnum.PASSED.getCode(),
+            ReqStatusEnum.DEVELOPING.getCode(), ReqStatusEnum.FINISHED.getCode());
+
+    /** 需求中心：技术角色的可见状态（含审核通过，否则无法执行归档） */
+    private static final List<String> REQ_STATUS_TECH = java.util.Arrays.asList(
+            ReqStatusEnum.PASSED.getCode(), ReqStatusEnum.ARCHIVED.getCode(),
+            ReqStatusEnum.DEVELOPING.getCode(), ReqStatusEnum.FINISHED.getCode());
+
+    /** 需求中心：管理员的可见状态（全部） */
+    private static final List<String> REQ_STATUS_ALL = java.util.Arrays.asList(
+            ReqStatusEnum.PENDING.getCode(), ReqStatusEnum.REJECTED.getCode(), ReqStatusEnum.PASSED.getCode(),
+            ReqStatusEnum.ARCHIVED.getCode(), ReqStatusEnum.DEVELOPING.getCode(), ReqStatusEnum.FINISHED.getCode());
+
+    /** 商务角色标识 */
+    private static final String ROLE_BUSSINESS = "bussiness";
+
+    @Override
+    public List<FileManage> selectReqList(FileManage fileManage) {
+        List<String> allowed = resolveReqCenterStatuses();
+        if (allowed.isEmpty()) {
+            // 无任何可见状态（未知角色）：返回空，不泄露数据
+            return java.util.Collections.emptyList();
+        }
+        // 选中的状态池必须落在允许范围内，否则返回空（避免越权窥探其它状态）
+        String selected = fileManage.getAuditStatus();
+        if (StringUtils.isNotEmpty(selected) && !allowed.contains(selected)) {
+            return java.util.Collections.emptyList();
+        }
+        Map<String, Object> params = fileManage.getParams();
+        params.put("statusList", StringUtils.isNotEmpty(selected)
+                ? java.util.Collections.singletonList(selected) : allowed);
+        // 商务只能看本人上传的需求
+        if (!SecurityUtils.isAdmin() && SecurityUtils.hasRole(ROLE_BUSSINESS)) {
+            params.put("onlyMine", SecurityUtils.getUsername());
+        }
+        List<FileManage> list = fileManageMapper.selectReqList(fileManage);
+        fillEffectiveTags(list);
+        return list;
+    }
+
+    /**
+     * 解析当前登录用户在需求中心可见的状态集合
+     *
+     * @return 状态码集合；未知角色返回空集合
+     */
+    private List<String> resolveReqCenterStatuses() {
+        if (SecurityUtils.isAdmin()) {
+            return REQ_STATUS_ALL;
+        }
+        if (SecurityUtils.hasRole("audit")) {
+            return REQ_STATUS_AUDIT;
+        }
+        if (SecurityUtils.hasRole(ROLE_BUSSINESS)) {
+            return REQ_STATUS_BUSSINESS;
+        }
+        if (SecurityUtils.hasRole("tech")) {
+            return REQ_STATUS_TECH;
+        }
+        return java.util.Collections.emptyList();
+    }
+
     /**
      * 是否存在搜索条件（有筛选即进入“搜索态”，命中需覆盖当前目录及其所有子孙）
      */
@@ -582,6 +652,15 @@ public class FileManageServiceImpl implements IFileManageService {
         }
         if (StringUtils.isNotEmpty(query.getIsFolder())
                 && !query.getIsFolder().equals(node.getIsFolder())) {
+            return false;
+        }
+        // 公开公示（项目下载页）：「已归档及以上」过滤。
+        // 浏览态由 SQL 的 params.minAuditStatus 处理，搜索态走内存判定，两处必须一致，
+        // 否则用户在项目下载页一旦触发搜索（带筛选条件）就会绕过限制。
+        Object minAuditStatus = query.getParams() == null ? null : query.getParams().get("minAuditStatus");
+        if (minAuditStatus != null && StringUtils.isNotEmpty(String.valueOf(minAuditStatus))
+                && !"1".equals(node.getIsFolder())
+                && !ReqStatusEnum.isArchivedOrAbove(node.getAuditStatus())) {
             return false;
         }
         // 标签：节点标签与筛选标签有交集
@@ -892,6 +971,8 @@ public class FileManageServiceImpl implements IFileManageService {
         fileManage.setParentId(determineParentId(processedRelativePath, fileManage, isFolderUpload && !skipDuplicateCheck));
         fileManage.setFileName(fileInfo.getFullFileName());
         fileManage.setIsFolder("0");
+        // 新上传的文件进入「待审核」，经审核通过并归档后才进入需求库（见 ReqStatusEnum）
+        fileManage.setAuditStatus(ReqStatusEnum.PENDING.getCode());
         fileManage.setFileType(fileType);
         fileManage.setFileSize(fileSize);
 
@@ -1014,6 +1095,8 @@ public class FileManageServiceImpl implements IFileManageService {
         dir.setProjectName(fileManage.getProjectName());
         dir.setFileName(dirName);
         dir.setIsFolder("1");
+        // 文件夹不参与需求流转，状态置空
+        dir.setAuditStatus(null);
         dir.setFileType("");
         dir.setFileSize(0L);
         dir.setCurrentPath(currentPath);

@@ -20,6 +20,8 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <result property="operUserNickName" column="oper_user_nick_name" />
         <result property="operIp"    column="oper_ip"    />
         <result property="operTime"  column="oper_time"  />
+        <result property="beforeStatus" column="before_status" />
+        <result property="afterStatus"  column="after_status"  />
         <result property="remark"    column="remark"    />
         <result property="createBy"  column="create_by"  />
         <result property="createTime" column="create_time" />
@@ -46,6 +48,9 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="operIp != null and operIp != ''">oper_ip,</if>
             <if test="operTime != null">oper_time,</if>
 
+            <if test="beforeStatus != null and beforeStatus != ''">before_status,</if>
+            <if test="afterStatus != null and afterStatus != ''">after_status,</if>
+
             <if test="remark != null">remark,</if>
             <if test="createBy != null and createBy != ''">create_by,</if>
             <if test="createTime != null">create_time,</if>
@@ -68,6 +73,9 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="operUserNickName != null and operUserNickName != ''">#{operUserNickName},</if>
             <if test="operIp != null and operIp != ''">#{operIp},</if>
             <if test="operTime != null">#{operTime},</if>
+
+            <if test="beforeStatus != null and beforeStatus != ''">#{beforeStatus},</if>
+            <if test="afterStatus != null and afterStatus != ''">#{afterStatus},</if>
 
             <if test="remark != null">#{remark},</if>
             <if test="createBy != null and createBy != ''">#{createBy},</if>
@@ -110,6 +118,9 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="operIp != null and operIp != ''">oper_ip = #{operIp},</if>
             <if test="operTime != null">oper_time = #{operTime},</if>
 
+            <if test="beforeStatus != null and beforeStatus != ''">before_status = #{beforeStatus},</if>
+            <if test="afterStatus != null and afterStatus != ''">after_status = #{afterStatus},</if>
+
             <if test="remark != null">remark = #{remark},</if>
             <if test="createBy != null and createBy != ''">create_by = #{createBy},</if>
             <if test="createTime != null">create_time = #{createTime},</if>
@@ -136,6 +147,8 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                su.nick_name as oper_user_nick_name,
                fol.oper_ip,
                fol.oper_time,
+               fol.before_status,
+               fol.after_status,
 
                fol.remark,
                fol.create_by,

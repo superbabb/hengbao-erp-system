@@ -38,6 +38,7 @@ import com.ruoyi.common.core.controller.BaseController;
 import com.ruoyi.file.domain.FileManage;
 import com.ruoyi.file.domain.FileVersion;
 import com.ruoyi.file.domain.FileOperLog;
+import com.ruoyi.file.domain.enums.ReqStatusEnum;
 import com.ruoyi.common.utils.ServletUtils;
 import com.ruoyi.common.utils.ip.IpUtils;
 import org.apache.commons.io.FilenameUtils;
@@ -546,11 +547,29 @@ public class FileManageController extends BaseController
     //=======================================================查询文件=====================================================
     /**
      * .查询文件管理列表（不分页，返回当前目录下全部文件/文件夹）
+     * <p>
+     * 本项目下载页对所有登录用户（含 ghost 游客）开放，但**只公示「已归档及以上」的需求**。
+     * 数据范围在此处强制覆盖，前端即便传入更宽松的条件也无效 —— 这是安全边界，不能只靠前端不显示。
      */
     @PreAuthorize("@ss.hasPermi('system:file:list')")
     @GetMapping("/list")
     public TableDataInfo list(FileManage fileManage) {
+        fileManage.getParams().put("minAuditStatus", ReqStatusEnum.ARCHIVED.getCode());
         List<FileManage> list = fileManageService.selectFileManageList(fileManage);
+        return getDataTable(list);
+    }
+
+    /**
+     * .需求中心列表（扁平分页，不含文件夹）
+     * <p>
+     * 按登录角色决定可见状态与数据范围。与 {@link #list} 分开：后者对所有用户（含 ghost）
+     * 只公示「已归档及以上」，本接口服务审核 / 商务 / 技术各自的需求池。
+     */
+    @PreAuthorize("@ss.hasPermi('system:file:check:list')")
+    @GetMapping("/req/list")
+    public TableDataInfo reqList(FileManage fileManage) {
+        startPage();
+        List<FileManage> list = fileManageService.selectReqList(fileManage);
         return getDataTable(list);
     }
 
