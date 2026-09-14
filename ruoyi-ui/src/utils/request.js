@@ -81,15 +81,29 @@ service.interceptors.request.use(config => {
 })
 
 // 响应拦截器
-service.interceptors.response.use(res => {
+service.interceptors.response.use(async res => {
+    // 二进制响应（下载）优先处理：后端出错时返回的是 JSON 而不是文件，必须先识别出来，
+    // 否则调用方会把这段 JSON 当作文件内容下载，表现为「下载了一个空文件 / 损坏文件」。
+    if (res.request.responseType === 'blob' || res.request.responseType === 'arraybuffer') {
+      // 注意：后端用 setContentType("application/json;charset=utf-8")，
+      // 浏览器里 blob.type 会带 charset 后缀，所以必须用包含判断而不能用严格相等。
+      if (res.data && res.data.type && res.data.type.indexOf('application/json') >= 0) {
+        let errMsg = '下载失败'
+        try {
+          const rspObj = JSON.parse(await res.data.text())
+          errMsg = errorCode[rspObj.code] || rspObj.msg || errorCode['default']
+        } catch (e) {
+          // 解析失败则沿用兜底文案
+        }
+        Message({ message: errMsg, type: 'error' })
+        return Promise.reject(new Error(errMsg))
+      }
+      return res.data
+    }
     // 未设置状态码则默认成功状态
     const code = res.data.code || 200
     // 获取错误信息
     const msg = errorCode[code] || res.data.msg || errorCode['default']
-    // 二进制数据则直接返回
-    if (res.request.responseType ===  'blob' || res.request.responseType ===  'arraybuffer') {
-      return res.data
-    }
     if (code === 401) {
       if (!isRelogin.show) {
         isRelogin.show = true

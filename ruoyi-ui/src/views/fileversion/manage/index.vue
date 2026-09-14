@@ -1651,8 +1651,8 @@ export default {
 
         this.$message.error('未知的响应格式');
       }).catch(err => {
+        // 错误提示已由响应拦截器统一弹出（它能解析出后端的具体原因），此处只记日志避免重复提示
         console.error('下载错误:', err);
-        this.$message.error('下载失败');
       });
     },
     handleDownloadVersion(row) {
@@ -1681,7 +1681,8 @@ export default {
           this.$message.error('未知响应格式');
         }
       }).catch(err => {
-        this.handleDownloadError(err);
+        // 错误提示已由响应拦截器统一弹出，此处只记日志避免重复提示
+        console.error('下载错误:', err);
       });
     },
     handleDownloadResponse(blob, name) {
