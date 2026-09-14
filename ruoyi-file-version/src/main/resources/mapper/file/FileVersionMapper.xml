@@ -108,6 +108,16 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         where version_id = #{versionId}
     </update>
 
+    <!-- 替换需求附件：更新当前版本的文件名/原始名/路径/大小 -->
+    <update id="updateVersionFileInfo" parameterType="FileVersion">
+        update sys_file_version
+        set file_name = #{fileName},
+            original_name = #{originalName},
+            file_path = #{filePath},
+            file_size = #{fileSize}
+        where version_id = #{versionId}
+    </update>
+
     <update id="updateFileVersionToNonCurrent" parameterType="String">
         update sys_file_version
         set is_current = '0'

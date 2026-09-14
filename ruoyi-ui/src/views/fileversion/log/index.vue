@@ -32,6 +32,13 @@
             <el-option label="提交作废申请" value="audit_apply"/>
             <el-option label="作废审核通过" value="audit_pass"/>
             <el-option label="作废审核驳回" value="audit_reject"/>
+            <el-option label="上传审核通过" value="check_pass"/>
+            <el-option label="上传审核驳回" value="check_reject"/>
+            <el-option label="重新提交" value="resubmit"/>
+            <el-option label="归档入库" value="archive"/>
+            <el-option label="派发开发" value="assign"/>
+            <el-option label="标记完成" value="finish"/>
+            <el-option label="替换附件" value="replace_file"/>
           </el-select>
         </el-form-item>
         <el-form-item label="操作人" prop="operUserName">
@@ -297,7 +304,14 @@ export default {
         'set_tag': '设置标签',
         'audit_apply': '提交作废申请',
         'audit_pass': '作废审核通过',
-        'audit_reject': '作废审核驳回'
+        'audit_reject': '作废审核驳回',
+        'check_pass': '上传审核通过',
+        'check_reject': '上传审核驳回',
+        'resubmit': '重新提交',
+        'archive': '归档入库',
+        'assign': '派发开发',
+        'finish': '标记完成',
+        'replace_file': '替换附件'
       }
       return typeMap[operType] || '未知操作'
     },
@@ -318,7 +332,14 @@ export default {
         'set_tag': 'el-icon-price-tag',
         'audit_apply': 'el-icon-document-add',
         'audit_pass': 'el-icon-check',
-        'audit_reject': 'el-icon-close'
+        'audit_reject': 'el-icon-close',
+        'check_pass': 'el-icon-s-check',
+        'check_reject': 'el-icon-circle-close',
+        'resubmit': 'el-icon-refresh-left',
+        'archive': 'el-icon-folder-opened',
+        'assign': 'el-icon-s-promotion',
+        'finish': 'el-icon-circle-check',
+        'replace_file': 'el-icon-upload2'
       }
 
       console.log(iconMap[operType] || 'el-icon-help')
@@ -342,7 +363,14 @@ export default {
         'set_tag': 'info',
         'audit_apply': 'warning',
         'audit_pass': 'success',
-        'audit_reject': 'danger'
+        'audit_reject': 'danger',
+        'check_pass': 'success',
+        'check_reject': 'danger',
+        'resubmit': 'warning',
+        'archive': 'success',
+        'assign': 'primary',
+        'finish': 'success',
+        'replace_file': 'warning'
       }
       return typeMap[operType] || 'default'
     },
@@ -362,8 +390,15 @@ export default {
         'move': '改路径',
         'set_tag': '设标签',
         'audit_apply': '作废申请',
-        'audit_pass': '审核通过',
-        'audit_reject': '审核驳回'
+        'audit_pass': '作废通过',
+        'audit_reject': '作废驳回',
+        'check_pass': '审核通过',
+        'check_reject': '审核驳回',
+        'resubmit': '重新提交',
+        'archive': '归档',
+        'assign': '派发',
+        'finish': '完成',
+        'replace_file': '替换附件'
       }
       return labelMap[operType] || '未知'
     },

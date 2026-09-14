@@ -84,6 +84,12 @@ public class FileVersionServiceImpl implements IFileVersionService {
         return fileVersionMapper.updateFileVersion(fileVersion);
     }
 
+    @Override
+    public int updateVersionFileInfo(FileVersion version)
+    {
+        return fileVersionMapper.updateVersionFileInfo(version);
+    }
+
     /**
      * 批量删除文件版本
      * 

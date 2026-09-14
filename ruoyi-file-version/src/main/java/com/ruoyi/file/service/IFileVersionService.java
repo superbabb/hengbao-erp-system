@@ -43,6 +43,14 @@ public interface IFileVersionService
     public int updateFileVersion(FileVersion fileVersion);
 
     /**
+     * 替换需求附件时更新当前版本的文件信息（文件名、原始名、路径、大小）
+     *
+     * @param version 版本信息（需含 versionId）
+     * @return 结果
+     */
+    public int updateVersionFileInfo(FileVersion version);
+
+    /**
      * 批量删除文件版本
      * 
      * @param versionIds 需要删除的文件版本ID

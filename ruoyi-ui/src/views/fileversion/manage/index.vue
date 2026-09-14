@@ -149,7 +149,11 @@
               <div v-if="item.projectName" class="card-project">
                 <i class="el-icon-s-grid"></i> {{ item.projectName }}
               </div>
-              <el-tooltip :content="item.currentVersionOriginalName || item.fileName" placement="top" :open-delay="300">
+              <!-- 需求编号：归档后生成，未归档不显示 -->
+              <el-tooltip v-if="item.reqCode" :content="item.reqCode" placement="top" :open-delay="100">
+                <div class="card-reqcode">{{ item.reqCode }}</div>
+              </el-tooltip>
+              <el-tooltip :content="item.currentVersionOriginalName || item.fileName" placement="top" :open-delay="100">
                 <div class="card-name">{{ item.currentVersionOriginalName || item.fileName }}</div>
               </el-tooltip>
               <div class="card-meta">
@@ -158,10 +162,15 @@
                   item.fileType || '未知'
                 }}
                 </el-tag>
-                <el-tag v-for="(t, ti) in getVisibleTags(item.tags)" :key="'t' + ti" size="mini" effect="plain"
-                  style="margin-left:4px">{{ t }}</el-tag>
-                <el-tooltip v-if="getMoreTagCount(item.tags) > 0" :content="getAllTagText(item.tags)" placement="top">
-                  <el-tag size="mini" effect="plain" style="margin-left:4px;cursor:pointer">+{{ getMoreTagCount(item.tags) }}</el-tag>
+                <!-- 标签整体加 tooltip：停留 100ms 显示全部标签全文，避免被截断看不到 -->
+                <el-tooltip v-if="item.tags && item.tags.length" :content="getAllTagText(item.tags)" placement="top"
+                  :open-delay="100">
+                  <span class="card-tag-cell">
+                    <el-tag v-for="(t, ti) in getVisibleTags(item.tags)" :key="'t' + ti" size="mini" effect="plain"
+                      style="margin-left:4px">{{ t }}</el-tag>
+                    <el-tag v-if="getMoreTagCount(item.tags) > 0" size="mini" effect="plain"
+                      style="margin-left:4px;cursor:pointer">+{{ getMoreTagCount(item.tags) }}</el-tag>
+                  </span>
                 </el-tooltip>
                 <span v-if="item.isFolder !== '1'" class="meta-size">{{ formatFileSize(item.fileSize) }}</span>
               </div>
@@ -254,13 +263,17 @@
               <el-checkbox :value="selectedIds.includes(item.fileId)" @change="toggleSelect(item)"
                 @click.native.stop></el-checkbox>
             </div>
+            <!-- 需求编号：归档后生成（REQ-yyyyMMdd-0001），未归档显示 -- -->
+            <el-tooltip :content="item.reqCode || '未归档（暂无需求编号）'" placement="top" :open-delay="100">
+              <div class="list-reqcode">{{ item.reqCode || '--' }}</div>
+            </el-tooltip>
             <div class="list-project">{{ item.projectName || '--' }}</div>
             <div class="list-icon">
               <i :class="item.isFolder === '1' ? 'el-icon-folder' : getFileIcon(item.fileType)"
                 :style="item.isFolder === '1' ? 'color:#FFC107' : getFileIconColor(item.fileType)"></i>
             </div>
             <div class="list-name">
-              <el-tooltip :content="item.currentVersionOriginalName || item.fileName" placement="top" :open-delay="300">
+              <el-tooltip :content="item.currentVersionOriginalName || item.fileName" placement="top" :open-delay="100">
                 <span class="file-name-text">{{ item.currentVersionOriginalName || item.fileName }}</span>
               </el-tooltip>
               <el-tag v-if="item.isFolder === '1'" type="warning" size="mini" effect="light" style="margin-left:8px">
@@ -270,10 +283,15 @@
                 style="margin-left:8px">
                 {{ item.fileType || '未知' }}
               </el-tag>
-              <el-tag v-for="(t, ti) in getVisibleTags(item.tags)" :key="'t' + ti" size="mini" effect="plain"
-                style="margin-left:4px">{{ t }}</el-tag>
-              <el-tooltip v-if="getMoreTagCount(item.tags) > 0" :content="getAllTagText(item.tags)" placement="top">
-                <el-tag size="mini" effect="plain" style="margin-left:4px;cursor:pointer">+{{ getMoreTagCount(item.tags) }}</el-tag>
+              <!-- 标签整体加 tooltip：停留 100ms 显示全部标签全文，避免被截断看不到 -->
+              <el-tooltip v-if="item.tags && item.tags.length" :content="getAllTagText(item.tags)" placement="top"
+                :open-delay="100">
+                <span class="list-tag-cell">
+                  <el-tag v-for="(t, ti) in getVisibleTags(item.tags)" :key="'t' + ti" size="mini" effect="plain"
+                    style="margin-left:4px">{{ t }}</el-tag>
+                  <el-tag v-if="getMoreTagCount(item.tags) > 0" size="mini" effect="plain"
+                    style="margin-left:4px;cursor:pointer">+{{ getMoreTagCount(item.tags) }}</el-tag>
+                </span>
               </el-tooltip>
             </div>
             <div class="list-size">{{ item.isFolder === '1' ? '--' : formatFileSize(item.fileSize) }}</div>
@@ -2513,6 +2531,23 @@ export default {
   margin-bottom: 6px;
 }
 
+/* 需求编号：归档后生成 */
+.card-reqcode {
+  font-size: 11px;
+  color: var(--text-light);
+  font-family: Consolas, Monaco, monospace;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 标签容器：整体挂 tooltip */
+.card-tag-cell {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
 .card-project {
   display: flex;
   align-items: center;
@@ -2689,12 +2724,30 @@ export default {
   color: var(--text-primary);
 }
 
+/* 需求编号：归档后生成，用等宽字体便于对齐比对 */
+.list-reqcode {
+  width: 130px;
+  flex-shrink: 0;
+  font-size: 12px;
+  color: var(--text-secondary);
+  font-family: Consolas, Monaco, monospace;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 标签容器：多个标签可换行，整体挂 tooltip */
+.list-tag-cell {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
 .list-project {
   width: 78px;
   flex-shrink: 0;
   font-size: 13px;
-  color: var(--text-secondary);
-  overflow: hidden;
+  color: var(--text-secondary);overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }

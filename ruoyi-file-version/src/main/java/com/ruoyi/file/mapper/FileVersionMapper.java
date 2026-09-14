@@ -43,6 +43,17 @@ public interface FileVersionMapper {
     public int updateFileVersion(FileVersion fileVersion);
 
     /**
+     * 替换需求附件时更新当前版本的文件信息（文件名、原始名、路径、大小）
+     * <p>
+     * 与 {@link #updateFileVersion} 分开：后者的 set 子句不含文件名与原始名，
+     * 直接扩展它会影响现有调用方。
+     *
+     * @param version 版本信息（需含 versionId）
+     * @return 结果
+     */
+    public int updateVersionFileInfo(FileVersion version);
+
+    /**
      * 删除文件版本
      * 
      * @param versionId 文件版本ID

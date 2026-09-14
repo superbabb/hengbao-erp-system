@@ -34,6 +34,7 @@ import com.ruoyi.common.core.domain.AjaxResult;
 import com.ruoyi.common.core.page.TableDataInfo;
 import com.ruoyi.common.utils.file.FileUtils;
 import com.ruoyi.common.utils.SecurityUtils;
+import com.ruoyi.common.utils.StringUtils;
 import com.ruoyi.common.core.controller.BaseController;
 import com.ruoyi.file.domain.FileManage;
 import com.ruoyi.file.domain.FileVersion;
@@ -63,6 +64,9 @@ public class FileManageController extends BaseController
 
     @Autowired
     private com.ruoyi.file.service.IFileCheckService fileCheckService;
+
+    @Autowired
+    private com.ruoyi.file.service.IFileReqEditService fileReqEditService;
 
     @Autowired
     private ServerConfig serverConfig;
@@ -599,6 +603,51 @@ public class FileManageController extends BaseController
     @GetMapping("/check/list/{fileId}")
     public AjaxResult checkList(@PathVariable("fileId") String fileId) {
         return AjaxResult.success(fileCheckService.listByFileId(fileId));
+    }
+
+    /**
+     * .替换需求附件（仅 10 待审核 / 20 已驳回 状态）
+     * <p>
+     * 驳回后重新上传同名文件会被普通上传入口的同名校验拦截，因此「重新提交」
+     * 只能通过本接口替换原记录的附件完成，而不是新建一条记录。
+     */
+    @PreAuthorize("@ss.hasPermi('system:file:req:edit')")
+    @Log(title = "需求修改", businessType = BusinessType.UPDATE)
+    @PostMapping("/req/replaceFile")
+    public AjaxResult replaceReqFile(MultipartFile file, String fileId) {
+        return fileReqEditService.replaceFile(file, fileId);
+    }
+
+    /**
+     * .修改需求标签（仅 10 待审核 / 20 已驳回 状态）
+     */
+    @PreAuthorize("@ss.hasPermi('system:file:req:edit')")
+    @Log(title = "需求修改", businessType = BusinessType.UPDATE)
+    @PutMapping("/req/tags/{fileId}")
+    public AjaxResult updateReqTags(@PathVariable("fileId") String fileId,
+                                    @RequestBody Map<String, Object> body) {
+        List<String> tags = new ArrayList<>();
+        Object tagsObj = body == null ? null : body.get("tags");
+        if (tagsObj instanceof List) {
+            for (Object tag : (List<?>) tagsObj) {
+                if (tag != null && StringUtils.isNotEmpty(String.valueOf(tag))) {
+                    tags.add(String.valueOf(tag));
+                }
+            }
+        }
+        return fileReqEditService.updateTags(fileId, tags);
+    }
+
+    /**
+     * .驳回后重新提交（20 已驳回 → 10 待审核）
+     */
+    @PreAuthorize("@ss.hasPermi('system:file:req:edit')")
+    @Log(title = "重新提交", businessType = BusinessType.UPDATE)
+    @PostMapping("/req/resubmit")
+    public AjaxResult resubmitReq(@RequestBody Map<String, Object> body) {
+        String fileId = body == null || body.get("fileId") == null ? null : String.valueOf(body.get("fileId"));
+        String remark = body == null || body.get("remark") == null ? null : String.valueOf(body.get("remark"));
+        return fileReqEditService.resubmit(fileId, remark);
     }
 
     /**
