@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.file.mapper.FileAssignMapper">
+
+    <resultMap type="com.ruoyi.file.domain.FileAssign" id="FileAssignResult">
+        <id     property="assignId"       column="assign_id"          />
+        <result property="fileId"         column="file_id"            />
+        <result property="devUserId"      column="dev_user_id"        />
+        <result property="devUserName"    column="dev_user_name"      />
+        <result property="devUserNickName" column="dev_user_nick_name" />
+        <result property="assignBy"       column="assign_by"          />
+        <result property="assignByName"   column="assign_by_name"     />
+        <result property="assignTime"     column="assign_time"        />
+        <result property="expectFinishDate" column="expect_finish_date" />
+        <result property="assignRemark"   column="assign_remark"      />
+        <result property="finishTime"     column="finish_time"        />
+        <result property="devRemark"      column="dev_remark"         />
+        <result property="lineType"       column="line_type"          />
+        <result property="assignLevel"    column="assign_level"       />
+        <result property="parentAssignId" column="parent_assign_id"   />
+        <result property="createBy"       column="create_by"          />
+        <result property="createTime"     column="create_time"        />
+    </resultMap>
+
+    <sql id="selectFileAssignVo">
+        select assign_id, file_id, dev_user_id, dev_user_name, dev_user_nick_name,
+               assign_by, assign_by_name, assign_time, expect_finish_date, assign_remark,
+               finish_time, dev_remark, line_type, assign_level, parent_assign_id,
+               create_by, create_time
+        from sys_file_assign
+    </sql>
+
+    <insert id="insertFileAssign" parameterType="com.ruoyi.file.domain.FileAssign">
+        insert into sys_file_assign (
+            assign_id, file_id, dev_user_id, dev_user_name, dev_user_nick_name,
+            assign_by, assign_by_name, assign_time, expect_finish_date, assign_remark,
+            finish_time, dev_remark, line_type, assign_level, parent_assign_id,
+            create_by, create_time
+        ) values (
+            #{assignId}, #{fileId}, #{devUserId}, #{devUserName}, #{devUserNickName},
+            #{assignBy}, #{assignByName}, #{assignTime}, #{expectFinishDate}, #{assignRemark},
+            #{finishTime}, #{devRemark}, #{lineType}, #{assignLevel}, #{parentAssignId},
+            #{createBy}, GETDATE()
+        )
+    </insert>
+
+    <select id="selectFileAssignById" parameterType="String" resultMap="FileAssignResult">
+        <include refid="selectFileAssignVo"/>
+        where assign_id = #{assignId}
+    </select>
+
+    <select id="selectFileAssignList" parameterType="com.ruoyi.file.domain.FileAssign" resultMap="FileAssignResult">
+        <include refid="selectFileAssignVo"/>
+        <where>
+            <if test="fileId != null and fileId != ''">
+                and file_id = #{fileId}
+            </if>
+            <if test="lineType != null and lineType != ''">
+                and line_type = #{lineType}
+            </if>
+            <if test="assignLevel != null and assignLevel != ''">
+                and assign_level = #{assignLevel}
+            </if>
+            <if test="parentAssignId != null and parentAssignId != ''">
+                and parent_assign_id = #{parentAssignId}
+            </if>
+        </where>
+        order by assign_time desc
+    </select>
+
+    <select id="selectLatestGroupAssign" parameterType="com.ruoyi.file.domain.FileAssign" resultMap="FileAssignResult">
+        select top 1 assign_id, file_id, dev_user_id, dev_user_name, dev_user_nick_name,
+               assign_by, assign_by_name, assign_time, expect_finish_date, assign_remark,
+               finish_time, dev_remark, line_type, assign_level, parent_assign_id,
+               create_by, create_time
+        from sys_file_assign
+        where file_id = #{fileId}
+          and line_type = #{lineType}
+          and assign_level = 'group'
+        order by assign_time desc
+    </select>
+
+</mapper>

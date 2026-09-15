@@ -20,6 +20,8 @@ import org.apache.commons.io.FilenameUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.File;
@@ -57,6 +59,60 @@ public class FileReqEditServiceImpl implements IFileReqEditService
 
     @Autowired
     private IFileReqFlowService fileReqFlowService;
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public AjaxResult submitChange(MultipartFile file, String fileId, List<String> tags, String remark)
+    {
+        FileManage fileManage = fileManageMapper.selectFileManageById(fileId);
+        AjaxResult guard = checkEditable(fileManage);
+        if (guard != null)
+        {
+            return guard;
+        }
+
+        String status = fileManage.getAuditStatus();
+        boolean needResubmit = ReqStatusEnum.REJECTED.getCode().equals(status);
+        boolean hasFile = file != null && !file.isEmpty();
+
+        // 已驳回必须换附件：驳回时物理文件已被删除（T7 设计），
+        // 不换附件就提交会得到「状态可下载但文件不存在」的记录
+        if (needResubmit && !hasFile)
+        {
+            return AjaxResult.error("该需求已被驳回，请重新选择文件并上传替换后再提交");
+        }
+
+        // 1. 标签（null 表示本次不改；空列表表示清空）
+        if (tags != null)
+        {
+            fileManageService.saveFileTags(fileId, tags);
+            fileManage.setTags(tags);
+            fileOperLogService.insertFileOperLog(fileManage, "set_tag", null, null,
+                    "修改需求标签：" + (tags.isEmpty() ? "（清空）" : String.join(",", tags)));
+        }
+
+        // 2. 附件（物理文件写入在事务内，旧文件删除延后到提交后）
+        if (hasFile)
+        {
+            AjaxResult replaceResult = replaceFile(file, fileId);
+            if (!isSuccess(replaceResult))
+            {
+                return replaceResult;
+            }
+        }
+
+        // 3. 已驳回：流转回待审核；待审核提交后状态不变，继续等待审核
+        if (needResubmit)
+        {
+            AjaxResult flowResult = fileReqFlowService.changeStatus(fileId, ReqActionEnum.RESUBMIT, remark);
+            if (!isSuccess(flowResult))
+            {
+                return flowResult;
+            }
+            return AjaxResult.success("已提交，需求回到「待审核」状态");
+        }
+        return AjaxResult.success("修改已提交，继续等待审核");
+    }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -99,11 +155,11 @@ public class FileReqEditServiceImpl implements IFileReqEditService
                     ? uploadDirPath : uploadDirPath + "/";
             String newFilePath = dir + newFileName;
 
-            // 2. 删除旧物理文件。放在新文件写入之后：即使写入失败，原文件仍然完好，不会两头落空
-            if (!newFilePath.equals(oldPath))
-            {
-                removePhysicalFileQuietly(oldPath);
-            }
+            // 2. 旧物理文件的删除【延后到事务提交后】。
+            //    若在事务内删除而后续步骤失败回滚，数据库会指回旧路径、
+            //    但旧文件已不在 —— 现有可用附件直接丢失。
+            //    改为提交成功后删：回滚时旧文件完好，最坏只残留一个新文件（孤儿）。
+            registerPhysicalFileSwap(oldPath, newFilePath);
 
             // 3. 更新版本记录（当前版本才是列表展示与下载的依据）
             //    注意：这里必须用 updateVersionFileInfo —— 通用的 updateFileVersion
@@ -229,6 +285,64 @@ public class FileReqEditServiceImpl implements IFileReqEditService
             return SecurityUtils.getUsername().equals(fileManage.getCreateBy());
         }
         return false;
+    }
+
+    /**
+     * 判断流转服务返回的结果是否成功
+     */
+    private boolean isSuccess(AjaxResult result)
+    {
+        if (result == null)
+        {
+            return false;
+        }
+        Object code = result.get(AjaxResult.CODE_TAG);
+        return code != null && "200".equals(String.valueOf(code));
+    }
+
+    /**
+     * 登记「新文件已写入、旧文件延后删除」的物理文件替换。
+     * <p>
+     * 数据库能随事务回滚，文件系统不能。这里的取舍是：
+     * <ul>
+     *     <li><b>提交成功</b> → 删除旧文件；</li>
+     *     <li><b>事务回滚</b> → 删除新写入的文件，旧文件保持不动。</li>
+     * </ul>
+     * 两个分支都是 best-effort：删除失败只记日志，不影响业务流程。
+     * 最坏情况是残留一个孤儿文件（浪费磁盘），而不是丢失可用附件。
+     *
+     * @param oldPath 替换前的物理路径
+     * @param newPath 替换后的物理路径
+     */
+    private void registerPhysicalFileSwap(String oldPath, String newPath)
+    {
+        if (oldPath == null || oldPath.equals(newPath))
+        {
+            return;
+        }
+        if (!TransactionSynchronizationManager.isSynchronizationActive())
+        {
+            // 没有事务上下文（理论上不会走到），退化为立即删除，保持原有行为
+            removePhysicalFileQuietly(oldPath);
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization()
+        {
+            @Override
+            public void afterCommit()
+            {
+                removePhysicalFileQuietly(oldPath);
+            }
+
+            @Override
+            public void afterCompletion(int status)
+            {
+                if (status != TransactionSynchronization.STATUS_COMMITTED)
+                {
+                    removePhysicalFileQuietly(newPath);
+                }
+            }
+        });
     }
 
     /**

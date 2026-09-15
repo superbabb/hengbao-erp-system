@@ -480,26 +480,39 @@ public class FileManageServiceImpl implements IFileManageService {
     }
 
     /** 需求中心：审核角色的可见状态 */
-    private static final List<String> REQ_STATUS_AUDIT = java.util.Arrays.asList(
-            ReqStatusEnum.PENDING.getCode(), ReqStatusEnum.REJECTED.getCode(), ReqStatusEnum.PASSED.getCode());
-
-    /** 需求中心：商务角色的可见状态（不含已归档 —— 商务视角中已归档与审核通过无区别） */
-    private static final List<String> REQ_STATUS_BUSSINESS = java.util.Arrays.asList(
-            ReqStatusEnum.PENDING.getCode(), ReqStatusEnum.REJECTED.getCode(), ReqStatusEnum.PASSED.getCode(),
-            ReqStatusEnum.DEVELOPING.getCode(), ReqStatusEnum.FINISHED.getCode());
-
-    /** 需求中心：技术角色的可见状态（含审核通过，否则无法执行归档） */
-    private static final List<String> REQ_STATUS_TECH = java.util.Arrays.asList(
-            ReqStatusEnum.PASSED.getCode(), ReqStatusEnum.ARCHIVED.getCode(),
-            ReqStatusEnum.DEVELOPING.getCode(), ReqStatusEnum.FINISHED.getCode());
-
-    /** 需求中心：管理员的可见状态（全部） */
+    /**
+     * 需求中心：管理员可见全部状态。
+     * <p>
+     * 其余角色的可见状态不再写死在这里 —— 改由
+     * {@code system:file:req:view:*} 权限决定，见 {@link #STATUS_VIEW_PERM_SUFFIX}。
+     */
     private static final List<String> REQ_STATUS_ALL = java.util.Arrays.asList(
             ReqStatusEnum.PENDING.getCode(), ReqStatusEnum.REJECTED.getCode(), ReqStatusEnum.PASSED.getCode(),
             ReqStatusEnum.ARCHIVED.getCode(), ReqStatusEnum.DEVELOPING.getCode(), ReqStatusEnum.FINISHED.getCode());
 
     /** 商务角色标识 */
     private static final String ROLE_BUSSINESS = "bussiness";
+
+    /** 需求中心「状态可见」权限前缀；完整标识形如 system:file:req:view:archived */
+    private static final String VIEW_PERM_PREFIX = "system:file:req:view:";
+
+    /**
+     * 状态码 → 可见权限后缀。
+     * <p>
+     * 有此权限，需求中心才显示对应状态的 Tab；授权在【系统管理→角色管理】里调整，
+     * 无需改代码。**本映射必须与前端
+     * {@code reqcenter/index.vue} 的 STATUS_VIEW_PERMS 保持一致。**
+     */
+    private static final java.util.Map<String, String> STATUS_VIEW_PERM_SUFFIX = new java.util.LinkedHashMap<>();
+
+    static {
+        STATUS_VIEW_PERM_SUFFIX.put(ReqStatusEnum.PENDING.getCode(), "pending");
+        STATUS_VIEW_PERM_SUFFIX.put(ReqStatusEnum.REJECTED.getCode(), "rejected");
+        STATUS_VIEW_PERM_SUFFIX.put(ReqStatusEnum.PASSED.getCode(), "passed");
+        STATUS_VIEW_PERM_SUFFIX.put(ReqStatusEnum.ARCHIVED.getCode(), "archived");
+        STATUS_VIEW_PERM_SUFFIX.put(ReqStatusEnum.DEVELOPING.getCode(), "developing");
+        STATUS_VIEW_PERM_SUFFIX.put(ReqStatusEnum.FINISHED.getCode(), "finished");
+    }
 
     @Override
     public List<FileManage> selectReqList(FileManage fileManage) {
@@ -527,23 +540,32 @@ public class FileManageServiceImpl implements IFileManageService {
 
     /**
      * 解析当前登录用户在需求中心可见的状态集合
+     * <p>
+     * <b>已改为读权限而非判角色</b>（2026-09-15）：以前按角色硬编码，
+     * 调整规则必须改代码且前后端要同步；现在由
+     * {@code system:file:req:view:*} 权限控制，在角色管理里勾选即可。
+     * <p>
+     * 权限由 {@code doc/需求中心权限配置.sql} 建立并授权。
+     * ⚠ 该脚本未执行时，除管理员外所有角色都看不到任何状态。
      *
-     * @return 状态码集合；未知角色返回空集合
+     * @return 状态码集合；无任何可见权限时返回空集合（不泄露数据）
      */
     private List<String> resolveReqCenterStatuses() {
+        // 管理员不受权限限制
         if (SecurityUtils.isAdmin()) {
             return REQ_STATUS_ALL;
         }
-        if (SecurityUtils.hasRole("audit")) {
-            return REQ_STATUS_AUDIT;
+        java.util.Set<String> permissions = SecurityUtils.getLoginUser().getPermissions();
+        if (permissions == null || permissions.isEmpty()) {
+            return java.util.Collections.emptyList();
         }
-        if (SecurityUtils.hasRole(ROLE_BUSSINESS)) {
-            return REQ_STATUS_BUSSINESS;
+        List<String> result = new java.util.ArrayList<>();
+        for (java.util.Map.Entry<String, String> entry : STATUS_VIEW_PERM_SUFFIX.entrySet()) {
+            if (permissions.contains(VIEW_PERM_PREFIX + entry.getValue())) {
+                result.add(entry.getKey());
+            }
         }
-        if (SecurityUtils.hasRole("tech")) {
-            return REQ_STATUS_TECH;
-        }
-        return java.util.Collections.emptyList();
+        return result;
     }
 
     /**

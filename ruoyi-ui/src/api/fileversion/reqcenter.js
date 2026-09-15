@@ -28,33 +28,38 @@ export function listReqCheck(fileId) {
   })
 }
 
-// 替换需求附件（仅 10 待审核 / 20 已驳回 状态）
-export function replaceReqFile(data) {
+// 提交需求修改（标签 + 附件，一次性生效）
+// 仅 10 待审核 / 20 已驳回 状态可调。二次确认后由前端调用本接口，
+// 在此之前不对数据库与物理文件做任何变动。
+// tags：逗号分隔字符串，null 表示不改标签，空串表示清空；
+// file：可选，不传表示不换附件（但已驳回状态必须传）
+export function submitReqChange(formData) {
   return request({
-    url: '/system/file/req/replaceFile',
+    url: '/system/file/req/submitChange',
     method: 'post',
-    data: data,
+    data: formData,
     headers: {
       'Content-Type': undefined
     }
   })
 }
 
-// 修改需求标签（仅 10 待审核 / 20 已驳回 状态）
-export function updateReqTags(fileId, tags) {
+// 派发到组（40 已归档 → 50 开发中）
+// lineType：system 系统线 / industrial 工业化线
+// 同一需求可各派一条线，同一线路不可重复派发
+export function assignReqGroup(fileId, lineType, remark) {
   return request({
-    url: '/system/file/req/tags/' + fileId,
-    method: 'put',
-    data: { tags: tags }
+    url: '/system/file/req/assignGroup',
+    method: 'post',
+    data: { fileId: fileId, lineType: lineType, remark: remark }
   })
 }
 
-// 驳回后重新提交（20 已驳回 → 10 待审核）
-export function resubmitReq(fileId, remark) {
+// 查询某需求的派发记录（按派发时间倒序）
+export function listReqAssign(fileId) {
   return request({
-    url: '/system/file/req/resubmit',
-    method: 'post',
-    data: { fileId: fileId, remark: remark }
+    url: '/system/file/req/assign/list/' + fileId,
+    method: 'get'
   })
 }
 

@@ -33,12 +33,14 @@
           <span v-else>--</span>
         </template>
       </el-table-column>
-      <el-table-column label="需求名称" prop="fileName" min-width="170">
+      <!-- 需求名称：用 el-table 自带的 show-overflow-tooltip。
+           不再套自定义 el-tooltip —— 后者会把 el-tooltip 类加到内部 span 上，
+           与表格内置的溢出提示机制撞车，出现两个提示框重叠；
+           而且它无条件触发，文本未截断时也会弹框。 -->
+      <el-table-column label="需求名称" prop="fileName" min-width="170"
+        show-overflow-tooltip class-name="req-name-col">
         <template slot-scope="scope">
-          <el-tooltip :content="scope.row.currentVersionOriginalName || scope.row.fileName" placement="top"
-            :open-delay="100">
-            <span class="req-name">{{ scope.row.currentVersionOriginalName || scope.row.fileName }}</span>
-          </el-tooltip>
+          <span class="req-name">{{ scope.row.currentVersionOriginalName || scope.row.fileName }}</span>
         </template>
       </el-table-column>
       <el-table-column label="项目名称" prop="projectName" min-width="110" show-overflow-tooltip>
@@ -84,12 +86,38 @@
           <!-- 仅「审核通过」可归档，归档后生成需求编号 -->
           <el-button v-if="scope.row.auditStatus === '30'" size="mini" type="text" icon="el-icon-check"
             @click="handleArchive(scope.row)" v-hasPermi="['system:file:archive']">归档</el-button>
+          <!-- 仅「已归档」可派发到组（40 → 50）；同一需求可各派一条线 -->
+          <el-button v-if="scope.row.auditStatus === '40'" size="mini" type="text" icon="el-icon-s-promotion"
+            @click="handleAssign(scope.row)" v-hasPermi="['system:file:assign:group']">派发</el-button>
         </template>
       </el-table-column>
     </el-table>
 
     <pagination v-show="total > 0" :total="total" :page.sync="queryParams.pageNum"
       :limit.sync="queryParams.pageSize" @pagination="getList" />
+
+    <!-- 派发到组：仅「已归档」可进入 -->
+    <el-dialog title="派发到组" :visible.sync="assignVisible" width="460px" append-to-body
+      :close-on-click-modal="false">
+      <el-form label-width="90px">
+        <el-form-item label="需求名称">
+          <span class="check-file-name">{{ assignForm.fileName }}</span>
+        </el-form-item>
+        <el-form-item label="开发线路">
+          <el-radio-group v-model="assignForm.lineType">
+            <el-radio label="system">系统线</el-radio>
+            <el-radio label="industrial">工业化线</el-radio>
+          </el-radio-group>
+        </el-form-item>
+        <el-form-item label="派发说明">
+          <el-input v-model="assignForm.remark" type="textarea" :rows="3" placeholder="可选" />
+        </el-form-item>
+      </el-form>
+      <div slot="footer">
+        <el-button type="primary" :loading="assignSubmitting" @click="submitAssign">确定</el-button>
+        <el-button @click="assignVisible = false">取消</el-button>
+      </div>
+    </el-dialog>
 
     <!-- 上传审核弹窗：审核意见必填（前端校验 + 后端兜底） -->
     <el-dialog title="上传审核" :visible.sync="checkVisible" width="520px" append-to-body
@@ -131,9 +159,6 @@
             <el-option v-for="d in (dict.type.sys_business_type || [])" :key="d.value" :label="d.label"
               :value="d.value" />
           </el-select>
-          <div style="margin-top: 8px">
-            <el-button size="mini" type="primary" :loading="editSaving" @click="submitEditTags">保存标签</el-button>
-          </div>
         </el-form-item>
         <el-form-item label="替换附件">
           <el-upload ref="editUpload" action="#" :auto-upload="false" :limit="1" :file-list="editFileList"
@@ -141,16 +166,13 @@
             :on-exceed="onEditFileExceed">
             <el-button size="mini" icon="el-icon-upload2">选择文件</el-button>
           </el-upload>
-          <div style="margin-top: 8px">
-            <el-button size="mini" type="warning" :loading="editReplacing" :disabled="!editFile"
-              @click="submitReplaceFile">上传替换</el-button>
-          </div>
-          <div class="edit-tip">已驳回，请重新选择文件并上传替换。</div>
+          <div class="edit-tip">{{ editTip }}</div>
         </el-form-item>
       </el-form>
       <div slot="footer">
-        <el-button v-if="editForm.auditStatus === '20'" type="success" :loading="editResubmitting"
-          @click="submitResubmit">重新提交审核</el-button>
+        <el-button type="primary" :loading="editSubmitting" @click="submitEditChange">
+          {{ editForm.auditStatus === '20' ? '重新提交审核' : '确定提交修改' }}
+        </el-button>
         <el-button @click="editVisible = false">关闭</el-button>
       </div>
     </el-dialog>
@@ -159,8 +181,20 @@
 
 <script>
 import { mapGetters } from 'vuex'
-import { listReqCenter, checkReq, replaceReqFile, updateReqTags, resubmitReq, archiveReq } from '@/api/fileversion/reqcenter'
+import { listReqCenter, checkReq, submitReqChange, archiveReq, assignReqGroup } from '@/api/fileversion/reqcenter'
 import { downloadFile } from '@/api/fileversion/file'
+
+// 状态码 → 需求中心可见权限。
+// ⚠ 必须与后端 FileManageServiceImpl.STATUS_VIEW_PERM_SUFFIX 保持一致。
+// 权限由 doc/需求中心权限配置.sql 建立，在【系统管理→角色管理】里调整。
+const STATUS_VIEW_PERMS = {
+  '10': 'system:file:req:view:pending',
+  '20': 'system:file:req:view:rejected',
+  '30': 'system:file:req:view:passed',
+  '40': 'system:file:req:view:archived',
+  '50': 'system:file:req:view:developing',
+  '60': 'system:file:req:view:finished'
+}
 
 export default {
   name: 'ReqCenter',
@@ -195,11 +229,18 @@ export default {
       },
       // 修改需求弹窗
       editVisible: false,
-      editSaving: false,
-      editReplacing: false,
-      editResubmitting: false,
+      editSubmitting: false,
       editFile: null,
       editFileList: [],
+      // 派发到组弹窗
+      assignVisible: false,
+      assignSubmitting: false,
+      assignForm: {
+        fileId: null,
+        fileName: '',
+        lineType: 'system',
+        remark: ''
+      },
       editForm: {
         fileId: null,
         fileName: '',
@@ -209,21 +250,30 @@ export default {
     }
   },
   computed: {
-    ...mapGetters(['roles']),
+    ...mapGetters(['roles', 'permissions']),
     /**
-     * 当前角色在需求中心可见的状态码集合
-     * 与后端 FileManageServiceImpl.resolveReqCenterStatuses() 保持一致；
+     * 修改弹窗的提示文案：按状态区分。
+     * 待审核与已驳回的修改场景不同 —— 前者可只改标签，后者必须换附件
+     * （驳回时物理文件已被删除），提示混用会误导。
+     */
+    editTip() {
+      return this.editForm.auditStatus === '20'
+        ? '已驳回，请重新选择文件并上传替换后再提交。'
+        : ''
+    },
+    /**
+     * 当前用户在需求中心可见的状态码集合。
+     * <p>
+     * 由 system:file:req:view:* 权限决定（不再写死角色），
+     * 与后端 resolveReqCenterStatuses() 口径一致；
      * 后端仍会二次校验，前端此处的过滤只影响 Tab 的显示。
+     * 返回空数组表示「不限制」（仅管理员）—— 无权限的普通用户同样会得到
+     * 空数组，但后端会返回空数据，不存在越权。
      */
     allowedStatuses() {
-      const r = this.roles || []
-      if (r.includes('admin')) return []
-      if (r.includes('audit')) return ['10', '20', '30']
-      // 商务不看「已归档」：在其视角中已归档与审核通过无区别
-      if (r.includes('bussiness')) return ['10', '20', '30', '50', '60']
-      // 技术需要看到「审核通过」才能执行归档
-      if (r.includes('tech')) return ['30', '40', '50', '60']
-      return []
+      const perms = this.permissions || []
+      if (perms.includes('*:*:*')) return []
+      return Object.keys(STATUS_VIEW_PERMS).filter(code => perms.includes(STATUS_VIEW_PERMS[code]))
     },
     /** 实际渲染的状态 Tab（受角色限制） */
     visibleStatusTabs() {
@@ -367,48 +417,64 @@ export default {
       this.editFile = files[0]
       this.editFileList = [{ name: files[0].name }]
     },
-    /** 保存标签 */
-    submitEditTags() {
-      this.editSaving = true
-      updateReqTags(this.editForm.fileId, this.editForm.tags).then(() => {
-        this.$modal.msgSuccess('标签已保存')
-        this.getList()
-      }).catch(() => {}).finally(() => {
-        this.editSaving = false
-      })
-    },
-    /** 上传替换附件 */
-    submitReplaceFile() {
-      if (!this.editFile) {
-        this.$message.warning('请先选择要替换的文件')
+    /**
+     * 提交修改（标签 + 附件一次性生效）。
+     * 二次确认之前不动数据库与物理文件；已驳回状态必须已选附件。
+     */
+    submitEditChange() {
+      const isRejected = this.editForm.auditStatus === '20'
+      // 已驳回必须换附件：驳回时物理文件已被删除（T7 设计），
+      // 不换附件就提交会得到「状态可下载但文件不存在」的记录
+      if (isRejected && !this.editFile) {
+        this.$message.warning('请先选择要替换的附件')
         return
       }
-      const formData = new FormData()
-      formData.append('file', this.editFile)
-      formData.append('fileId', this.editForm.fileId)
-      this.editReplacing = true
-      replaceReqFile(formData).then(() => {
-        this.$modal.msgSuccess('附件已替换')
-        this.editFile = null
-        this.editFileList = []
-        this.$refs.editUpload && this.$refs.editUpload.clearFiles()
-        this.getList()
-      }).catch(() => {}).finally(() => {
-        this.editReplacing = false
-      })
-    },
-    /** 驳回后重新提交审核（20 → 10） */
-    submitResubmit() {
-      this.$modal.confirm('确认重新提交审核？提交后该需求将回到「待审核」状态。').then(() => {
-        this.editResubmitting = true
-        return resubmitReq(this.editForm.fileId, '')
+      const tip = isRejected
+        ? '确认重新提交审核？提交后该需求将回到「待审核」状态。'
+        : '确认提交修改？'
+      this.$modal.confirm(tip).then(() => {
+        const formData = new FormData()
+        formData.append('fileId', this.editForm.fileId)
+        // 标签总是提交当前值（空串 = 清空）
+        formData.append('tags', (this.editForm.tags || []).join(','))
+        if (this.editFile) {
+          formData.append('file', this.editFile)
+        }
+        this.editSubmitting = true
+        return submitReqChange(formData)
       }).then(() => {
-        this.$modal.msgSuccess('已重新提交，等待审核')
+        this.$modal.msgSuccess(isRejected ? '已重新提交，等待审核' : '修改已提交')
         this.editVisible = false
         this.getList()
       }).catch(() => {}).finally(() => {
-        this.editResubmitting = false
+        this.editSubmitting = false
       })
+    },
+    /** 打开派发到组弹窗 */
+    handleAssign(row) {
+      this.assignForm = {
+        fileId: row.fileId,
+        fileName: row.currentVersionOriginalName || row.fileName,
+        lineType: 'system',
+        remark: ''
+      }
+      this.assignVisible = true
+    },
+    /** 提交派发（40 已归档 → 50 开发中） */
+    submitAssign() {
+      if (!this.assignForm.lineType) {
+        this.$message.warning('请选择开发线路')
+        return
+      }
+      this.assignSubmitting = true
+      assignReqGroup(this.assignForm.fileId, this.assignForm.lineType, this.assignForm.remark)
+        .then(() => {
+          this.$modal.msgSuccess('派发成功')
+          this.assignVisible = false
+          this.getList()
+        }).catch(() => {}).finally(() => {
+          this.assignSubmitting = false
+        })
     },
     /** 归档（30 → 40），成功后生成需求编号 */
     handleArchive(row) {
@@ -425,17 +491,20 @@ export default {
 </script>
 
 <style scoped>
-/* 需求名称：撑满单元格。
-   原来用 inline-block + max-width:100%，宽度只等于文字实际宽度，
-   导致「文字上」与「单元格空白处」是两个不同的触发区域，会出现两个提示框重叠。 */
-.req-center .req-name {
-  display: block;
-  width: 100%;
-  color: #172B4D;
-  font-weight: 500;
+/* 需求名称：
+   1. 列上已启用 show-overflow-tooltip，实际截断时由 el-table 统一弹框；
+   2. 需要给本列单独加 nowrap 才能产生“溢出”，否则 .cell 默认换行，
+      表格判断不出溢出、提示框不会出现；
+   3. 自定义 el-tooltip 已移除（原因见模板处注释）。 */
+.req-center>>>.el-table .req-name-col .cell {
+  white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
+}
+
+.req-center .req-name {
+  color: #172B4D;
+  font-weight: 500;
 }
 
 .req-center .tag-cell {

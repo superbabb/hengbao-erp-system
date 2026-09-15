@@ -225,6 +225,7 @@
                 </el-tooltip>
                 <el-tooltip content="删除" placement="top">
                   <button class="action-btn danger" @click.stop="handleDelete(item)"
+                    :disabled="isArchivedLocked(item)"
                     v-hasPermi="['system:file:remove']"><i class="el-icon-delete"></i></button>
                 </el-tooltip>
               </div>
@@ -322,7 +323,7 @@
                     :disabled="item.hasPendingAudit === '1'" v-hasPermi="['system:file:invalid']">作废</el-dropdown-item>
                   <el-dropdown-item v-else command="restore"
                     v-hasPermi="['system:file:restore']">取消作废</el-dropdown-item>
-                  <el-dropdown-item command="remove" v-hasPermi="['system:file:remove']">删除</el-dropdown-item>
+                  <el-dropdown-item command="remove" :disabled="isArchivedLocked(item)" v-hasPermi="['system:file:remove']">删除</el-dropdown-item>
                 </el-dropdown-menu>
               </el-dropdown>
             </div>
@@ -524,6 +525,7 @@
           </div>
         </div>
         <el-button type="primary" size="small" icon="el-icon-plus" @click="handleAddVersion"
+          :disabled="isArchivedLocked(currentFile)"
           v-hasPermi="['system:file:version']">上传新版本
         </el-button>
       </div>
@@ -557,18 +559,21 @@
                   v-hasPermi="['system:file:tag']" :disabled="v.deleteFlag === '1'">设置标签
                 </el-button>
                 <el-button size="mini" type="text" icon="el-icon-check" @click="handleSetCurrentVersion(v)"
-                  v-hasPermi="['system:file:version:set']" :disabled="v.isCurrent === '1' || v.deleteFlag === '1'">
+                  v-hasPermi="['system:file:version:set']"
+                  :disabled="v.isCurrent === '1' || v.deleteFlag === '1' || isArchivedLocked(currentFile)">
                   设为当前
                 </el-button>
                 <el-button size="mini" type="text" icon="el-icon-lock" @click="handleInvalidVersion(v)"
-                  v-hasPermi="['system:file:version:invalid']" :disabled="v.deleteFlag === '1'" style="color:#F56C6C">作废
+                  v-hasPermi="['system:file:version:invalid']"
+                  :disabled="v.deleteFlag === '1' || isArchivedLocked(currentFile)" style="color:#F56C6C">作废
                 </el-button>
                 <el-button size="mini" type="text" icon="el-icon-unlock" @click="handleRestoreVersion(v)"
-                  v-hasPermi="['system:file:version:restore']" :disabled="v.deleteFlag !== '1'"
+                  v-hasPermi="['system:file:version:restore']"
+                  :disabled="v.deleteFlag !== '1' || isArchivedLocked(currentFile)"
                   style="color:#67C23A">取消作废
                 </el-button>
                 <el-button size="mini" type="text" icon="el-icon-delete" @click="handleDeleteVersion(v)"
-                  v-hasPermi="['system:file:version:remove']" style="color:#E74C3C">删除
+                  v-hasPermi="['system:file:version:remove']" :disabled="isArchivedLocked(currentFile)" style="color:#E74C3C">删除
                 </el-button>
               </div>
             </div>
@@ -1748,6 +1753,17 @@ export default {
       } else {
         this.$message.error('下载失败');
       }
+    },
+    /**
+     * 需求是否已归档锁定（audit_status >= '40'）：内容与附件只读。
+     * 与后端 FileReqLockService 口径一致；文件夹无流转状态，不锁定。
+     * 需求级「作废 / 取消作废」不受此限（方案 3.2：40 已归档允许作废）。
+     */
+    isArchivedLocked(row) {
+      if (!row || row.isFolder === '1') return false;
+      const s = row.auditStatus;
+      if (!s) return true; // 历史数据兜底：无流转状态视为已归档
+      return String(s) >= '40';
     },
     handleVersion(row) {
       this.currentFile = row;

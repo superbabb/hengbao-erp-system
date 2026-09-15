@@ -1,0 +1,43 @@
+package com.ruoyi.file.service;
+
+import com.ruoyi.common.core.domain.AjaxResult;
+import com.ruoyi.file.domain.FileAssign;
+
+import java.util.List;
+
+/**
+ * 需求派发服务
+ * <p>
+ * 承载「两级派发」的第一级：<b>审核人员选线路，把需求派发到组</b>。
+ * 第二级（组派发人员指定到人）由后续任务实现。
+ * <p>
+ * 主线状态变化：40 已归档 → 50 开发中，经
+ * {@code IFileReqFlowService.changeStatus} 完成，自动写流转日志。
+ * <p>
+ * 权限：{@code system:file:assign:group}，授权给审核角色（T23 脚本第 4 节）。
+ *
+ * @author ruoyi
+ */
+public interface IFileAssignService
+{
+    /**
+     * 审核派发到组（40 已归档 → 50 开发中）
+     * <p>
+     * 同一需求可以派给**不同线路**（系统线 / 工业化线各一条），
+     * 但同一线路不允许重复派发。
+     *
+     * @param fileId   需求ID
+     * @param lineType 线路类型：{@code system} 系统线 / {@code industrial} 工业化线
+     * @param remark   派发说明（可选）
+     * @return 结果
+     */
+    AjaxResult assignToGroup(String fileId, String lineType, String remark);
+
+    /**
+     * 查询某需求的全部派发记录（按派发时间倒序）
+     *
+     * @param fileId 需求ID
+     * @return 派发记录集合
+     */
+    List<FileAssign> listByFileId(String fileId);
+}

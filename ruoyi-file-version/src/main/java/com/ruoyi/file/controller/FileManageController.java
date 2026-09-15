@@ -72,6 +72,12 @@ public class FileManageController extends BaseController
     private com.ruoyi.file.service.IFileReqArchiveService fileReqArchiveService;
 
     @Autowired
+    private com.ruoyi.file.service.IFileReqLockService fileReqLockService;
+
+    @Autowired
+    private com.ruoyi.file.service.IFileAssignService fileAssignService;
+
+    @Autowired
     private ServerConfig serverConfig;
 
     @Autowired
@@ -328,6 +334,8 @@ public class FileManageController extends BaseController
     @Log(title = "文件管理", businessType = BusinessType.UPDATE)
     @PutMapping("/move/{fileId}")
     public AjaxResult moveFile(@PathVariable String fileId, @RequestParam String targetPath) {
+        // 归档不锁「修改路径」：仅调整目录归属，不改内容与附件。
+        // 可见性与可操作性交由菜单/按钮权限控制（目前限管理与审核）。
         AjaxResult result = fileManageService.moveFile(fileId, targetPath);
         if ((int) result.get("code") == 200) {
             FileManage fileManage = fileManageService.selectFileManageById(fileId);
@@ -354,6 +362,8 @@ public class FileManageController extends BaseController
     @Log(title = "文件管理", businessType = BusinessType.UPDATE)
     @PutMapping("/tag/{fileId}")
     public AjaxResult setFileTags(@PathVariable String fileId, @RequestBody Map<String, Object> body) {
+        // 归档不锁「设置标签」：标签是元数据，不触碰内容与附件。
+        // 可见性与可操作性交由菜单/按钮权限控制（目前限管理与审核）。
         List<String> tags = extractTags(body);
         FileManage fileManage = fileManageService.selectFileManageById(fileId);
         // 文件夹打标签：记在文件级并级联到所有子项（子文件写入各自当前版本的版本级标签）
@@ -391,6 +401,7 @@ public class FileManageController extends BaseController
     @PutMapping("/tag/version/{versionId}")
     public AjaxResult setVersionTags(@PathVariable String versionId, @RequestBody Map<String, Object> body) {
         List<String> tags = extractTags(body);
+        // 归档不锁「版本标签」：同为元数据，不触碰内容与附件
         FileVersion version = fileVersionService.selectFileVersionById(versionId);
         if (version == null) {
             return AjaxResult.error("版本不存在");
@@ -402,6 +413,26 @@ public class FileManageController extends BaseController
                     "设置版本标签：" + String.join(",", tags));
         }
         return AjaxResult.success("设置标签成功");
+    }
+
+    /**
+     * 归档锁定批量校验（用于版本级操作：按版本所属需求判定）
+     * <p>
+     * 版本级作废 / 恢复 / 删除均属附件内容变更，归档后一律拒绝；
+     * 而需求级作废（delete_flag）是业务状态变更，不在锁定范围内。
+     *
+     * @param fileList 版本对应的需求列表，元素可能为 null（记录已不存在）
+     * @return 有任一需求被锁定时返回错误结果；否则返回 null
+     */
+    private AjaxResult checkReqUnlockedForVersions(List<FileManage> fileList) {
+        for (FileManage fileManage : fileList) {
+            AjaxResult guard = fileReqLockService.checkUnlocked(
+                    fileManage == null ? null : fileManage.getFileId());
+            if (guard != null) {
+                return guard;
+            }
+        }
+        return null;
     }
 
     /**
@@ -427,6 +458,11 @@ public class FileManageController extends BaseController
     @Log(title = "文件管理", businessType = BusinessType.DELETE)
     @DeleteMapping("{fileIds}")
     public AjaxResult remove(@PathVariable String[] fileIds) {
+        // 归档锁定：归档需求不可物理删除（需求级「作废」才是允许的软删除）
+        AjaxResult lockGuard = fileReqLockService.checkUnlocked(fileIds);
+        if (lockGuard != null) {
+            return lockGuard;
+        }
         // 先获取文件信息用于记录日志（删除后无法获取）
         List<FileManage> fileList = new ArrayList<>();
         for (String fileId : fileIds) {
@@ -456,6 +492,10 @@ public class FileManageController extends BaseController
         if (fileIds == null || fileIds.isEmpty()) {
             return AjaxResult.error("请选择要删除的文件");
         }
+        AjaxResult lockGuard = fileReqLockService.checkUnlocked(fileIds.toArray(new String[0]));
+        if (lockGuard != null) {
+            return lockGuard;
+        }
         return toAjax(doBatchRemove(fileIds));
     }
 
@@ -466,6 +506,10 @@ public class FileManageController extends BaseController
     @Log(title = "文件管理", businessType = BusinessType.DELETE)
     @DeleteMapping("/batch/{fileIds}")
     public AjaxResult batchRemove(@PathVariable String[] fileIds) {
+        AjaxResult lockGuard = fileReqLockService.checkUnlocked(fileIds);
+        if (lockGuard != null) {
+            return lockGuard;
+        }
         return toAjax(doBatchRemove(Arrays.asList(fileIds)));
     }
 
@@ -530,6 +574,11 @@ public class FileManageController extends BaseController
     @Log(title = "文件管理", businessType = BusinessType.DELETE)
     @DeleteMapping("folder/{folderId}")
     public AjaxResult removeFolder(@PathVariable String folderId) {
+        // 归档锁定：文件夹自身无状态，但级联删除会波及子孙中的归档需求
+        AjaxResult lockGuard = fileReqLockService.checkFolderUnlocked(folderId);
+        if (lockGuard != null) {
+            return lockGuard;
+        }
         int result = fileManageService.deleteFolderAndAllContent(folderId);
         if (result == -1) {
             return AjaxResult.error("删除文件夹失败");
@@ -616,41 +665,46 @@ public class FileManageController extends BaseController
      */
     @PreAuthorize("@ss.hasPermi('system:file:req:edit')")
     @Log(title = "需求修改", businessType = BusinessType.UPDATE)
-    @PostMapping("/req/replaceFile")
-    public AjaxResult replaceReqFile(MultipartFile file, String fileId) {
-        return fileReqEditService.replaceFile(file, fileId);
-    }
-
-    /**
-     * .修改需求标签（仅 10 待审核 / 20 已驳回 状态）
-     */
-    @PreAuthorize("@ss.hasPermi('system:file:req:edit')")
-    @Log(title = "需求修改", businessType = BusinessType.UPDATE)
-    @PutMapping("/req/tags/{fileId}")
-    public AjaxResult updateReqTags(@PathVariable("fileId") String fileId,
-                                    @RequestBody Map<String, Object> body) {
-        List<String> tags = new ArrayList<>();
-        Object tagsObj = body == null ? null : body.get("tags");
-        if (tagsObj instanceof List) {
-            for (Object tag : (List<?>) tagsObj) {
-                if (tag != null && StringUtils.isNotEmpty(String.valueOf(tag))) {
-                    tags.add(String.valueOf(tag));
+    @PostMapping("/req/submitChange")
+    public AjaxResult submitReqChange(MultipartFile file, String fileId, String tags, String remark) {
+        // tags 以逗号分隔传递；null 表示本次不改标签，空字符串表示清空
+        List<String> tagList = null;
+        if (tags != null) {
+            tagList = new ArrayList<>();
+            for (String t : tags.split(",")) {
+                String v = t.trim();
+                if (!v.isEmpty() && !tagList.contains(v)) {
+                    tagList.add(v);
                 }
             }
         }
-        return fileReqEditService.updateTags(fileId, tags);
+        return fileReqEditService.submitChange(file, fileId, tagList, remark);
     }
 
     /**
-     * .驳回后重新提交（20 已驳回 → 10 待审核）
+     * .派发到组（40 已归档 → 50 开发中）
+     * <p>
+     * 审核人员选线路（系统线 / 工业化线）把需求派发到组；
+     * 同一需求可各派一条线，同一线路不可重复派发。
+     * 第二级（组派发人员指定到人）由后续任务实现。
      */
-    @PreAuthorize("@ss.hasPermi('system:file:req:edit')")
-    @Log(title = "重新提交", businessType = BusinessType.UPDATE)
-    @PostMapping("/req/resubmit")
-    public AjaxResult resubmitReq(@RequestBody Map<String, Object> body) {
+    @PreAuthorize("@ss.hasPermi('system:file:assign:group')")
+    @Log(title = "需求派发", businessType = BusinessType.UPDATE)
+    @PostMapping("/req/assignGroup")
+    public AjaxResult assignGroup(@RequestBody Map<String, Object> body) {
         String fileId = body == null || body.get("fileId") == null ? null : String.valueOf(body.get("fileId"));
+        String lineType = body == null || body.get("lineType") == null ? null : String.valueOf(body.get("lineType"));
         String remark = body == null || body.get("remark") == null ? null : String.valueOf(body.get("remark"));
-        return fileReqEditService.resubmit(fileId, remark);
+        return fileAssignService.assignToGroup(fileId, lineType, remark);
+    }
+
+    /**
+     * .查询某需求的派发记录（按派发时间倒序）
+     */
+    @PreAuthorize("@ss.hasPermi('system:file:list')")
+    @GetMapping("/req/assign/list/{fileId}")
+    public AjaxResult assignList(@PathVariable("fileId") String fileId) {
+        return AjaxResult.success(fileAssignService.listByFileId(fileId));
     }
 
     /**
@@ -686,6 +740,11 @@ public class FileManageController extends BaseController
     @PostMapping("/upload/version")
     public AjaxResult uploadFileVersion(MultipartFile file, String fileId, String versionName, String versionDesc,
                                         String tags) {
+        // 归档锁定：归档后不允许再追加新版本，附件已定稿
+        AjaxResult lockGuard = fileReqLockService.checkUnlocked(fileId);
+        if (lockGuard != null) {
+            return lockGuard;
+        }
         AjaxResult result = fileManageService.uploadFileVersion(file, fileId, versionName, versionDesc, tags);
         if (result.get("code").equals(200)) {
             FileManage fileManage = fileManageService.selectFileManageById(fileId);
@@ -734,6 +793,11 @@ public class FileManageController extends BaseController
     @Log(title = "文件版本", businessType = BusinessType.UPDATE)
     @PutMapping("/version/set/{versionId}/{fileId}")
     public AjaxResult setCurrentVersion(@PathVariable String versionId, @PathVariable String fileId) {
+        // 归档锁定：切换当前版本会改变展示与下载内容，属于附件层面的变更
+        AjaxResult lockGuard = fileReqLockService.checkUnlocked(fileId);
+        if (lockGuard != null) {
+            return lockGuard;
+        }
         return toAjax(fileVersionService.setCurrentVersion(versionId, fileId));
     }
 
@@ -756,8 +820,11 @@ public class FileManageController extends BaseController
             }
         }
         
+        AjaxResult lockGuard = checkReqUnlockedForVersions(fileList);
+        if (lockGuard != null) {
+            return lockGuard;
+        }
         int result = fileVersionService.invalidFileVersionByIds(versionIds);
-        
         // 添加操作日志
         for (int i = 0; i < versionList.size(); i++) {
             fileOperLogService.insertFileOperLog(fileList.get(i),"invalid_version",versionList.get(i).getVersionId(),versionList.get(i).getVersionNumber(),"作废版本：" + versionList.get(i).getVersionName() );
@@ -785,6 +852,10 @@ public class FileManageController extends BaseController
             }
         }
         
+        AjaxResult lockGuard = checkReqUnlockedForVersions(fileList);
+        if (lockGuard != null) {
+            return lockGuard;
+        }
         int result = fileVersionService.restoreFileVersionByIds(versionIds);
         
         // 添加操作日志
@@ -814,6 +885,10 @@ public class FileManageController extends BaseController
             }
         }
         
+        AjaxResult lockGuard = checkReqUnlockedForVersions(fileList);
+        if (lockGuard != null) {
+            return lockGuard;
+        }
         int result = fileVersionService.deleteFileVersionAndFileByIds(versionIds);
         
         // 添加操作日志
