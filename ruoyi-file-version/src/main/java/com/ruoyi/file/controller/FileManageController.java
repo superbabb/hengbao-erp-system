@@ -699,6 +699,40 @@ public class FileManageController extends BaseController
     }
 
     /**
+     * .组内派人（写人员级派发 + 按线路模板生成全部过程记录）
+     * <p>
+     * 前提：需求已由审核派发到组且主线为 50 开发中。
+     * 派发人员只能派发本人所属线路（system / industrial 角色标记）。
+     */
+    @PreAuthorize("@ss.hasPermi('system:file:assign:staff')")
+    @Log(title = "需求派发", businessType = BusinessType.UPDATE)
+    @PostMapping("/req/assignStaff")
+    public AjaxResult assignStaff(@RequestBody Map<String, Object> body) {
+        String fileId = body == null || body.get("fileId") == null ? null : String.valueOf(body.get("fileId"));
+        String lineType = body == null || body.get("lineType") == null ? null : String.valueOf(body.get("lineType"));
+        String remark = body == null || body.get("remark") == null ? null : String.valueOf(body.get("remark"));
+        Long devUserId = null;
+        Object devObj = body == null ? null : body.get("devUserId");
+        if (devObj != null && StringUtils.isNotEmpty(String.valueOf(devObj))) {
+            try {
+                devUserId = Long.valueOf(String.valueOf(devObj));
+            } catch (NumberFormatException e) {
+                return AjaxResult.error("开发人员ID格式不正确");
+            }
+        }
+        return fileAssignService.assignToStaff(fileId, lineType, devUserId, remark);
+    }
+
+    /**
+     * .查询某需求的过程记录（按线路、序号排序）
+     */
+    @PreAuthorize("@ss.hasPermi('system:file:list')")
+    @GetMapping("/req/process/list/{fileId}")
+    public AjaxResult processList(@PathVariable("fileId") String fileId) {
+        return AjaxResult.success(fileAssignService.listProcesses(fileId));
+    }
+
+    /**
      * .查询某需求的派发记录（按派发时间倒序）
      */
     @PreAuthorize("@ss.hasPermi('system:file:list')")

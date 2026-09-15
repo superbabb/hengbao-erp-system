@@ -55,6 +55,25 @@ export function assignReqGroup(fileId, lineType, remark) {
   })
 }
 
+// 组内派人（写人员级派发 + 按线路模板生成全部过程记录）
+// 前提：需求已由审核派发到组且主线为 50 开发中
+// 派发人员只能派发本人所属线路（system / industrial 角色标记）
+export function assignReqStaff(fileId, lineType, devUserId, remark) {
+  return request({
+    url: '/system/file/req/assignStaff',
+    method: 'post',
+    data: { fileId: fileId, lineType: lineType, devUserId: devUserId, remark: remark }
+  })
+}
+
+// 查询某需求的过程记录（按线路、序号排序）
+export function listReqProcess(fileId) {
+  return request({
+    url: '/system/file/req/process/list/' + fileId,
+    method: 'get'
+  })
+}
+
 // 查询某需求的派发记录（按派发时间倒序）
 export function listReqAssign(fileId) {
   return request({

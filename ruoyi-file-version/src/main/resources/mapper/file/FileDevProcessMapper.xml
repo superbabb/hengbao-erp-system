@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.file.mapper.FileDevProcessMapper">
+
+    <resultMap type="com.ruoyi.file.domain.FileDevProcess" id="FileDevProcessResult">
+        <id     property="processId"     column="process_id"      />
+        <result property="fileId"        column="file_id"         />
+        <result property="assignId"      column="assign_id"       />
+        <result property="lineType"      column="line_type"       />
+        <result property="processCode"   column="process_code"    />
+        <result property="processName"   column="process_name"    />
+        <result property="seqNo"         column="seq_no"          />
+        <result property="needAttach"    column="need_attach"     />
+        <result property="status"        column="status"          />
+        <result property="attachPath"    column="attach_path"     />
+        <result property="attachName"    column="attach_name"     />
+        <result property="devUserId"     column="dev_user_id"     />
+        <result property="devUserName"   column="dev_user_name"   />
+        <result property="devFinishTime" column="dev_finish_time" />
+        <result property="devRemark"     column="dev_remark"      />
+        <result property="verifyBy"      column="verify_by"       />
+        <result property="verifyName"    column="verify_name"     />
+        <result property="verifyTime"    column="verify_time"     />
+        <result property="verifyRemark"  column="verify_remark"   />
+        <result property="createBy"      column="create_by"       />
+        <result property="createTime"    column="create_time"     />
+    </resultMap>
+
+    <sql id="selectDevProcessVo">
+        select process_id, file_id, assign_id, line_type, process_code, process_name,
+               seq_no, need_attach, status, attach_path, attach_name,
+               dev_user_id, dev_user_name, dev_finish_time, dev_remark,
+               verify_by, verify_name, verify_time, verify_remark,
+               create_by, create_time
+        from sys_file_dev_process
+    </sql>
+
+    <insert id="batchInsertFileDevProcess">
+        insert into sys_file_dev_process (
+            process_id, file_id, assign_id, line_type, process_code, process_name,
+            seq_no, need_attach, status, dev_user_id, dev_user_name,
+            create_by, create_time
+        )
+        values
+        <foreach collection="list" item="item" separator=",">
+            (
+            #{item.processId}, #{item.fileId}, #{item.assignId}, #{item.lineType},
+            #{item.processCode}, #{item.processName}, #{item.seqNo}, #{item.needAttach},
+            #{item.status}, #{item.devUserId}, #{item.devUserName},
+            #{item.createBy}, GETDATE()
+            )
+        </foreach>
+    </insert>
+
+    <select id="selectByFileId" parameterType="String" resultMap="FileDevProcessResult">
+        <include refid="selectDevProcessVo"/>
+        where file_id = #{fileId}
+        order by line_type, seq_no
+    </select>
+
+    <select id="selectByAssignId" parameterType="String" resultMap="FileDevProcessResult">
+        <include refid="selectDevProcessVo"/>
+        where assign_id = #{assignId}
+        order by seq_no
+    </select>
+
+    <select id="selectByProcessId" parameterType="String" resultMap="FileDevProcessResult">
+        <include refid="selectDevProcessVo"/>
+        where process_id = #{processId}
+    </select>
+
+    <select id="countUnfinishedByFileId" parameterType="String" resultType="int">
+        select count(1) from sys_file_dev_process
+        where file_id = #{fileId} and status &lt;&gt; '2'
+    </select>
+
+    <select id="countByFileIdAndLine" resultType="int">
+        select count(1) from sys_file_dev_process
+        where file_id = #{fileId} and line_type = #{lineType}
+    </select>
+
+</mapper>

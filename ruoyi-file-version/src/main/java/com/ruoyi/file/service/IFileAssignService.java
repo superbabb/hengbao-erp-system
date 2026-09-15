@@ -2,6 +2,7 @@ package com.ruoyi.file.service;
 
 import com.ruoyi.common.core.domain.AjaxResult;
 import com.ruoyi.file.domain.FileAssign;
+import com.ruoyi.file.domain.FileDevProcess;
 
 import java.util.List;
 
@@ -32,6 +33,31 @@ public interface IFileAssignService
      * @return 结果
      */
     AjaxResult assignToGroup(String fileId, String lineType, String remark);
+
+    /**
+     * 组派发人员派人（写人员级派发 + 生成该线路全部过程记录）
+     * <p>
+     * 前提：该需求已由审核派发到组（存在 {@code assign_level='group'} 的记录），
+     * 且主线状态为 50 开发中。
+     * <p>
+     * 本操作会按线路模板**一次性生成**全部过程记录（串行），
+     * 起点均为「未开始」，并把执行人置为被派发的开发人员。
+     *
+     * @param fileId    需求ID
+     * @param lineType  线路类型：{@code system} / {@code industrial}
+     * @param devUserId 开发人员ID
+     * @param remark    派发说明（可选）
+     * @return 结果
+     */
+    AjaxResult assignToStaff(String fileId, String lineType, Long devUserId, String remark);
+
+    /**
+     * 查询某需求的过程记录（按线路、序号排序）
+     *
+     * @param fileId 需求ID
+     * @return 过程记录集合
+     */
+    List<FileDevProcess> listProcesses(String fileId);
 
     /**
      * 查询某需求的全部派发记录（按派发时间倒序）

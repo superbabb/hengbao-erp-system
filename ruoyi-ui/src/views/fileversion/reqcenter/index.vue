@@ -89,6 +89,9 @@
           <!-- 仅「已归档」可派发到组（40 → 50）；同一需求可各派一条线 -->
           <el-button v-if="scope.row.auditStatus === '40'" size="mini" type="text" icon="el-icon-s-promotion"
             @click="handleAssign(scope.row)" v-hasPermi="['system:file:assign:group']">派发</el-button>
+          <!-- 仅「开发中」可组内派人（写人员级派发 + 生成过程记录） -->
+          <el-button v-if="scope.row.auditStatus === '50'" size="mini" type="text" icon="el-icon-user"
+            @click="handleAssignStaff(scope.row)" v-hasPermi="['system:file:assign:staff']">派人</el-button>
         </template>
       </el-table-column>
     </el-table>
@@ -116,6 +119,36 @@
       <div slot="footer">
         <el-button type="primary" :loading="assignSubmitting" @click="submitAssign">确定</el-button>
         <el-button @click="assignVisible = false">取消</el-button>
+      </div>
+    </el-dialog>
+
+    <!-- 组内派人：仅「开发中」可进入 -->
+    <el-dialog title="派发给开发人员" :visible.sync="staffVisible" width="460px" append-to-body
+      :close-on-click-modal="false">
+      <el-form label-width="90px">
+        <el-form-item label="需求名称">
+          <span class="check-file-name">{{ staffForm.fileName }}</span>
+        </el-form-item>
+        <el-form-item label="开发线路">
+          <el-radio-group v-model="staffForm.lineType">
+            <el-radio label="system">系统线</el-radio>
+            <el-radio label="industrial">工业化线</el-radio>
+          </el-radio-group>
+          <div class="edit-tip">只能派发本人所属线路；派人后会按线路生成全部过程记录。</div>
+        </el-form-item>
+        <el-form-item label="开发人员">
+          <el-select v-model="staffForm.devUserId" filterable placeholder="选择开发人员" style="width: 100%">
+            <el-option v-for="u in devUserOptions" :key="u.userId"
+              :label="u.nickName ? (u.nickName + '（' + u.userName + '）') : u.userName" :value="u.userId" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="派发说明">
+          <el-input v-model="staffForm.remark" type="textarea" :rows="3" placeholder="可选" />
+        </el-form-item>
+      </el-form>
+      <div slot="footer">
+        <el-button type="primary" :loading="staffSubmitting" @click="submitAssignStaff">确定</el-button>
+        <el-button @click="staffVisible = false">取消</el-button>
       </div>
     </el-dialog>
 
@@ -181,8 +214,8 @@
 
 <script>
 import { mapGetters } from 'vuex'
-import { listReqCenter, checkReq, submitReqChange, archiveReq, assignReqGroup } from '@/api/fileversion/reqcenter'
-import { downloadFile } from '@/api/fileversion/file'
+import { listReqCenter, checkReq, submitReqChange, archiveReq, assignReqGroup, assignReqStaff } from '@/api/fileversion/reqcenter'
+import { downloadFile, listUsers } from '@/api/fileversion/file'
 
 // 状态码 → 需求中心可见权限。
 // ⚠ 必须与后端 FileManageServiceImpl.STATUS_VIEW_PERM_SUFFIX 保持一致。
@@ -239,6 +272,17 @@ export default {
         fileId: null,
         fileName: '',
         lineType: 'system',
+        remark: ''
+      },
+      // 组内派人弹窗
+      staffVisible: false,
+      staffSubmitting: false,
+      devUserOptions: [],
+      staffForm: {
+        fileId: null,
+        fileName: '',
+        lineType: 'system',
+        devUserId: null,
         remark: ''
       },
       editForm: {
@@ -474,6 +518,45 @@ export default {
           this.getList()
         }).catch(() => {}).finally(() => {
           this.assignSubmitting = false
+        })
+    },
+    /** 打开组内派人弹窗 */
+    handleAssignStaff(row) {
+      this.staffForm = {
+        fileId: row.fileId,
+        fileName: row.currentVersionOriginalName || row.fileName,
+        lineType: 'system',
+        devUserId: null,
+        remark: ''
+      }
+      this.devUserOptions = []
+      this.staffVisible = true
+      this.loadDevUsers()
+    },
+    /** 加载开发人员列表 */
+    loadDevUsers() {
+      listUsers().then(res => {
+        this.devUserOptions = res.data || []
+      }).catch(() => {})
+    },
+    /** 提交派人（写人员级派发 + 生成过程记录） */
+    submitAssignStaff() {
+      if (!this.staffForm.lineType) {
+        this.$message.warning('请选择开发线路')
+        return
+      }
+      if (!this.staffForm.devUserId) {
+        this.$message.warning('请选择开发人员')
+        return
+      }
+      this.staffSubmitting = true
+      assignReqStaff(this.staffForm.fileId, this.staffForm.lineType, this.staffForm.devUserId, this.staffForm.remark)
+        .then(() => {
+          this.$modal.msgSuccess('派发成功')
+          this.staffVisible = false
+          this.getList()
+        }).catch(() => {}).finally(() => {
+          this.staffSubmitting = false
         })
     },
     /** 归档（30 → 40），成功后生成需求编号 */

@@ -7,18 +7,23 @@ import com.ruoyi.common.utils.DateUtils;
 import com.ruoyi.common.utils.SecurityUtils;
 import com.ruoyi.common.utils.StringUtils;
 import com.ruoyi.file.domain.FileAssign;
+import com.ruoyi.file.domain.FileDevProcess;
 import com.ruoyi.file.domain.FileManage;
+import com.ruoyi.file.domain.enums.DevLineEnum;
 import com.ruoyi.file.domain.enums.ReqActionEnum;
 import com.ruoyi.file.domain.enums.ReqStatusEnum;
 import com.ruoyi.file.mapper.FileAssignMapper;
+import com.ruoyi.file.mapper.FileDevProcessMapper;
 import com.ruoyi.file.mapper.FileManageMapper;
 import com.ruoyi.file.service.IFileAssignService;
 import com.ruoyi.file.service.IFileReqFlowService;
+import com.ruoyi.system.mapper.SysUserMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -39,6 +44,12 @@ public class FileAssignServiceImpl implements IFileAssignService
     /** 派发层级：组级 */
     private static final String LEVEL_GROUP = "group";
 
+    /** 派发层级：人员级 */
+    private static final String LEVEL_STAFF = "staff";
+
+    /** 过程状态：未开始 */
+    private static final String PROCESS_NOT_STARTED = "0";
+
     @Autowired
     private FileManageMapper fileManageMapper;
 
@@ -46,7 +57,13 @@ public class FileAssignServiceImpl implements IFileAssignService
     private FileAssignMapper fileAssignMapper;
 
     @Autowired
+    private FileDevProcessMapper fileDevProcessMapper;
+
+    @Autowired
     private IFileReqFlowService fileReqFlowService;
+
+    @Autowired
+    private SysUserMapper sysUserMapper;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -113,6 +130,130 @@ public class FileAssignServiceImpl implements IFileAssignService
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
+    public AjaxResult assignToStaff(String fileId, String lineType, Long devUserId, String remark)
+    {
+        if (StringUtils.isEmpty(fileId))
+        {
+            return AjaxResult.error("需求ID不能为空");
+        }
+        DevLineEnum line = DevLineEnum.of(lineType);
+        if (line == null)
+        {
+            return AjaxResult.error("请选择开发线路（系统线或工业化线）");
+        }
+        if (devUserId == null)
+        {
+            return AjaxResult.error("请选择开发人员");
+        }
+
+        // 1. 需求存在且处于开发中
+        FileManage fileManage = fileManageMapper.selectFileManageById(fileId);
+        if (fileManage == null)
+        {
+            return AjaxResult.error("需求不存在");
+        }
+        String currentStatus = fileReqFlowService.getStatus(fileId);
+        if (!ReqStatusEnum.DEVELOPING.getCode().equals(currentStatus))
+        {
+            return AjaxResult.error("当前状态为「" + ReqStatusEnum.labelOf(currentStatus)
+                    + "」，仅「开发中」可派人");
+        }
+
+        // 2. 必须已由审核派发到组
+        FileAssign groupQuery = new FileAssign();
+        groupQuery.setFileId(fileId);
+        groupQuery.setLineType(lineType);
+        FileAssign groupAssign = fileAssignMapper.selectLatestGroupAssign(groupQuery);
+        if (groupAssign == null)
+        {
+            return AjaxResult.error("该需求尚未派发到「" + line.getLabel() + "」，请先由审核派发到组");
+        }
+
+        // 3. 线路权限：派发人员只能派发本人所属线路（管理员不受限）
+        AjaxResult permCheck = checkLinePermission(line);
+        if (permCheck != null)
+        {
+            return permCheck;
+        }
+
+        // 4. 同一线路不重复派人（重新派发属于 T13 的职责）
+        FileAssign staffQuery = new FileAssign();
+        staffQuery.setFileId(fileId);
+        staffQuery.setLineType(lineType);
+        staffQuery.setAssignLevel(LEVEL_STAFF);
+        List<FileAssign> staffList = fileAssignMapper.selectFileAssignList(staffQuery);
+        if (staffList != null && !staffList.isEmpty())
+        {
+            return AjaxResult.error("「" + line.getLabel() + "」已派人，如需更换请使用重新派发");
+        }
+
+        // 5. 开发人员必须存在且启用
+        SysUser devUser = sysUserMapper.selectUserById(devUserId);
+        if (devUser == null)
+        {
+            return AjaxResult.error("开发人员不存在");
+        }
+        if (!"0".equals(devUser.getStatus()))
+        {
+            return AjaxResult.error("开发人员「" + devUser.getNickName() + "」已停用，无法派发");
+        }
+
+        // 6. 写人员级派发记录
+        String assignId = String.valueOf(IdUtil.getSnowflake().nextId());
+        FileAssign staffAssign = new FileAssign();
+        staffAssign.setAssignId(assignId);
+        staffAssign.setFileId(fileId);
+        staffAssign.setDevUserId(devUser.getUserId());
+        staffAssign.setDevUserName(devUser.getUserName());
+        staffAssign.setDevUserNickName(devUser.getNickName());
+        staffAssign.setLineType(lineType);
+        staffAssign.setAssignLevel(LEVEL_STAFF);
+        staffAssign.setParentAssignId(groupAssign.getAssignId());
+        staffAssign.setAssignBy(SecurityUtils.getUsername());
+        staffAssign.setAssignByName(currentNickName());
+        staffAssign.setAssignTime(DateUtils.getNowDate());
+        staffAssign.setAssignRemark(remark);
+        staffAssign.setCreateBy(SecurityUtils.getUsername());
+        fileAssignMapper.insertFileAssign(staffAssign);
+
+        // 7. 按线路模板生成全部过程记录（串行，起点均为「未开始」）
+        List<FileDevProcess> processes = new ArrayList<>();
+        int seq = 1;
+        for (DevLineEnum.ProcessDef def : line.getProcesses())
+        {
+            FileDevProcess process = new FileDevProcess();
+            process.setProcessId(String.valueOf(IdUtil.getSnowflake().nextId()));
+            process.setFileId(fileId);
+            process.setAssignId(assignId);
+            process.setLineType(lineType);
+            process.setProcessCode(def.getCode());
+            process.setProcessName(def.getName());
+            process.setSeqNo(seq++);
+            process.setNeedAttach(def.isNeedAttach() ? "1" : "0");
+            process.setStatus(PROCESS_NOT_STARTED);
+            process.setDevUserId(devUser.getUserId());
+            process.setDevUserName(devUser.getUserName());
+            process.setCreateBy(SecurityUtils.getUsername());
+            processes.add(process);
+        }
+        fileDevProcessMapper.batchInsertFileDevProcess(processes);
+
+        return AjaxResult.success("已派发给「" + devUser.getNickName() + "」，"
+                + line.getLabel() + "共 " + processes.size() + " 个过程");
+    }
+
+    @Override
+    public List<FileDevProcess> listProcesses(String fileId)
+    {
+        if (StringUtils.isEmpty(fileId))
+        {
+            return new ArrayList<>();
+        }
+        return fileDevProcessMapper.selectByFileId(fileId);
+    }
+
+    @Override
     public List<FileAssign> listByFileId(String fileId)
     {
         if (StringUtils.isEmpty(fileId))
@@ -122,6 +263,28 @@ public class FileAssignServiceImpl implements IFileAssignService
         FileAssign query = new FileAssign();
         query.setFileId(fileId);
         return fileAssignMapper.selectFileAssignList(query);
+    }
+
+    /**
+     * 线路权限校验：派发人员只能操作本人所属线路。
+     * <p>
+     * 规则：管理员不受限；否则需要拥有对应线路的角色标记
+     * （{@code system} / {@code industrial}，T23 脚本第 3 节建立）。
+     *
+     * @param line 线路
+     * @return 无权限时返回错误结果；有权限返回 null
+     */
+    private AjaxResult checkLinePermission(DevLineEnum line)
+    {
+        if (SecurityUtils.isAdmin())
+        {
+            return null;
+        }
+        if (SecurityUtils.hasRole(line.getCode()))
+        {
+            return null;
+        }
+        return AjaxResult.error("无权派发「" + line.getLabel() + "」，仅限该线路的派发人员操作");
     }
 
     /**
