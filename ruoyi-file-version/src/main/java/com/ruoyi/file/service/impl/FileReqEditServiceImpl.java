@@ -1,0 +1,259 @@
+package com.ruoyi.file.service.impl;
+
+import com.ruoyi.common.core.domain.AjaxResult;
+import com.ruoyi.common.utils.SecurityUtils;
+import com.ruoyi.common.utils.StringUtils;
+import com.ruoyi.common.utils.file.FileUploadUtils;
+import com.ruoyi.file.domain.FileManage;
+import com.ruoyi.file.domain.FileVersion;
+import com.ruoyi.file.domain.enums.ReqActionEnum;
+import com.ruoyi.file.domain.enums.ReqStatusEnum;
+import com.ruoyi.file.domain.vo.FileInfo;
+import com.ruoyi.file.mapper.FileManageMapper;
+import com.ruoyi.file.service.IFileManageService;
+import com.ruoyi.file.service.IFileOperLogService;
+import com.ruoyi.file.service.IFileReqEditService;
+import com.ruoyi.file.service.IFileReqFlowService;
+import com.ruoyi.file.service.IFileVersionService;
+import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.io.FilenameUtils;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.io.File;
+import java.util.Date;
+import java.util.List;
+
+/**
+ * 需求修改服务实现
+ * <p>
+ * 仅在 10 待审核 / 20 已驳回 状态下允许修改，详见 {@link IFileReqEditService}。
+ *
+ * @author ruoyi
+ */
+@Slf4j
+@Service
+public class FileReqEditServiceImpl implements IFileReqEditService
+{
+    /** 商务角色标识 */
+    private static final String ROLE_BUSSINESS = "bussiness";
+
+    /** 技术角色标识 */
+    private static final String ROLE_TECH = "tech";
+
+    @Autowired
+    private FileManageMapper fileManageMapper;
+
+    @Autowired
+    private IFileManageService fileManageService;
+
+    @Autowired
+    private IFileVersionService fileVersionService;
+
+    @Autowired
+    private IFileOperLogService fileOperLogService;
+
+    @Autowired
+    private IFileReqFlowService fileReqFlowService;
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public AjaxResult replaceFile(MultipartFile file, String fileId)
+    {
+        if (file == null || file.isEmpty())
+        {
+            return AjaxResult.error("请选择要上传的附件");
+        }
+        FileManage fileManage = fileManageMapper.selectFileManageById(fileId);
+        AjaxResult guard = checkEditable(fileManage);
+        if (guard != null)
+        {
+            return guard;
+        }
+
+        try
+        {
+            FileVersion currentVersion = fileVersionService.selectCurrentVersionByFileId(fileId);
+            if (currentVersion == null)
+            {
+                return AjaxResult.error("当前文件没有可用版本，无法替换附件");
+            }
+
+            // 1. 上传新物理文件。沿用原文件所在目录，避免因目录规则变化导致新旧位置不一致
+            FileInfo fileInfo = FileInfo.fromMultipartFile(file);
+            String oldPath = StringUtils.isNotEmpty(currentVersion.getFilePath())
+                    ? currentVersion.getFilePath()
+                    : fileManage.getFilePath();
+            if (StringUtils.isEmpty(oldPath))
+            {
+                return AjaxResult.error("原文件路径缺失，无法替换附件");
+            }
+            String uploadDirPath = FilenameUtils.getFullPath(oldPath);
+            String extSuffix = StringUtils.isEmpty(fileInfo.getExtension()) ? "" : "." + fileInfo.getExtension();
+            String newFileName = fileInfo.getBaseName() + "_" + fileInfo.getTimestamp() + "_0001" + extSuffix;
+            FileUploadUtils.upload(uploadDirPath, file, newFileName);
+
+            String dir = uploadDirPath.endsWith("/") || uploadDirPath.endsWith("\\")
+                    ? uploadDirPath : uploadDirPath + "/";
+            String newFilePath = dir + newFileName;
+
+            // 2. 删除旧物理文件。放在新文件写入之后：即使写入失败，原文件仍然完好，不会两头落空
+            if (!newFilePath.equals(oldPath))
+            {
+                removePhysicalFileQuietly(oldPath);
+            }
+
+            // 3. 更新版本记录（当前版本才是列表展示与下载的依据）
+            //    注意：这里必须用 updateVersionFileInfo —— 通用的 updateFileVersion
+            //    的 set 子句不含 file_name / original_name，用它改名不会生效。
+            currentVersion.setFileName(newFileName);
+            currentVersion.setOriginalName(fileInfo.getFullFileName());
+            currentVersion.setFilePath(newFilePath);
+            currentVersion.setFileSize(fileInfo.getSize());
+            fileVersionService.updateVersionFileInfo(currentVersion);
+
+            // 4. 同步主表：文件名、大小、物理路径
+            FileManage update = new FileManage();
+            update.setFileId(fileId);
+            update.setFileName(fileInfo.getFullFileName());
+            update.setFileType(fileInfo.getExtension());
+            update.setFileSize(fileInfo.getSize());
+            update.setFilePath(newFilePath);
+            update.setUpdateBy(SecurityUtils.getUsername());
+            update.setUpdateTime(new Date());
+            fileManageMapper.updateFileManage(update);
+
+            // 5. 写业务日志。日志需要完整展示信息，故在内存对象上补齐变更后的字段
+            //    （不直接传 update 对象 —— 它只有 fileId/文件名/大小/路径，缺项目名与目录）
+            fileManage.setFileName(fileInfo.getFullFileName());
+            fileManage.setFileSize(fileInfo.getSize());
+            fileOperLogService.insertFileOperLog(fileManage, "replace_file", currentVersion.getVersionId(),
+                    currentVersion.getVersionNumber(), "替换需求附件：" + fileInfo.getFullFileName());
+
+            return AjaxResult.success("附件替换成功");
+        }
+        catch (Exception e)
+        {
+            log.error("替换需求附件失败：fileId={}", fileId, e);
+            return AjaxResult.error("附件替换失败：" + e.getMessage());
+        }
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public AjaxResult updateTags(String fileId, List<String> tags)
+    {
+        FileManage fileManage = fileManageMapper.selectFileManageById(fileId);
+        AjaxResult guard = checkEditable(fileManage);
+        if (guard != null)
+        {
+            return guard;
+        }
+        fileManageService.saveFileTags(fileId, tags);
+        // 写业务日志（标签为字典键，日志里保存原始值并与现有 set_tag 日志格式保持一致）
+        fileManage.setTags(tags);
+        fileOperLogService.insertFileOperLog(fileManage, "set_tag", null, null,
+                "修改需求标签：" + (tags == null || tags.isEmpty() ? "（清空）" : String.join(",", tags)));
+        return AjaxResult.success("标签修改成功");
+    }
+
+    @Override
+    public AjaxResult resubmit(String fileId, String remark)
+    {
+        FileManage fileManage = fileManageMapper.selectFileManageById(fileId);
+        AjaxResult guard = checkEditable(fileManage);
+        if (guard != null)
+        {
+            return guard;
+        }
+        // 只有「已驳回」才需要重新提交；「待审核」状态直接改内容即可，无需流转
+        if (!ReqStatusEnum.REJECTED.getCode().equals(fileManage.getAuditStatus()))
+        {
+            return AjaxResult.error("当前状态为「" + ReqStatusEnum.labelOf(fileManage.getAuditStatus())
+                    + "」，无需重新提交");
+        }
+        // 复用状态机：20 → 10，同时写 sys_file_oper_log（含流转前后状态）
+        return fileReqFlowService.changeStatus(fileId, ReqActionEnum.RESUBMIT, remark);
+    }
+
+    /**
+     * 修改前的统一校验：状态必须是 10 待审核 / 20 已驳回，且当前用户有权修改。
+     *
+     * @param fileManage 需求记录
+     * @return 校验不通过时返回错误结果；通过返回 null
+     */
+    private AjaxResult checkEditable(FileManage fileManage)
+    {
+        if (fileManage == null)
+        {
+            return AjaxResult.error("需求不存在");
+        }
+        if ("1".equals(fileManage.getIsFolder()))
+        {
+            return AjaxResult.error("文件夹不支持该操作");
+        }
+        if ("1".equals(fileManage.getDeleteFlag()))
+        {
+            return AjaxResult.error("需求已作废，无法修改");
+        }
+        String status = fileManage.getAuditStatus();
+        if (!ReqStatusEnum.PENDING.getCode().equals(status)
+                && !ReqStatusEnum.REJECTED.getCode().equals(status))
+        {
+            return AjaxResult.error("当前状态为「" + ReqStatusEnum.labelOf(status) + "」，不允许修改");
+        }
+        if (!canEdit(fileManage))
+        {
+            return AjaxResult.error("无权修改该需求（商务角色只能修改本人上传的需求）");
+        }
+        return null;
+    }
+
+    /**
+     * 修改权限：管理员、技术可改全部；商务只能改本人上传的
+     */
+    private boolean canEdit(FileManage fileManage)
+    {
+        if (SecurityUtils.isAdmin())
+        {
+            return true;
+        }
+        if (SecurityUtils.hasRole(ROLE_TECH))
+        {
+            return true;
+        }
+        if (SecurityUtils.hasRole(ROLE_BUSSINESS))
+        {
+            return SecurityUtils.getUsername().equals(fileManage.getCreateBy());
+        }
+        return false;
+    }
+
+    /**
+     * 删除物理文件。文件系统操作无法随事务回滚，因此吞掉异常只记日志
+     */
+    private void removePhysicalFileQuietly(String path)
+    {
+        try
+        {
+            File physicalFile = new File(path);
+            if (physicalFile.exists())
+            {
+                if (physicalFile.delete())
+                {
+                    log.info("替换附件时已删除旧物理文件：{}", path);
+                }
+                else
+                {
+                    log.warn("替换附件时删除旧物理文件失败（文件可能被占用）：{}", path);
+                }
+            }
+        }
+        catch (Exception e)
+        {
+            log.warn("替换附件时删除旧物理文件异常：{}，原因：{}", path, e.getMessage());
+        }
+    }
+}

@@ -243,6 +243,18 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         order by sf.is_folder desc, sf.create_time desc
     </select>
 
+    <!-- 查询当天已生成的最大需求编号（归档时递增序号用） -->
+    <select id="selectMaxReqCode" parameterType="String" resultType="String">
+        select top 1 req_code from sys_file
+        where req_code like concat(#{prefix}, '%')
+        order by req_code desc
+    </select>
+
+    <!-- 写入需求编号（并发冲突由唯一索引 uk_sys_file_req_code 兜底） -->
+    <update id="updateReqCode">
+        update sys_file set req_code = #{reqCode} where file_id = #{fileId}
+    </update>
+
     <!-- 需求中心：扁平需求列表（不含文件夹）。状态集合与数据范围由 Service 按登录角色注入 params -->
     <select id="selectReqList" parameterType="FileManage" resultMap="FileManageResult">
         <include refid="selectFileManageVo" />

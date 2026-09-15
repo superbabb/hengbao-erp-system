@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.file.mapper.SysFileCheckMapper">
+
+    <resultMap type="SysFileCheck" id="SysFileCheckResult">
+        <result property="checkId"      column="check_id"      />
+        <result property="fileId"       column="file_id"       />
+        <result property="versionId"    column="version_id"    />
+        <result property="beforeStatus" column="before_status" />
+        <result property="afterStatus"  column="after_status"  />
+        <result property="checkResult"  column="check_result"  />
+        <result property="checkRemark"  column="check_remark"  />
+        <result property="checkBy"      column="check_by"      />
+        <result property="checkByName"  column="check_by_name" />
+        <result property="checkTime"    column="check_time"    />
+        <result property="createBy"     column="create_by"     />
+        <result property="createTime"   column="create_time"   />
+    </resultMap>
+
+    <sql id="selectCheckVo">
+        select check_id, file_id, version_id, before_status, after_status, check_result,
+               check_remark, check_by, check_by_name, check_time, create_by, create_time
+        from sys_file_check
+    </sql>
+
+    <insert id="insertCheck" parameterType="SysFileCheck">
+        insert into sys_file_check
+            (check_id, file_id, version_id, before_status, after_status, check_result,
+             check_remark, check_by, check_by_name, check_time, create_by, create_time)
+        values
+            (#{checkId}, #{fileId}, #{versionId}, #{beforeStatus}, #{afterStatus}, #{checkResult},
+             #{checkRemark}, #{checkBy}, #{checkByName}, #{checkTime}, #{createBy}, GETDATE())
+    </insert>
+
+    <select id="selectByFileId" parameterType="String" resultMap="SysFileCheckResult">
+        <include refid="selectCheckVo" />
+        where file_id = #{fileId}
+        order by check_time asc
+    </select>
+
+    <select id="selectLatestByFileId" parameterType="String" resultMap="SysFileCheckResult">
+        select top 1 check_id, file_id, version_id, before_status, after_status, check_result,
+               check_remark, check_by, check_by_name, check_time, create_by, create_time
+        from sys_file_check
+        where file_id = #{fileId}
+        order by check_time desc
+    </select>
+
+</mapper>

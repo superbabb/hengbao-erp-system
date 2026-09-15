@@ -38,6 +38,24 @@ public interface FileManageMapper {
     public List<FileManage> selectReqList(FileManage fileManage);
 
     /**
+     * 查询当天已生成的最大需求编号（用于归档时递增序号）
+     *
+     * @param prefix 编号前缀，如 {@code REQ-20260915-}
+     * @return 最大编号；当天尚无编号时返回 null
+     */
+    public String selectMaxReqCode(String prefix);
+
+    /**
+     * 写入需求编号
+     *
+     * @param fileId  需求ID
+     * @param reqCode 需求编号（REQ-yyyyMMdd-0001）
+     * @return 结果
+     */
+    public int updateReqCode(@org.apache.ibatis.annotations.Param("fileId") String fileId,
+                             @org.apache.ibatis.annotations.Param("reqCode") String reqCode);
+
+    /**
      * 新增文件管理
      * 
      * @param fileManage 文件管理

@@ -69,6 +69,9 @@ public class FileManageController extends BaseController
     private com.ruoyi.file.service.IFileReqEditService fileReqEditService;
 
     @Autowired
+    private com.ruoyi.file.service.IFileReqArchiveService fileReqArchiveService;
+
+    @Autowired
     private ServerConfig serverConfig;
 
     @Autowired
@@ -648,6 +651,21 @@ public class FileManageController extends BaseController
         String fileId = body == null || body.get("fileId") == null ? null : String.valueOf(body.get("fileId"));
         String remark = body == null || body.get("remark") == null ? null : String.valueOf(body.get("remark"));
         return fileReqEditService.resubmit(fileId, remark);
+    }
+
+    /**
+     * .归档需求（30 审核通过 → 40 已归档）
+     * <p>
+     * 归档后生成唯一需求编号（{@code REQ-yyyyMMdd-0001}），需求进入需求库、内容锁定、可被派发。
+     * 编号唯一性由索引 {@code uk_sys_file_req_code} 兜底，并发归档时允许跳号。
+     */
+    @PreAuthorize("@ss.hasPermi('system:file:archive')")
+    @Log(title = "需求归档", businessType = BusinessType.UPDATE)
+    @PostMapping("/req/archive")
+    public AjaxResult archiveReq(@RequestBody Map<String, Object> body) {
+        String fileId = body == null || body.get("fileId") == null ? null : String.valueOf(body.get("fileId"));
+        String remark = body == null || body.get("remark") == null ? null : String.valueOf(body.get("remark"));
+        return fileReqArchiveService.archive(fileId, remark);
     }
 
     /**
