@@ -50,9 +50,8 @@ nbdist/
 /.idea/inspectionProfiles/Project_Default.xml
 /.codewhale/
 /ruoyi-ui/build.bat
-/build.bat
-/err_report.txt
-/reference.md
-/上传失败原因分析.md
-/程序开发指南.md
-doc/*
+/.doc/*
+
+/AJAVA/hengbao-erp-system/run_redis.bat
+/run_front.bat
+/run_redis.bat
