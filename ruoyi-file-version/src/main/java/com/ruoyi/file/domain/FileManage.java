@@ -79,6 +79,16 @@ public class FileManage extends BaseEntity
     /** 是否有待审核的作废申请(0:无 1:有) */
     private String hasPendingAudit;
 
+    /**
+     * 是否存在待审核的**版本**（T28）
+     * <p>
+     * 仅作为列表展示用的瞬态标记，不落库。
+     * 用于审核中心：已归档需求提交新版本后，文件级状态仍是 40，
+     * 但版本级为 10 —— 界面需要据此显示「审核」按钮。
+     * 存 {@code '1'} / {@code '0'}。
+     */
+    private String hasPendingVersion;
+
     /** 搜索态：自身是否命中筛选条件（仅内存标记，不落库，用于前端进入目录时决定是否清空搜索） */
     private Boolean isMatch;
 

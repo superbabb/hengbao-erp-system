@@ -515,6 +515,130 @@ public class FileManageServiceImpl implements IFileManageService {
     }
 
     @Override
+    public List<FileManage> selectAuditCenterList(FileManage fileManage)
+    {
+        java.util.Map<String, Object> params = fileManage.getParams();
+        if (params == null)
+        {
+            params = new java.util.HashMap<>();
+            fileManage.setParams(params);
+        }
+        // 审核中心的数据范围围绕「当前登录的审核人员」展开
+        params.put("currentUser", SecurityUtils.getUsername());
+        List<FileManage> list = fileManageMapper.selectAuditCenterList(fileManage);
+        fillEffectiveTags(list);
+        return list;
+    }
+
+    /**
+     * 我的提交：查「本人上传」的需求。
+     * <p>
+     * 和需求中心不同 —— 这里<b>不看状态可见性权限</b>：
+     * 这是“我的提交物”，本人理应看到它们的全部状态（含 40 已归档）。
+     * 需求中心那套 {@code system:file:req:view:*} 权限只约束“别人的需求”的浏览范围，
+     * 不应反过来把自己的东西遮住。
+     */
+    @Override
+    public List<FileManage> selectMySubmitList(FileManage fileManage) {
+        java.util.Map<String, Object> params = fileManage.getParams();
+        if (params == null) {
+            params = new java.util.HashMap<>();
+            fileManage.setParams(params);
+        }
+        // 状态筛选：不传（或传空）即不过滤，返回全部状态。
+        // 支持两个**语义值**（与前端 Tab 一一对应）：
+        //   auditing 审核中 —— 文件级 10，或存在待审核版本（T28 提交的新版本）
+        //   archived 已归档 —— 30/40/50 三者合并（对提交方而言无区别）
+        // 其余值按单状态处理；非法值会查不到数据，无害。
+        String selected = fileManage.getAuditStatus();
+        params.remove("statusList");
+        params.remove("auditingScope");
+        if ("auditing".equals(selected)) {
+            params.put("auditingScope", "1");
+        } else if ("archived".equals(selected)) {
+            params.put("statusList", java.util.Arrays.asList(
+                    ReqStatusEnum.PASSED.getCode(),
+                    ReqStatusEnum.ARCHIVED.getCode(),
+                    ReqStatusEnum.DEVELOPING.getCode()));
+        } else if (StringUtils.isNotEmpty(selected)) {
+            params.put("statusList", java.util.Collections.singletonList(selected));
+        }
+        // 数据范围：非管理员只能看本人上传的；管理员不受限（与需求中心口径一致）
+        if (!SecurityUtils.isAdmin()) {
+            params.put("onlyMine", SecurityUtils.getUsername());
+        } else {
+            params.remove("onlyMine");
+        }
+        List<FileManage> list = fileManageMapper.selectMySubmitList(fileManage);
+        fillEffectiveTags(list);
+        return list;
+    }
+
+    /** 首页角色：决定首页展示哪一组快捷入口 */
+    private static final String HOME_ROLE_SUBMITTER = "submitter";
+    private static final String HOME_ROLE_AUDITOR = "auditor";
+    private static final String HOME_ROLE_DEVELOPER = "developer";
+    private static final String HOME_ROLE_NONE = "none";
+
+    /** 开发类角色：T23 把开发拆成了三条线，首页一律归入「开发」视角 */
+    private static final java.util.List<String> HOME_DEV_ROLES =
+            java.util.Arrays.asList("develop", "system", "industrial");
+
+    /** 提交方角色：商务与技术 */
+    private static final java.util.List<String> HOME_SUBMIT_ROLES =
+            java.util.Arrays.asList("bussiness", "tech");
+
+    @Override
+    public java.util.Map<String, Object> homeSummary() {
+        java.util.Map<String, Object> result = new java.util.LinkedHashMap<>();
+        String role = resolveHomeRole();
+        result.put("role", role);
+        if (HOME_ROLE_SUBMITTER.equals(role)) {
+            // 提交方只看自己的：数据范围在 SQL 层用 create_by 锁死
+            FileManage query = new FileManage();
+            java.util.Map<String, Object> params = new java.util.HashMap<>();
+            params.put("onlyMine", SecurityUtils.getUsername());
+            query.setParams(params);
+            result.put("submitter", fileManageMapper.countSubmitterSummary(query));
+        } else if (HOME_ROLE_AUDITOR.equals(role)) {
+            result.put("auditor", fileManageMapper.countAuditorSummary());
+        }
+        // developer：T14/T15/T27 未开发，暂无数据可查，
+        // 前端仅渲染占位卡片；跳转路由规划见实施方案 T31
+        return result;
+    }
+
+    /**
+     * 解析首页展示视角。
+     * <p>
+     * 多角色时取其一，优先级：<b>开发 > 审核 > 提交</b> ——
+     * 这是工作重心顺序：一个既被派了开发任务、又有审核职责的人，
+     * 首页先告诉他手上的开发活。
+     * <p>
+     * 管理员归入审核视角（那三个是全局待办，对管理者最有用）；
+     * 游客等其他角色返回 none，首页不渲染入口区。
+     */
+    private String resolveHomeRole() {
+        if (SecurityUtils.isAdmin()) {
+            return HOME_ROLE_AUDITOR;
+        }
+        for (String r : HOME_DEV_ROLES) {
+            if (SecurityUtils.hasRole(r)) {
+                return HOME_ROLE_DEVELOPER;
+            }
+        }
+        if (SecurityUtils.hasRole("audit")) {
+            return HOME_ROLE_AUDITOR;
+        }
+        for (String r : HOME_SUBMIT_ROLES) {
+            if (SecurityUtils.hasRole(r)) {
+                return HOME_ROLE_SUBMITTER;
+            }
+        }
+        return HOME_ROLE_NONE;
+    }
+
+    @Override
     public List<FileManage> selectReqList(FileManage fileManage) {
         List<String> allowed = resolveReqCenterStatuses();
         if (allowed.isEmpty()) {
@@ -1230,12 +1354,37 @@ public class FileManageServiceImpl implements IFileManageService {
      * @return 结果
      */
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public AjaxResult uploadFileVersion(MultipartFile file, String fileId, String versionName, String versionDesc, String tags) {
         try {
             // 查询文件信息
             FileManage fileManage = fileManageMapper.selectFileManageById(fileId);
             if (fileManage == null) {
                 return AjaxResult.error("文件不存在");
+            }
+
+            /*
+             * T28：区分两种「上传新版本」
+             *
+             * 甲）需求已归档及以上（>= 40）—— 提交新版本，需重走审核流程：
+             *     - 新版本状态 = 10 待审核
+             *     - **不**置为当前版本（旧版本仍是当前版本）
+             *     - **不**改主表的文件名与路径（否则下载会指向未审核的新文件）
+             *     效果：v2 待审核期间，项目下载页仍展示并下载 v1。
+             *
+             * 乙）需求仍在 10/20 —— 普通版本管理（改附件）：
+             *     保持原有行为，新版本立即成为当前版本，主表同步更新。
+             */
+            boolean reqNewVersion = ReqStatusEnum.isArchivedOrAbove(fileManage.getAuditStatus());
+
+            /*
+             * T28 决策 C2：同一需求**不允许同时存在多个待审核版本**。
+             * 新版本提交后处于 10，在它被审核通过并归档（或被驳回）之前，
+             * 不允许再传。否则一个需求会挂着多个待审核版本，
+             * 审核员无法判断该审哪个，归档也失去唯一目标。
+             */
+            if (reqNewVersion && fileVersionMapper.countPendingVersionByFileId(fileId) > 0) {
+                return AjaxResult.error("该需求已有待审核的新版本，请等待审核结果后再提交");
             }
 
             // 统计当前文件已存在的版本数量（包括已作废的）
@@ -1308,7 +1457,10 @@ public class FileManageServiceImpl implements IFileManageService {
             }
 
             // 所有旧版本设置为非当前版本
-            fileVersionMapper.updateFileVersionToNonCurrent(fileId);
+            // T28 分支下**不执行** —— 旧版本继续作为当前（已归档）版本对外展示与下载
+            if (!reqNewVersion) {
+                fileVersionMapper.updateFileVersionToNonCurrent(fileId);
+            }
 
             // 保存新版本信息
             FileVersion version = new FileVersion();
@@ -1318,7 +1470,11 @@ public class FileManageServiceImpl implements IFileManageService {
 
             version.setFileName(newFileName);
             version.setOriginalName(file.getOriginalFilename());
-            version.setIsCurrent("1");
+            version.setIsCurrent(reqNewVersion ? "0" : "1");
+            // 版本级审核状态：提交新版本走待审核；普通版本管理跟随文件当前状态
+            version.setAuditStatus(reqNewVersion
+                    ? ReqStatusEnum.PENDING.getCode()
+                    : ReqStatusEnum.ARCHIVED.getCode());
             version.setVersionName("版本"+newVersionSeq+"("+versionName+")");
             version.setVersionNumber(String.valueOf(newVersionSeq));
             version.setVersionDesc(versionDesc);
@@ -1333,15 +1489,32 @@ public class FileManageServiceImpl implements IFileManageService {
             }
 
             // 更新文件的最新信息
-            fileManage.setFileSize(file.getSize());
-            fileManage.setFilePath(version.getFilePath());
-            fileManage.setUpdateTime(DateUtils.getNowDate());
-            fileManageMapper.updateFileManage(fileManage);
+            if (reqNewVersion) {
+                // T28：**不**改文件名与物理路径 —— 它们必须继续指向已归档的当前版本，
+                // 否则未审核的新版本会被下载。仅更新时间戳。
+                FileManage touch = new FileManage();
+                touch.setFileId(fileId);
+                touch.setUpdateTime(DateUtils.getNowDate());
+                fileManageMapper.updateFileManage(touch);
+            } else {
+                fileManage.setFileSize(file.getSize());
+                fileManage.setFilePath(version.getFilePath());
+                fileManage.setUpdateTime(DateUtils.getNowDate());
+                fileManageMapper.updateFileManage(fileManage);
+            }
 
-            AjaxResult result = buildResult(fileManage,"成功创建新版本文件");
+            AjaxResult result = buildResult(fileManage, reqNewVersion
+                    ? "新版本已提交，等待审核"
+                    : "成功创建新版本文件");
             result.put("versionNumber", version.getVersionNumber());
+            result.put("requireAudit", reqNewVersion);
             return result;
         } catch (Exception e) {
+            // 标记回滚：该方法内含多步数据库操作，且已捕获异常不外抛，
+            // 不手动标记的话事务会正常提交，留下不一致数据
+            org.springframework.transaction.interceptor.TransactionAspectSupport
+                    .currentTransactionStatus().setRollbackOnly();
+            log.error("上传新版本失败：fileId={}", fileId, e);
             return AjaxResult.error(e.getMessage());
         }
     }

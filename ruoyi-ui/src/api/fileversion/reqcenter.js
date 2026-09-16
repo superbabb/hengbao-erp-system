@@ -66,6 +66,33 @@ export function assignReqStaff(fileId, lineType, devUserId, remark) {
   })
 }
 
+// 审核中心列表（与当前审核人员相关的需求）
+// tab：pending 待我审核 / checked 我审核过的 / assigned 我派发的
+// 与需求中心不同：不做状态可见性过滤，能看到相关需求的全部状态
+export function listAuditCenter(query) {
+  return request({
+    url: '/system/file/req/auditCenter/list',
+    method: 'get',
+    params: query
+  })
+}
+
+// 需求时间线（审核记录 + 操作日志，两个来源分开返回）
+export function getReqTimeline(fileId) {
+  return request({
+    url: '/system/file/req/timeline/' + fileId,
+    method: 'get'
+  })
+}
+
+// 按线路查询可派发的开发人员（后端已过滤：仅该线路角色 + 启用用户）
+export function listDevUsers(lineType) {
+  return request({
+    url: '/system/file/req/devUsers/' + lineType,
+    method: 'get'
+  })
+}
+
 // 查询某需求的过程记录（按线路、序号排序）
 export function listReqProcess(fileId) {
   return request({

@@ -130,17 +130,21 @@
           <span class="check-file-name">{{ staffForm.fileName }}</span>
         </el-form-item>
         <el-form-item label="开发线路">
-          <el-radio-group v-model="staffForm.lineType">
+          <el-radio-group v-model="staffForm.lineType" @change="onStaffLineChange">
             <el-radio label="system">系统线</el-radio>
             <el-radio label="industrial">工业化线</el-radio>
           </el-radio-group>
           <div class="edit-tip">只能派发本人所属线路；派人后会按线路生成全部过程记录。</div>
         </el-form-item>
         <el-form-item label="开发人员">
-          <el-select v-model="staffForm.devUserId" filterable placeholder="选择开发人员" style="width: 100%">
+          <el-select v-model="staffForm.devUserId" filterable placeholder="选择开发人员" style="width: 100%"
+            :loading="devUserLoading">
             <el-option v-for="u in devUserOptions" :key="u.userId"
               :label="u.nickName ? (u.nickName + '（' + u.userName + '）') : u.userName" :value="u.userId" />
           </el-select>
+          <div v-if="!devUserLoading && !devUserOptions.length" class="edit-tip">
+            该线路暂无可派发的开发人员（需先为用户分配「系统组」或「工业化组」角色）
+          </div>
         </el-form-item>
         <el-form-item label="派发说明">
           <el-input v-model="staffForm.remark" type="textarea" :rows="3" placeholder="可选" />
@@ -214,8 +218,8 @@
 
 <script>
 import { mapGetters } from 'vuex'
-import { listReqCenter, checkReq, submitReqChange, archiveReq, assignReqGroup, assignReqStaff } from '@/api/fileversion/reqcenter'
-import { downloadFile, listUsers } from '@/api/fileversion/file'
+import { listReqCenter, checkReq, submitReqChange, archiveReq, assignReqGroup, assignReqStaff, listDevUsers } from '@/api/fileversion/reqcenter'
+import { downloadFile } from '@/api/fileversion/file'
 
 // 状态码 → 需求中心可见权限。
 // ⚠ 必须与后端 FileManageServiceImpl.STATUS_VIEW_PERM_SUFFIX 保持一致。
@@ -277,6 +281,7 @@ export default {
       // 组内派人弹窗
       staffVisible: false,
       staffSubmitting: false,
+      devUserLoading: false,
       devUserOptions: [],
       staffForm: {
         fileId: null,
@@ -531,13 +536,24 @@ export default {
       }
       this.devUserOptions = []
       this.staffVisible = true
-      this.loadDevUsers()
+      this.loadDevUsers('system')
     },
-    /** 加载开发人员列表 */
-    loadDevUsers() {
-      listUsers().then(res => {
+    /** 切换线路时重新加载该线路的开发人员，并清空已选 */
+    onStaffLineChange(lineType) {
+      this.staffForm.devUserId = null
+      this.devUserOptions = []
+      this.loadDevUsers(lineType)
+    },
+    /** 按线路加载开发人员（后端已按角色过滤） */
+    loadDevUsers(lineType) {
+      this.devUserLoading = true
+      listDevUsers(lineType).then(res => {
         this.devUserOptions = res.data || []
-      }).catch(() => {})
+      }).catch(() => {
+        this.devUserOptions = []
+      }).finally(() => {
+        this.devUserLoading = false
+      })
     },
     /** 提交派人（写人员级派发 + 生成过程记录） */
     submitAssignStaff() {

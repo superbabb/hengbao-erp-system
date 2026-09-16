@@ -35,7 +35,65 @@ public interface FileManageMapper {
      * @param fileManage 查询条件
      * @return 需求集合
      */
+    /**
+     * 审核中心列表：查与当前审核人员相关的需求
+     * <p>
+     * 通过 {@code params.auditTab} 区分：
+     * {@code pending} 待审核 / {@code checked} 我审核过的 / {@code assigned} 我派发的。
+     * 与需求中心不同：本查询不做状态可见性过滤，审核能看到相关需求的全部状态。
+     *
+     * @param fileManage 查询条件（需设 params.auditTab、params.currentUser）
+     * @return 需求集合
+     */
+    public List<FileManage> selectAuditCenterList(FileManage fileManage);
+
     public List<FileManage> selectReqList(FileManage fileManage);
+
+    /**
+     * 我的提交：查「本人上传」的需求（扁平分页，不含文件夹）
+     * <p>
+     * 与需求中心的区别：<b>不做状态可见性过滤</b>，本人能看到自己需求的全部状态
+     * （含 40 已归档）—— 这正是本页面存在的理由：商务在需求中心看不到已归档池，
+     * 但对自己的提交物应当一览无余。
+     * <p>
+     * 数据范围由 Service 层注入：{@code params.onlyMine}（登录名；管理员不注入即看全部）、
+     * {@code params.statusList}（本次筛选的状态；不传表示全部）。
+     *
+     * @param fileManage 查询条件
+     * @return 需求集合
+     */
+    public List<FileManage> selectMySubmitList(FileManage fileManage);
+
+    /**
+     * 首页统计：提交方（商务 / 技术）视角
+     * <p>
+     * 仅统计本人上传的需求，四类口径：
+     * <ul>
+     *     <li>{@code auditing} 审核中 —— 文件级 10，或存在待审核版本（T28：
+     *         已归档需求提交了新版本，文件级仍是 40，但它确实在审核中）</li>
+     *     <li>{@code rejected} 已驳回 —— 20</li>
+     *     <li>{@code archived} 已归档 —— 30 + 40 + 50。
+     *         <b>三者在提交方视角下无区别</b>，合并呈现（用户 2026-09-16 确认）</li>
+     *     <li>{@code finished} 已完成 —— 60</li>
+     * </ul>
+     *
+     * @param fileManage 查询条件（需设 params.onlyMine）
+     * @return 统计结果（auditing / rejected / archived / finished）
+     */
+    public java.util.Map<String, Object> countSubmitterSummary(FileManage fileManage);
+
+    /**
+     * 首页统计：审核方视角（全局待办池，不限本人）
+     * <p>
+     * <ul>
+     *     <li>{@code pending} 待审核 —— 文件级 10 或存在待审核版本</li>
+     *     <li>{@code toArchive} 待归档 —— 30</li>
+     *     <li>{@code toAssign} 待派发 —— 40</li>
+     * </ul>
+     *
+     * @return 统计结果
+     */
+    public java.util.Map<String, Object> countAuditorSummary();
 
     /**
      * 查询当天已生成的最大需求编号（用于归档时递增序号）

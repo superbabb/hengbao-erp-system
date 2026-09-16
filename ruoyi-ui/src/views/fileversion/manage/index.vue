@@ -525,7 +525,7 @@
           </div>
         </div>
         <el-button type="primary" size="small" icon="el-icon-plus" @click="handleAddVersion"
-          :disabled="isArchivedLocked(currentFile)"
+          :disabled="isArchivedLocked(currentFile) && !canSubmitNewVersion(currentFile)"
           v-hasPermi="['system:file:version']">上传新版本
         </el-button>
       </div>
@@ -543,6 +543,9 @@
               <div class="version-tags">
                 <el-tag v-if="v.isCurrent === '1'" type="success" size="mini" effect="dark">当前版本</el-tag>
                 <el-tag v-if="v.deleteFlag === '1'" type="danger" size="mini" effect="dark">已作废</el-tag>
+                <!-- T28：版本审核状态。仅展示非「已归档」的，避免存量版本全部刷屏 -->
+                <el-tag v-if="v.auditStatus && v.auditStatus !== '40'" size="mini" effect="dark"
+                  :type="versionStatusType(v.auditStatus)">{{ versionStatusLabel(v.auditStatus) }}</el-tag>
                 <el-tag size="mini" effect="plain" type="info">v{{ v.versionNumber }}</el-tag>
                 <el-tag v-for="(t, ti) in getVisibleTags(v.tags)" :key="'vt' + ti" size="mini" effect="plain"
                   type="warning" style="margin-left:4px">{{ t }}</el-tag>
@@ -807,7 +810,7 @@ export default {
     }
   },
   computed: {
-    ...mapGetters(['roles']),
+    ...mapGetters(['roles', 'name']),
     // 版本管理弹窗展示的文件名：取当前版本（is_current = 1）的原始文件名，无则回退文件表文件名，
     // 与列表页展示（fv.original_name）保持一致
     versionDisplayFileName() {
@@ -1764,6 +1767,27 @@ export default {
       const s = row.auditStatus;
       if (!s) return true; // 历史数据兜底：无流转状态视为已归档
       return String(s) >= '40';
+    },
+    /**
+     * 版本审核状态的中文名（T28）。
+     * 版本级只承载审核流转（10/20/30/40），不含开发阶段的 50/60。
+     */
+    versionStatusLabel(status) {
+      return { '10': '待审核', '20': '已驳回', '30': '待归档', '40': '已归档' }[status] || status
+    },
+    /** 版本审核状态的标签配色（T28） */
+    versionStatusType(status) {
+      return { '10': 'warning', '20': 'danger', '30': 'primary', '40': 'success' }[status] || 'info'
+    },
+    /**
+     * 已归档需求是否允许提交新版本（T28）。
+     * 规则：限上传本人；管理员不受限。未归档需求不限制。
+     */
+    canSubmitNewVersion(row) {
+      if (!row) return false
+      if (!this.isArchivedLocked(row)) return true
+      const me = this.name
+      return !!me && row.createBy === me
     },
     handleVersion(row) {
       this.currentFile = row;

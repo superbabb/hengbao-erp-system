@@ -244,6 +244,22 @@ public class FileAssignServiceImpl implements IFileAssignService
     }
 
     @Override
+    public List<SysUser> listDevUsers(String lineType)
+    {
+        DevLineEnum line = DevLineEnum.of(lineType);
+        if (line == null)
+        {
+            return new ArrayList<>();
+        }
+        // 线路权限：派发人员只能看到本人所属线路的开发人员
+        if (!SecurityUtils.isAdmin() && !SecurityUtils.hasRole(line.getCode()))
+        {
+            return new ArrayList<>();
+        }
+        return fileAssignMapper.selectUsersByRoleKey(line.getCode());
+    }
+
+    @Override
     public List<FileDevProcess> listProcesses(String fileId)
     {
         if (StringUtils.isEmpty(fileId))

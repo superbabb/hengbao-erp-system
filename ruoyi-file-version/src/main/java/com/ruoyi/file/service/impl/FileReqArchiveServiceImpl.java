@@ -2,16 +2,23 @@ package com.ruoyi.file.service.impl;
 
 import com.ruoyi.common.core.domain.AjaxResult;
 import com.ruoyi.common.utils.DateUtils;
+import com.ruoyi.common.utils.SecurityUtils;
 import com.ruoyi.common.utils.StringUtils;
 import com.ruoyi.file.domain.FileManage;
+import com.ruoyi.file.domain.FileVersion;
 import com.ruoyi.file.domain.enums.ReqActionEnum;
+import com.ruoyi.file.domain.enums.ReqStatusEnum;
 import com.ruoyi.file.mapper.FileManageMapper;
+import com.ruoyi.file.mapper.FileVersionMapper;
+import com.ruoyi.file.service.IFileOperLogService;
 import com.ruoyi.file.service.IFileReqArchiveService;
 import com.ruoyi.file.service.IFileReqFlowService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
 
 /**
  * 需求归档服务实现
@@ -38,7 +45,13 @@ public class FileReqArchiveServiceImpl implements IFileReqArchiveService
     private FileManageMapper fileManageMapper;
 
     @Autowired
+    private FileVersionMapper fileVersionMapper;
+
+    @Autowired
     private IFileReqFlowService fileReqFlowService;
+
+    @Autowired
+    private IFileOperLogService fileOperLogService;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -57,6 +70,20 @@ public class FileReqArchiveServiceImpl implements IFileReqArchiveService
         {
             return AjaxResult.error("文件夹不支持归档");
         }
+
+        /*
+         * T28：先判断是否存在「审核通过待归档」的**版本**。
+         *
+         * 已归档需求提交新版本后，新版本审核通过（版本级 30），但其文件级状态仍是 40，
+         * 不符合下面「30 → 40」的文件级流转条件。此时应归档**版本**：
+         * 把版本置 40 并设为当前版本，同步主表文件名与路径，**文件级状态保持不动**。
+         */
+        List<FileVersion> passedVersions = fileVersionMapper.selectPassedVersionListByFileId(fileId);
+        if (passedVersions != null && !passedVersions.isEmpty())
+        {
+            return archiveVersion(passedVersions.get(0), fileManage, remark);
+        }
+
         if (StringUtils.isNotEmpty(fileManage.getReqCode()))
         {
             return AjaxResult.error("该需求已归档，编号为 " + fileManage.getReqCode());
@@ -94,6 +121,56 @@ public class FileReqArchiveServiceImpl implements IFileReqArchiveService
 
         AjaxResult result = AjaxResult.success("归档成功");
         result.put("reqCode", reqCode);
+        return result;
+    }
+
+    /**
+     * 归档「版本」——T28：已归档需求提交并审核通过的新版本。
+     * <p>
+     * 与首次归档（文件级 30 → 40）的区别：
+     * <ul>
+     *     <li>流转发生在**版本级**（30 → 40），**文件级状态保持 40 不动**；</li>
+     *     <li>**不重新生成需求编号** —— 编号在首次归档时已生成，各版本共享；</li>
+     *     <li>归档同时把新版本**设为当前版本**，并同步主表文件名与路径。
+     *         这一步必须在归档时才做：待审核期间旧版本必须仍是对外展示的当前版本。</li>
+     * </ul>
+     *
+     * @param version    审核通过待归档的版本
+     * @param fileManage 所属需求
+     * @param remark     备注
+     * @return 结果
+     */
+    private AjaxResult archiveVersion(FileVersion version, FileManage fileManage, String remark)
+    {
+        String fileId = fileManage.getFileId();
+
+        // 1. 版本 30 → 40
+        fileVersionMapper.updateVersionAuditStatus(version.getVersionId(), ReqStatusEnum.ARCHIVED.getCode());
+
+        // 2. 新版本从此成为当前版本（更新前旧版本一直是当前版本，对外展示不受影响）
+        fileVersionMapper.setVersionCurrent(version.getVersionId(), fileId);
+
+        // 3. 同步主表：文件名、物理路径、大小
+        //    项目下载页的展示与下载均依据主表，此处同步后即指向新版本
+        FileManage update = new FileManage();
+        update.setFileId(fileId);
+        update.setFileName(version.getOriginalName());
+        update.setFilePath(version.getFilePath());
+        update.setFileSize(version.getFileSize());
+        update.setUpdateBy(SecurityUtils.getUsername());
+        update.setUpdateTime(DateUtils.getNowDate());
+        fileManageMapper.updateFileManage(update);
+
+        // 4. 文件级状态保持 40，req_code 沿用既有编号
+
+        // 5. 业务日志（带 versionId，时间线可区分版本）
+        fileOperLogService.insertFileOperLog(fileManage, "archive", version.getVersionId(),
+                version.getVersionNumber(), "新版本归档：" + version.getVersionName()
+                        + (StringUtils.isEmpty(remark) ? "" : "，" + remark),
+                ReqStatusEnum.PASSED.getCode(), ReqStatusEnum.ARCHIVED.getCode());
+
+        AjaxResult result = AjaxResult.success("新版本已归档");
+        result.put("reqCode", fileManage.getReqCode());
         return result;
     }
 

@@ -1,6 +1,7 @@
 package com.ruoyi.file.service;
 
 import com.ruoyi.common.core.domain.AjaxResult;
+import com.ruoyi.common.core.domain.entity.SysUser;
 import com.ruoyi.file.domain.FileAssign;
 import com.ruoyi.file.domain.FileDevProcess;
 
@@ -50,6 +51,18 @@ public interface IFileAssignService
      * @return 结果
      */
     AjaxResult assignToStaff(String fileId, String lineType, Long devUserId, String remark);
+
+    /**
+     * 按线路查询可派发的开发人员
+     * <p>
+     * <b>后端过滤</b>：只返回持有该线路角色标记（{@code system} / {@code industrial}）
+     * 且启用、未删除的用户，不依赖前端筛选。
+     * 派发人员只能看到本人所属线路的开发人员；管理员两条线都能看。
+     *
+     * @param lineType 线路类型：{@code system} / {@code industrial}
+     * @return 开发人员列表（仅含 userId / userName / nickName）；无权限或线路不合法时返回空集合
+     */
+    List<SysUser> listDevUsers(String lineType);
 
     /**
      * 查询某需求的过程记录（按线路、序号排序）

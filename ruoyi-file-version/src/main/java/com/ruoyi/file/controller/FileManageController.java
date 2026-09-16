@@ -39,6 +39,7 @@ import com.ruoyi.common.core.controller.BaseController;
 import com.ruoyi.file.domain.FileManage;
 import com.ruoyi.file.domain.FileVersion;
 import com.ruoyi.file.domain.FileOperLog;
+import com.ruoyi.file.domain.enums.ReqActionEnum;
 import com.ruoyi.file.domain.enums.ReqStatusEnum;
 import com.ruoyi.common.utils.ServletUtils;
 import com.ruoyi.common.utils.ip.IpUtils;
@@ -682,6 +683,116 @@ public class FileManageController extends BaseController
     }
 
     /**
+     * .审核中心列表（与当前审核人员相关的需求）
+     * <p>
+     * tab 取值：
+     * <ul>
+     *     <li>{@code pending} 待我审核 —— 当前处于待审核（10）的需求</li>
+     *     <li>{@code checked} 我审核过的</li>
+     *     <li>{@code assigned} 我派发的</li>
+     * </ul>
+     * 与需求中心不同：<b>不做状态可见性过滤</b>，审核能看到相关需求的全部状态。
+     */
+    @PreAuthorize("@ss.hasPermi('system:file:audit:center')")
+    @GetMapping("/req/auditCenter/list")
+    public TableDataInfo auditCenterList(FileManage fileManage, String auditTab) {
+        // auditTab 不是 FileManage 的属性，Spring 不会自动绑到 params 里，
+        // 必须显式接收再放入 —— 否则 SQL 里的 <if> 全部跳过，三个 Tab 都返回全部数据
+        fileManage.getParams().put("auditTab", auditTab);
+        startPage();
+        List<FileManage> list = fileManageService.selectAuditCenterList(fileManage);
+        return getDataTable(list);
+    }
+
+    /**
+     * .我的提交列表（提交方视角）
+     * <p>
+     * 查「本人上传」的需求，<b>不做状态可见性过滤</b> ——
+     * 提交方对自己的提交物应看到全部状态（含 40 已归档，
+     * 而商务在需求中心是看不到已归档池的）。
+     * <p>
+     * 与审核中心的区别：审核中心以「是否与我审核/派发相关」为中心，
+     * 本接口以「是否由我上传」为中心；两者都突破了状态可见性权限，但方向不同。
+     * <p>
+     * 数据范围不由前端决定：非管理员固定为本人（Service 层注入 create_by 条件）。
+     */
+    @PreAuthorize("@ss.hasPermi('system:file:req:mysubmit')")
+    @GetMapping("/req/mySubmit/list")
+    public TableDataInfo mySubmitList(FileManage fileManage) {
+        startPage();
+        List<FileManage> list = fileManageService.selectMySubmitList(fileManage);
+        return getDataTable(list);
+    }
+
+    /**
+     * .首页统计（快捷入口的数量一览）
+     * <p>
+     * 按登录角色返回**一组**数据，前端据此渲染卡片：
+     * <ul>
+     *     <li>{@code submitter} 商务 / 技术：审核中 / 已驳回 / 已归档 / 已完成</li>
+     *     <li>{@code auditor} 审核（含管理员）：待审核 / 待归档 / 待派发</li>
+     *     <li>{@code developer} 开发：占位（T14/T15 未开发，无数据可查）</li>
+     *     <li>{@code none} 其他角色：首页不渲染入口区</li>
+     * </ul>
+     * <p>
+     * <b>不加权限注解</b>：首页是每个登录用户都会看到的，
+     * 不应要求某个业务权限。数据范围与角色判定均在 Service 层完成，
+     * 提交方只能拿到本人（create_by 锁死）的统计。
+     */
+    @GetMapping("/home/summary")
+    public AjaxResult homeSummary() {
+        return AjaxResult.success(fileManageService.homeSummary());
+    }
+
+    /**
+     * .需求时间线（审核记录 + 操作日志）
+     * <p>
+     * 两个来源分开返回，由前端合并排序后展示：
+     * {@code checks} 是结构化审核记录（含审核意见），{@code logs} 是通用操作流水。
+     * <p>
+     * <b>去重</b>：审核动作两处都会写，时间线只保留 {@code checks} 那一条，
+     * 否则会出现「审核驳回」与「check_reject」两个重复节点。
+     */
+    @PreAuthorize("@ss.hasPermi('system:file:list')")
+    @GetMapping("/req/timeline/{fileId}")
+    public AjaxResult timeline(@PathVariable("fileId") String fileId) {
+        Map<String, Object> data = new LinkedHashMap<>();
+        try {
+            data.put("checks", fileCheckService.listByFileId(fileId));
+        } catch (Exception e) {
+            log.error("查询审核记录失败：fileId={}", fileId, e);
+            data.put("checks", new ArrayList<>());
+        }
+        try {
+            FileOperLog logQuery = new FileOperLog();
+            logQuery.setFileId(fileId);
+            List<FileOperLog> allLogs = fileOperLogService.selectFileOperLogList(logQuery);
+            // 审核动作会**同时**写两处：
+            //   sys_file_check    —— 结构化审核记录（含审核意见），信息更完整
+            //   sys_file_oper_log —— 通用操作流水（changeStatus 的职责）
+            // 两者都并入时间线会导致同一动作出现两个节点（一个中文、一个英文 oper_type）。
+            // 这里剔除操作日志中的审核类型，只保留 sys_file_check 那一条。
+            List<FileOperLog> logs = new ArrayList<>();
+            if (allLogs != null) {
+                String passType = ReqActionEnum.CHECK_PASS.getOperType();
+                String rejectType = ReqActionEnum.CHECK_REJECT.getOperType();
+                for (FileOperLog item : allLogs) {
+                    String operType = item.getOperType();
+                    if (passType.equals(operType) || rejectType.equals(operType)) {
+                        continue;
+                    }
+                    logs.add(item);
+                }
+            }
+            data.put("logs", logs);
+        } catch (Exception e) {
+            log.error("查询操作日志失败：fileId={}", fileId, e);
+            data.put("logs", new ArrayList<>());
+        }
+        return AjaxResult.success(data);
+    }
+
+    /**
      * .派发到组（40 已归档 → 50 开发中）
      * <p>
      * 审核人员选线路（系统线 / 工业化线）把需求派发到组；
@@ -721,6 +832,17 @@ public class FileManageController extends BaseController
             }
         }
         return fileAssignService.assignToStaff(fileId, lineType, devUserId, remark);
+    }
+
+    /**
+     * .按线路查询可派发的开发人员（后端过滤，不依赖前端）
+     * <p>
+     * 只返回持有该线路角色标记且启用、未删除的用户。
+     */
+    @PreAuthorize("@ss.hasPermi('system:file:assign:staff')")
+    @GetMapping("/req/devUsers/{lineType}")
+    public AjaxResult devUsers(@PathVariable("lineType") String lineType) {
+        return AjaxResult.success(fileAssignService.listDevUsers(lineType));
     }
 
     /**
@@ -774,10 +896,16 @@ public class FileManageController extends BaseController
     @PostMapping("/upload/version")
     public AjaxResult uploadFileVersion(MultipartFile file, String fileId, String versionName, String versionDesc,
                                         String tags) {
-        // 归档锁定：归档后不允许再追加新版本，附件已定稿
-        AjaxResult lockGuard = fileReqLockService.checkUnlocked(fileId);
-        if (lockGuard != null) {
-            return lockGuard;
+        // T28：已归档需求允许提交新版本，但**限上传本人**（决策 B1：商务/技术都仅限本人）。
+        // 他人的需求不可追加版本。新版本会进入待审核，不影响归档内容的对外展示。
+        FileManage target = fileManageService.selectFileManageById(fileId);
+        if (target == null) {
+            return AjaxResult.error("文件不存在");
+        }
+        if (ReqStatusEnum.isArchivedOrAbove(target.getAuditStatus())
+                && !SecurityUtils.isAdmin()
+                && !SecurityUtils.getUsername().equals(target.getCreateBy())) {
+            return AjaxResult.error("仅该需求的上传本人可以提交新版本");
         }
         AjaxResult result = fileManageService.uploadFileVersion(file, fileId, versionName, versionDesc, tags);
         if (result.get("code").equals(200)) {

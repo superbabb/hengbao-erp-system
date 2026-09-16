@@ -30,6 +30,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <result property="currentVersionDeleteFlag" column="current_version_delete_flag" />
         <result property="currentVersionOriginalName" column="current_version_original_name" />
         <result property="hasPendingAudit" column="has_pending_audit" />
+        <result property="hasPendingVersion" column="has_pending_version" />
 
         <!-- 注意：tags 不再通过嵌套 select 自动装配（那会造成“每条记录一次查询”的 N+1），
              改由 FileManageServiceImpl.fillEffectiveTags() 按批一次性回填 -->
@@ -158,7 +159,8 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                su.nick_name as create_by_nick_name,
                fv.delete_flag as current_version_delete_flag,
                fv.original_name as current_version_original_name,
-        case when EXISTS (select 1 from sys_file_audit fa where fa.file_id = sf.file_id and fa.audit_status = '0') then '1' else '0' end as has_pending_audit
+        case when EXISTS (select 1 from sys_file_audit fa where fa.file_id = sf.file_id and fa.audit_status = '0') then '1' else '0' end as has_pending_audit,
+        case when EXISTS (select 1 from sys_file_version pv where pv.file_id = sf.file_id and pv.audit_status = '10') then '1' else '0' end as has_pending_version
         from sys_file sf 
         left join sys_user su on sf.create_by = su.user_name
         left join (select file_id, file_name, original_name, delete_flag from sys_file_version where is_current = '1') fv on sf.file_id = fv.file_id
@@ -277,6 +279,165 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             </if>
         </where>
         order by sf.create_time desc
+    </select>
+
+    <!--
+      我的提交：查「本人上传」的需求（扁平，不含文件夹）。
+      与需求中心（selectReqList）的区别：
+        - 不做状态可见性过滤 —— 本人能看到自己需求的全部状态（含 40 已归档）；
+        - 数据范围固定为 params.onlyMine（管理员不注入，即可看全部）。
+      状态筛选：params.statusList 为空/不传 → 不过滤（全部状态）。
+    -->
+    <select id="selectMySubmitList" parameterType="FileManage" resultMap="FileManageResult">
+        <include refid="selectFileManageVo" />
+        <where>
+            AND sf.is_folder = '0'
+            AND (sf.delete_flag IS NULL OR sf.delete_flag = '0')
+            <if test="params.onlyMine != null and params.onlyMine != ''">
+                AND sf.create_by = #{params.onlyMine}
+            </if>
+            <!-- 语义值「审核中」：文件级 10，或挂着待审核版本（T28 提交的新版本，文件级仍是 40） -->
+            <if test="params.auditingScope != null">
+                AND (sf.audit_status = '10'
+                     OR EXISTS (SELECT 1 FROM sys_file_version pv
+                                WHERE pv.file_id = sf.file_id AND pv.audit_status = '10'))
+            </if>
+            <if test="params.statusList != null and params.statusList.size > 0">
+                AND sf.audit_status IN
+                <foreach collection="params.statusList" item="st" open="(" separator="," close=")">#{st}</foreach>
+            </if>
+            <if test="fileName != null and fileName != ''">
+                AND (sf.file_name like concat('%', #{fileName}, '%')
+                     OR fv.original_name like concat('%', #{fileName}, '%'))
+            </if>
+            <if test="projectName != null and projectName != ''">
+                AND sf.project_name like concat('%', #{projectName}, '%')
+            </if>
+        </where>
+        order by sf.update_time desc, sf.create_time desc
+    </select>
+
+    <!--
+      首页统计：提交方（商务 / 技术）视角，仅本人上传的需求。
+
+      口径说明：
+        auditing（审核中）—— 文件级 10，**或**存在待审核版本。
+          后者是 T28 的情形：已归档需求提交了新版本，文件级仍为 40，
+          但该提交确实在审核中，提交方理应看到它。
+        archived（已归档）—— 30 + 40 + 50。
+          对提需求的用户而言，审核通过 / 已归档 / 开发中三者没有区别，
+          故合并为一个口径（用户 2026-09-16 确认）。
+
+      注：一条需求若同时落在 auditing 与 archived（文件 30-50 且挂着待审版本），
+      会被两边各计一次。这是按用户明确口径（archived 取文件级 30/40/50 全部）
+      实现的直接结果，已在交付说明中标注。
+
+      isnull 包围：无匹配行时 sum 返回 NULL，统一转 0。
+
+      ⚠ 为何用 LEFT JOIN 而不是 EXISTS：
+      SQL Server **不允许在聚合函数内部出现子查询**
+      （错误 130：不能对包含聚合或子查询的表达式执行聚合函数）。
+      所以「审核中」的第二个条件不能写成 SUM(CASE WHEN ... OR EXISTS(...) ...)，
+      改为先 LEFT JOIN 一个已去重的「有待审版本的文件」集合。
+      子查询里按 file_id 分组，保证每个文件最多一行，
+      否则 JOIN 会让行数膨胀、其余几个 sum 跟着变大。
+    -->
+    <select id="countSubmitterSummary" parameterType="FileManage" resultType="java.util.HashMap">
+        select
+            isnull(sum(case when sf.audit_status = '10' or pv.file_id is not null
+                             then 1 else 0 end), 0) as auditing,
+            isnull(sum(case when sf.audit_status = '20' then 1 else 0 end), 0) as rejected,
+            isnull(sum(case when sf.audit_status in ('30','40','50') then 1 else 0 end), 0) as archived,
+            isnull(sum(case when sf.audit_status = '60' then 1 else 0 end), 0) as finished
+        from sys_file sf
+        left join (
+            select file_id
+            from sys_file_version
+            where audit_status = '10'
+              and (delete_flag is null or delete_flag = '0')
+            group by file_id
+        ) pv on pv.file_id = sf.file_id
+        where sf.is_folder = '0'
+          and (sf.delete_flag is null or sf.delete_flag = '0')
+          and sf.create_by = #{params.onlyMine}
+    </select>
+
+    <!--
+      首页统计：审核方视角。
+      三个都是**全局待办池**，不限定本人 —— 审核员看的是「还有多少东西等着处理」。
+      同样用 LEFT JOIN 避开「聚合函数内不能有子查询」的限制（同 countSubmitterSummary）。
+    -->
+    <select id="countAuditorSummary" resultType="java.util.HashMap">
+        select
+            isnull(sum(case when sf.audit_status = '10' or pv.file_id is not null
+                             then 1 else 0 end), 0) as pending,
+            isnull(sum(case when sf.audit_status = '30' then 1 else 0 end), 0) as toArchive,
+            isnull(sum(case when sf.audit_status = '40' then 1 else 0 end), 0) as toAssign
+        from sys_file sf
+        left join (
+            select file_id
+            from sys_file_version
+            where audit_status = '10'
+              and (delete_flag is null or delete_flag = '0')
+            group by file_id
+        ) pv on pv.file_id = sf.file_id
+        where sf.is_folder = '0'
+          and (sf.delete_flag is null or sf.delete_flag = '0')
+    </select>
+
+    <!--
+      审核中心列表：查「与当前审核人员相关」的需求。
+      tab 取值（params.auditTab）：
+        pending  待我审核    —— 当前处于待审核的需求（10）
+        checked  我审核过的  —— 存在以我名义写下的审核记录（sys_file_check.check_by）
+        assigned 我派发的    —— 存在我做的组级派发记录（sys_file_assign，assign_level='group'）
+      与需求中心不同：本查询不做「状态可见性」过滤，审核能看到相关需求的全部状态。
+    -->
+    <select id="selectAuditCenterList" parameterType="FileManage" resultMap="FileManageResult">
+        <include refid="selectFileManageVo" />
+        <where>
+            AND sf.is_folder = '0'
+            AND (sf.delete_flag IS NULL OR sf.delete_flag = '0')
+            <if test='params.auditTab != null and params.auditTab == "pending"'>
+                <!--
+                  待我审核包含两类：
+                    甲）首次提交且尚未审核的需求（文件级 10）
+                    乙）已归档需求提交的新版本（T28：版本级 10，文件级仍是 40）
+                  乙 必须一并列出，否则审核员看不到新版本，T28 流程走不下去。
+                -->
+                AND (
+                    sf.audit_status = '10'
+                    OR EXISTS (SELECT 1 FROM sys_file_version pv
+                               WHERE pv.file_id = sf.file_id AND pv.audit_status = '10')
+                )
+            </if>
+            <if test='params.auditTab != null and params.auditTab == "checked"'>
+                AND EXISTS (SELECT 1 FROM sys_file_check c
+                            WHERE c.file_id = sf.file_id AND c.check_by = #{params.currentUser})
+            </if>
+            <if test='params.auditTab != null and params.auditTab == "assigned"'>
+                AND EXISTS (SELECT 1 FROM sys_file_assign a
+                            WHERE a.file_id = sf.file_id
+                              AND a.assign_by = #{params.currentUser}
+                              AND a.assign_level = 'group')
+            </if>
+            <!-- 首页「待归档」入口：审核已通过、尚未归档 -->
+            <if test='params.auditTab != null and params.auditTab == "toArchive"'>
+                AND sf.audit_status = '30'
+            </if>
+            <!-- 首页「待派发」入口：已归档、尚未派发到组 -->
+            <if test='params.auditTab != null and params.auditTab == "toAssign"'>
+                AND sf.audit_status = '40'
+            </if>
+            <if test="fileName != null and fileName != ''">
+                AND (sf.file_name like concat('%', #{fileName}, '%')
+                     OR fv.original_name like concat('%', #{fileName}, '%'))
+            </if>
+            <if test="projectName != null and projectName != ''">
+                AND sf.project_name like concat('%', #{projectName}, '%')
+            </if>
+        </where>
+        order by sf.update_time desc
     </select>
 
     <!-- 查询当前目录所有子孙（不带筛选条件，按 current_path 前缀匹配） -->

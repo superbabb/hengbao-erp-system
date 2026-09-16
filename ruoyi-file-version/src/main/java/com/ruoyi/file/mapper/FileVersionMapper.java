@@ -2,6 +2,7 @@ package com.ruoyi.file.mapper;
 
 
 import com.ruoyi.file.domain.FileVersion;
+import org.apache.ibatis.annotations.Param;
 import java.util.List;
 
 /**
@@ -17,6 +18,18 @@ public interface FileVersionMapper {
      * @return 文件版本
      */
     public FileVersion selectFileVersionById(String versionId);
+
+    /**
+     * 统计某需求下处于「待审核」的版本数
+     * <p>
+     * T28 决策 C2：同一需求**不允许同时存在多个待审核版本**。
+     * 提交新版本前用它把关，避免一次审核期间重复上传。
+     * 已作废的版本不计入。
+     *
+     * @param fileId 文件ID
+     * @return 待审核版本数
+     */
+    public int countPendingVersionByFileId(@Param("fileId") String fileId);
 
     /**
      * 查询文件版本列表
@@ -99,6 +112,47 @@ public interface FileVersionMapper {
      * @return 当前版本
      */
     public FileVersion selectCurrentVersionByFileId(String fileId);
+
+    /**
+     * 查询文件**待审核**的版本列表（T28：已归档需求提交的新版本）
+     * <p>
+     * 同一需求同时最多只有一个待审核版本；返回 List 是为了在 XML 里
+     * 复用公共列片段（无法在 include 前插 top 1），调用方取第一条即可。
+     *
+     * @param fileId 文件ID
+     * @return 待审核版本列表（按创建时间倒序）
+     */
+    public List<FileVersion> selectPendingVersionListByFileId(String fileId);
+
+    /**
+     * 查询**审核通过待归档**的版本列表（T28）
+     *
+     * @param fileId 文件ID
+     * @return 状态为 30 的版本列表（按创建时间倒序）
+     */
+    public List<FileVersion> selectPassedVersionListByFileId(String fileId);
+
+    /**
+     * 更新版本的审核状态（仅改 audit_status）
+     *
+     * @param versionId   版本ID
+     * @param auditStatus 目标状态（10/20/30/40）
+     * @return 结果
+     */
+    public int updateVersionAuditStatus(@Param("versionId") String versionId,
+                                        @Param("auditStatus") String auditStatus);
+
+    /**
+     * 将指定版本设为当前版本，并把同文件的其它版本取消当前
+     * <p>
+     * T28：新版本归档时才调用 —— 保证待审核期间旧版本仍是对外展示的当前版本。
+     *
+     * @param versionId 版本ID
+     * @param fileId    文件ID
+     * @return 结果
+     */
+    public int setVersionCurrent(@Param("versionId") String versionId,
+                                 @Param("fileId") String fileId);
 
     /**
      * 根据文件ID统计版本数量

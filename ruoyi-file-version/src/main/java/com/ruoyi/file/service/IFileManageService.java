@@ -42,15 +42,58 @@ public interface IFileManageService
     /**
      * 查询需求中心列表（扁平分页，不含文件夹）
      * <p>
-     * 按当前登录角色决定可见状态集合与数据范围：
-     * 审核 = 待审核 / 已驳回 / 审核通过；商务 = 待审核 / 已驳回 / 审核通过 / 开发中 / 已完成（仅本人上传）；
-     * 技术 = 审核通过 / 已归档 / 开发中 / 已完成；管理员 = 全部。
-     * 若传入的 auditStatus 不在该角色的允许范围内，返回空列表（不做越权窥探）。
+     * 可见状态由 {@code system:file:req:view:*} 权限决定（不再是按角色硬编码）：
+     * 有哪个状态的查看权限，就能看哪个状态的 Tab。
+     * 管理员不受限。若传入的 auditStatus 不在允许范围内，返回空列表（不做越权窥探）。
      *
-     * @param fileManage 查询条件（auditStatus 为空表示「全部」，即该角色可见的所有状态）
+     * @param fileManage 查询条件（auditStatus 为空表示「全部」，即该用户可见的所有状态）
      * @return 需求集合
      */
     public List<FileManage> selectReqList(FileManage fileManage);
+
+    /**
+     * 首页统计：按登录角色返回一组数量，供首页快捷入口展示
+     * <p>
+     * 只下发该角色需要的那一组，不是把所有口径都返回 ——
+     * 避免商务从接口里看到全局待办数量之类的无关信息。
+     *
+     * @return 含 role 与对应分组统计的 Map
+     */
+    public java.util.Map<String, Object> homeSummary();
+
+    /**
+     * 审核中心列表：查与当前审核人员相关的需求
+     * <p>
+     * 与需求中心的关键区别：<b>不做状态可见性过滤</b> ——
+     * 审核需要看到相关需求的全生命周期状态（从待审核到开发完成）。
+     * <p>
+     * 数据范围由 {@code params.auditTab} 决定：
+     * <ul>
+     *     <li>{@code pending} 待我审核 —— 当前处于待审核（10）的需求；</li>
+     *     <li>{@code checked} 我审核过的 —— 存在以本人名义写下的审核记录；</li>
+     *     <li>{@code assigned} 我派发的 —— 存在本人做的组级派发记录。</li>
+     * </ul>
+     *
+     * @param fileManage 查询条件（auditTab、分页参数）
+     * @return 需求集合
+     */
+    public List<FileManage> selectAuditCenterList(FileManage fileManage);
+
+    /**
+     * 我的提交：查「本人上传」的需求（扁平分页，不含文件夹）
+     * <p>
+     * 与需求中心的关键区别：<b>不做状态可见性过滤</b> ——
+     * 提交方对自己的提交物应当一览无余（含 40 已归档），
+     * 不受 {@code system:file:req:view:*} 权限限制；
+     * 也不受需求中心的角色视角约束（商务在需求中心看不到已归档池，此处能看到）。
+     * <p>
+     * 数据范围：非管理员固定为 {@code create_by = 当前登录用户}；
+     * 管理员不限制（便于排查，与需求中心口径一致）。
+     *
+     * @param fileManage 查询条件（auditStatus 为空表示「全部状态」）
+     * @return 需求集合
+     */
+    public List<FileManage> selectMySubmitList(FileManage fileManage);
 
     /**
      * 新增文件管理

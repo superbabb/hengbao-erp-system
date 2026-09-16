@@ -5,11 +5,16 @@ import com.ruoyi.common.core.domain.AjaxResult;
 import com.ruoyi.common.core.domain.entity.SysUser;
 import com.ruoyi.common.utils.SecurityUtils;
 import com.ruoyi.common.utils.StringUtils;
+import com.ruoyi.file.domain.FileManage;
 import com.ruoyi.file.domain.FileVersion;
 import com.ruoyi.file.domain.SysFileCheck;
 import com.ruoyi.file.domain.enums.ReqActionEnum;
+import com.ruoyi.file.domain.enums.ReqStatusEnum;
+import com.ruoyi.file.mapper.FileManageMapper;
+import com.ruoyi.file.mapper.FileVersionMapper;
 import com.ruoyi.file.mapper.SysFileCheckMapper;
 import com.ruoyi.file.service.IFileCheckService;
+import com.ruoyi.file.service.IFileOperLogService;
 import com.ruoyi.file.service.IFileReqFlowService;
 import com.ruoyi.file.service.IFileVersionService;
 import org.slf4j.Logger;
@@ -41,6 +46,15 @@ public class FileCheckServiceImpl implements IFileCheckService
     @Autowired
     private IFileVersionService fileVersionService;
 
+    @Autowired
+    private FileVersionMapper fileVersionMapper;
+
+    @Autowired
+    private FileManageMapper fileManageMapper;
+
+    @Autowired
+    private IFileOperLogService fileOperLogService;
+
     @Override
     @Transactional(rollbackFor = Exception.class)
     public AjaxResult check(String fileId, String checkResult, String remark)
@@ -62,6 +76,21 @@ public class FileCheckServiceImpl implements IFileCheckService
         ReqActionEnum action = RESULT_PASS.equals(checkResult)
                 ? ReqActionEnum.CHECK_PASS
                 : ReqActionEnum.CHECK_REJECT;
+
+        /*
+         * T28：先判断是否存在「待审核的**版本**」。
+         *
+         * 已归档需求提交新版本后，新版本（audit_status = 10）承载审核状态，
+         * 而文件级状态保持 40。此时必须审**版本**，不能走下面的文件级流转
+         * （文件级 CAS 要求当前为 10，而它现在是 40，会直接报「状态不符」）。
+         *
+         * 首次提交的需求没有版本级待审核记录，仍走原有文件级流程，行为不变。
+         */
+        List<FileVersion> pendingVersions = fileVersionMapper.selectPendingVersionListByFileId(fileId);
+        if (pendingVersions != null && !pendingVersions.isEmpty())
+        {
+            return checkVersion(pendingVersions.get(0), checkResult, remark, action);
+        }
 
         // 状态流转：合法性校验（仅 10 待审核可审）、CAS 并发保护、业务日志，均在此完成。
         // 若状态不符或已被并发修改，这里直接返回失败，不再写审核记录。
@@ -102,6 +131,90 @@ public class FileCheckServiceImpl implements IFileCheckService
     public List<SysFileCheck> listByFileId(String fileId)
     {
         return sysFileCheckMapper.selectByFileId(fileId);
+    }
+
+    /**
+     * 审核「版本」——T28：已归档需求提交的新版本。
+     * <p>
+     * 与文件级审核的区别：
+     * <ul>
+     *     <li>状态流转发生在版本级（10 → 30 通过 / 10 → 20 驳回），
+     *         复用与文件级一致的取值，不再经 CAS（待审核版本由前面的查询确定）；</li>
+     *     <li><b>文件级状态不动</b> —— 归档需求保持 40，项目下载页仍展示旧版本；</li>
+     *     <li>新版本要成为当前版本，需等**归档**动作（见 T28-b 的归档分支）。</li>
+     * </ul>
+     *
+     * @param version     待审核的版本
+     * @param checkResult 审核结果：1 通过 / 2 驳回
+     * @param remark      审核意见
+     * @param action      流转动作（用于取前后状态与日志类型）
+     * @return 结果
+     */
+    private AjaxResult checkVersion(FileVersion version, String checkResult, String remark, ReqActionEnum action)
+    {
+        boolean pass = RESULT_PASS.equals(checkResult);
+        // 版本级目标状态：通过 = 30 审核通过（等待归档），驳回 = 20 已驳回
+        String targetStatus = pass
+                ? ReqStatusEnum.PASSED.getCode()
+                : ReqStatusEnum.REJECTED.getCode();
+
+        fileVersionMapper.updateVersionAuditStatus(version.getVersionId(), targetStatus);
+
+        // 审核记录：带 versionId，使时间线能区分「审的是哪个版本」
+        SysFileCheck record = new SysFileCheck();
+        record.setCheckId(IdUtil.getSnowflakeNextIdStr());
+        record.setFileId(version.getFileId());
+        record.setVersionId(version.getVersionId());
+        record.setCheckResult(checkResult);
+        record.setCheckRemark(remark);
+        record.setBeforeStatus(ReqStatusEnum.PENDING.getCode());
+        record.setAfterStatus(targetStatus);
+        record.setCheckBy(SecurityUtils.getUsername());
+        record.setCheckByName(currentNickName());
+        record.setCheckTime(new Date());
+        record.setCreateBy(SecurityUtils.getUsername());
+        sysFileCheckMapper.insertCheck(record);
+
+        // 业务日志（文件级），保证时间线与操作记录不断链
+        FileManage fileManage = fileManageMapper.selectFileManageById(version.getFileId());
+        if (fileManage != null)
+        {
+            fileOperLogService.insertFileOperLog(fileManage, action.getOperType(),
+                    version.getVersionId(), version.getVersionNumber(),
+                    (pass ? "新版本审核通过：" : "新版本审核驳回：") + remark,
+                    ReqStatusEnum.PENDING.getCode(), targetStatus);
+        }
+
+        // 驳回：删除该版本的物理文件（与文件级驳回口径一致）
+        if (!pass)
+        {
+            removeFileQuietly(version.getFilePath());
+        }
+
+        return AjaxResult.success(pass ? "新版本审核通过，等待归档" : "新版本已驳回");
+    }
+
+    /**
+     * 删除单个物理文件（吞异常，仅记日志）
+     */
+    private void removeFileQuietly(String path)
+    {
+        if (StringUtils.isEmpty(path))
+        {
+            return;
+        }
+        try
+        {
+            java.io.File f = new java.io.File(path);
+            if (f.exists() && !f.delete())
+            {
+                log.warn("删除物理文件失败（可能被占用）：{}", path);
+            }
+        }
+        catch (Exception e)
+        {
+            log.warn("删除物理文件异常：{}，原因：{}", path, e.getMessage());
+        }
     }
 
     @Override

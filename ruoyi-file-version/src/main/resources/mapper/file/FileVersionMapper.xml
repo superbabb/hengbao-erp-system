@@ -20,6 +20,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <result property="downloadCount" column="download_count" />
         <result property="remark"        column="remark"        />
         <result property="deleteFlag"    column="delete_flag"    />
+        <result property="auditStatus"   column="audit_status"   />
 
         <result property="createBy"      column="create_by"      />
         <result property="createTime"    column="create_time"    />
@@ -40,6 +41,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="filePath != null and filePath != ''">file_path,</if>
             <if test="remark != null and remark != ''">remark,</if>
             delete_flag,
+            audit_status,
             <if test="createBy != null and createBy != ''">create_by,</if>
             <if test="createTime != null">create_time,</if>
             <if test="updateBy != null and updateBy != ''">update_by,</if>
@@ -58,6 +60,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="filePath != null and filePath != ''">#{filePath},</if>
             <if test="remark != null and remark != ''">#{remark},</if>
             '0',
+            #{auditStatus},
             <if test="createBy != null and createBy != ''">#{createBy},</if>
             <if test="createTime != null">#{createTime},</if>
             <if test="updateBy != null and updateBy != ''">#{updateBy},</if>
@@ -143,6 +146,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             download_count,
             remark,
             delete_flag,
+            audit_status,
             create_by,
             create_time
         from sys_file_version
@@ -164,8 +168,45 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         where file_id = #{fileId} and is_current = '1'
     </select>
 
+    <!-- T28：待审核版本（已归档需求提交的新版本），按创建时间倒序 -->
+    <select id="selectPendingVersionListByFileId" parameterType="String" resultMap="FileVersionResult">
+        <include refid="selectFileVersionVo" />
+        where file_id = #{fileId} and audit_status = '10'
+        order by create_time desc
+    </select>
+
+    <!-- T28：审核通过待归档的版本 -->
+    <select id="selectPassedVersionListByFileId" parameterType="String" resultMap="FileVersionResult">
+        <include refid="selectFileVersionVo" />
+        where file_id = #{fileId} and audit_status = '30'
+        order by create_time desc
+    </select>
+
+    <!-- T28：将指定版本设为当前版本，同时清掉同文件其它版本的当前标记（单条 SQL，避免多语句兼容问题） -->
+    <update id="setVersionCurrent">
+        update sys_file_version
+        set is_current = case when version_id = #{versionId} then '1' else '0' end,
+            update_time = GETDATE()
+        where file_id = #{fileId}
+    </update>
+
+    <!-- T28：更新版本的审核状态（仅改 audit_status） -->
+    <update id="updateVersionAuditStatus">
+        update sys_file_version
+        set audit_status = #{auditStatus}, update_time = GETDATE()
+        where version_id = #{versionId}
+    </update>
+
     <select id="countVersionsByFileId" parameterType="String" resultType="int">
         select count(*) from sys_file_version where file_id = #{fileId} 
+    </select>
+
+    <!-- T28-C2：待审核版本计数（不含已作废）。同一需求只允许存在一个待审核版本 -->
+    <select id="countPendingVersionByFileId" parameterType="String" resultType="int">
+        select count(*) from sys_file_version
+        where file_id = #{fileId}
+          and audit_status = '10'
+          and (delete_flag is null or delete_flag = '0')
     </select>
 
     <select id="getMaxVersionNumberByFileId" parameterType="String" resultType="String">
