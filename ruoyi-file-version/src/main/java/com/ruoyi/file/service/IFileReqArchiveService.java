@@ -19,9 +19,13 @@ public interface IFileReqArchiveService
     /**
      * 归档需求
      *
-     * @param fileId 需求ID
-     * @param remark 备注（可选）
+     * @param fileId     需求ID
+     * @param remark     归档说明（可选）—— 写进 {@code sys_file_oper_log.remark}，
+     *                   会出现在需求时间线上
+     * @param targetPath 目标目录（可选）—— 归档同时把文件挪过去，
+     *                   须以 / 开头、/ 结尾；留空表示不改路径。
+     *                   目录不存在时整个归档失败回滚
      * @return 结果；成功时 data 中带生成的编号
      */
-    AjaxResult archive(String fileId, String remark);
+    AjaxResult archive(String fileId, String remark, String targetPath);
 }

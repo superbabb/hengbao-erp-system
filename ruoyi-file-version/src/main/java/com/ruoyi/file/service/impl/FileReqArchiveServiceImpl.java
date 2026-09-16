@@ -10,6 +10,7 @@ import com.ruoyi.file.domain.enums.ReqActionEnum;
 import com.ruoyi.file.domain.enums.ReqStatusEnum;
 import com.ruoyi.file.mapper.FileManageMapper;
 import com.ruoyi.file.mapper.FileVersionMapper;
+import com.ruoyi.file.service.IFileManageService;
 import com.ruoyi.file.service.IFileOperLogService;
 import com.ruoyi.file.service.IFileReqArchiveService;
 import com.ruoyi.file.service.IFileReqFlowService;
@@ -53,9 +54,16 @@ public class FileReqArchiveServiceImpl implements IFileReqArchiveService
     @Autowired
     private IFileOperLogService fileOperLogService;
 
+    /**
+     * 归档时调整路径复用它 —— 路径规范化与同名冲突检测都已在其中，不重复实现。
+     * 它内部的更新走同一个事务（archive 上有 @Transactional），任一步失败会一起回滚。
+     */
+    @Autowired
+    private IFileManageService fileManageService;
+
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public AjaxResult archive(String fileId, String remark)
+    public AjaxResult archive(String fileId, String remark, String targetPath)
     {
         if (StringUtils.isEmpty(fileId))
         {
@@ -119,11 +127,23 @@ public class FileReqArchiveServiceImpl implements IFileReqArchiveService
             throw new RuntimeException("需求编号生成失败，请重试");
         }
 
+        // 3. 归档同时调整路径（可选）。
+        //    路径改不了就整体回滚 —— 归档是带唯一编号的动作，
+        //    留下「已归档但没搬到指定目录」的中间态比直接失败更麻烦：
+        //    用户会以为已经搬过了，而编号已占用，重试也无法重来。
+        if (StringUtils.isNotEmpty(targetPath))
+        {
+            AjaxResult moveResult = fileManageService.moveFile(fileId, targetPath);
+            if (!isSuccess(moveResult))
+            {
+                throw new RuntimeException(String.valueOf(moveResult.get("msg")));
+            }
+        }
+
         AjaxResult result = AjaxResult.success("归档成功");
         result.put("reqCode", reqCode);
         return result;
     }
-
     /**
      * 归档「版本」——T28：已归档需求提交并审核通过的新版本。
      * <p>

@@ -110,10 +110,13 @@ export function listReqAssign(fileId) {
 }
 
 // 归档需求（30 审核通过 → 40 已归档），成功后生成需求编号 REQ-yyyyMMdd-0001
-export function archiveReq(fileId, remark) {
+// remark：归档说明，会写进需求时间线（sys_file_oper_log.remark）
+// targetPath：可选。归档同时把文件挪到该目录（以 / 开头、/ 结尾）；
+//             留空或 null 表示不改路径。目录必须已存在，否则归档整体失败回滚。
+export function archiveReq(fileId, remark, targetPath) {
   return request({
     url: '/system/file/req/archive',
     method: 'post',
-    data: { fileId: fileId, remark: remark }
+    data: { fileId: fileId, remark: remark, targetPath: targetPath }
   })
 }

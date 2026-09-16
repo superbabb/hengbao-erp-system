@@ -868,6 +868,13 @@ public class FileManageController extends BaseController
      * <p>
      * 归档后生成唯一需求编号（{@code REQ-yyyyMMdd-0001}），需求进入需求库、内容锁定、可被派发。
      * 编号唯一性由索引 {@code uk_sys_file_req_code} 兜底，并发归档时允许跳号。
+     * <p>
+     * 请求体可带：
+     * <ul>
+     *     <li>{@code remark} —— 归档说明，记入需求时间线（可选）</li>
+     *     <li>{@code targetPath} —— 归档同时把文件挪到该目录，如 {@code /项目A/业务1/}；
+     *         留空或 null 表示不改路径（可选）。目录不存在时整个归档失败回滚</li>
+     * </ul>
      */
     @PreAuthorize("@ss.hasPermi('system:file:archive')")
     @Log(title = "需求归档", businessType = BusinessType.UPDATE)
@@ -875,7 +882,8 @@ public class FileManageController extends BaseController
     public AjaxResult archiveReq(@RequestBody Map<String, Object> body) {
         String fileId = body == null || body.get("fileId") == null ? null : String.valueOf(body.get("fileId"));
         String remark = body == null || body.get("remark") == null ? null : String.valueOf(body.get("remark"));
-        return fileReqArchiveService.archive(fileId, remark);
+        String targetPath = body == null || body.get("targetPath") == null ? null : String.valueOf(body.get("targetPath"));
+        return fileReqArchiveService.archive(fileId, remark, targetPath);
     }
 
     /**

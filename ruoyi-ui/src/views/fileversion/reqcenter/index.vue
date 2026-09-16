@@ -163,6 +163,10 @@
         <el-form-item label="需求名称">
           <span class="check-file-name">{{ checkForm.fileName }}</span>
         </el-form-item>
+        <!-- 审核时能看到文件所在目录，便于判断归档位置是否合理 -->
+        <el-form-item label="文件路径">
+          <span class="check-file-path">{{ checkForm.currentPath || '--' }}</span>
+        </el-form-item>
         <el-form-item label="审核结果" prop="checkResult">
           <el-radio-group v-model="checkForm.checkResult">
             <el-radio label="1">通过</el-radio>
@@ -177,6 +181,36 @@
       <div slot="footer">
         <el-button type="primary" :loading="checkLoading" @click="submitCheck">提交</el-button>
         <el-button @click="checkVisible = false">取消</el-button>
+      </div>
+    </el-dialog>
+
+    <!--
+      归档弹窗。
+      与「修改路径」的交互保持一致（纯文本路径，目录必须已存在）。
+      归档说明会写进 sys_file_oper_log.remark，出现在需求时间线上。
+    -->
+    <el-dialog title="归档需求" :visible.sync="archiveVisible" width="520px" append-to-body
+      :close-on-click-modal="false">
+      <el-form ref="archiveForm" :model="archiveForm" label-width="90px">
+        <el-form-item label="需求名称">
+          <span class="check-file-name">{{ archiveForm.fileName }}</span>
+        </el-form-item>
+        <el-form-item label="当前路径">
+          <span class="check-file-path">{{ archiveForm.currentPath || '--' }}</span>
+        </el-form-item>
+        <el-form-item label="目标路径">
+          <el-input v-model="archiveForm.targetPath"
+            placeholder="可留空；以 / 开头、以 / 结尾，如 /项目A/业务1/" clearable />
+          <div class="edit-tip">目录需已存在；填写后归档时一并移动，移动失败会整体回滚。</div>
+        </el-form-item>
+        <el-form-item label="归档说明">
+          <el-input v-model="archiveForm.remark" type="textarea" :rows="3" maxlength="500" show-word-limit
+            placeholder="选填" />
+        </el-form-item>
+      </el-form>
+      <div slot="footer">
+        <el-button type="primary" :loading="archiveSubmitting" @click="submitArchive">确定归档</el-button>
+        <el-button @click="archiveVisible = false">取消</el-button>
       </div>
     </el-dialog>
 
@@ -257,9 +291,14 @@ export default {
       checkForm: {
         fileId: null,
         fileName: '',
+        currentPath: '',
         checkResult: '1',
         remark: ''
       },
+      // 归档弹窗
+      archiveVisible: false,
+      archiveSubmitting: false,
+      archiveForm: { fileId: null, fileName: '', currentPath: '', targetPath: '', remark: '' },
       checkRules: {
         checkResult: [{ required: true, message: '请选择审核结果', trigger: 'change' }],
         remark: [{ required: true, message: '审核意见不能为空', trigger: 'blur' }]
@@ -405,6 +444,7 @@ export default {
       this.checkForm = {
         fileId: row.fileId,
         fileName: row.currentVersionOriginalName || row.fileName,
+        currentPath: row.currentPath || '',
         checkResult: '1',
         remark: ''
       }
@@ -575,15 +615,38 @@ export default {
           this.staffSubmitting = false
         })
     },
-    /** 归档（30 → 40），成功后生成需求编号 */
+    /** 打开归档弹窗（可同时改路径、填归档说明） */
     handleArchive(row) {
-      this.$modal.confirm('确认归档该需求？归档后将生成需求编号，内容锁定不可修改。').then(() => {
-        return archiveReq(row.fileId, '')
+      this.archiveForm = {
+        fileId: row.fileId,
+        fileName: row.currentVersionOriginalName || row.fileName,
+        currentPath: row.currentPath || '',
+        targetPath: '',
+        remark: ''
+      }
+      this.archiveVisible = true
+    },
+    /**
+     * 提交归档（30 → 40）。
+     * 二次确认后才动数据 —— 归档会生成唯一编号，是不可逆的节点。
+     * 填了目标路径就一并移动；移动失败时整个归档回滚（由后端事务保证）。
+     */
+    submitArchive() {
+      const target = (this.archiveForm.targetPath || '').trim()
+      const tip = target
+        ? '确认归档？归档后将生成需求编号，并把文件移动到「' + target + '」。'
+        : '确认归档该需求？归档后将生成需求编号，内容锁定不可修改。'
+      this.$modal.confirm(tip).then(() => {
+        this.archiveSubmitting = true
+        return archiveReq(this.archiveForm.fileId, this.archiveForm.remark, target || null)
       }).then(res => {
         const code = res && res.reqCode ? '，编号 ' + res.reqCode : ''
         this.$modal.msgSuccess('归档成功' + code)
+        this.archiveVisible = false
         this.getList()
-      }).catch(() => {})
+      }).catch(() => {}).finally(() => {
+        this.archiveSubmitting = false
+      })
     }
   }
 }
@@ -617,6 +680,12 @@ export default {
 .req-center .check-file-name {
   color: #172B4D;
   font-weight: 500;
+}
+
+/* 文件路径：可能很长，允许断行，否则会撑破弹窗 */
+.req-center .check-file-path {
+  color: #606266;
+  word-break: break-all;
 }
 
 .req-center .edit-tip {

@@ -217,6 +217,7 @@
 import { listMySubmit } from '@/api/fileversion/mysubmit'
 import { downloadFile, downloadVersionFile, getFileVersionList } from '@/api/fileversion/file'
 import { submitReqChange, getReqTimeline } from '@/api/fileversion/reqcenter'
+import { operTypeLabel } from '@/utils/fileversion/operType'
 import { getToken } from '@/utils/auth'
 
 export default {
@@ -537,7 +538,8 @@ export default {
           time: l.operTime ? this.parseTime(l.operTime, '{y}-{m}-{d} {h}:{i}') : '',
           sortKey: l.operTime ? new Date(l.operTime).getTime() : 0,
           type: '',
-          title: l.operTypeName || l.operType || '操作',
+          // oper_type 是英文标识（如 check_reject），必须翻成中文再展示
+          title: operTypeLabel(l.operType),
           detail: l.remark || '',
           operator: l.operUserNickName || l.operUserName || ''
         })
