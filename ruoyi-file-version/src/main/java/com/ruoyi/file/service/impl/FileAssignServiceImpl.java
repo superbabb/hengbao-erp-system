@@ -35,11 +35,11 @@ import java.util.List;
 @Service
 public class FileAssignServiceImpl implements IFileAssignService
 {
-    /** 线路：系统线 */
-    private static final String LINE_SYSTEM = "system";
-
-    /** 线路：工业化线 */
-    private static final String LINE_INDUSTRIAL = "industrial";
+    /*
+     * 线路编码（system / data / industrial）统一由 DevLineEnum 维护，
+     * 不在这里再放一份常量 —— V1.4 加第三条线时就是这种“双份定义”
+     * 最容易不一致（isValidLine / lineLabel 曾因此把数据组错叫成系统线）。
+     */
 
     /** 派发层级：组级 */
     private static final String LEVEL_GROUP = "group";
@@ -67,17 +67,40 @@ public class FileAssignServiceImpl implements IFileAssignService
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public AjaxResult assignToGroup(String fileId, String lineType, String remark)
+    public AjaxResult assignToGroups(String fileId, List<String> lineTypes, String remark)
     {
         if (StringUtils.isEmpty(fileId))
         {
             return AjaxResult.error("需求ID不能为空");
         }
-        if (!isValidLine(lineType))
+        if (lineTypes == null || lineTypes.isEmpty())
         {
-            return AjaxResult.error("请选择开发线路（系统线或工业化线）");
+            return AjaxResult.error("请至少选择一条开发线路");
         }
 
+        // 1. 去重（前端多选框理论上不会重复，但接口不应依赖调用方守规矩）
+        List<String> distinct = new ArrayList<>(new java.util.LinkedHashSet<>(lineTypes));
+
+        // 2. 逐条校验：线路合法 + 有该线路的派发权限。
+        //    任一条不合法就整个请求失败，不做“部分成功”——
+        //    一次提交的几条线是一个整体意图，半途而废比直接报错更难收拾。
+        List<DevLineEnum> lines = new ArrayList<>();
+        for (String lineType : distinct)
+        {
+            DevLineEnum line = DevLineEnum.of(lineType);
+            if (line == null)
+            {
+                return AjaxResult.error("无效的开发线路：" + lineType);
+            }
+            AjaxResult permCheck = checkLinePermission(line);
+            if (permCheck != null)
+            {
+                return permCheck;
+            }
+            lines.add(line);
+        }
+
+        // 3. 需求校验
         FileManage fileManage = fileManageMapper.selectFileManageById(fileId);
         if (fileManage == null)
         {
@@ -88,17 +111,27 @@ public class FileAssignServiceImpl implements IFileAssignService
             return AjaxResult.error("文件夹不支持派发");
         }
 
-        // 同一线路不可重复派发到组（返工走的是 rework 层级，不占用本条判定）
-        FileAssign query = new FileAssign();
-        query.setFileId(fileId);
-        query.setLineType(lineType);
-        if (fileAssignMapper.selectLatestGroupAssign(query) != null)
+        // 4. 同一线路不可重复派发到组（返工走的是 rework 层级，不占用本条判定）
+        for (DevLineEnum line : lines)
         {
-            return AjaxResult.error("该需求已派发到「" + lineLabel(lineType) + "」，请勿重复派发");
+            FileAssign query = new FileAssign();
+            query.setFileId(fileId);
+            query.setLineType(line.getCode());
+            if (fileAssignMapper.selectLatestGroupAssign(query) != null)
+            {
+                return AjaxResult.error("该需求已派发到「" + line.getLabel() + "」，请勿重复派发");
+            }
         }
 
-        // 状态处理：首次派发 40 → 50；已派发过一条线时已是 50，派第二条线无需再流转
+        // 5. 状态处理。
+        //    40 已归档 → 50 开发中；已是 50（还有别的线在跑）则不再流转。
+        //    60 已完成说明所有线都结束了，此时要新开线路应先走「临时派单」（T25），
+        //    否则主线得从 60 退回 50，那是一个独立的动作，不该藏在派发里。
         String currentStatus = fileReqFlowService.getStatus(fileId);
+        if (ReqStatusEnum.FINISHED.getCode().equals(currentStatus))
+        {
+            return AjaxResult.error("该需求开发已全部完成，如需重新开启线路请走「临时派单」");
+        }
         if (ReqStatusEnum.ARCHIVED.getCode().equals(currentStatus))
         {
             AjaxResult flowResult = fileReqFlowService.changeStatus(fileId, ReqActionEnum.ASSIGN, remark);
@@ -113,20 +146,25 @@ public class FileAssignServiceImpl implements IFileAssignService
                     + "」，不可派发（仅「已归档」或「开发中」可派发）");
         }
 
-        // 写入组级派发记录
-        FileAssign assign = new FileAssign();
-        assign.setAssignId(String.valueOf(IdUtil.getSnowflake().nextId()));
-        assign.setFileId(fileId);
-        assign.setLineType(lineType);
-        assign.setAssignLevel(LEVEL_GROUP);
-        assign.setAssignBy(SecurityUtils.getUsername());
-        assign.setAssignByName(currentNickName());
-        assign.setAssignTime(DateUtils.getNowDate());
-        assign.setAssignRemark(remark);
-        assign.setCreateBy(SecurityUtils.getUsername());
-        fileAssignMapper.insertFileAssign(assign);
+        // 6. 逐条写入组级派发记录
+        List<String> assignedLabels = new ArrayList<>();
+        for (DevLineEnum line : lines)
+        {
+            FileAssign assign = new FileAssign();
+            assign.setAssignId(String.valueOf(IdUtil.getSnowflake().nextId()));
+            assign.setFileId(fileId);
+            assign.setLineType(line.getCode());
+            assign.setAssignLevel(LEVEL_GROUP);
+            assign.setAssignBy(SecurityUtils.getUsername());
+            assign.setAssignByName(currentNickName());
+            assign.setAssignTime(DateUtils.getNowDate());
+            assign.setAssignRemark(remark);
+            assign.setCreateBy(SecurityUtils.getUsername());
+            fileAssignMapper.insertFileAssign(assign);
+            assignedLabels.add(line.getLabel());
+        }
 
-        return AjaxResult.success("已派发到「" + lineLabel(lineType) + "」");
+        return AjaxResult.success("已派发到「" + String.join("」「", assignedLabels) + "」");
     }
 
     @Override
@@ -251,12 +289,13 @@ public class FileAssignServiceImpl implements IFileAssignService
         {
             return new ArrayList<>();
         }
-        // 线路权限：派发人员只能看到本人所属线路的开发人员
-        if (!SecurityUtils.isAdmin() && !SecurityUtils.hasRole(line.getCode()))
+        // 线路权限：派发人员只能看到本人所属线路的开发人员。
+        // 用 roleKey：工业化组的两条支线共用 industrial 角色，人员是同一批。
+        if (!SecurityUtils.isAdmin() && !SecurityUtils.hasRole(line.getRoleKey()))
         {
             return new ArrayList<>();
         }
-        return fileAssignMapper.selectUsersByRoleKey(line.getCode());
+        return fileAssignMapper.selectUsersByRoleKey(line.getRoleKey());
     }
 
     @Override
@@ -285,7 +324,11 @@ public class FileAssignServiceImpl implements IFileAssignService
      * 线路权限校验：派发人员只能操作本人所属线路。
      * <p>
      * 规则：管理员不受限；否则需要拥有对应线路的角色标记
-     * （{@code system} / {@code industrial}，T23 脚本第 3 节建立）。
+     * （{@code system} / {@code data} / {@code industrial}，
+     * 由 T23 脚本第 3 节建立，数据组角色由 T32 建立）。
+     * <p>
+     * ⚠ 用 {@code getRoleKey()} 而不是 {@code getCode()}：
+     * V1.4 把工业化线拆成两条支线后，线路与角色不再是 1:1。
      *
      * @param line 线路
      * @return 无权限时返回错误结果；有权限返回 null
@@ -296,28 +339,18 @@ public class FileAssignServiceImpl implements IFileAssignService
         {
             return null;
         }
-        if (SecurityUtils.hasRole(line.getCode()))
+        if (SecurityUtils.hasRole(line.getRoleKey()))
         {
             return null;
         }
         return AjaxResult.error("无权派发「" + line.getLabel() + "」，仅限该线路的派发人员操作");
     }
 
-    /**
-     * 线路取值是否合法
+    /*
+     * 原 isValidLine / lineLabel 两个包装方法已删除（V1.4）：
+     * 改为直接使用 DevLineEnum.of() / labelOf()，少一层间接，也不会出现
+     * 「枚举加了一条线、包装方法忘了改」这类不一致。
      */
-    private boolean isValidLine(String lineType)
-    {
-        return LINE_SYSTEM.equals(lineType) || LINE_INDUSTRIAL.equals(lineType);
-    }
-
-    /**
-     * 线路的中文名
-     */
-    private String lineLabel(String lineType)
-    {
-        return LINE_INDUSTRIAL.equals(lineType) ? "工业化线" : "系统线";
-    }
 
     /**
      * 当前登录用户的昵称；取不到时退化为登录名

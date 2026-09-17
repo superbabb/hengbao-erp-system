@@ -28,6 +28,23 @@ export function listReqCheck(fileId) {
   })
 }
 
+// 提交需求（「我的提交」页顶端入口）
+// 单个文件；此时还不知道属于哪个需求，先作为独立需求入库（状态 10），
+// 项目名称 / 业务类型 / 存放路径均由审核在归档时补齐。
+// 归档时审核还可以把它并入某个已有需求作为新版本。
+// 注：Content-Type 显式置 undefined，交给浏览器带上 multipart boundary
+// （自己写死 multipart/form-data 会缺 boundary，后端解析不到文件）。
+export function submitNewRequirement(formData) {
+  return request({
+    url: '/system/file/req/submitNew',
+    method: 'post',
+    data: formData,
+    headers: {
+      'Content-Type': undefined
+    }
+  })
+}
+
 // 提交需求修改（标签 + 附件，一次性生效）
 // 仅 10 待审核 / 20 已驳回 状态可调。二次确认后由前端调用本接口，
 // 在此之前不对数据库与物理文件做任何变动。
@@ -44,20 +61,25 @@ export function submitReqChange(formData) {
   })
 }
 
-// 派发到组（40 已归档 → 50 开发中）
-// lineType：system 系统线 / industrial 工业化线
-// 同一需求可各派一条线，同一线路不可重复派发
-export function assignReqGroup(fileId, lineType, remark) {
+// 派发到组（40 已归档 → 50 开发中）——可一次多选
+// lineTypes：线路编码数组
+//   system           系统线
+//   data             数据组（V1.4 新增）
+//   industrial_dev   工业化线·开发（V1.4 从 industrial 拆出）
+//   industrial_test  工业化线·测试（V1.4 从 industrial 拆出）
+// 注：同一条线路仍不可重复派发（补开另一条线是允许的）；
+//     “已全部完成后再开新线要走临时派单”属于 T25 的范围。
+export function assignReqGroup(fileId, lineTypes, remark) {
   return request({
     url: '/system/file/req/assignGroup',
     method: 'post',
-    data: { fileId: fileId, lineType: lineType, remark: remark }
+    data: { fileId: fileId, lineTypes: lineTypes, remark: remark }
   })
 }
 
 // 组内派人（写人员级派发 + 按线路模板生成全部过程记录）
 // 前提：需求已由审核派发到组且主线为 50 开发中
-// 派发人员只能派发本人所属线路（system / industrial 角色标记）
+// 派发人员只能派发本人所属线路（system / industrial / data 角色标记）
 export function assignReqStaff(fileId, lineType, devUserId, remark) {
   return request({
     url: '/system/file/req/assignStaff',
@@ -110,13 +132,15 @@ export function listReqAssign(fileId) {
 }
 
 // 归档需求（30 审核通过 → 40 已归档），成功后生成需求编号 REQ-yyyyMMdd-0001
-// remark：归档说明，会写进需求时间线（sys_file_oper_log.remark）
-// targetPath：可选。归档同时把文件挪到该目录（以 / 开头、/ 结尾）；
-//             留空或 null 表示不改路径。目录必须已存在，否则归档整体失败回滚。
-export function archiveReq(fileId, remark, targetPath) {
+// 2026-09-17 起归档必须落实归属：
+//   新需求：targetPath / projectName / tags 均必填
+//           （提交人在「我的提交」页上传时只填文件名，这些只有审核这一关能补）；
+//   并入已有需求：传 mergeIntoFileId，路径与归属继承目标需求，前三项忽略。
+// data: { fileId, remark, targetPath, projectName, tags[], mergeIntoFileId }
+export function archiveReq(data) {
   return request({
     url: '/system/file/req/archive',
     method: 'post',
-    data: { fileId: fileId, remark: remark, targetPath: targetPath }
+    data: data
   })
 }

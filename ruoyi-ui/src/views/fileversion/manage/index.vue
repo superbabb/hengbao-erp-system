@@ -20,7 +20,7 @@
     </transition>
 
     <!-- 搜索区域 -->
-    <div class="search-section" v-if="!isGhost">
+    <div class="search-section">
       <el-form :model="queryParams" ref="queryForm" size="small" :inline="true" v-show="showSearch" label-width="80px">
         <el-form-item label="项目名称" prop="projectName">
           <el-input v-model="queryParams.projectName" placeholder="输入项目名称" clearable @keyup.enter.native="handleQuery"
@@ -225,7 +225,7 @@
                 </el-tooltip>
                 <el-tooltip content="删除" placement="top">
                   <button class="action-btn danger" @click.stop="handleDelete(item)"
-                    :disabled="isArchivedLocked(item)"
+                    :disabled="!canRemoveFile(item)"
                     v-hasPermi="['system:file:remove']"><i class="el-icon-delete"></i></button>
                 </el-tooltip>
               </div>
@@ -323,7 +323,7 @@
                     :disabled="item.hasPendingAudit === '1'" v-hasPermi="['system:file:invalid']">作废</el-dropdown-item>
                   <el-dropdown-item v-else command="restore"
                     v-hasPermi="['system:file:restore']">取消作废</el-dropdown-item>
-                  <el-dropdown-item command="remove" :disabled="isArchivedLocked(item)" v-hasPermi="['system:file:remove']">删除</el-dropdown-item>
+                  <el-dropdown-item command="remove" :disabled="!canRemoveFile(item)" v-hasPermi="['system:file:remove']">删除</el-dropdown-item>
                 </el-dropdown-menu>
               </el-dropdown>
             </div>
@@ -1762,11 +1762,31 @@ export default {
      * 与后端 FileReqLockService 口径一致；文件夹无流转状态，不锁定。
      * 需求级「作废 / 取消作废」不受此限（方案 3.2：40 已归档允许作废）。
      */
+    /**
+     * 需求是否已归档锁定（audit_status >= '40'）：内容与附件只读。
+     * 与后端 FileReqLockService 口径一致；文件夹无流转状态，不锁定。
+     * 需求级「作废 / 取消作废」不受此限（方案 3.2：40 已归档允许作废）。
+     *
+     * ⚠ <b>过渡期后门</b>（2026-09-17）：**管理员不受锁限制**，
+     * 项目下载页与版本管理弹窗的所有按钮均对其放开。
+     * 后端 FileReqLockServiceImpl 有同样口径，必须同步恢复。
+     * 详见 doc/过渡期-管理员后门清单.md
+     */
     isArchivedLocked(row) {
+      if (Array.isArray(this.roles) && this.roles.includes('admin')) return false;
       if (!row || row.isFolder === '1') return false;
       const s = row.auditStatus;
       if (!s) return true; // 历史数据兜底：无流转状态视为已归档
       return String(s) >= '40';
+    },
+    /**
+     * 能否删除该文件。
+     * <p>
+     * 归档需求（>= 40）默认锁住，只允许「作废」这类软删除；
+     * 管理员例外已在 {@link #isArchivedLocked} 里统一处理，这里不再重复判断。
+     */
+    canRemoveFile(row) {
+      return !this.isArchivedLocked(row);
     },
     /**
      * 版本审核状态的中文名（T28）。
@@ -2747,7 +2767,11 @@ export default {
 }
 
 .list-name {
-  flex: 2;
+  /* V1.4：让出约 5% 的富余宽给右侧四列（大小 / 上传人 / 时间 / 操作）。
+     原来是 flex: 2，即本列独吞全部富余宽；
+     现与那四列按 76 : 1×4 分 —— 本列拿 95%，它们共拿 5%。
+     注：只改富余宽的分配比例，各列基础宽度不受影响。 */
+  flex: 76 1 0;
   min-width: 0;
   display: flex;
   align-items: center;
@@ -2794,6 +2818,8 @@ export default {
 
 .list-size {
   width: 60px;
+  /* 参与富余宽分配：grow 1、shrink 0，基础宽度仍为 60px */
+  flex: 1 0 60px;
   text-align: center;
   font-size: 13px;
   color: var(--text-secondary);
@@ -2801,6 +2827,7 @@ export default {
 
 .list-user {
   width: 72px;
+  flex: 1 0 72px;
   text-align: center;
   font-size: 13px;
   color: var(--text-secondary);
@@ -2811,6 +2838,7 @@ export default {
 
 .list-time {
   width: 82px;
+  flex: 1 0 82px;
   text-align: center;
   font-size: 13px;
   color: var(--text-light);
@@ -2825,8 +2853,9 @@ export default {
 
 .list-actions {
   width: 110px;
+  /* 原来是 flex-shrink: 0（只防缩、不参与分配），改为参与富余宽分配 */
+  flex: 1 0 110px;
   text-align: right;
-  flex-shrink: 0;
 }
 
 /* =========================================

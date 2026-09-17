@@ -19,6 +19,8 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <result property="remark"       column="remark"       />
         <result property="deleteFlag"    column="delete_flag"    />
         <result property="auditStatus"   column="audit_status"   />
+        <!-- 过渡期：页面状态以版本级为准，由 selectFileManageVo 的子查询带出 -->
+        <result property="latestVersionAuditStatus" column="latest_version_audit_status" />
         <result property="reqCode"       column="req_code"       />
         <result property="currentDevId"  column="current_dev_id" />
         <result property="createBy"     column="create_by"     />
@@ -119,6 +121,8 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="parentId != null and parentId != ''">parent_id = #{parentId},</if>
             <if test="projectId != null and projectId != ''">project_id = #{projectId},</if>
             <if test="projectName != null and projectName != ''">project_name = #{projectName},</if>
+            <!-- 方案 A（并入已有需求）靠它把被并入的源记录标为已作废 -->
+            <if test="deleteFlag != null and deleteFlag != ''">delete_flag = #{deleteFlag},</if>
             <if test="fileName != null and fileName != ''">file_name = #{fileName},</if>
             <if test="isFolder != null and isFolder != ''">is_folder = #{isFolder},</if>
 
@@ -128,11 +132,44 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="filePath != null and filePath != ''">file_path = #{filePath},</if>
 
             <if test="remark != null and remark != ''">remark = #{remark},</if>
+            <!-- 过渡期：管理员上传直接置 60 时需要能改状态；
+                 其余调用方不设该字段，行为不变 -->
+            <if test="auditStatus != null and auditStatus != ''">audit_status = #{auditStatus},</if>
             <if test="updateBy != null and updateBy != ''">update_by = #{updateBy},</if>
             <if test="updateTime != null">update_time = #{updateTime},</if>
         </set>
         where file_id = #{fileId}
     </update>
+
+    <!--
+      过渡期口径：各页面的「状态」以版本级为准，不再看 sf.audit_status。
+
+      原因：一个需求可以挂多个版本、各自状态不同，文件级只能表达一个；
+      版本级才是审核流转的真实载体。
+
+      下面两个片段是同一语义的两种写法：
+        - latestVersionStatus  标量子查询，用在 select 列与 where 条件里
+        - latestVersionJoin    LEFT JOIN 预取，用在**聚合统计**里
+                              （SQL Server 不允许聚合函数内出现子查询）
+    -->
+    <sql id="latestVersionStatus">(
+        select top 1 v.audit_status
+          from sys_file_version v
+         where v.file_id = sf.file_id
+           and (v.delete_flag is null or v.delete_flag = '0')
+         order by v.create_time desc
+    )</sql>
+
+    <sql id="latestVersionJoin">
+        left join (
+            select file_id, audit_status from (
+                select file_id, audit_status,
+                       row_number() over (partition by file_id order by create_time desc) rn
+                  from sys_file_version
+                 where (delete_flag is null or delete_flag = '0')
+            ) t where t.rn = 1
+        ) lv on lv.file_id = sf.file_id
+    </sql>
 
     <sql id="selectFileManageVo">
         select sf.file_id,
@@ -149,6 +186,13 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                sf.remark,
                sf.delete_flag,
                sf.audit_status,
+               <!--
+                 过渡期：最新版本的审核状态。
+                 各页面（审核中心 / 需求中心 / 我的提交 / 首页统计）的「状态」
+                 以它为准，不再看 sf.audit_status，
+                 定义见 latestVersionStatus。
+               -->
+               <include refid="latestVersionStatus"/> as latest_version_audit_status,
                sf.req_code,
                sf.current_dev_id,
                sf.create_by,
@@ -165,6 +209,14 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         left join sys_user su on sf.create_by = su.user_name
         left join (select file_id, file_name, original_name, delete_flag from sys_file_version where is_current = '1') fv on sf.file_id = fv.file_id
     </sql>
+
+    <select id="selectAllFolders" resultMap="FileManageResult">
+        select sf.file_id, sf.parent_id, sf.file_name, sf.current_path, sf.create_by
+        from sys_file sf
+        where sf.is_folder = '1'
+          and (sf.delete_flag is null or sf.delete_flag = '0')
+        order by sf.current_path, sf.file_name
+    </select>
 
     <select id="selectFileManageById" parameterType="String" resultMap="FileManageResult">
         <include refid="selectFileManageVo" />
@@ -264,7 +316,8 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             AND sf.is_folder = '0'
             AND (sf.delete_flag IS NULL OR sf.delete_flag = '0')
             <if test="params.statusList != null and params.statusList.size > 0">
-                AND sf.audit_status IN
+                <!-- 过渡期：按**最新版本**状态筛选，不再看文件级 -->
+                AND <include refid="latestVersionStatus"/> IN
                 <foreach collection="params.statusList" item="st" open="(" separator="," close=")">#{st}</foreach>
             </if>
             <if test="params.onlyMine != null and params.onlyMine != ''">
@@ -296,14 +349,13 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="params.onlyMine != null and params.onlyMine != ''">
                 AND sf.create_by = #{params.onlyMine}
             </if>
-            <!-- 语义值「审核中」：文件级 10，或挂着待审核版本（T28 提交的新版本，文件级仍是 40） -->
+            <!-- 语义值「审核中」：最新版本处于待审核（10） -->
             <if test="params.auditingScope != null">
-                AND (sf.audit_status = '10'
-                     OR EXISTS (SELECT 1 FROM sys_file_version pv
-                                WHERE pv.file_id = sf.file_id AND pv.audit_status = '10'))
+                AND <include refid="latestVersionStatus"/> = '10'
             </if>
             <if test="params.statusList != null and params.statusList.size > 0">
-                AND sf.audit_status IN
+                <!-- 过渡期：按**最新版本**状态筛选，不再看文件级 -->
+                AND <include refid="latestVersionStatus"/> IN
                 <foreach collection="params.statusList" item="st" open="(" separator="," close=")">#{st}</foreach>
             </if>
             <if test="fileName != null and fileName != ''">
@@ -320,17 +372,17 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <!--
       首页统计：提交方（商务 / 技术）视角，仅本人上传的需求。
 
-      口径说明：
-        auditing（审核中）—— 文件级 10，**或**存在待审核版本。
-          后者是 T28 的情形：已归档需求提交了新版本，文件级仍为 40，
-          但该提交确实在审核中，提交方理应看到它。
-        archived（已归档）—— 30 + 40 + 50。
+      口径说明（过渡期：一律按**最新版本**状态统计，不再看文件级）：
+        auditing（审核中）—— 最新版本 = 10
+        rejected（已驳回）—— 最新版本 = 20
+        archived（已归档）—— 最新版本 ∈ 30/40/50。
           对提需求的用户而言，审核通过 / 已归档 / 开发中三者没有区别，
           故合并为一个口径（用户 2026-09-16 确认）。
+        finished（已完成）—— 最新版本 = 60
 
-      注：一条需求若同时落在 auditing 与 archived（文件 30-50 且挂着待审版本），
-      会被两边各计一次。这是按用户明确口径（archived 取文件级 30/40/50 全部）
-      实现的直接结果，已在交付说明中标注。
+      注：以前 auditing 还要额外判「存在待审核版本」（T28 新版本），
+      改看版本级后这个条件自然涵盖 —— 待审的新版本就是最新版本。
+      也就不再有「同一条需求被 auditing 与 archived 各计一次」的问题。
 
       isnull 包围：无匹配行时 sum 返回 NULL，统一转 0。
 
@@ -344,19 +396,12 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     -->
     <select id="countSubmitterSummary" parameterType="FileManage" resultType="java.util.HashMap">
         select
-            isnull(sum(case when sf.audit_status = '10' or pv.file_id is not null
-                             then 1 else 0 end), 0) as auditing,
-            isnull(sum(case when sf.audit_status = '20' then 1 else 0 end), 0) as rejected,
-            isnull(sum(case when sf.audit_status in ('30','40','50') then 1 else 0 end), 0) as archived,
-            isnull(sum(case when sf.audit_status = '60' then 1 else 0 end), 0) as finished
+            isnull(sum(case when lv.audit_status = '10' then 1 else 0 end), 0) as auditing,
+            isnull(sum(case when lv.audit_status = '20' then 1 else 0 end), 0) as rejected,
+            isnull(sum(case when lv.audit_status in ('30','40','50') then 1 else 0 end), 0) as archived,
+            isnull(sum(case when lv.audit_status = '60' then 1 else 0 end), 0) as finished
         from sys_file sf
-        left join (
-            select file_id
-            from sys_file_version
-            where audit_status = '10'
-              and (delete_flag is null or delete_flag = '0')
-            group by file_id
-        ) pv on pv.file_id = sf.file_id
+        <include refid="latestVersionJoin"/>
         where sf.is_folder = '0'
           and (sf.delete_flag is null or sf.delete_flag = '0')
           and sf.create_by = #{params.onlyMine}
@@ -369,18 +414,11 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     -->
     <select id="countAuditorSummary" resultType="java.util.HashMap">
         select
-            isnull(sum(case when sf.audit_status = '10' or pv.file_id is not null
-                             then 1 else 0 end), 0) as pending,
-            isnull(sum(case when sf.audit_status = '30' then 1 else 0 end), 0) as toArchive,
-            isnull(sum(case when sf.audit_status = '40' then 1 else 0 end), 0) as toAssign
+            isnull(sum(case when lv.audit_status = '10' then 1 else 0 end), 0) as pending,
+            isnull(sum(case when lv.audit_status = '30' then 1 else 0 end), 0) as toArchive,
+            isnull(sum(case when lv.audit_status = '40' then 1 else 0 end), 0) as toAssign
         from sys_file sf
-        left join (
-            select file_id
-            from sys_file_version
-            where audit_status = '10'
-              and (delete_flag is null or delete_flag = '0')
-            group by file_id
-        ) pv on pv.file_id = sf.file_id
+        <include refid="latestVersionJoin"/>
         where sf.is_folder = '0'
           and (sf.delete_flag is null or sf.delete_flag = '0')
     </select>
@@ -400,16 +438,11 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             AND (sf.delete_flag IS NULL OR sf.delete_flag = '0')
             <if test='params.auditTab != null and params.auditTab == "pending"'>
                 <!--
-                  待我审核包含两类：
-                    甲）首次提交且尚未审核的需求（文件级 10）
-                    乙）已归档需求提交的新版本（T28：版本级 10，文件级仍是 40）
-                  乙 必须一并列出，否则审核员看不到新版本，T28 流程走不下去。
+                  过渡期：按**最新版本**状态判定，不再看文件级。
+                  以前要写「文件级 10 或存在待审核版本」两类，
+                  现在最新版本是 10 就涵盖了两者（T28 提交的新版本即属此类）。
                 -->
-                AND (
-                    sf.audit_status = '10'
-                    OR EXISTS (SELECT 1 FROM sys_file_version pv
-                               WHERE pv.file_id = sf.file_id AND pv.audit_status = '10')
-                )
+                AND <include refid="latestVersionStatus"/> = '10'
             </if>
             <if test='params.auditTab != null and params.auditTab == "checked"'>
                 AND EXISTS (SELECT 1 FROM sys_file_check c
@@ -421,13 +454,13 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                               AND a.assign_by = #{params.currentUser}
                               AND a.assign_level = 'group')
             </if>
-            <!-- 首页「待归档」入口：审核已通过、尚未归档 -->
+            <!-- 首页「待归档」入口：审核已通过、尚未归档（按最新版本状态） -->
             <if test='params.auditTab != null and params.auditTab == "toArchive"'>
-                AND sf.audit_status = '30'
+                AND <include refid="latestVersionStatus"/> = '30'
             </if>
-            <!-- 首页「待派发」入口：已归档、尚未派发到组 -->
+            <!-- 首页「待派发」入口：已归档、尚未派发到组（按最新版本状态） -->
             <if test='params.auditTab != null and params.auditTab == "toAssign"'>
-                AND sf.audit_status = '40'
+                AND <include refid="latestVersionStatus"/> = '40'
             </if>
             <if test="fileName != null and fileName != ''">
                 AND (sf.file_name like concat('%', #{fileName}, '%')

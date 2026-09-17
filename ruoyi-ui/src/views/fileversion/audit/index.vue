@@ -84,8 +84,13 @@
         <el-table-column label="操作" min-width="180" align="center" fixed="right">
           <template slot-scope="scope">
             <div class="action-buttons">
+              <!--
+                两个按钮都是 el-button + v-if，必须各自带 key。
+                否则 Vue 会把它们当同一个元素复用（详见 auditcenter 同位置的说明）。
+              -->
               <el-button
                 v-if="scope.row.auditStatus === '0'"
+                key="btn-agree"
                 size="small"
                 type="success"
                 plain
@@ -95,6 +100,7 @@
               >同意</el-button>
               <el-button
                 v-if="scope.row.auditStatus === '0'"
+                key="btn-reject"
                 size="small"
                 type="danger"
                 plain

@@ -23,17 +23,21 @@ import java.util.List;
 public interface IFileAssignService
 {
     /**
-     * 审核派发到组（40 已归档 → 50 开发中）
+     * 审核派发到组（40 已归档 → 50 开发中）——**可一次多选**
      * <p>
-     * 同一需求可以派给**不同线路**（系统线 / 工业化线各一条），
-     * 但同一线路不允许重复派发。
+     * 同一需求可以同时派给**多条线路**（V1.4：系统线 / 数据组 /
+     * 工业化线·开发 / 工业化线·测试）；同一条线路不允许重复派发。
+     * <p>
+     * 提交的多条线在**同一个事务**里写入，不做“部分成功” ——
+     * 一次提交是一个整体意图，半途而废比直接报错更难收拾。
      *
-     * @param fileId   需求ID
-     * @param lineType 线路类型：{@code system} 系统线 / {@code industrial} 工业化线
-     * @param remark   派发说明（可选）
+     * @param fileId    需求ID
+     * @param lineTypes 线路编码列表：{@code system} / {@code data} /
+     *                  {@code industrial_dev} / {@code industrial_test}
+     * @param remark    派发说明（可选）
      * @return 结果
      */
-    AjaxResult assignToGroup(String fileId, String lineType, String remark);
+    AjaxResult assignToGroups(String fileId, List<String> lineTypes, String remark);
 
     /**
      * 组派发人员派人（写人员级派发 + 生成该线路全部过程记录）
@@ -45,7 +49,8 @@ public interface IFileAssignService
      * 起点均为「未开始」，并把执行人置为被派发的开发人员。
      *
      * @param fileId    需求ID
-     * @param lineType  线路类型：{@code system} / {@code industrial}
+     * @param lineType  线路类型：{@code system} / {@code data} /
+     *                  {@code industrial_dev} / {@code industrial_test}
      * @param devUserId 开发人员ID
      * @param remark    派发说明（可选）
      * @return 结果

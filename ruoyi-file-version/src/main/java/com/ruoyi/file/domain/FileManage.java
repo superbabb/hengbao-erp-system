@@ -89,6 +89,17 @@ public class FileManage extends BaseEntity
      */
     private String hasPendingVersion;
 
+    /**
+     * 最新版本的审核状态（过渡期新增，非数据库直接列）。
+     * <p>
+     * 过渡期起，各页面的「状态」以**版本级**为准而非文件级：
+     * 一个需求可能挂着多个版本、各自状态不同，文件级只能表达一个，
+     * 而版本级才是审核流转的真实载体。
+     * <p>
+     * 取值由 {@code selectFileManageVo} 里的子查询带出（取 create_time 最新的那个版本）。
+     */
+    private String latestVersionAuditStatus;
+
     /** 搜索态：自身是否命中筛选条件（仅内存标记，不落库，用于前端进入目录时决定是否清空搜索） */
     private Boolean isMatch;
 

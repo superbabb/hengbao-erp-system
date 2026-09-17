@@ -99,6 +99,21 @@ public interface FileVersionMapper {
     public int deleteFileVersionByFileId(String fileId);
 
     /**
+     * 把版本改挂到另一个需求下（方案 A：并入已有需求）。
+     * <p>
+     * 同时重排版本号：目标需求的版本号是独立递增的，直接沿用新文件那边的
+     * “版本1”会与目标需求已有的版本号撞车。同时置为当前版本。
+     *
+     * @param versionId     版本ID
+     * @param fileId        目标需求ID
+     * @param versionNumber 重排后的版本号
+     * @return 影响行数
+     */
+    public int reassignVersionToFile(@Param("versionId") String versionId,
+                                     @Param("fileId") String fileId,
+                                     @Param("versionNumber") String versionNumber);
+
+    /**
      * 更新文件的所有版本为非当前版本
      * 
      * @param fileId 文件ID

@@ -1,6 +1,7 @@
 package com.ruoyi.file.service;
 
 import com.ruoyi.common.core.domain.AjaxResult;
+import com.ruoyi.file.domain.vo.ReqArchiveDTO;
 
 /**
  * 需求归档服务
@@ -17,15 +18,18 @@ import com.ruoyi.common.core.domain.AjaxResult;
 public interface IFileReqArchiveService
 {
     /**
-     * 归档需求
+     * 归档需求。
+     * <p>
+     * 2026-09-17 起归档必须落实归属（原来是「带可选路径」）：
+     * <ul>
+     *   <li>**新需求**：{@code targetPath} / {@code projectName} / {@code tags} 均为必填 ——
+     *       提交人在「我的提交」页上传时只填文件名，这些信息只有审核这一关能补；</li>
+     *   <li>**并入已有需求**（{@code mergeIntoFileId} 非空）：路径与归属都继承目标需求，
+     *       上述三项不校验、也不覆盖目标需求的值。</li>
+     * </ul>
      *
-     * @param fileId     需求ID
-     * @param remark     归档说明（可选）—— 写进 {@code sys_file_oper_log.remark}，
-     *                   会出现在需求时间线上
-     * @param targetPath 目标目录（可选）—— 归档同时把文件挪过去，
-     *                   须以 / 开头、/ 结尾；留空表示不改路径。
-     *                   目录不存在时整个归档失败回滚
-     * @return 结果；成功时 data 中带生成的编号
+     * @param dto 归档入参
+     * @return 结果；成功时 data 中带需求编号
      */
-    AjaxResult archive(String fileId, String remark, String targetPath);
+    AjaxResult archive(ReqArchiveDTO dto);
 }

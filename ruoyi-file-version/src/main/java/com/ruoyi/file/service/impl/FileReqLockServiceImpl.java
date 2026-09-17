@@ -1,6 +1,7 @@
 package com.ruoyi.file.service.impl;
 
 import com.ruoyi.common.core.domain.AjaxResult;
+import com.ruoyi.common.utils.SecurityUtils;
 import com.ruoyi.common.utils.StringUtils;
 import com.github.pagehelper.PageHelper;
 import com.ruoyi.file.domain.FileManage;
@@ -28,6 +29,14 @@ public class FileReqLockServiceImpl implements IFileReqLockService
     @Override
     public AjaxResult checkUnlocked(String fileId)
     {
+        // ⚠ 过渡期后门（2026-09-17）：管理员不受归档锁限制。
+        // 项目下载页与版本管理弹窗的所有按钮均对其放开。
+        // 恢复时删掉下面这两行即可（前端 isArchivedLocked 需同步恢复）。
+        // 详见 doc/过渡期-管理员后门清单.md
+        if (SecurityUtils.isAdmin())
+        {
+            return null;
+        }
         if (StringUtils.isEmpty(fileId))
         {
             return null;
@@ -57,6 +66,11 @@ public class FileReqLockServiceImpl implements IFileReqLockService
     @Override
     public AjaxResult checkFolderUnlocked(String folderId)
     {
+        // 过渡期后门：同 checkUnlocked —— 管理员不受限
+        if (SecurityUtils.isAdmin())
+        {
+            return null;
+        }
         if (StringUtils.isEmpty(folderId))
         {
             return null;

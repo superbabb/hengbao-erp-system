@@ -41,6 +41,7 @@ import com.ruoyi.file.domain.FileVersion;
 import com.ruoyi.file.domain.FileOperLog;
 import com.ruoyi.file.domain.enums.ReqActionEnum;
 import com.ruoyi.file.domain.enums.ReqStatusEnum;
+import com.ruoyi.file.domain.vo.ReqArchiveDTO;
 import com.ruoyi.common.utils.ServletUtils;
 import com.ruoyi.common.utils.ip.IpUtils;
 import org.apache.commons.io.FilenameUtils;
@@ -459,7 +460,7 @@ public class FileManageController extends BaseController
     @Log(title = "文件管理", businessType = BusinessType.DELETE)
     @DeleteMapping("{fileIds}")
     public AjaxResult remove(@PathVariable String[] fileIds) {
-        // 归档锁定：归档需求不可物理删除（需求级「作废」才是允许的软删除）
+        // 归档锁定：归档需求不可物理删除（需求级「作废」才是允许的软删除）。
         AjaxResult lockGuard = fileReqLockService.checkUnlocked(fileIds);
         if (lockGuard != null) {
             return lockGuard;
@@ -611,6 +612,19 @@ public class FileManageController extends BaseController
      * 本项目下载页对所有登录用户（含 ghost 游客）开放，但**只公示「已归档及以上」的需求**。
      * 数据范围在此处强制覆盖，前端即便传入更宽松的条件也无效 —— 这是安全边界，不能只靠前端不显示。
      */
+    /**
+     * .全部目录（只含文件夹）—— 归档时选「目标路径」用。
+     * <p>
+     * 不分页、不带状态过滤：前端要把它组装成树，既要逐层展开浏览，
+     * 也要能在全量范围内模糊搜索；分页会让搜索只能碰到当前页。
+     * 只返回组装树所需的字段。
+     */
+    @PreAuthorize("@ss.hasPermi('system:file:list')")
+    @GetMapping("/dirTree")
+    public AjaxResult dirTree() {
+        return AjaxResult.success(fileManageService.listAllFolders());
+    }
+
     @PreAuthorize("@ss.hasPermi('system:file:list')")
     @GetMapping("/list")
     public TableDataInfo list(FileManage fileManage) {
@@ -656,6 +670,25 @@ public class FileManageController extends BaseController
     @GetMapping("/check/list/{fileId}")
     public AjaxResult checkList(@PathVariable("fileId") String fileId) {
         return AjaxResult.success(fileCheckService.listByFileId(fileId));
+    }
+
+    /**
+     * 提交需求（「我的提交」页顶端入口）——**单个文件**，直接进审核。
+     * <p>
+     * 与项目下载页的上传不同：
+     * <ul>
+     *   <li>不选目录、不选项目名与业务类型 —— 用户只填文件名，
+     *       其余由审核在归档时补齐（项目名 / 业务类型 / 路径均强制校验）；</li>
+     *   <li>文件先挂在 root 下暂存，归档时由审核分配正式路径；</li>
+     *   <li>状态固定置「待审核」(10)，不走过渡期管理员的例外口径。</li>
+     * </ul>
+     * 审核归档时还可以把它**并入某个已有需求**作为新版本（方案 A）。
+     */
+    @PreAuthorize("@ss.hasPermi('system:file:req:submit')")
+    @Log(title = "提交需求", businessType = BusinessType.INSERT)
+    @PostMapping("/req/submitNew")
+    public AjaxResult submitNewReq(MultipartFile file, String fileName, String remark) {
+        return fileManageService.submitNewRequirement(file, fileName, remark);
     }
 
     /**
@@ -793,27 +826,40 @@ public class FileManageController extends BaseController
     }
 
     /**
-     * .派发到组（40 已归档 → 50 开发中）
+     * .派发到组（40 已归档 → 50 开发中）——**可一次多选**
      * <p>
-     * 审核人员选线路（系统线 / 工业化线）把需求派发到组；
-     * 同一需求可各派一条线，同一线路不可重复派发。
-     * 第二级（组派发人员指定到人）由后续任务实现。
+     * 请求体：
+     * <pre>
+     * {
+     *   "fileId":     "...",
+     *   "lineTypes":  ["system", "industrial_dev"],
+     *   "remark":     "可选"
+     * }
+     * </pre>
+     * 线路取值（V1.4）：{@code system} 系统线 / {@code data} 数据组 /
+     * {@code industrial_dev} 工业化线·开发 / {@code industrial_test} 工业化线·测试。
+     * <p>
+     * 一次提交的多条线在同一个事务里写入；任一条不合法（无权限 / 重复派发）
+     * 则整个请求失败，不做“部分成功”。
      */
     @PreAuthorize("@ss.hasPermi('system:file:assign:group')")
     @Log(title = "需求派发", businessType = BusinessType.UPDATE)
     @PostMapping("/req/assignGroup")
+    @SuppressWarnings("unchecked")
     public AjaxResult assignGroup(@RequestBody Map<String, Object> body) {
         String fileId = body == null || body.get("fileId") == null ? null : String.valueOf(body.get("fileId"));
-        String lineType = body == null || body.get("lineType") == null ? null : String.valueOf(body.get("lineType"));
         String remark = body == null || body.get("remark") == null ? null : String.valueOf(body.get("remark"));
-        return fileAssignService.assignToGroup(fileId, lineType, remark);
+        Object raw = body == null ? null : body.get("lineTypes");
+        List<String> lineTypes = raw instanceof List ? (List<String>) raw : new ArrayList<>();
+        return fileAssignService.assignToGroups(fileId, lineTypes, remark);
     }
 
     /**
      * .组内派人（写人员级派发 + 按线路模板生成全部过程记录）
      * <p>
      * 前提：需求已由审核派发到组且主线为 50 开发中。
-     * 派发人员只能派发本人所属线路（system / industrial 角色标记）。
+     * 派发人员只能派发本人所属线路（system / industrial / data 角色标记，
+     * 数据组由 T32 建立）。
      */
     @PreAuthorize("@ss.hasPermi('system:file:assign:staff')")
     @Log(title = "需求派发", businessType = BusinessType.UPDATE)
@@ -876,14 +922,27 @@ public class FileManageController extends BaseController
      *         留空或 null 表示不改路径（可选）。目录不存在时整个归档失败回滚</li>
      * </ul>
      */
+    /**
+     * .需求归档
+     * <p>
+     * 请求体：
+     * <pre>
+     * {
+     *   "fileId":          "...",
+     *   "remark":          "可选",
+     *   "targetPath":      "/项目A/业务1/",   // 新需求必填
+     *   "projectName":     "项目A",           // 新需求必填
+     *   "tags":            ["001"],           // 新需求必填，至少一项
+     *   "mergeIntoFileId": "..."              // 可选：并入该需求作为新版本
+     * }
+     * </pre>
+     * 新需求归档时三项均必填；合并场景下三项均忽略（继承目标需求）。
+     */
     @PreAuthorize("@ss.hasPermi('system:file:archive')")
     @Log(title = "需求归档", businessType = BusinessType.UPDATE)
     @PostMapping("/req/archive")
-    public AjaxResult archiveReq(@RequestBody Map<String, Object> body) {
-        String fileId = body == null || body.get("fileId") == null ? null : String.valueOf(body.get("fileId"));
-        String remark = body == null || body.get("remark") == null ? null : String.valueOf(body.get("remark"));
-        String targetPath = body == null || body.get("targetPath") == null ? null : String.valueOf(body.get("targetPath"));
-        return fileReqArchiveService.archive(fileId, remark, targetPath);
+    public AjaxResult archiveReq(@RequestBody ReqArchiveDTO dto) {
+        return fileReqArchiveService.archive(dto);
     }
 
     /**

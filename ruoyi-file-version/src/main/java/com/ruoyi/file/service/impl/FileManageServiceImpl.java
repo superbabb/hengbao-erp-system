@@ -463,6 +463,11 @@ public class FileManageServiceImpl implements IFileManageService {
     }
 
     @Override
+    public List<FileManage> listAllFolders() {
+        return fileManageMapper.selectAllFolders();
+    }
+
+    @Override
     public List<FileManage> selectFileManageList(FileManage fileManage) {
         // 不带分页：解析父目录ID后直接查询
         if (!resolveParentId(fileManage)) {
@@ -580,9 +585,9 @@ public class FileManageServiceImpl implements IFileManageService {
     private static final String HOME_ROLE_DEVELOPER = "developer";
     private static final String HOME_ROLE_NONE = "none";
 
-    /** 开发类角色：T23 把开发拆成了三条线，首页一律归入「开发」视角 */
+    /** 开发类角色：T23 把开发拆成了多条线，V1.4 又加了数据组，首页一律归入「开发」视角 */
     private static final java.util.List<String> HOME_DEV_ROLES =
-            java.util.Arrays.asList("develop", "system", "industrial");
+            java.util.Arrays.asList("develop", "system", "industrial", "data");
 
     /** 提交方角色：商务与技术 */
     private static final java.util.List<String> HOME_SUBMIT_ROLES =
@@ -933,7 +938,7 @@ public class FileManageServiceImpl implements IFileManageService {
                 return handleExistingFile(fileManage);
             }else {
                 // 5. 不存在相同文件，创建新文件
-                return createNewFile(file, fileInfo, fileManage);
+                return createNewFile(file, fileInfo, fileManage, null);
             }
         }
         catch (Exception e) {
@@ -999,7 +1004,7 @@ public class FileManageServiceImpl implements IFileManageService {
             }
 
             // 7. 不存在相同文件，创建新文件
-            return createNewFile(file, fileInfo, fileManage);
+            return createNewFile(file, fileInfo, fileManage, null);
         }
         catch (Exception e) {
             log.error("文件上传失败：{}", file.getOriginalFilename(), e);
@@ -1068,7 +1073,17 @@ public class FileManageServiceImpl implements IFileManageService {
     /**
      * 1.7创建新文件
      */
-    private AjaxResult createNewFile(MultipartFile file, FileInfo fileInfo, FileManage fileManage) throws Exception {
+    /**
+     * 创建文件记录 + 版本记录，并落盘。
+     *
+     * @param forcedAuditStatus 强制初始状态；传 {@code null} 时按
+     *                          {@link #resolveInitialAuditStatus()} 决定。
+     *                          「我的提交」页提交新需求时固定传 10（必进审核）。
+     * @since 2026-09-17：新增 forcedAuditStatus —— 之前初始状态只能取过渡期默认值，
+     *        “提交需求必须走审核”这个新流程需要能按下自己的口径。
+     */
+    private AjaxResult createNewFile(MultipartFile file, FileInfo fileInfo, FileManage fileManage,
+                                     String forcedAuditStatus) throws Exception {
         // 生成新文件名 (99_20260526143704_0001.txt)，无后缀时不加尾点
         String extSuffix = StringUtils.isEmpty(fileInfo.getExtension()) ? "" : "." + fileInfo.getExtension();
         String newFileName = fileInfo.getBaseName() + "_" + fileInfo.getTimestamp() + "_" + "0001" + extSuffix;
@@ -1081,10 +1096,10 @@ public class FileManageServiceImpl implements IFileManageService {
 
 
         // 保存文件信息
-        saveFileManageInfo(fileInfo,fileManage);
+        saveFileManageInfo(fileInfo, fileManage, forcedAuditStatus);
 
         // 保存版本信息
-        saveFileVersion(fileInfo,fileManage);
+        saveFileVersion(fileInfo, fileManage, forcedAuditStatus);
 
         // 构建返回结果
         return buildResult(fileManage,"成功创建文件");
@@ -1093,7 +1108,25 @@ public class FileManageServiceImpl implements IFileManageService {
     /**
      * 1.8保存文件管理信息
      */
-    private void saveFileManageInfo(FileInfo fileInfo, FileManage fileManage) {
+    /**
+     * 过渡期：上传时的初始审核状态。
+     * <p>
+     * 管理员上传**不进入审核流程**，直接置「已完成」(60) ——
+     * 过渡阶段要用管理员账号把存量文件批量录进来，
+     * 每条都走一遍审核没有意义。
+     * <p>
+     * 非管理员维持原口径：待审核 (10)，经审核 → 归档后才进入需求库。
+     * <p>
+     * ⚠ <b>过渡期策略</b>。恢复正常审核流程时，删掉 admin 分支即可
+     * （连同 {@code uploadFileVersion} 里两处 admin 判断）。
+     */
+    private String resolveInitialAuditStatus() {
+        return SecurityUtils.isAdmin()
+                ? ReqStatusEnum.FINISHED.getCode()
+                : ReqStatusEnum.PENDING.getCode();
+    }
+
+    private void saveFileManageInfo(FileInfo fileInfo, FileManage fileManage, String forcedAuditStatus) {
         // 生成唯一ID
         String fileId = String.valueOf(IdUtil.getSnowflake().nextId());
         String processedRelativePath= fileInfo.getProcessedRelativePath();
@@ -1117,8 +1150,12 @@ public class FileManageServiceImpl implements IFileManageService {
         fileManage.setParentId(determineParentId(processedRelativePath, fileManage, isFolderUpload && !skipDuplicateCheck));
         fileManage.setFileName(fileInfo.getFullFileName());
         fileManage.setIsFolder("0");
-        // 新上传的文件进入「待审核」，经审核通过并归档后才进入需求库（见 ReqStatusEnum）
-        fileManage.setAuditStatus(ReqStatusEnum.PENDING.getCode());
+        // 新上传的文件进入「待审核」，经审核通过并归档后才进入需求库（见 ReqStatusEnum）。
+        // 过渡期例外：管理员上传直接置「已完成」(60)，见 resolveInitialAuditStatus()
+        // 新上传的文件进入「待审核」，经审核通过并归档后才进入需求库（见 ReqStatusEnum）。
+        // 过渡期例外：管理员上传直接置「已完成」(60)，见 resolveInitialAuditStatus()。
+        // forcedAuditStatus 不为空时以它为准（“我的提交”页提交需求：固定 10）。
+        fileManage.setAuditStatus(forcedAuditStatus != null ? forcedAuditStatus : resolveInitialAuditStatus());
         fileManage.setFileType(fileType);
         fileManage.setFileSize(fileSize);
 
@@ -1268,7 +1305,7 @@ public class FileManageServiceImpl implements IFileManageService {
     /**
      * 1.9保存文件版本信息
      */
-    private void saveFileVersion(FileInfo fileInfo, FileManage fileManage) {
+    private void saveFileVersion(FileInfo fileInfo, FileManage fileManage, String forcedAuditStatus) {
         FileVersion version = new FileVersion();
         version.setVersionId(fileManage.getFileId());
         version.setFileId(fileManage.getFileId());
@@ -1277,6 +1314,10 @@ public class FileManageServiceImpl implements IFileManageService {
         // 原始文件名（上传时的名字，含扩展名），用于列表展示“最新文件名”
         version.setOriginalName(fileInfo.getFullFileName());
         version.setIsCurrent("1");
+        // 与主表保持一致：管理员上传直接已完成，其余待审核。
+        // 此前的写法是靠数据库默认约束 DF_sys_file_version_audit_status='10'，
+        // 过渡期必须显式写，否则管理员的文件级是 60、版本级却是 10，两边对不上。
+        version.setAuditStatus(forcedAuditStatus != null ? forcedAuditStatus : resolveInitialAuditStatus());
 
         version.setVersionName("版本1");
         version.setVersionNumber("1");
@@ -1286,6 +1327,108 @@ public class FileManageServiceImpl implements IFileManageService {
         version.setFilePath(fileManage.getFilePath());
 
         fileVersionService.insertFileVersion(version);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public AjaxResult submitNewRequirement(MultipartFile file, String fileName, String remark)
+    {
+        if (file == null || file.isEmpty())
+        {
+            return AjaxResult.error("请选择要上传的文件");
+        }
+        if (StringUtils.isEmpty(fileName))
+        {
+            return AjaxResult.error("请填写文件名");
+        }
+
+        String safeName = cleanSubmittedFileName(fileName);
+        if (StringUtils.isEmpty(safeName))
+        {
+            return AjaxResult.error("文件名不合法");
+        }
+
+        FileInfo fileInfo = FileInfo.fromMultipartFile(file);
+        String originalExt = fileInfo.getExtension();
+
+        /*
+         * 展示名与物理名分开取：
+         *   - 展示名（file_name / original_name）用**用户输入**的那个名字——用户有权改名；
+         *   - 物理文件后缀用**原文件**的扩展名——用户写错后缀不该让物理文件变成打不开的东西。
+         * 用户输入的名字若没带后缀，把原后缀补到展示名上，列表里才不会出现无后缀的怪名字。
+         */
+        String baseName = safeName;
+        boolean submittedHasExt = false;
+        int dot = safeName.lastIndexOf('.');
+        if (dot > 0 && dot < safeName.length() - 1)
+        {
+            baseName = safeName.substring(0, dot);
+            submittedHasExt = true;
+        }
+        String displayName = (submittedHasExt || StringUtils.isEmpty(originalExt))
+                ? safeName
+                : safeName + "." + originalExt;
+
+        // 单文件、无目录：挂在 root 下，由审核在归档时分配正式路径（本次需求已确认）。
+        fileInfo.setProcessedRelativePath("");
+        fileInfo.setBaseName(baseName);
+        fileInfo.setExtension(originalExt);
+        fileInfo.setFullFileName(displayName);
+
+        FileManage fileManage = new FileManage();
+        fileManage.setRemark(remark);
+        // 项目名与业务类型不在上传时填（用户只填文件名），归档时由审核补齐并强制校验
+        fileManage.setTags(new ArrayList<>());
+
+        try
+        {
+            // 固定置「待审核」(10)：这是提交需求的正式入口，必须走审核。
+            // 不取 resolveInitialAuditStatus() —— 那是过渡期给管理员批量录入用的例外，
+            // 若在这里生效，管理员自己提交的需求就绕过了审核，与“进入审核”的语义相悖。
+            return createNewFile(file, fileInfo, fileManage, ReqStatusEnum.PENDING.getCode());
+        }
+        catch (Exception e)
+        {
+            log.error("提交需求失败：{}", fileName, e);
+            return AjaxResult.error("上传失败：" + e.getMessage());
+        }
+    }
+
+    /**
+     * 清理用户提交的文件名：剥掉路径部分，去掉文件系统非法字符。
+     * <p>
+     * 用户很可能把带路径的字符串直接粘进来（{@code C:\Users\x\报告.docx}）。
+     * 原样入库有两个后果：下游把路径当目录解析；物理文件名带上分隔符。
+     *
+     * @param raw 用户输入
+     * @return 清理后的文件名；完全不可用时返回 {@code null}
+     */
+    private String cleanSubmittedFileName(String raw)
+    {
+        if (StringUtils.isEmpty(raw))
+        {
+            return null;
+        }
+        String name = raw.trim();
+        // 取最后一段路径（/ 与 \ 都可能是分隔符）
+        int slash = Math.max(name.lastIndexOf('/'), name.lastIndexOf('\\'));
+        if (slash >= 0)
+        {
+            name = name.substring(slash + 1);
+        }
+        // 非法字符 + 控制字符
+        name = name.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", "").trim();
+        // "." 与 ".." 是目录语义，不能当文件名
+        if (name.isEmpty() || ".".equals(name) || "..".equals(name))
+        {
+            return null;
+        }
+        // file_name 是 nvarchar(800)，但展示名过长没意义，长度上限收在 200
+        if (name.length() > 200)
+        {
+            name = name.substring(0, 200);
+        }
+        return name;
     }
 
     /**
@@ -1376,6 +1519,8 @@ public class FileManageServiceImpl implements IFileManageService {
              *     保持原有行为，新版本立即成为当前版本，主表同步更新。
              */
             boolean reqNewVersion = ReqStatusEnum.isArchivedOrAbove(fileManage.getAuditStatus());
+            // 过渡期：管理员上传/提交视为不进入审核流程，直接置「已完成」(60)
+            boolean adminUpload = SecurityUtils.isAdmin();
 
             /*
              * T28 决策 C2：同一需求**不允许同时存在多个待审核版本**。
@@ -1471,10 +1616,13 @@ public class FileManageServiceImpl implements IFileManageService {
             version.setFileName(newFileName);
             version.setOriginalName(file.getOriginalFilename());
             version.setIsCurrent(reqNewVersion ? "0" : "1");
-            // 版本级审核状态：提交新版本走待审核；普通版本管理跟随文件当前状态
-            version.setAuditStatus(reqNewVersion
-                    ? ReqStatusEnum.PENDING.getCode()
-                    : ReqStatusEnum.ARCHIVED.getCode());
+            // 版本级审核状态：提交新版本走待审核；普通版本管理跟随文件当前状态。
+            // 过渡期例外：管理员直接置「已完成」(60)
+            version.setAuditStatus(adminUpload
+                    ? ReqStatusEnum.FINISHED.getCode()
+                    : (reqNewVersion
+                        ? ReqStatusEnum.PENDING.getCode()
+                        : ReqStatusEnum.ARCHIVED.getCode()));
             version.setVersionName("版本"+newVersionSeq+"("+versionName+")");
             version.setVersionNumber(String.valueOf(newVersionSeq));
             version.setVersionDesc(versionDesc);
@@ -1492,8 +1640,13 @@ public class FileManageServiceImpl implements IFileManageService {
             if (reqNewVersion) {
                 // T28：**不**改文件名与物理路径 —— 它们必须继续指向已归档的当前版本，
                 // 否则未审核的新版本会被下载。仅更新时间戳。
+                // 过渡期：管理员提交的新版本直接生效，文件级一并置「已完成」(60)，
+                // 与版本级保持一致（各页面按版本级展示，两边不能打架）。
                 FileManage touch = new FileManage();
                 touch.setFileId(fileId);
+                if (adminUpload) {
+                    touch.setAuditStatus(ReqStatusEnum.FINISHED.getCode());
+                }
                 touch.setUpdateTime(DateUtils.getNowDate());
                 fileManageMapper.updateFileManage(touch);
             } else {

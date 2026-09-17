@@ -11,6 +11,9 @@
           @keyup.enter.native="handleQuery" />
       </el-form-item>
       <el-form-item>
+        <!-- 提交需求入口（原在表格行内，2026-09-17 移到页面顶端） -->
+        <el-button type="success" icon="el-icon-upload2" size="mini" @click="handleOpenSubmitNew"
+          v-hasPermi="['system:file:req:submit']">上传</el-button>
         <el-button type="primary" icon="el-icon-search" size="mini" @click="handleQuery">搜索</el-button>
         <el-button icon="el-icon-refresh" size="mini" @click="resetQuery">重置</el-button>
       </el-form-item>
@@ -60,7 +63,7 @@
       </el-table-column>
       <el-table-column label="状态" width="100" align="center">
         <template slot-scope="scope">
-          <dict-tag :options="dict.type.req_status" :value="scope.row.auditStatus" />
+          <dict-tag :options="dict.type.req_status" :value="scope.row.latestVersionAuditStatus" />
         </template>
       </el-table-column>
       <el-table-column label="更新时间" prop="updateTime" width="160" align="center">
@@ -70,20 +73,23 @@
       </el-table-column>
       <el-table-column label="操作" width="300" align="center" fixed="right">
         <template slot-scope="scope">
+          <!--
+            ⚠ 连续 v-if 的 el-button 必须各带 key（2026-09-17）。
+            它们同标签、同父级，不写 key 会被 Vue 当作同一个元素复用；
+            配合 v-hasPermi 动过 DOM 时就可能错位。
+          -->
           <!-- 已驳回的附件已被物理删除（T7），不提供下载入口 -->
-          <el-button v-if="scope.row.auditStatus !== '20'" size="mini" type="text" icon="el-icon-download"
+          <el-button v-if="scope.row.latestVersionAuditStatus !== '20'" key="btn-download" size="mini" type="text"
+            icon="el-icon-download"
             @click="handleDownload(scope.row)" v-hasPermi="['system:file:download']">下载</el-button>
           <!-- 仅待审核 / 已驳回可修改（重走审核）；已归档及以上不可改内容 -->
-          <el-button v-if="isEditable(scope.row)" size="mini" type="text" icon="el-icon-edit"
+          <el-button v-if="isEditable(scope.row)" key="btn-edit" size="mini" type="text" icon="el-icon-edit"
             @click="handleOpenEdit(scope.row)" v-hasPermi="['system:file:req:edit']">
-            {{ scope.row.auditStatus === '20' ? '重新提交' : '修改' }}
+            {{ scope.row.latestVersionAuditStatus === '20' ? '重新提交' : '修改' }}
           </el-button>
-          <!-- 已归档及以上可提交新版本；无待审核版本时才出现（C2：禁止同时提交多个） -->
-          <el-button v-if="canAddVersion(scope.row)" size="mini" type="text" icon="el-icon-upload2"
-            @click="handleOpenAddVersion(scope.row)" v-hasPermi="['system:file:version']">新版本</el-button>
-          <el-button size="mini" type="text" icon="el-icon-tickets"
+          <el-button key="btn-version" size="mini" type="text" icon="el-icon-tickets"
             @click="handleOpenVersions(scope.row)">版本</el-button>
-          <el-button size="mini" type="text" icon="el-icon-time"
+          <el-button key="btn-timeline" size="mini" type="text" icon="el-icon-time"
             @click="handleOpenTimeline(scope.row)">时间线</el-button>
         </template>
       </el-table-column>
@@ -125,37 +131,32 @@
       </div>
     </el-dialog>
 
-    <!-- 上传新版本弹窗 -->
-    <el-dialog title="提交新版本" :visible.sync="addVersionVisible" width="560px" append-to-body
+    <!-- 提交需求（页面顶端入口）：单个文件 + 文件名，直接进审核 -->
+    <el-dialog title="提交需求" :visible.sync="submitNewVisible" width="560px" append-to-body
       :close-on-click-modal="false">
       <el-alert type="info" :closable="false" show-icon style="margin-bottom: 12px"
-        title="新版本将重新走一遍审核流程；审核通过并归档后才会取代当前版本对外提供下载。" />
-      <el-form ref="versionForm" :model="versionForm" label-width="100px">
-        <el-form-item label="版本名称" required>
-          <el-input v-model="versionForm.versionName" placeholder="请输入" />
-        </el-form-item>
-        <el-form-item label="文件">
-          <el-upload ref="versionUpload" :action="versionUploadUrl" :headers="{ Authorization: getToken() }"
-            :data="versionForm" :limit="1" :file-list="versionFileList" :on-success="handleVersionUploadSuccess"
-            :before-upload="beforeVersionUpload" :on-change="handleVersionFileChange" :auto-upload="false" drag>
-            <i class="el-icon-upload" />
-            <div class="el-upload__text">将文件拖到此处，或<em>点击上传</em></div>
+        title="提交后直接进入审核。项目名称、业务类型与存放路径由审核在归档时补齐。" />
+      <el-form ref="submitNewForm" :model="submitNewForm" label-width="100px">
+        <el-form-item label="文件" required>
+          <el-upload ref="submitNewUpload" action="#" :auto-upload="false" :limit="1"
+            :file-list="submitNewFileList" :on-change="onSubmitNewFileChange" :on-remove="onSubmitNewFileRemove"
+            :on-exceed="onSubmitNewFileExceed">
+            <el-button size="mini" icon="el-icon-upload2">选择文件</el-button>
           </el-upload>
+          <div class="edit-tip">仅支持单个文件。</div>
         </el-form-item>
-        <el-form-item label="标签">
-          <el-select v-model="versionForm.tags" multiple collapse-tags placeholder="请选择标签" style="width:100%"
-            clearable>
-            <el-option v-for="d in dict.type.sys_business_type" :key="d.value" :label="d.label" :value="d.value" />
-          </el-select>
+        <el-form-item label="文件名" required>
+          <el-input v-model="submitNewForm.fileName" placeholder="选择文件后自动填充，可修改" maxlength="200" />
         </el-form-item>
-        <el-form-item label="版本描述">
-          <el-input v-model="versionForm.versionDesc" type="textarea" :rows="3" maxlength="200" show-word-limit />
+        <el-form-item label="备注">
+          <el-input v-model="submitNewForm.remark" type="textarea" :rows="3" maxlength="200" show-word-limit />
         </el-form-item>
       </el-form>
       <div slot="footer">
-        <el-button type="primary" @click="submitVersionUpload" :disabled="uploading" icon="el-icon-upload2">提交
+        <el-button  type="primary" :loading="submitNewSubmitting" @click="submitNewReq" icon="el-icon-upload2">
+          上传
         </el-button>
-        <el-button @click="addVersionVisible = false" icon="el-icon-close">取消</el-button>
+        <el-button @click="submitNewVisible = false">取消</el-button>
       </div>
     </el-dialog>
 
@@ -216,9 +217,8 @@
 <script>
 import { listMySubmit } from '@/api/fileversion/mysubmit'
 import { downloadFile, downloadVersionFile, getFileVersionList } from '@/api/fileversion/file'
-import { submitReqChange, getReqTimeline } from '@/api/fileversion/reqcenter'
+import { submitReqChange, getReqTimeline, submitNewRequirement } from '@/api/fileversion/reqcenter'
 import { operTypeLabel } from '@/utils/fileversion/operType'
-import { getToken } from '@/utils/auth'
 
 export default {
   name: 'MySubmit',
@@ -253,12 +253,11 @@ export default {
       editFile: null,
       editFileList: [],
       editForm: { fileId: null, fileName: '', auditStatus: '', tags: [] },
-      // 上传新版本
-      addVersionVisible: false,
-      uploading: false,
-      versionFileList: [],
-      versionForm: { fileId: null, versionName: '', versionDesc: '', tags: [] },
-      versionUploadUrl: process.env.VUE_APP_BASE_API + '/system/file/upload/version',
+      // 提交需求（页面顶端入口）：单个文件 + 文件名，直接进审核
+      submitNewVisible: false,
+      submitNewSubmitting: false,
+      submitNewFileList: [],
+      submitNewForm: { fileName: '', remark: '' },
       // 版本记录
       versionsVisible: false,
       versionsLoading: false,
@@ -287,8 +286,6 @@ export default {
     this.getList()
   },
   methods: {
-    // 上传组件需要手动带 Authorization 头（el-upload 不走 axios 拦截器）
-    getToken,
     /**
      * 标签键 → 中文名。
      * tags 里存的是业务类型字典（sys_business_type）的键（如 001），
@@ -329,19 +326,10 @@ export default {
       this.queryParams.projectName = null
       this.handleQuery()
     },
-    /** 是否可修改：仅待审核（10）与已驳回（20） */
+    /** 是否可修改：仅待审核（10）与已驳回（20）。过渡期按最新版本状态判定 */
     isEditable(row) {
-      return row.auditStatus === '10' || row.auditStatus === '20'
-    },
-    /**
-     * 是否可提交新版本：已归档及以上，且当前没有待审核版本。
-     * hasPendingVersion 由后端 SQL 带出（存在 audit_status='10' 的版本即为 '1'），
-     * 与后端 C2 校验双重把关，避免用户点了才被拒。
-     */
-    canAddVersion(row) {
-      const s = row.auditStatus
-      if (!s || String(s) < '40') return false
-      return row.hasPendingVersion !== '1'
+      const s = row.latestVersionAuditStatus
+      return s === '10' || s === '20'
     },
     /** 下载最新已归档版本（后端按主表路径返回，即当前对外版本） */
     handleDownload(row) {
@@ -368,7 +356,8 @@ export default {
       this.editForm = {
         fileId: row.fileId,
         fileName: row.currentVersionOriginalName || row.fileName,
-        auditStatus: row.auditStatus,
+        // 过渡期：状态以最新版本为准
+        auditStatus: row.latestVersionAuditStatus,
         tags: (row.tags || []).slice()
       }
       this.editFile = null
@@ -423,45 +412,64 @@ export default {
         this.editSubmitting = false
       })
     },
-    /** 打开提交新版本弹窗，默认继承当前版本的标签 */
-    handleOpenAddVersion(row) {
-      this.versionForm = {
-        fileId: row.fileId,
-        versionName: '',
-        versionDesc: '',
-        tags: (row.tags || []).slice()
-      }
-      this.versionFileList = []
-      this.addVersionVisible = true
+    /** 打开提交需求弹窗（页面顶端入口） */
+    handleOpenSubmitNew() {
+      this.submitNewForm = { fileName: '', remark: '' }
+      this.submitNewFileList = []
+      this.submitNewVisible = true
       this.$nextTick(() => {
-        this.$refs.versionUpload && this.$refs.versionUpload.clearFiles()
+        this.$refs.submitNewUpload && this.$refs.submitNewUpload.clearFiles()
       })
     },
-    handleVersionFileChange(file, fileList) {
-      this.versionFileList = fileList
+    /**
+     * 选择文件：填文件名（默认用上传时的名字，用户可改），限制单个。
+     * :limit="1" 只管「已选数量」的计数，拖多个文件进来时 on-change 仍会收到多个，
+     * 所以这里再截一道，只保留最后一个。
+     */
+    onSubmitNewFileChange(file, fileList) {
+      if (fileList.length > 1) {
+        fileList.splice(0, fileList.length - 1)
+      }
+      this.submitNewFileList = fileList
+      if (!this.submitNewForm.fileName) {
+        this.submitNewForm.fileName = file.name
+      }
     },
-    beforeVersionUpload() {
-      this.uploading = true
-      return true
+    onSubmitNewFileRemove(file, fileList) {
+      this.submitNewFileList = fileList
     },
-    submitVersionUpload() {
-      if (!this.versionFileList.length || !this.versionForm.versionName) {
-        this.$message.warning('请填写版本名称并选择文件')
+    onSubmitNewFileExceed() {
+      this.$message.warning('一次只能上传一个文件')
+    },
+    /** 提交：单个文件 + 文件名 → 直接进审核 */
+    submitNewReq() {
+      const picked = this.submitNewFileList[0]
+      const file = picked && picked.raw
+      if (!file) {
+        this.$message.warning('请选择要上传的文件')
         return
       }
-      this.$modal.confirm('确认提交新版本？提交后将进入待审核状态。').then(() => {
-        this.$refs.versionUpload.submit()
-      }).catch(() => {})
-    },
-    handleVersionUploadSuccess(res) {
-      this.uploading = false
-      if (res.code === 200) {
-        this.$message.success(res.msg || '已提交，等待审核')
-        this.addVersionVisible = false
-        this.getList()
-      } else {
-        this.$message.error(res.msg)
+      const fileName = (this.submitNewForm.fileName || '').trim()
+      if (!fileName) {
+        this.$message.warning('请填写文件名')
+        return
       }
+      this.$modal.confirm('确认提交？提交后将直接进入待审核状态。').then(() => {
+        const formData = new FormData()
+        formData.append('file', file)
+        formData.append('fileName', fileName)
+        if (this.submitNewForm.remark) {
+          formData.append('remark', this.submitNewForm.remark)
+        }
+        this.submitNewSubmitting = true
+        submitNewRequirement(formData).then(res => {
+          this.$message.success(res.msg || '已提交，等待审核')
+          this.submitNewVisible = false
+          this.getList()
+        }).catch(() => {}).finally(() => {
+          this.submitNewSubmitting = false
+        })
+      }).catch(() => {})
     },
     /** 打开版本记录弹窗 */
     handleOpenVersions(row) {

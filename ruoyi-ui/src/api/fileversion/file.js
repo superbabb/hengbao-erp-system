@@ -9,6 +9,16 @@ export function listFile(query) {
   })
 }
 
+// 全部目录（只含文件夹）—— 归档时选「目标路径」用。
+// 不分页、不带状态过滤：前端要组装成树，既要逐层展开，也要在全量范围内模糊搜索。
+// 返回 [{ fileId, parentId, fileName, currentPath }]
+export function listDirTree() {
+  return request({
+    url: '/system/file/dirTree',
+    method: 'get'
+  })
+}
+
 // 批量上传文件
 export function uploadBatchFiles(data) {
   return request({

@@ -40,6 +40,16 @@ public interface IFileManageService
     public List<FileManage> selectFileManageList(FileManage fileManage);
 
     /**
+     * 全部目录（只含文件夹）。
+     * <p>
+     * 归档时选「目标路径」用：前端组装成树，支持逐层展开与全局模糊搜索。
+     * 不分页 —— 分页会让搜索只能碰到当前页的目录。
+     *
+     * @return 目录列表
+     */
+    public List<FileManage> listAllFolders();
+
+    /**
      * 查询需求中心列表（扁平分页，不含文件夹）
      * <p>
      * 可见状态由 {@code system:file:req:view:*} 权限决定（不再是按角色硬编码）：
@@ -173,6 +183,20 @@ public interface IFileManageService
      * @return 结果
      */
     public AjaxResult uploadFileVersion(MultipartFile file, String fileId, String versionName, String versionDesc, String tags);
+
+    /**
+     * 提交需求（「我的提交」页顶端入口）——单个文件，直接进审核。
+     * <p>
+     * 与 {@link #uploadFileVersion} 的区别：此时还**不知道**这个文件属于哪个需求，
+     * 先作为独立需求入库（状态 10），归档时由审核决定它是新需求、
+     * 还是某个已有需求的新版本。
+     *
+     * @param file     单个文件
+     * @param fileName 展示文件名（默认填上传时的名字，用户可改）
+     * @param remark   备注（可选）
+     * @return 结果
+     */
+    public AjaxResult submitNewRequirement(MultipartFile file, String fileName, String remark);
 
     /**
      * 作废文件

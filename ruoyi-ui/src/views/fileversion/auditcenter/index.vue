@@ -45,7 +45,7 @@
       </el-table-column>
       <el-table-column label="状态" width="100" align="center">
         <template slot-scope="scope">
-          <dict-tag :options="dict.type.req_status" :value="scope.row.auditStatus" />
+          <dict-tag :options="dict.type.req_status" :value="scope.row.latestVersionAuditStatus" />
         </template>
       </el-table-column>
       <el-table-column label="上传人" width="130" show-overflow-tooltip>
@@ -60,22 +60,34 @@
       </el-table-column>
       <el-table-column label="操作" width="240" align="center" fixed="right">
         <template slot-scope="scope">
+          <!--
+            ⚠ 每个按钮都要 key（2026-09-17 修）。
+            这里是连续的 v-if 兄弟元素、又都是 el-button，不写 key 的话
+            Vue 会把它们当同一个元素复用 —— 上一行状态是 10 时「归档」不渲染，
+            切到待归档后该位置要换成「归档」，Vue 就把原来那个元素改个文字沿用。
+            单看功能还能用，但一旦元素被自定义指令动过 DOM（旧的 v-hasPermi
+            会 removeChild），复用就会错位；即使指令已修，显式 key 也更稳当。
+          -->
           <!-- 已驳回的附件已被物理删除，不提供下载入口 -->
-          <el-button v-if="scope.row.auditStatus !== '20'" size="mini" type="text" icon="el-icon-download"
+          <el-button v-if="scope.row.latestVersionAuditStatus !== '20'" key="btn-download" size="mini" type="text"
+            icon="el-icon-download"
             @click="handleDownload(scope.row)" v-hasPermi="['system:file:download']">下载</el-button>
-          <!-- 仅「待审核」可审；已归档需求提交的新版本（T28）文件级仍是 40，靠 hasPendingVersion 判定 -->
+          <!-- 过渡期：状态以**最新版本**为准；待审的新版本即最新版本，不再需要 hasPendingVersion -->
           <el-button
-            v-if="scope.row.auditStatus === '10' || scope.row.hasPendingVersion === '1'"
+            v-if="scope.row.latestVersionAuditStatus === '10'"
+            key="btn-check"
             size="mini" type="text" icon="el-icon-s-check"
             @click="handleOpenCheck(scope.row)" v-hasPermi="['system:file:check:audit']">审核</el-button>
           <!-- 仅「审核通过」可归档（30 → 40），归档后生成需求编号并对外可见 -->
-          <el-button v-if="scope.row.auditStatus === '30'" size="mini" type="text" icon="el-icon-folder-checked"
+          <el-button v-if="scope.row.latestVersionAuditStatus === '30'" key="btn-archive" size="mini" type="text"
+            icon="el-icon-folder-checked"
             @click="handleArchive(scope.row)" v-hasPermi="['system:file:archive']">归档</el-button>
           <!-- 仅「已归档」可派发到组（40 → 50） -->
-          <el-button v-if="scope.row.auditStatus === '40'" size="mini" type="text" icon="el-icon-s-promotion"
+          <el-button v-if="scope.row.latestVersionAuditStatus === '40'" key="btn-assign" size="mini" type="text"
+            icon="el-icon-s-promotion"
             @click="handleOpenAssign(scope.row)" v-hasPermi="['system:file:assign:group']">派发</el-button>
           <!-- 时间线：审核记录 + 操作日志 -->
-          <el-button size="mini" type="text" icon="el-icon-time"
+          <el-button key="btn-timeline" size="mini" type="text" icon="el-icon-time"
             @click="handleOpenTimeline(scope.row)">时间线</el-button>
         </template>
       </el-table-column>
@@ -117,20 +129,69 @@
       与「修改路径」的交互保持一致（纯文本路径，目录必须已存在）。
       归档说明会写进 sys_file_oper_log.remark，出现在需求时间线上。
     -->
-    <el-dialog title="归档需求" :visible.sync="archiveVisible" width="520px" append-to-body
+    <el-dialog title="归档需求" :visible.sync="archiveVisible" width="560px" append-to-body
       :close-on-click-modal="false">
-      <el-form ref="archiveForm" :model="archiveForm" label-width="90px">
+      <el-form ref="archiveForm" :model="archiveForm" label-width="100px">
         <el-form-item label="需求名称">
           <span class="check-file-name">{{ archiveForm.fileName }}</span>
         </el-form-item>
         <el-form-item label="当前路径">
           <span class="check-file-path">{{ archiveForm.currentPath || '--' }}</span>
         </el-form-item>
-        <el-form-item label="目标路径">
-          <el-input v-model="archiveForm.targetPath"
-            placeholder="可选。留空则不改；以 / 开头、以 / 结尾，如 /项目A/业务1/" clearable />
-          <div class="tip-text">目录需已存在；填写后归档时一并移动，移动失败会整体回滚。</div>
+
+        <!--
+          目标路径：树形下拉。
+          - 逐层展开（三角箭头）+ 全量模糊搜索；
+          - 点击节点只选中不展开、也不关闭下拉，可继续选；点面板外才收起；
+          - 父文件夹默认收起，选中后自动展开其子文件夹；
+          - 根目录不入树，从源头禁止归档到「/」。
+        -->
+        <el-form-item label="目标路径" required>
+          <el-popover v-model="dirPopoverVisible" placement="bottom-start" :width="420" trigger="click">
+            <div class="dir-tree-panel">
+              <el-input v-model="dirFilter" size="mini" placeholder="搜索目录" clearable
+                prefix-icon="el-icon-search" />
+              <el-tree ref="dirTree" :data="dirTreeData" node-key="id"
+                :props="{ label: 'label', children: 'children' }" :filter-node-method="filterDirNode"
+                :expand-on-click-node="false" :default-expand-all="false" highlight-current empty-text="暂无目录"
+                @node-click="onDirPick" />
+            </div>
+            <el-input slot="reference" v-model="archiveForm.targetPath" readonly
+              placeholder="点击选择存放目录（不可选根目录）">
+              <i slot="suffix" class="el-input__icon el-icon-folder-opened" />
+            </el-input>
+          </el-popover>
+          <div class="tip-text">必须选定具体目录；不支持根目录「/」。选定后可在其下选择要并入的需求。</div>
         </el-form-item>
+
+        <!-- 并入需求：只列目标路径下的已归档需求 -->
+        <el-form-item label="并入需求">
+          <el-select v-model="archiveForm.mergeIntoFileId" filterable clearable :disabled="!canMergeTarget"
+            :loading="mergeLoading" :placeholder="canMergeTarget ? '可选。留空则作为新需求归档' : '请先选择目标路径'"
+            style="width:100%">
+            <el-option v-for="r in mergeTargets" :key="r.fileId"
+              :label="(r.reqCode || '未归档') + ' · ' + (r.currentVersionOriginalName || r.fileName)"
+              :value="r.fileId" />
+          </el-select>
+          <div class="tip-text">
+            只列出目标路径下已归档的需求。选中后文件并入其作为新版本，不生成新编号；路径与归属沿用目标需求。
+          </div>
+        </el-form-item>
+
+        <!-- 作为新需求归档时的必填项：提交人上传时只填了文件名，这里由审核补 -->
+        <template v-if="!archiveForm.mergeIntoFileId">
+          <el-form-item label="项目名称" required>
+            <el-input v-model="archiveForm.projectName" placeholder="请输入项目名称" maxlength="200" />
+          </el-form-item>
+          <el-form-item label="业务类型" required>
+            <el-select v-model="archiveForm.tags" multiple collapse-tags clearable placeholder="请选择业务类型"
+              style="width:100%">
+              <el-option v-for="d in (dict.type.sys_business_type || [])" :key="d.value" :label="d.label"
+                :value="d.value" />
+            </el-select>
+          </el-form-item>
+        </template>
+
         <el-form-item label="归档说明">
           <el-input v-model="archiveForm.remark" type="textarea" :rows="3" maxlength="500" show-word-limit
             placeholder="可选。会记入需求时间线" />
@@ -150,11 +211,14 @@
           <span class="check-file-name">{{ assignForm.fileName }}</span>
         </el-form-item>
         <el-form-item label="开发线路">
-          <el-radio-group v-model="assignForm.lineType">
-            <el-radio label="system">系统线</el-radio>
-            <el-radio label="industrial">工业化线</el-radio>
-          </el-radio-group>
-          <div class="tip-text">同一需求可分别派发两条线；同一线路不可重复派发。</div>
+          <!-- V1.4：可一次多选。工业化线已拆为「开发」与「测试」两条支线 -->
+          <el-checkbox-group v-model="assignForm.lineTypes">
+            <el-checkbox label="system">系统线</el-checkbox>
+            <el-checkbox label="data">数据组</el-checkbox>
+            <el-checkbox label="industrial_dev">工业化线·开发</el-checkbox>
+            <el-checkbox label="industrial_test">工业化线·测试</el-checkbox>
+          </el-checkbox-group>
+          <div class="tip-text">可多选；同一条线不可重复派发，但可补开另一条。</div>
         </el-form-item>
         <el-form-item label="派发说明">
           <el-input v-model="assignForm.remark" type="textarea" :rows="3" placeholder="可选" />
@@ -186,11 +250,11 @@
 <script>
 import { listAuditCenter, checkReq, assignReqGroup, getReqTimeline, archiveReq } from '@/api/fileversion/reqcenter'
 import { operTypeLabel } from '@/utils/fileversion/operType'
-import { downloadFile } from '@/api/fileversion/file'
+import { downloadFile, listDirTree, listFile } from '@/api/fileversion/file'
 
 export default {
   name: 'AuditCenter',
-  dicts: ['req_status'],
+  dicts: ['req_status', 'sys_business_type'],
   data() {
     return {
       loading: true,
@@ -217,11 +281,31 @@ export default {
       // 派发弹窗
       assignVisible: false,
       assignSubmitting: false,
-      assignForm: { fileId: null, fileName: '', lineType: 'system', remark: '' },
+      assignForm: { fileId: null, fileName: '', lineTypes: [], remark: '' },
       // 归档弹窗
       archiveVisible: false,
       archiveSubmitting: false,
-      archiveForm: { fileId: null, fileName: '', currentPath: '', targetPath: '', remark: '' },
+      // 目标路径（targetPath 为展示用路径，targetDirId 为对应目录ID）
+      // projectName / tags 在「作为新需求归档」时必填；
+      // 选了 mergeIntoFileId（并入已有需求）时它们被隐藏且忽略。
+      archiveForm: {
+        fileId: null,
+        fileName: '',
+        currentPath: '',
+        targetPath: '',
+        targetDirId: null,
+        projectName: '',
+        tags: [],
+        mergeIntoFileId: null,
+        remark: ''
+      },
+      // 目标路径的树形下拉
+      dirPopoverVisible: false,
+      dirTreeData: [],
+      dirFilter: '',
+      // 并入目标：只列目标路径下的已归档需求
+      mergeTargets: [],
+      mergeLoading: false,
       // 时间线弹窗
       timelineVisible: false,
       timelineLoading: false,
@@ -237,6 +321,24 @@ export default {
       this.queryParams.auditTab = q.tab
     }
     this.getList()
+  },
+  computed: {
+    /**
+     * 能否填「并入需求」：目标路径已选定且不是根目录。
+     * 根目录下不归属任何项目，把需求并入根目录下的某张表没有语义。
+     */
+    canMergeTarget() {
+      const p = (this.archiveForm.targetPath || '').trim()
+      return !!p && p !== '/'
+    }
+  },
+  watch: {
+    /** 目录搜索框 → 过滤树（el-tree 会保留命中节点的父链） */
+    dirFilter(val) {
+      this.$nextTick(() => {
+        if (this.$refs.dirTree) this.$refs.dirTree.filter(val)
+      })
+    }
   },
   methods: {
     /** 查询列表 */
@@ -306,32 +408,153 @@ export default {
         })
       })
     },
-    /** 打开归档弹窗（可同时改路径、填归档说明） */
+    /** 打开归档弹窗（补齐归属 + 分配路径 + 可选并入已有需求） */
     handleArchive(row) {
       this.archiveForm = {
         fileId: row.fileId,
         fileName: row.currentVersionOriginalName || row.fileName,
         currentPath: row.currentPath || '',
         targetPath: '',
+        targetDirId: null,
+        // 预填已有值：审核不必重复输入，改不改自己决定
+        projectName: row.projectName || '',
+        tags: (row.tags || []).slice(),
+        mergeIntoFileId: null,
         remark: ''
       }
+      this.mergeTargets = []
+      this.dirFilter = ''
       this.archiveVisible = true
+      this.loadDirTree()
+    },
+    /**
+     * 加载全部目录并组装成树。
+     * <p>
+     * 每次都重拉而不是缓存：归档前往往刚建完目录，用旧快照会让新目录选不到。
+     * 目录数量不大，这次开销可以接受。
+     */
+    loadDirTree() {
+      listDirTree().then(res => {
+        this.dirTreeData = this.buildDirTree(res.data || [])
+      }).catch(() => {
+        this.dirTreeData = []
+      })
+    },
+    /**
+     * 扁平目录列表 → 树。
+     * <p>
+     * 无子节点的节点**不设 children**（而不是设为空数组）—— el-tree 对空数组
+     * 也会画展开箭头，而这棵树上“有箭头”应当严格等价于“真的有子文件夹”。
+     */
+    buildDirTree(list) {
+      const byId = {}
+      list.forEach(d => {
+        byId[d.fileId] = {
+          id: d.fileId,
+          label: d.fileName,
+          path: d.currentPath || '/',
+          parentId: d.parentId,
+          children: undefined
+        }
+      })
+      const roots = []
+      Object.keys(byId).forEach(k => {
+        const node = byId[k]
+        const parent = node.parentId ? byId[node.parentId] : null
+        if (parent) {
+          if (!parent.children) parent.children = []
+          parent.children.push(node)
+        } else {
+          roots.push(node)
+        }
+      })
+      return roots
+    },
+    /** 目录树模糊过滤：自身名字命中，或其子孙命中（el-tree 会保留命中节点的父链） */
+    filterDirNode(value, data) {
+      if (!value) return true
+      return (data.label || '').toLowerCase().indexOf(value.toLowerCase()) >= 0
+    },
+    /**
+     * 选中目录。
+     * <p>
+     * 只覆盖路径、不关闭下拉 —— 用户可能选错了要马上重选，
+     * 每次都要重新点开面板太碎。点面板外才收起。
+     */
+    onDirPick(node) {
+      if (!node || !node.id) return
+      this.archiveForm.targetPath = node.path
+      this.archiveForm.targetDirId = node.id
+      // 路径变了，原先选中的并入目标很可能不在新目录下 —— 清掉，避免带着失效选择提交
+      this.archiveForm.mergeIntoFileId = null
+      this.loadMergeTargets()
+      // 展开该节点，展示其所有子文件夹（有子节点才有箭头，没子节点则展开为空）
+      const tree = this.$refs.dirTree
+      const stored = tree && tree.store && tree.store.nodesMap ? tree.store.nodesMap[node.id] : null
+      if (stored && stored.childNodes && stored.childNodes.length) {
+        stored.expanded = true
+      }
+    },
+    /** 列出目标路径下的已归档需求（并入候选） */
+    loadMergeTargets() {
+      const dirId = this.archiveForm.targetDirId
+      if (!dirId) {
+        this.mergeTargets = []
+        return
+      }
+      this.mergeLoading = true
+      listFile({ parentId: dirId, pageNum: 1, pageSize: 200 }).then(res => {
+        // /list 已强制只公示 >= 40；这里再留一道“必须有编号”的兜底 ——
+        // 没有编号就没有可共享的版本线，不能作为并入目标
+        this.mergeTargets = (res.rows || []).filter(r => r.isFolder !== '1' && r.reqCode)
+      }).catch(() => {
+        this.mergeTargets = []
+      }).finally(() => {
+        this.mergeLoading = false
+      })
     },
     /**
      * 提交归档（30 审核通过 → 40 已归档）。
-     * 二次确认后才动数据 —— 归档会生成唯一编号，是不可逆的节点。
-     * 填了目标路径就一并移动；移动失败时整个归档回滚（由后端事务保证）。
+     * 二次确认后才动数据 —— 归档会生成唯一编号（或并入既有编号），是不可逆的节点。
      */
     submitArchive() {
+      const merging = !!this.archiveForm.mergeIntoFileId
       const target = (this.archiveForm.targetPath || '').trim()
-      const tip = target
-        ? '确认归档？归档后将生成需求编号，并把文件移动到「' + target + '」。'
-        : '确认归档该需求？归档后将生成需求编号，并对外可见可下载。'
+      const projectName = (this.archiveForm.projectName || '').trim()
+      const tags = this.archiveForm.tags || []
+
+      // 前端先拦一道，避免白跑一趟后端；真正的把关在后端（归档接口会再校验一次）
+      if (!merging) {
+        if (!projectName) {
+          this.$message.warning('请填写项目名称')
+          return
+        }
+        if (!tags.length) {
+          this.$message.warning('请至少选择一个业务类型')
+          return
+        }
+        if (!target) {
+          this.$message.warning('请指定存放路径')
+          return
+        }
+      }
+
+      const tip = merging
+        ? '确认归档？该文件将作为所选需求的新版本并入，不生成新编号。'
+        : '确认归档？归档后将生成需求编号，并把文件移动到「' + target + '」。'
+
       this.$modal.confirm(tip).then(() => {
         this.archiveSubmitting = true
-        return archiveReq(this.archiveForm.fileId, this.archiveForm.remark, target || null)
-      }).then(() => {
-        this.$modal.msgSuccess('归档成功')
+        return archiveReq({
+          fileId: this.archiveForm.fileId,
+          remark: this.archiveForm.remark,
+          projectName: projectName,
+          tags: tags,
+          targetPath: target || null,
+          mergeIntoFileId: this.archiveForm.mergeIntoFileId || null
+        })
+      }).then(res => {
+        this.$modal.msgSuccess((res && res.msg) || '归档成功')
         this.archiveVisible = false
         this.getList()
       }).catch(() => {}).finally(() => {
@@ -343,19 +566,19 @@ export default {
       this.assignForm = {
         fileId: row.fileId,
         fileName: row.currentVersionOriginalName || row.fileName,
-        lineType: 'system',
+        lineTypes: [],
         remark: ''
       }
       this.assignVisible = true
     },
-    /** 提交派发 */
+    /** 提交派发（可多选） */
     submitAssign() {
-      if (!this.assignForm.lineType) {
-        this.$message.warning('请选择开发线路')
+      if (!this.assignForm.lineTypes || !this.assignForm.lineTypes.length) {
+        this.$message.warning('请至少选择一条开发线路')
         return
       }
       this.assignSubmitting = true
-      assignReqGroup(this.assignForm.fileId, this.assignForm.lineType, this.assignForm.remark)
+      assignReqGroup(this.assignForm.fileId, this.assignForm.lineTypes, this.assignForm.remark)
         .then(() => {
           this.$modal.msgSuccess('派发成功')
           this.assignVisible = false
@@ -474,5 +697,23 @@ export default {
   margin-top: 4px;
   color: #8993A4;
   font-size: 12px;
+}
+</style>
+
+<style>
+/*
+  归档弹窗的目录树下拉。
+  注意：el-popover 默认 append-to-body，内容渲染在组件 scope 之外，
+  写在 <style scoped> 里不会生效。靠 .dir-tree-panel 前缀把影响面圈住。
+*/
+.dir-tree-panel {
+  max-height: 320px;
+  overflow: auto;
+}
+
+.dir-tree-panel .el-tree {
+  margin-top: 6px;
+  max-height: 270px;
+  overflow: auto;
 }
 </style>

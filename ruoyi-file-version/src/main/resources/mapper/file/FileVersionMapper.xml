@@ -121,6 +121,15 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         where version_id = #{versionId}
     </update>
 
+    <update id="reassignVersionToFile">
+        update sys_file_version
+        set file_id = #{fileId},
+            version_number = #{versionNumber},
+            is_current = '1',
+            update_time = GETDATE()
+        where version_id = #{versionId}
+    </update>
+
     <update id="updateFileVersionToNonCurrent" parameterType="String">
         update sys_file_version
         set is_current = '0'

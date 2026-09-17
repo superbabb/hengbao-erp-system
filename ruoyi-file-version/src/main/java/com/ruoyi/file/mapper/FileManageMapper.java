@@ -67,14 +67,16 @@ public interface FileManageMapper {
     /**
      * 首页统计：提交方（商务 / 技术）视角
      * <p>
-     * 仅统计本人上传的需求，四类口径：
+     * 仅统计本人上传的需求。
+     * <p>
+     * <b>过渡期</b>：四类口径一律按**最新版本**状态统计，不再看文件级
+     * （一个需求可挂多个版本，文件级只能表达一个）。
      * <ul>
-     *     <li>{@code auditing} 审核中 —— 文件级 10，或存在待审核版本（T28：
-     *         已归档需求提交了新版本，文件级仍是 40，但它确实在审核中）</li>
-     *     <li>{@code rejected} 已驳回 —— 20</li>
-     *     <li>{@code archived} 已归档 —— 30 + 40 + 50。
+     *     <li>{@code auditing} 审核中 —— 最新版本 = 10</li>
+     *     <li>{@code rejected} 已驳回 —— 最新版本 = 20</li>
+     *     <li>{@code archived} 已归档 —— 最新版本 ∈ 30/40/50。
      *         <b>三者在提交方视角下无区别</b>，合并呈现（用户 2026-09-16 确认）</li>
-     *     <li>{@code finished} 已完成 —— 60</li>
+     *     <li>{@code finished} 已完成 —— 最新版本 = 60</li>
      * </ul>
      *
      * @param fileManage 查询条件（需设 params.onlyMine）
@@ -85,10 +87,11 @@ public interface FileManageMapper {
     /**
      * 首页统计：审核方视角（全局待办池，不限本人）
      * <p>
+     * 同样按最新版本状态统计：
      * <ul>
-     *     <li>{@code pending} 待审核 —— 文件级 10 或存在待审核版本</li>
-     *     <li>{@code toArchive} 待归档 —— 30</li>
-     *     <li>{@code toAssign} 待派发 —— 40</li>
+     *     <li>{@code pending} 待审核 —— 最新版本 = 10</li>
+     *     <li>{@code toArchive} 待归档 —— 最新版本 = 30</li>
+     *     <li>{@code toAssign} 待派发 —— 最新版本 = 40</li>
      * </ul>
      *
      * @return 统计结果
@@ -102,6 +105,17 @@ public interface FileManageMapper {
      * @return 最大编号；当天尚无编号时返回 null
      */
     public String selectMaxReqCode(String prefix);
+
+    /**
+     * 全部目录（只含文件夹）。
+     * <p>
+     * 供归档时选「目标路径」用：前端要把它组装成树并支持全局模糊搜索，
+     * 所以不分页、不带状态过滤 —— 分页会使搜索只能碰到当前页的目录。
+     * 只取组装树所需的 4 列，不 join 版本表（那是列表页才需要的开销）。
+     *
+     * @return 目录列表（含 root 的直接子目录）
+     */
+    public List<FileManage> selectAllFolders();
 
     /**
      * 写入需求编号

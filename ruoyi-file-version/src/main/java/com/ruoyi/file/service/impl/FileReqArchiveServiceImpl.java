@@ -8,6 +8,7 @@ import com.ruoyi.file.domain.FileManage;
 import com.ruoyi.file.domain.FileVersion;
 import com.ruoyi.file.domain.enums.ReqActionEnum;
 import com.ruoyi.file.domain.enums.ReqStatusEnum;
+import com.ruoyi.file.domain.vo.ReqArchiveDTO;
 import com.ruoyi.file.mapper.FileManageMapper;
 import com.ruoyi.file.mapper.FileVersionMapper;
 import com.ruoyi.file.service.IFileManageService;
@@ -63,12 +64,16 @@ public class FileReqArchiveServiceImpl implements IFileReqArchiveService
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public AjaxResult archive(String fileId, String remark, String targetPath)
+    public AjaxResult archive(ReqArchiveDTO dto)
     {
-        if (StringUtils.isEmpty(fileId))
+        if (dto == null || StringUtils.isEmpty(dto.getFileId()))
         {
             return AjaxResult.error("文件ID不能为空");
         }
+        String fileId = dto.getFileId();
+        String remark = dto.getRemark();
+        boolean merge = StringUtils.isNotEmpty(dto.getMergeIntoFileId());
+
         FileManage fileManage = fileManageMapper.selectFileManageById(fileId);
         if (fileManage == null)
         {
@@ -77,6 +82,38 @@ public class FileReqArchiveServiceImpl implements IFileReqArchiveService
         if ("1".equals(fileManage.getIsFolder()))
         {
             return AjaxResult.error("文件夹不支持归档");
+        }
+
+        /*
+         * 归档必须落实归属（2026-09-17 起由“可选”改“必填”）：
+         *   - 并入已有需求：路径与归属都继承目标需求，审核不必重复指定；
+         *   - 新需求：必须给出存放路径、项目名称、业务类型。
+         * 提交人上传时只填文件名，这些信息只有审核这一关能补，
+         * 放过就等于让需求带着空归属进库。
+         */
+        if (!merge)
+        {
+            if (StringUtils.isEmpty(dto.getTargetPath()))
+            {
+                return AjaxResult.error("请指定存放路径");
+            }
+            if (StringUtils.isEmpty(dto.getProjectName()))
+            {
+                return AjaxResult.error("请填写项目名称");
+            }
+            if (dto.getTags() == null || dto.getTags().isEmpty())
+            {
+                return AjaxResult.error("请至少选择一个业务类型");
+            }
+        }
+
+        /*
+         * 方案 A：审核判定「这个文件其实是某张已有需求表的新版本」。
+         * 放在版本归档分支之前 —— 两者都可能命中，但合并的意图更明确。
+         */
+        if (merge)
+        {
+            return mergeIntoExisting(dto, fileManage);
         }
 
         /*
@@ -127,23 +164,152 @@ public class FileReqArchiveServiceImpl implements IFileReqArchiveService
             throw new RuntimeException("需求编号生成失败，请重试");
         }
 
-        // 3. 归档同时调整路径（可选）。
+        // 3. 补齐归属信息：项目名称 + 业务类型。
+        //    提交人上传时只填文件名，这两项只有审核这一关能补（前面已校验非空）。
+        FileManage owner = new FileManage();
+        owner.setFileId(fileId);
+        owner.setProjectName(dto.getProjectName());
+        owner.setUpdateBy(SecurityUtils.getUsername());
+        owner.setUpdateTime(DateUtils.getNowDate());
+        fileManageMapper.updateFileManage(owner);
+        fileManageService.saveFileTags(fileId, dto.getTags());
+
+        // 4. 调整路径（必填）。
         //    路径改不了就整体回滚 —— 归档是带唯一编号的动作，
         //    留下「已归档但没搬到指定目录」的中间态比直接失败更麻烦：
         //    用户会以为已经搬过了，而编号已占用，重试也无法重来。
-        if (StringUtils.isNotEmpty(targetPath))
+        AjaxResult moveResult = fileManageService.moveFile(fileId, dto.getTargetPath());
+        if (!isSuccess(moveResult))
         {
-            AjaxResult moveResult = fileManageService.moveFile(fileId, targetPath);
-            if (!isSuccess(moveResult))
-            {
-                throw new RuntimeException(String.valueOf(moveResult.get("msg")));
-            }
+            throw new RuntimeException(String.valueOf(moveResult.get("msg")));
         }
 
         AjaxResult result = AjaxResult.success("归档成功");
         result.put("reqCode", reqCode);
         return result;
     }
+    /**
+     * 方案 A：把源文件并入已有需求，作为它的一个新版本。
+     * <p>
+     * 审核在归档时判定「这个文件其实是某张已有需求表的新版本」时走这里。
+     * 与常规归档的区别：
+     * <ul>
+     *   <li>**不生成新编号** —— 沿用目标需求的编号（各版本共享）；</li>
+     *   <li>源文件的版本改挂到目标需求下，并重排版本号；</li>
+     *   <li>目标需求主表指向这个新版本（文件名 / 路径 / 大小）；</li>
+     *   <li>源文件记录标记为已并入（作废 + 备注），物理文件**保留** ——
+     *       它已被目标需求的版本记录引用，删了就下载不到了。</li>
+     * </ul>
+     * 项目名与标签**不取**入参而是沿用目标需求：合并场景下审核填的那两项没有意义，
+     * 要改归属信息应该直接改目标需求。
+     *
+     * @param dto    归档入参
+     * @param source 被并入的文件（提交人上传的那条独立记录）
+     * @return 结果
+     */
+    private AjaxResult mergeIntoExisting(ReqArchiveDTO dto, FileManage source)
+    {
+        String sourceId = source.getFileId();
+        String targetId = dto.getMergeIntoFileId();
+
+        if (sourceId.equals(targetId))
+        {
+            return AjaxResult.error("不能并入自身");
+        }
+
+        FileManage target = fileManageMapper.selectFileManageById(targetId);
+        if (target == null)
+        {
+            return AjaxResult.error("目标需求不存在");
+        }
+        if ("1".equals(target.getIsFolder()))
+        {
+            return AjaxResult.error("目标不是文件，无法作为新版本的归属");
+        }
+        // 只有已归档的需求才有需求编号 —— 编号就是「各版本共享」的那根线
+        if (StringUtils.isEmpty(target.getReqCode()))
+        {
+            return AjaxResult.error("目标需求尚未归档，无法作为新版本的归属");
+        }
+        if ("1".equals(target.getDeleteFlag()))
+        {
+            return AjaxResult.error("目标需求已作废，无法作为新版本的归属");
+        }
+
+        // 1. 取源文件的当前版本 —— 要搬的就是它
+        FileVersion sourceVersion = fileVersionMapper.selectCurrentVersionByFileId(sourceId);
+        if (sourceVersion == null)
+        {
+            return AjaxResult.error("待归档的文件没有可用版本");
+        }
+
+        // 2. 重排版本号：目标需求的版本号是独立递增的，
+        //    直接沿用源那边的「版本1」会和目标已有的版本号撞车
+        String nextNumber = nextVersionNumber(targetId);
+
+        // 3. 目标需求原当前版本置非当前，再把源版本改挂过来（同时置为当前）
+        fileVersionMapper.updateFileVersionToNonCurrent(targetId);
+        fileVersionMapper.reassignVersionToFile(sourceVersion.getVersionId(), targetId, nextNumber);
+        fileVersionMapper.updateVersionAuditStatus(sourceVersion.getVersionId(),
+                ReqStatusEnum.ARCHIVED.getCode());
+
+        // 4. 目标需求主表指向新版本
+        FileManage update = new FileManage();
+        update.setFileId(targetId);
+        update.setFileName(sourceVersion.getOriginalName());
+        update.setFilePath(sourceVersion.getFilePath());
+        update.setFileSize(sourceVersion.getFileSize());
+        update.setUpdateBy(SecurityUtils.getUsername());
+        update.setUpdateTime(DateUtils.getNowDate());
+        fileManageMapper.updateFileManage(update);
+
+        // 5. 源文件标记为已并入。
+        //    用 delete_flag='1'（作废）而不是删除记录：物理文件还被目标需求的版本引用着，
+        //    删记录会连带删文件，新版本就下载不到了。
+        FileManage retired = new FileManage();
+        retired.setFileId(sourceId);
+        retired.setDeleteFlag("1");
+        retired.setRemark("已并入需求 " + target.getReqCode());
+        retired.setUpdateBy(SecurityUtils.getUsername());
+        retired.setUpdateTime(DateUtils.getNowDate());
+        fileManageMapper.updateFileManage(retired);
+
+        // 6. 两侧各记一条日志 —— 两边的时间线都应该能看懂发生了什么
+        fileOperLogService.insertFileOperLog(source, "merge_out", sourceVersion.getVersionId(),
+                sourceVersion.getVersionNumber(),
+                "已并入需求 " + target.getReqCode()
+                        + (StringUtils.isEmpty(dto.getRemark()) ? "" : "，" + dto.getRemark()));
+        fileOperLogService.insertFileOperLog(target, "archive", sourceVersion.getVersionId(),
+                nextNumber, "并入新版本：" + sourceVersion.getVersionName());
+
+        AjaxResult result = AjaxResult.success("已并入需求 " + target.getReqCode());
+        result.put("reqCode", target.getReqCode());
+        return result;
+    }
+
+    /**
+     * 目标需求的下一个版本号：现有最大号 +1。
+     * <p>
+     * 解析失败（历史脏数据、非数字版本号）时退化为「版本数 + 1」，
+     * 保证总能给出一个号，而不是让整个归档失败。
+     */
+    private String nextVersionNumber(String targetFileId)
+    {
+        String max = fileVersionMapper.getMaxVersionNumberByFileId(targetFileId);
+        if (StringUtils.isNotEmpty(max))
+        {
+            try
+            {
+                return String.valueOf(Integer.parseInt(max.trim()) + 1);
+            }
+            catch (NumberFormatException e)
+            {
+                log.warn("目标需求的现有版本号无法解析，改用版本数推算：{}", max);
+            }
+        }
+        return String.valueOf(fileVersionMapper.countVersionsByFileId(targetFileId) + 1);
+    }
+
     /**
      * 归档「版本」——T28：已归档需求提交并审核通过的新版本。
      * <p>
