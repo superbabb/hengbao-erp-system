@@ -585,17 +585,6 @@
               <i class="el-icon-document"></i>
               <span>{{ v.fileName }}</span>
             </div>
-            <div class="version-info-grid">
-              <div class="version-info-item">
-                <span class="version-info-label"><i class="el-icon-edit-outline"></i> 版本名称</span>
-                <span class="version-info-value">{{ v.versionName }}</span>
-              </div>
-              <div class="version-info-item" v-if="v.versionDesc">
-                <span class="version-info-label"><i class="el-icon-document"></i> 版本描述</span>
-                <span class="version-info-value version-desc-text">{{ v.versionDesc }}</span>
-              </div>
-            </div>
-
             <div class="version-meta-row">
               <span class="meta-item"><i class="el-icon-folder-opened"></i> {{ formatFileSize(v.fileSize) }}</span>
               <span class="version-meta-sep">|</span>
@@ -612,9 +601,6 @@
     <el-dialog title="上传新版本" :visible.sync="addVersionVisible" width="560px" append-to-body
       :close-on-click-modal="false" custom-class="modern-dialog">
       <el-form ref="versionForm" :model="versionForm" label-width="100px">
-        <el-form-item label="版本名称" required>
-          <el-input v-model="versionForm.versionName" placeholder="请输入" />
-        </el-form-item>
         <el-form-item label="文件">
           <el-upload ref="versionUpload" :action="versionUploadUrl" :headers="{ Authorization: getToken() }"
             :data="versionForm" :limit="1" :file-list="versionFileList" :on-success="handleVersionUploadSuccess"
@@ -628,9 +614,6 @@
             clearable>
             <el-option v-for="d in dict.type.sys_business_type" :key="d.value" :label="d.label" :value="d.value" />
           </el-select>
-        </el-form-item>
-        <el-form-item label="版本描述">
-          <el-input v-model="versionForm.versionDesc" type="textarea" :rows="3" maxlength="200" show-word-limit />
         </el-form-item>
       </el-form>
       <div slot="footer">
@@ -1849,7 +1832,8 @@ export default {
       return true;
     },
     submitVersionUpload() {
-      if (!this.versionFileList.length || !this.versionForm.versionName) return;
+      // 只校验有没有选文件；版本名称/描述已不再要求用户填
+      if (!this.versionFileList.length) return;
       this.$refs.versionUpload.submit()
     },
     handleVersionUploadSuccess(res) {

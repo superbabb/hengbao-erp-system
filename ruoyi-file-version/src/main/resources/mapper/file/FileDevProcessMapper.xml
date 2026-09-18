@@ -81,4 +81,67 @@
         where file_id = #{fileId} and line_type = #{lineType}
     </select>
 
+    <!-- ================================================================
+         T14「我的任务」
+         ================================================================ -->
+
+    <resultMap type="com.ruoyi.file.domain.vo.MyTaskVo" id="MyTaskResult">
+        <id     property="processId"     column="process_id"      />
+        <result property="fileId"        column="file_id"         />
+        <result property="assignId"      column="assign_id"       />
+        <result property="lineType"      column="line_type"       />
+        <result property="processCode"   column="process_code"    />
+        <result property="processName"   column="process_name"    />
+        <result property="seqNo"         column="seq_no"          />
+        <result property="needAttach"    column="need_attach"     />
+        <result property="status"        column="status"          />
+        <result property="attachPath"    column="attach_path"     />
+        <result property="attachName"    column="attach_name"     />
+        <result property="devRemark"     column="dev_remark"      />
+        <result property="devFinishTime" column="dev_finish_time" />
+        <result property="verifyRemark"  column="verify_remark"   />
+        <result property="fileName"      column="show_file_name"  />
+        <result property="reqCode"       column="req_code"        />
+        <result property="projectName"   column="project_name"    />
+        <result property="currentPath"   column="current_path"    />
+    </resultMap>
+
+    <select id="selectMyTasks" resultMap="MyTaskResult">
+        select p.process_id, p.file_id, p.assign_id, p.line_type, p.process_code, p.process_name,
+               p.seq_no, p.need_attach, p.status, p.attach_path, p.attach_name,
+               p.dev_remark, p.dev_finish_time, p.verify_remark,
+               sf.req_code, sf.project_name, sf.current_path,
+               coalesce(fv.original_name, sf.file_name) as show_file_name
+        from sys_file_dev_process p
+        join sys_file sf on sf.file_id = p.file_id
+        <!--
+          取**最新版本**的名字。sf.file_name 是最初上传那个，
+          连续传几个版本它不会变，列表里就一直显示老名字。
+        -->
+        left join (
+            select file_id, original_name from (
+                select file_id, original_name,
+                       row_number() over (partition by file_id order by create_time desc) rn
+                  from sys_file_version
+                 where (delete_flag is null or delete_flag = '0')
+            ) t where t.rn = 1
+        ) fv on fv.file_id = sf.file_id
+        where p.dev_user_id = #{devUserId}
+        <if test="status != null and status != ''">
+            and p.status = #{status}
+        </if>
+        order by p.create_time desc, p.line_type, p.seq_no
+    </select>
+
+    <update id="markProcessFinished">
+        update sys_file_dev_process
+        set status = '1',
+            attach_path = #{attachPath},
+            attach_name = #{attachName},
+            dev_remark = #{devRemark},
+            dev_finish_time = GETDATE()
+        where process_id = #{processId}
+          and status = '0'
+    </update>
+
 </mapper>

@@ -1,19 +1,9 @@
 <template>
   <div class="login">
-    <!-- 身份选择页 -->
-    <div v-if="showRoleSelect" class="login-form role-select">
-      <h3 class="title">选择您的身份</h3>
-      <el-button v-for="r in roleOptions" :key="r.roleKey" class="role-btn" type="primary"
-        :loading="loading && r.roleKey === guestRoleKey" @click="handleRoleClick(r)">{{ r.roleName }}</el-button>
-      <div class="switch-login">
-        <a @click="switchToAdminLogin">管理员账号登录</a>
-      </div>
-    </div>
 
-    <!-- 账号密码登录：身份模式(currentRole) / 管理员模式 -->
-    <el-form v-else ref="loginForm" :model="loginForm" :rules="loginRules" class="login-form">
-      <h3 class="title">{{ currentRole ? currentRole.roleName + '登录' : title }}</h3>
-      <div v-if="currentRole" class="role-login-tip">请使用「{{ currentRole.roleName }}」的账号登录</div>
+    <!-- 账号密码登录 -->
+    <el-form  ref="loginForm" :model="loginForm" :rules="loginRules" class="login-form">
+      <h3 class="title">{{  title }}</h3>
       <el-form-item prop="username">
         <el-input
           v-model="loginForm.username"
@@ -51,6 +41,7 @@
         </div>
       </el-form-item>
       <el-checkbox v-if="!currentRole" v-model="loginForm.rememberMe" style="margin:0px 0px 25px 0px;">记住密码</el-checkbox>
+
       <el-form-item style="width:100%;">
         <el-button
           :loading="loading"
@@ -66,8 +57,10 @@
           <router-link class="link-type" :to="'/register'">立即注册</router-link>
         </div>
       </el-form-item>
-      <div class="switch-login">
-        <a @click="backToRoleSelect">返回身份选择</a>
+            <div class = "switch-login">
+        <a @click = handleRoleClick()>
+          游客登录
+        </a>
       </div>
     </el-form>
     <!--  底部  -->
@@ -115,12 +108,6 @@ export default {
       // 是否显示身份选择页
       showRoleSelect: true,
       // 身份选项列表（身份固定不变）
-      roleOptions: [
-        { roleKey: 'ghost', roleName: '普通用户' },
-        { roleKey: 'bussiness', roleName: '商务用户' },
-        { roleKey: 'tech', roleName: '技术用户' },
-        { roleKey: 'develop', roleName: '开发用户' }
-      ],
       // 验证码开关
       captchaEnabled: false,
       // 注册开关
@@ -140,14 +127,9 @@ export default {
     this.getCookie()
   },
   methods: {
-    handleRoleClick(role) {
-      if (role.roleKey === this.guestRoleKey) {
+    handleRoleClick() {
         // 普通用户(ghost)：点击即自动登录
         this.guestLogin()
-      } else {
-        // 商务/技术/开发用户：进入该身份的专属登录页
-        this.enterRoleLogin(role)
-      }
     },
     guestLogin() {
       this.loading = true
@@ -167,15 +149,6 @@ export default {
       //this.loginForm.code = ''
       // 身份登录与管理员登录一致，需要验证码
       // this.getCode()
-    },
-    switchToAdminLogin() {
-      this.currentRole = null
-      this.showRoleSelect = false
-      // this.getCode()
-    },
-    backToRoleSelect() {
-      this.showRoleSelect = true
-      this.currentRole = null
     },
     // getCode() {
     //   getCodeImg().then(res => {

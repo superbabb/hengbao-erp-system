@@ -107,6 +107,38 @@ public interface FileManageMapper {
     public String selectMaxReqCode(String prefix);
 
     /**
+     * 按「原始文件名前缀」找同系列文档 —— 归档时自动定位目录用。
+     * <p>
+     * 前缀由文件名中**最后一个「V/v + 数字」之前**的部分截出，
+     * 例如 {@code ...（自建）V1.1.docx → ...（自建）}。
+     * 只比较**当前版本**的原始展示名（{@code sys_file_version.original_name}）——
+     * 那才是用户看到的名字；主表的 file_name 会被改名等操作影响。
+     *
+     * @param prefix        文件名前缀（不含版本号部分）
+     * @param excludeFileId 排除的文件ID（通常是被归档那个自身）
+     * @return 匹配到的文件（含 current_path / project_name，供自动填路径用）
+     */
+    public List<FileManage> selectByOriginalNamePrefix(@Param("prefix") String prefix,
+                                                       @Param("excludeFileId") String excludeFileId);
+
+    /**
+     * 列出某个目录下的文件 —— 归档时选「并入需求」的候选。
+     * <p>
+     * 不复用 {@code selectFileManageList}：那条路会先过 {@code resolveParentId}
+     * （只认 params.parentPath）再过 {@code minAuditStatus}（看的是 sf.audit_status，
+     * 而过渡期起状态以版本级为准）。两个前置条件都不是本场景需要的，
+     * 而它们都把“为什么查不到”变成了黑盒。这里直接按 parentId 查。
+     * <p>
+     * **不过滤 req_code**（2026-09-18 改）：过渡期许多旧数据是直接上传的、
+     * 没有需求编号，之前把它们藏掉，结果列表看上去总是空的。
+     * 现在全部返回，编号为空时前端显示「---」。
+     *
+     * @param parentId 目录ID
+     * @return 该目录下的文件（含需求名；req_code 可能为空）
+     */
+    public List<FileManage> selectArchivedFilesByParentId(@Param("parentId") String parentId);
+
+    /**
      * 全部目录（只含文件夹）。
      * <p>
      * 供归档时选「目标路径」用：前端要把它组装成树并支持全局模糊搜索，

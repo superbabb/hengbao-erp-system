@@ -131,6 +131,26 @@ export function listReqAssign(fileId) {
   })
 }
 
+// 归档时选「并入需求」的候选：某目录下已归档的文件。
+// 专用接口 —— /list 会先过 resolveParentId 与 minAuditStatus，
+// 两个前置条件都会让“查不到”变成黑盒；这里只需要“按目录列已归档文件”。
+export function listMergeTargets(parentId) {
+  return request({
+    url: '/system/file/req/mergeTargets/' + parentId,
+    method: 'get'
+  })
+}
+
+// 归档时自动填路径：按文件名前缀（截断 V 之前）匹配库里已有的同系列文件。
+// 命中返回 { matched, prefix, fileName, targetPath, projectName, tags, reqCode }
+// 未命中 matched=false（不是错误）
+export function matchReqByName(fileId) {
+  return request({
+    url: '/system/file/req/matchByName/' + fileId,
+    method: 'get'
+  })
+}
+
 // 归档需求（30 审核通过 → 40 已归档），成功后生成需求编号 REQ-yyyyMMdd-0001
 // 2026-09-17 起归档必须落实归属：
 //   新需求：targetPath / projectName / tags 均必填

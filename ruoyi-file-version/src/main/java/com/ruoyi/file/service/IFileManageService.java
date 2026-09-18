@@ -3,6 +3,7 @@ package com.ruoyi.file.service;
 import java.util.LinkedHashMap;
 import java.util.List;
 import com.ruoyi.common.core.domain.AjaxResult;
+import com.ruoyi.common.utils.StringUtils;
 import com.ruoyi.file.domain.FileManage;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -48,6 +49,78 @@ public interface IFileManageService
      * @return 目录列表
      */
     public List<FileManage> listAllFolders();
+
+    /**
+     * 归档自动填路径用：按文件名前缀（截断 V 之前）匹配库里已有的同系列文件。
+     * <p>
+     * 命中时返回那个文件所在的目录与归属信息，让审核不必手找目录；
+     * 未命中返回 {@code matched=false}，不是错误。
+     *
+     * @param fileId 待归档的文件（会从它的当前版本名里取前缀，并排除它自身）
+     * @return {matched, fileId, fileName, targetPath, projectName, tags, reqCode}
+     */
+    public java.util.Map<String, Object> matchExistingByName(String fileId);
+
+    /**
+     * 归档时选「并入需求」的候选：某个目录下的文件。
+     * <p>
+     * 不复用 {@code selectFileManageList}（那条路会过 resolveParentId 与 minAuditStatus，
+     * 两个前置条件都不是本场景需要的），直接按 parentId 查。
+     * 不过滤 req_code —— 过渡期旧数据可能没编号，编号为空时前端显示「---」。
+     *
+     * @param parentId 目录ID
+     * @return 该目录下的文件
+     */
+    public List<FileManage> listMergeTargets(String parentId);
+
+    /**
+     * 归档用：解析目录路径，**不存在则逐级自动创建**。
+     * <p>
+     * 与 {@code resolveDirectoryPath} 的区别就在“自动创建”这一点 ——
+     * 归档可能落到一个还没建过的层级（例如新项目、新业务线）。
+     * 根目录返回 null（归档不允许落在根）。
+     *
+     * @param path 逻辑路径，如 {@code /项目A/业务1/}
+     * @return 目录ID；路径无效时返回 null
+     */
+    public String resolveOrCreateDirectoryPath(String path);
+
+    /**
+     * 从文件名里截出「版本号之前」的前缀，用于匹配同系列文档。
+     * <p>
+     * 规则：找**最后一个**「V/v 后面紧跟数字」的位置，取其之前的部分。
+     * <ul>
+     *   <li>取最后一个而不是第一个：{@code VISA 卡需求 V1.0} 若取第一个会截成
+     *       {@code ISA 卡需求 }，把名字自带的 V 当成了版本号；</li>
+     *   <li>要求 V 后面是数字：{@code 需求VX草稿} 里的 VX 不是版本号；</li>
+     *   <li>V 在开头（如 {@code V1.0.doc}）不截 —— 否则得到空前缀，会匹配到一堆无关文件；</li>
+     *   <li>没找到版本号就返回去扩展名后的全名（只能精确匹配自己）。</li>
+     * </ul>
+     *
+     * @param fileName 展示文件名（可带扩展名）
+     * @return 前缀；入参为空时返回空串
+     */
+    public static String extractNamePrefix(String fileName)
+    {
+        if (StringUtils.isEmpty(fileName))
+        {
+            return "";
+        }
+        // 去扩展名：只认最后一个点，且点不在首位（.gitignore 这类不应被截）
+        int dot = fileName.lastIndexOf('.');
+        String base = dot > 0 ? fileName.substring(0, dot) : fileName;
+
+        int cut = -1;
+        for (int i = 0; i < base.length() - 1; i++)
+        {
+            char c = base.charAt(i);
+            if ((c == 'V' || c == 'v') && Character.isDigit(base.charAt(i + 1)))
+            {
+                cut = i;   // 持续覆盖，最终停在最后一个
+            }
+        }
+        return cut > 0 ? base.substring(0, cut) : base;
+    }
 
     /**
      * 查询需求中心列表（扁平分页，不含文件夹）

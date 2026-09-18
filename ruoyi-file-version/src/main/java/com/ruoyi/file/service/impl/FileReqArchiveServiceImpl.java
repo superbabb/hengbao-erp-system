@@ -85,26 +85,13 @@ public class FileReqArchiveServiceImpl implements IFileReqArchiveService
         }
 
         /*
-         * 归档必须落实归属（2026-09-17 起由“可选”改“必填”）：
-         *   - 并入已有需求：路径与归属都继承目标需求，审核不必重复指定；
-         *   - 新需求：必须给出存放路径、项目名称、业务类型。
-         * 提交人上传时只填文件名，这些信息只有审核这一关能补，
-         * 放过就等于让需求带着空归属进库。
+         * 归档只校验路径（2026-09-18 改）。
+         * 项目名与业务类型不再必填 —— 它们改为从目标目录继承，
+         * 审核选哪个目录就跟随那个目录，免得同一目录下的需求挂着不同项目名。
          */
-        if (!merge)
+        if (!merge && StringUtils.isEmpty(dto.getTargetPath()))
         {
-            if (StringUtils.isEmpty(dto.getTargetPath()))
-            {
-                return AjaxResult.error("请指定存放路径");
-            }
-            if (StringUtils.isEmpty(dto.getProjectName()))
-            {
-                return AjaxResult.error("请填写项目名称");
-            }
-            if (dto.getTags() == null || dto.getTags().isEmpty())
-            {
-                return AjaxResult.error("请至少选择一个业务类型");
-            }
+            return AjaxResult.error("请指定存放路径");
         }
 
         /*
@@ -117,14 +104,20 @@ public class FileReqArchiveServiceImpl implements IFileReqArchiveService
         }
 
         /*
-         * T28：先判断是否存在「审核通过待归档」的**版本**。
+         * T28：先判断是否存在「审核通过待归档」的**版本**—— 但**仅限文件级已归档的情况**。
          *
          * 已归档需求提交新版本后，新版本审核通过（版本级 30），但其文件级状态仍是 40，
          * 不符合下面「30 → 40」的文件级流转条件。此时应归档**版本**：
          * 把版本置 40 并设为当前版本，同步主表文件名与路径，**文件级状态保持不动**。
+         *
+         * 但不能只看「有没有已通过的版本」—— 首次提交的需求也有版本记录，
+         * 审核通过后同样是 30。若在这里被截走，文件级就永远停在 30（或者更早的 10），
+         * 既拿不到需求编号，也进不了项目下载列表。
+         * 判据改为：**文件级已归档** + 存在已通过版本 → 才是 T28 的新版本归档。
          */
         List<FileVersion> passedVersions = fileVersionMapper.selectPassedVersionListByFileId(fileId);
-        if (passedVersions != null && !passedVersions.isEmpty())
+        if (passedVersions != null && !passedVersions.isEmpty()
+                && ReqStatusEnum.isArchivedOrAbove(fileManage.getAuditStatus()))
         {
             return archiveVersion(passedVersions.get(0), fileManage, remark);
         }
@@ -140,6 +133,20 @@ public class FileReqArchiveServiceImpl implements IFileReqArchiveService
         if (!isSuccess(flowResult))
         {
             return flowResult;
+        }
+
+        /*
+         * 版本级同步（2026-09-18 加）。
+         *
+         * 文件级走到归档，它的版本也必须跟到 40 —— 否则审核中心仍按「版本级 30」
+         * 把它摆在待归档 Tab 里，两个页面口径不一致。
+         */
+        if (passedVersions != null)
+        {
+            for (FileVersion pv : passedVersions)
+            {
+                fileVersionMapper.updateVersionAuditStatus(pv.getVersionId(), ReqStatusEnum.ARCHIVED.getCode());
+            }
         }
 
         // 2. 生成并写入编号。撞号由唯一索引 uk_sys_file_req_code 拦截，捕获后换号重试。
@@ -164,20 +171,39 @@ public class FileReqArchiveServiceImpl implements IFileReqArchiveService
             throw new RuntimeException("需求编号生成失败，请重试");
         }
 
-        // 3. 补齐归属信息：项目名称 + 业务类型。
-        //    提交人上传时只填文件名，这两项只有审核这一关能补（前面已校验非空）。
+        /*
+         * 3. 归属信息从目标目录继承（2026-09-18 改）。
+         *
+         * 之前是审核在弹窗里手填项目名与业务类型；现在改为选哪个目录就跟哪个目录，
+         * 同一目录下的需求归属自然一致，也不会因为手误填出五花八门的项目名。
+         *
+         * 目录不存在时自动逐级创建 —— 归档常常落到还没建过的新层级（新项目、新业务线）。
+         */
+        String targetDirId = fileManageService.resolveOrCreateDirectoryPath(dto.getTargetPath());
+        if (StringUtils.isEmpty(targetDirId))
+        {
+            throw new RuntimeException("目标路径无效：" + dto.getTargetPath());
+        }
+        FileManage targetDir = fileManageMapper.selectFileManageById(targetDirId);
+        java.util.List<String> inheritTags = fileManageService.selectFileTags(targetDirId);
+
         FileManage owner = new FileManage();
         owner.setFileId(fileId);
-        owner.setProjectName(dto.getProjectName());
+        if (targetDir != null)
+        {
+            owner.setProjectName(targetDir.getProjectName());
+        }
         owner.setUpdateBy(SecurityUtils.getUsername());
         owner.setUpdateTime(DateUtils.getNowDate());
         fileManageMapper.updateFileManage(owner);
-        fileManageService.saveFileTags(fileId, dto.getTags());
+        if (inheritTags != null && !inheritTags.isEmpty())
+        {
+            fileManageService.saveFileTags(fileId, inheritTags);
+        }
 
-        // 4. 调整路径（必填）。
+        // 4. 调整路径。目录在上一步已确保存在，所以这里不会再因“目录不存在”失败。
         //    路径改不了就整体回滚 —— 归档是带唯一编号的动作，
-        //    留下「已归档但没搬到指定目录」的中间态比直接失败更麻烦：
-        //    用户会以为已经搬过了，而编号已占用，重试也无法重来。
+        //    留下「已归档但没搬到指定目录」的中间态比直接失败更麻烦。
         AjaxResult moveResult = fileManageService.moveFile(fileId, dto.getTargetPath());
         if (!isSuccess(moveResult))
         {
@@ -226,8 +252,21 @@ public class FileReqArchiveServiceImpl implements IFileReqArchiveService
         {
             return AjaxResult.error("目标不是文件，无法作为新版本的归属");
         }
-        // 只有已归档的需求才有需求编号 —— 编号就是「各版本共享」的那根线
-        if (StringUtils.isEmpty(target.getReqCode()))
+        /*
+         * 归属判定改用**状态**，不再看需求编号（2026-09-18 改）。
+         *
+         * 原判据是「必须有 req_code」—— 逻辑上说得通（编号是各版本共享的那根线），
+         * 但过渡期大量存量数据是直接上传的、根本没有编号，
+         * 于是那些需求永远无法作为并入目标，提示永远是“目标需求尚未归档”。
+         *
+         * 现在看 audit_status >= 40。无状态时视为已归档 ——
+         * 与 FileReqLockServiceImpl.checkEntityUnlocked 的兜底口径一致，
+         * 否则那些既没编号又没状态的历史数据还是会掉进来。
+         */
+        String targetStatus = StringUtils.isEmpty(target.getAuditStatus())
+                ? ReqStatusEnum.ARCHIVED.getCode()
+                : target.getAuditStatus();
+        if (!ReqStatusEnum.isArchivedOrAbove(targetStatus))
         {
             return AjaxResult.error("目标需求尚未归档，无法作为新版本的归属");
         }
@@ -280,7 +319,8 @@ public class FileReqArchiveServiceImpl implements IFileReqArchiveService
                 "已并入需求 " + target.getReqCode()
                         + (StringUtils.isEmpty(dto.getRemark()) ? "" : "，" + dto.getRemark()));
         fileOperLogService.insertFileOperLog(target, "archive", sourceVersion.getVersionId(),
-                nextNumber, "并入新版本：" + sourceVersion.getVersionName());
+                nextNumber, "并入新版本：" + (StringUtils.isNotEmpty(sourceVersion.getOriginalName())
+                        ? sourceVersion.getOriginalName() : sourceVersion.getFileName()));
 
         AjaxResult result = AjaxResult.success("已并入需求 " + target.getReqCode());
         result.put("reqCode", target.getReqCode());
@@ -351,7 +391,8 @@ public class FileReqArchiveServiceImpl implements IFileReqArchiveService
 
         // 5. 业务日志（带 versionId，时间线可区分版本）
         fileOperLogService.insertFileOperLog(fileManage, "archive", version.getVersionId(),
-                version.getVersionNumber(), "新版本归档：" + version.getVersionName()
+                version.getVersionNumber(), "新版本归档：" + (StringUtils.isNotEmpty(version.getOriginalName())
+                        ? version.getOriginalName() : version.getFileName())
                         + (StringUtils.isEmpty(remark) ? "" : "，" + remark),
                 ReqStatusEnum.PASSED.getCode(), ReqStatusEnum.ARCHIVED.getCode());
 

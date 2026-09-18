@@ -180,6 +180,20 @@ public class FileManageController extends BaseController
     }
 
     /**
+     * 操作日志里指代某个版本时用文件名，不要再用 versionName。
+     *
+     * versionName / versionDesc 已不再对用户展示、也不再要求填写
+     * （每次上传都写死成不到位的默认值，反而是在误导），
+     * 所以日志文本改用真正的文件名：original_name 优先，回退物理名。
+     */
+    private static String versionLabel(FileVersion v) {
+        if (v == null) {
+            return "";
+        }
+        return StringUtils.isNotEmpty(v.getOriginalName()) ? v.getOriginalName() : v.getFileName();
+    }
+
+    /**
      * 2.下载文件
      */
     @PreAuthorize("@ss.hasPermi('system:file:download')")
@@ -223,13 +237,23 @@ public class FileManageController extends BaseController
                 return;
             }
 
-            //返回文件，先设置响应头
-            FileUtils.setAttachmentResponseHeader(response, fileManage.getFileName());
+            /*
+             * 同 downloadVersionFile：用 original_name（展示名），不用 file_name。
+             *
+             * 主表 file_name 在「归档新版本」时会同步成模板的 originalName，
+             * 但它是最初上传那个名字的副本 —— 连续传版本时未必跟得上；
+             * 当前版本的 original_name 才是准确的那个。
+             */
+            String downloadName = (currentVersion != null
+                    && StringUtils.isNotEmpty(currentVersion.getOriginalName()))
+                    ? currentVersion.getOriginalName()
+                    : fileManage.getFileName();
+            FileUtils.setAttachmentResponseHeader(response, downloadName);
             FileUtils.writeBytes(fileManage.getFilePath(), response.getOutputStream());
 
 
             //添加日志
-            fileOperLogService.insertFileOperLog(fileManage,"download",currentVersion.getVersionId(),currentVersion.getVersionNumber(),"下载最新版本："+currentVersion.getVersionName());
+            fileOperLogService.insertFileOperLog(fileManage,"download",currentVersion.getVersionId(),currentVersion.getVersionNumber(),"下载最新版本："+versionLabel(currentVersion));
 
             //增加对应版本的下载次数
             if (currentVersion != null) {
@@ -418,13 +442,7 @@ public class FileManageController extends BaseController
     }
 
     /**
-     * 归档锁定批量校验（用于版本级操作：按版本所属需求判定）
-     * <p>
-     * 版本级作废 / 恢复 / 删除均属附件内容变更，归档后一律拒绝；
-     * 而需求级作废（delete_flag）是业务状态变更，不在锁定范围内。
-     *
-     * @param fileList 版本对应的需求列表，元素可能为 null（记录已不存在）
-     * @return 有任一需求被锁定时返回错误结果；否则返回 null
+     * 归档锁定批量校验
      */
     private AjaxResult checkReqUnlockedForVersions(List<FileManage> fileList) {
         for (FileManage fileManage : fileList) {
@@ -485,7 +503,7 @@ public class FileManageController extends BaseController
     }
 
     /**
-     * 批量删除文件（POST + JSON 请求体传 fileIds，避免 ID 过多拼在 URL 导致 414）
+     * 批量删除文件
      */
     @PreAuthorize("@ss.hasPermi('system:file:batchRemove')")
     @Log(title = "文件管理", businessType = BusinessType.DELETE)
@@ -502,7 +520,7 @@ public class FileManageController extends BaseController
     }
 
     /**
-     * 批量删除文件（兼容旧版 URL 传参，ID 较多时请改用 POST /batchRemove）
+     * 批量删除文件
      */
     @PreAuthorize("@ss.hasPermi('system:file:batchRemove')")
     @Log(title = "文件管理", businessType = BusinessType.DELETE)
@@ -516,8 +534,7 @@ public class FileManageController extends BaseController
     }
 
     /**
-     * 执行批量删除：文件删文件，文件夹递归删除全部子内容（幂等，已删除的静默跳过；
-     * 并发删除同一批文件时 SQL Server 可能发生死锁，对死锁牺牲品自动重试）
+     * 执行批量删除：文件删文件，文件夹递归删除全部子内容
      */
     private int doBatchRemove(List<String> fileIds) {
         int total = 0;
@@ -606,18 +623,10 @@ public class FileManageController extends BaseController
     }
 
     //=======================================================查询文件=====================================================
-    /**
-     * .查询文件管理列表（不分页，返回当前目录下全部文件/文件夹）
-     * <p>
-     * 本项目下载页对所有登录用户（含 ghost 游客）开放，但**只公示「已归档及以上」的需求**。
-     * 数据范围在此处强制覆盖，前端即便传入更宽松的条件也无效 —— 这是安全边界，不能只靠前端不显示。
-     */
+
     /**
      * .全部目录（只含文件夹）—— 归档时选「目标路径」用。
-     * <p>
-     * 不分页、不带状态过滤：前端要把它组装成树，既要逐层展开浏览，
-     * 也要能在全量范围内模糊搜索；分页会让搜索只能碰到当前页。
-     * 只返回组装树所需的字段。
+     * 归档时自动搜索
      */
     @PreAuthorize("@ss.hasPermi('system:file:list')")
     @GetMapping("/dirTree")
@@ -625,6 +634,10 @@ public class FileManageController extends BaseController
         return AjaxResult.success(fileManageService.listAllFolders());
     }
 
+    /**
+     * .查询文件管理列表
+     * 对所有用户开放，公示「已归档及以上」的需求**。
+     */
     @PreAuthorize("@ss.hasPermi('system:file:list')")
     @GetMapping("/list")
     public TableDataInfo list(FileManage fileManage) {
@@ -635,9 +648,7 @@ public class FileManageController extends BaseController
 
     /**
      * .需求中心列表（扁平分页，不含文件夹）
-     * <p>
-     * 按登录角色决定可见状态与数据范围。与 {@link #list} 分开：后者对所有用户（含 ghost）
-     * 只公示「已归档及以上」，本接口服务审核 / 商务 / 技术各自的需求池。
+     * 按登录角色决定可见状态与数据范围。
      */
     @PreAuthorize("@ss.hasPermi('system:file:check:list')")
     @GetMapping("/req/list")
@@ -649,9 +660,7 @@ public class FileManageController extends BaseController
 
     /**
      * .上传审核（通过 / 驳回）
-     * <p>
      * 仅「待审核」状态的需求可审；审核意见必填。每次审核追加一行 {@code sys_file_check}，
-     * 多轮审核历史不覆盖。与「作废审核」分开：本接口用 {@code system:file:check:audit}。
      */
     @PreAuthorize("@ss.hasPermi('system:file:check:audit')")
     @Log(title = "上传审核", businessType = BusinessType.UPDATE)
@@ -673,16 +682,7 @@ public class FileManageController extends BaseController
     }
 
     /**
-     * 提交需求（「我的提交」页顶端入口）——**单个文件**，直接进审核。
-     * <p>
-     * 与项目下载页的上传不同：
-     * <ul>
-     *   <li>不选目录、不选项目名与业务类型 —— 用户只填文件名，
-     *       其余由审核在归档时补齐（项目名 / 业务类型 / 路径均强制校验）；</li>
-     *   <li>文件先挂在 root 下暂存，归档时由审核分配正式路径；</li>
-     *   <li>状态固定置「待审核」(10)，不走过渡期管理员的例外口径。</li>
-     * </ul>
-     * 审核归档时还可以把它**并入某个已有需求**作为新版本（方案 A）。
+     * 提交需求（「我的提交」页顶端入口）——直接进审核。
      */
     @PreAuthorize("@ss.hasPermi('system:file:req:submit')")
     @Log(title = "提交需求", businessType = BusinessType.INSERT)
@@ -695,7 +695,7 @@ public class FileManageController extends BaseController
      * .替换需求附件（仅 10 待审核 / 20 已驳回 状态）
      * <p>
      * 驳回后重新上传同名文件会被普通上传入口的同名校验拦截，因此「重新提交」
-     * 只能通过本接口替换原记录的附件完成，而不是新建一条记录。
+     * 通过本接口替换原记录的附件完成。
      */
     @PreAuthorize("@ss.hasPermi('system:file:req:edit')")
     @Log(title = "需求修改", businessType = BusinessType.UPDATE)
@@ -717,14 +717,7 @@ public class FileManageController extends BaseController
 
     /**
      * .审核中心列表（与当前审核人员相关的需求）
-     * <p>
-     * tab 取值：
-     * <ul>
-     *     <li>{@code pending} 待我审核 —— 当前处于待审核（10）的需求</li>
-     *     <li>{@code checked} 我审核过的</li>
-     *     <li>{@code assigned} 我派发的</li>
-     * </ul>
-     * 与需求中心不同：<b>不做状态可见性过滤</b>，审核能看到相关需求的全部状态。
+     * 审核能看到相关需求的全部状态。
      */
     @PreAuthorize("@ss.hasPermi('system:file:audit:center')")
     @GetMapping("/req/auditCenter/list")
@@ -739,15 +732,8 @@ public class FileManageController extends BaseController
 
     /**
      * .我的提交列表（提交方视角）
-     * <p>
      * 查「本人上传」的需求，<b>不做状态可见性过滤</b> ——
      * 提交方对自己的提交物应看到全部状态（含 40 已归档，
-     * 而商务在需求中心是看不到已归档池的）。
-     * <p>
-     * 与审核中心的区别：审核中心以「是否与我审核/派发相关」为中心，
-     * 本接口以「是否由我上传」为中心；两者都突破了状态可见性权限，但方向不同。
-     * <p>
-     * 数据范围不由前端决定：非管理员固定为本人（Service 层注入 create_by 条件）。
      */
     @PreAuthorize("@ss.hasPermi('system:file:req:mysubmit')")
     @GetMapping("/req/mySubmit/list")
@@ -761,12 +747,6 @@ public class FileManageController extends BaseController
      * .首页统计（快捷入口的数量一览）
      * <p>
      * 按登录角色返回**一组**数据，前端据此渲染卡片：
-     * <ul>
-     *     <li>{@code submitter} 商务 / 技术：审核中 / 已驳回 / 已归档 / 已完成</li>
-     *     <li>{@code auditor} 审核（含管理员）：待审核 / 待归档 / 待派发</li>
-     *     <li>{@code developer} 开发：占位（T14/T15 未开发，无数据可查）</li>
-     *     <li>{@code none} 其他角色：首页不渲染入口区</li>
-     * </ul>
      * <p>
      * <b>不加权限注解</b>：首页是每个登录用户都会看到的，
      * 不应要求某个业务权限。数据范围与角色判定均在 Service 层完成，
@@ -892,6 +872,30 @@ public class FileManageController extends BaseController
     }
 
     /**
+     * .「我的任务」：当前登录用户的过程清单（含需求展示信息）。
+     * <p>
+     * 数据范围由后端锁死在本人（用 dev_user_id），前端传什么都不影响。
+     */
+    @PreAuthorize("@ss.hasPermi('system:file:task:list')")
+    @GetMapping("/req/myTasks")
+    public AjaxResult myTasks(String status) {
+        return AjaxResult.success(fileAssignService.listMyTasks(status));
+    }
+
+    /**
+     * .开发人员标记过程完成（提交验收）。
+     * <p>
+     * 完成后状态为「待验收」(1)，**不代表流程结束** —— 要派发人员验收后才是完成。
+     * 需附件的过程必须一并上传附件。
+     */
+    @PreAuthorize("@ss.hasPermi('system:file:finish')")
+    @Log(title = "开发任务", businessType = BusinessType.UPDATE)
+    @PostMapping("/req/process/complete")
+    public AjaxResult completeProcess(MultipartFile file, String processId, String remark) {
+        return fileAssignService.completeProcess(processId, file, remark);
+    }
+
+    /**
      * .查询某需求的过程记录（按线路、序号排序）
      */
     @PreAuthorize("@ss.hasPermi('system:file:list')")
@@ -919,24 +923,36 @@ public class FileManageController extends BaseController
      * <ul>
      *     <li>{@code remark} —— 归档说明，记入需求时间线（可选）</li>
      *     <li>{@code targetPath} —— 归档同时把文件挪到该目录，如 {@code /项目A/业务1/}；
-     *         留空或 null 表示不改路径（可选）。目录不存在时整个归档失败回滚</li>
+     *         **必填**；目录不存在时会自动逐级创建</li>
      * </ul>
      */
     /**
-     * .需求归档
+     * .归档时选「并入需求」的候选：按目录ID列出已归档的文件。
      * <p>
-     * 请求体：
-     * <pre>
-     * {
-     *   "fileId":          "...",
-     *   "remark":          "可选",
-     *   "targetPath":      "/项目A/业务1/",   // 新需求必填
-     *   "projectName":     "项目A",           // 新需求必填
-     *   "tags":            ["001"],           // 新需求必填，至少一项
-     *   "mergeIntoFileId": "..."              // 可选：并入该需求作为新版本
-     * }
-     * </pre>
-     * 新需求归档时三项均必填；合并场景下三项均忽略（继承目标需求）。
+     * 不复用 /list —— 那条路会过 resolveParentId 与 minAuditStatus，
+     * 两个前置条件都会让“查不到”变成黑盒。这里按 parentId 直查，只认已归档。
+     */
+    @PreAuthorize("@ss.hasPermi('system:file:archive')")
+    @GetMapping("/req/mergeTargets/{parentId}")
+    public AjaxResult mergeTargets(@PathVariable("parentId") String parentId) {
+        return AjaxResult.success(fileManageService.listMergeTargets(parentId));
+    }
+
+    /**
+     * .归档自动填路径：按文件名前缀（截断 V 之前）匹配库里已有的同系列文件。
+     * <p>
+     * 命中时返回那个文件所在目录与归属信息，让审核不必手找；
+     * 未命中返回 {@code matched=false}，不是错误。
+     */
+    @PreAuthorize("@ss.hasPermi('system:file:archive')")
+    @GetMapping("/req/matchByName/{fileId}")
+    public AjaxResult matchByName(@PathVariable("fileId") String fileId) {
+        return AjaxResult.success(fileManageService.matchExistingByName(fileId));
+    }
+
+    /**
+     * .需求归档
+     * 项目名称与业务类型继承targetPath目录（2026-09-18）：
      */
     @PreAuthorize("@ss.hasPermi('system:file:archive')")
     @Log(title = "需求归档", businessType = BusinessType.UPDATE)
@@ -980,7 +996,7 @@ public class FileManageController extends BaseController
             FileOperLog operLog = new FileOperLog();
             operLog.setVersionId((String) result.get("versionId"));
             operLog.setVersionNumber((String) result.get("versionNumber"));
-            fileOperLogService.insertFileOperLog(fileManage,"upload_version",(String) result.get("versionId"),(String) result.get("versionNumber"),"上传新版本：" + versionName );
+            fileOperLogService.insertFileOperLog(fileManage,"upload_version",(String) result.get("versionId"),(String) result.get("versionNumber"),"上传新版本：" + fileManage.getFileName() );
         }
         return result;
     }
@@ -1000,13 +1016,24 @@ public class FileManageController extends BaseController
                     response.getWriter().write("{\"code\":500,\"msg\":\"版本已作废，无法下载\",\"data\":null}");
                     return;
                 }
-                //先设置响应头
-                FileUtils.setAttachmentResponseHeader(response, version.getFileName());
+                /*
+                 * 下载给的文件名用 original_name（展示名），**不是 file_name**。
+                 *
+                 * sys_file_version.file_name 存的是物理文件名
+                 * （saveFileVersion 写的是 fileInfo.getNewFileName()，形如
+                 * xxx_20260917162924_0001.doc），把它当下载名发出去，
+                 * 用户下载后再上传时就会把带时间戳的那串当成展示名，
+                 * 于是又拼一层：xxx_20260917162924_0001_20260918134630_0001.doc。
+                 */
+                String downloadName = StringUtils.isNotEmpty(version.getOriginalName())
+                        ? version.getOriginalName()
+                        : version.getFileName();
+                FileUtils.setAttachmentResponseHeader(response, downloadName);
                 FileUtils.writeBytes(version.getFilePath(), response.getOutputStream());
 
 
                 FileManage fileManage = fileManageService.selectFileManageById(version.getFileId());
-                fileOperLogService.insertFileOperLog(fileManage,"download_version",versionId,version.getVersionNumber(),"下载指定版本：" + version.getVersionName() );
+                fileOperLogService.insertFileOperLog(fileManage,"download_version",versionId,version.getVersionNumber(),"下载指定版本：" + versionLabel(version) );
                 fileVersionService.incrementDownloadCount(versionId);
             }
         }
@@ -1056,7 +1083,7 @@ public class FileManageController extends BaseController
         int result = fileVersionService.invalidFileVersionByIds(versionIds);
         // 添加操作日志
         for (int i = 0; i < versionList.size(); i++) {
-            fileOperLogService.insertFileOperLog(fileList.get(i),"invalid_version",versionList.get(i).getVersionId(),versionList.get(i).getVersionNumber(),"作废版本：" + versionList.get(i).getVersionName() );
+            fileOperLogService.insertFileOperLog(fileList.get(i),"invalid_version",versionList.get(i).getVersionId(),versionList.get(i).getVersionNumber(),"作废版本：" + versionLabel(versionList.get(i)) );
         }
         
         return toAjax(result);
@@ -1089,7 +1116,7 @@ public class FileManageController extends BaseController
         
         // 添加操作日志
         for (int i = 0; i < versionList.size(); i++) {
-            fileOperLogService.insertFileOperLog(fileList.get(i),"restore_version",versionList.get(i).getVersionId(),versionList.get(i).getVersionNumber(),"取消作废版本：" + versionList.get(i).getVersionName() );
+            fileOperLogService.insertFileOperLog(fileList.get(i),"restore_version",versionList.get(i).getVersionId(),versionList.get(i).getVersionNumber(),"取消作废版本：" + versionLabel(versionList.get(i)) );
         }
         
         return toAjax(result);
@@ -1122,7 +1149,7 @@ public class FileManageController extends BaseController
         
         // 添加操作日志
         for (int i = 0; i < versionList.size(); i++) {
-            fileOperLogService.insertFileOperLog(fileList.get(i),"delete_version",versionList.get(i).getVersionId(),versionList.get(i).getVersionNumber(),"删除版本：" + versionList.get(i).getVersionName() );
+            fileOperLogService.insertFileOperLog(fileList.get(i),"delete_version",versionList.get(i).getVersionId(),versionList.get(i).getVersionNumber(),"删除版本：" + versionLabel(versionList.get(i)) );
         }
         
         return toAjax(result);
@@ -1226,7 +1253,7 @@ public class FileManageController extends BaseController
                 }
                 // 记录日志并累加下载次数
                 fileOperLogService.insertFileOperLog(fm, "download", cv.getVersionId(), cv.getVersionNumber(),
-                        "下载：" + cv.getVersionName());
+                        "下载：" + versionLabel(cv));
                 fileVersionService.incrementDownloadCount(cv.getVersionId());
             }
             zos.finish();

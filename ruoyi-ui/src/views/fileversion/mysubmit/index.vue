@@ -61,11 +61,6 @@
           <span v-else>--</span>
         </template>
       </el-table-column>
-      <el-table-column label="状态" width="100" align="center">
-        <template slot-scope="scope">
-          <dict-tag :options="dict.type.req_status" :value="scope.row.latestVersionAuditStatus" />
-        </template>
-      </el-table-column>
       <el-table-column label="更新时间" prop="updateTime" width="160" align="center">
         <template slot-scope="scope">
           <span>{{ parseTime(scope.row.updateTime || scope.row.createTime, '{y}-{m}-{d} {h}:{i}') }}</span>
@@ -229,17 +224,17 @@ export default {
       showSearch: true,
       total: 0,
       list: [],
-      // 与首页快捷入口一一对应：审核中 / 已驳回 / 已归档 / 已完成。
-      // 「已归档」是**合并口径**（30 审核通过 + 40 已归档 + 50 开发中）——
-      // 对提需求的人而言三者没有区别（用户 2026-09-16 确认），故不再拆三个 Tab。
+      // 与首页快捷入口对应（2026-09-18 调整）：只留审核中 / 已驳回 / 已归档。
+      // 「全部」与「已完成」已移除：提需求的人在这里分辨不出这两者与其它 Tab 的区别，
+      // 反而让默认落在「全部」上、一进页就是一大堆。
+      // 「已归档」仍是**合并口径**（30 审核通过 + 40 已归档 + 50 开发中）——
+      // 对提需求的人而言三者没有区别（用户 2026-09-16 确认）。
       statusTabs: [
-        { value: 'all', label: '全部' },
         { value: 'auditing', label: '审核中' },
         { value: '20', label: '已驳回' },
-        { value: 'archived', label: '已归档' },
-        { value: '60', label: '已完成' }
+        { value: 'archived', label: '已归档' }
       ],
-      activeStatus: 'all',
+      activeStatus: 'auditing',
       queryParams: {
         pageNum: 1,
         pageSize: 10,
@@ -300,7 +295,7 @@ export default {
     /** 查询列表 */
     getList() {
       this.loading = true
-      this.queryParams.auditStatus = this.activeStatus === 'all' ? null : this.activeStatus
+      this.queryParams.auditStatus = this.activeStatus
       listMySubmit(this.queryParams).then(res => {
         this.list = res.rows || []
         this.total = res.total || 0

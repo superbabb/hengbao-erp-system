@@ -78,16 +78,26 @@ public class FileCheckServiceImpl implements IFileCheckService
                 : ReqActionEnum.CHECK_REJECT;
 
         /*
-         * T28：先判断是否存在「待审核的**版本**」。
+         * T28：先判断是否存在「待审核的**版本**」—— 但**仅限文件级已归档的情况**。
          *
          * 已归档需求提交新版本后，新版本（audit_status = 10）承载审核状态，
          * 而文件级状态保持 40。此时必须审**版本**，不能走下面的文件级流转
          * （文件级 CAS 要求当前为 10，而它现在是 40，会直接报「状态不符」）。
          *
-         * 首次提交的需求没有版本级待审核记录，仍走原有文件级流程，行为不变。
+         * 但不能只看「有没有待审核的版本」—— 首次提交的需求**也有一条版本记录**
+         * （saveFileVersion 建的，状态同样是 10）。之前的注释误以为
+         * “首次提交没有版本级待审核记录”，于是新需求被误当成“归档需求的新版本”
+         * 走入 checkVersion：**只改版本级、文件级停在 10**，后续归档也拦不住，
+         * 结果是审核中心显示已归档、项目下载列表却看不到、派发又报“文件待审核”。
+         *
+         * 判据改为：**文件级已归档** + 存在待审核版本 → 才是 T28 的新版本审核。
          */
+        FileManage currentFile = fileManageMapper.selectFileManageById(fileId);
+        boolean fileAlreadyArchived = currentFile != null
+                && ReqStatusEnum.isArchivedOrAbove(currentFile.getAuditStatus());
+
         List<FileVersion> pendingVersions = fileVersionMapper.selectPendingVersionListByFileId(fileId);
-        if (pendingVersions != null && !pendingVersions.isEmpty())
+        if (fileAlreadyArchived && pendingVersions != null && !pendingVersions.isEmpty())
         {
             return checkVersion(pendingVersions.get(0), checkResult, remark, action);
         }
@@ -98,6 +108,22 @@ public class FileCheckServiceImpl implements IFileCheckService
         if (!isSuccess(flowResult))
         {
             return flowResult;
+        }
+
+        /*
+         * 版本级同步（2026-09-18 加）。
+         *
+         * 刚才上面把“新需求”从版本级分流里放回来了，但它的版本记录（saveFileVersion 建的）
+         * 状态还是 10 —— 不同步的话，审核中心的「待审核」Tab 会永远显示这张需求，
+         * 归档时也会被 selectPassedVersionListByFileId 再次误判成“新版本”。
+         * 文件级走到哪，它对应的版本就跟到哪。
+         */
+        if (pendingVersions != null)
+        {
+            for (FileVersion pv : pendingVersions)
+            {
+                fileVersionMapper.updateVersionAuditStatus(pv.getVersionId(), action.getTo().getCode());
+            }
         }
 
         // 追加一行审核记录。同一需求多轮审核会累积多行，历史不丢

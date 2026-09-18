@@ -468,6 +468,125 @@ public class FileManageServiceImpl implements IFileManageService {
     }
 
     @Override
+    public List<FileManage> listMergeTargets(String parentId) {
+        if (StringUtils.isEmpty(parentId)) {
+            return java.util.Collections.emptyList();
+        }
+        return fileManageMapper.selectArchivedFilesByParentId(parentId);
+    }
+
+    @Override
+    public java.util.Map<String, Object> matchExistingByName(String fileId) {
+        java.util.Map<String, Object> result = new java.util.HashMap<>();
+        result.put("matched", false);
+
+        if (StringUtils.isEmpty(fileId)) {
+            return result;
+        }
+        FileManage self = fileManageMapper.selectFileManageById(fileId);
+        if (self == null) {
+            return result;
+        }
+
+        // 取「当前版本的原始展示名」—— 那是用户看到的名字；
+        // 主表 file_name 会被改名等操作影响，不适合拿来当匹配依据。
+        String displayName = self.getCurrentVersionOriginalName();
+        if (StringUtils.isEmpty(displayName)) {
+            displayName = self.getFileName();
+        }
+        String prefix = IFileManageService.extractNamePrefix(displayName);
+        result.put("prefix", prefix);
+        if (StringUtils.isEmpty(prefix)) {
+            return result;
+        }
+
+        List<FileManage> hits = fileManageMapper.selectByOriginalNamePrefix(prefix, fileId);
+        if (hits == null || hits.isEmpty()) {
+            return result;
+        }
+
+        // 取最近更新的一条 —— 同系列里最新传的那个，它的目录最可能是当前该用的
+        FileManage hit = hits.get(0);
+        result.put("matched", true);
+        result.put("fileId", hit.getFileId());
+        result.put("fileName", hit.getCurrentVersionOriginalName());
+        result.put("targetPath", hit.getCurrentPath());
+        // 目录ID也带上：前端要用它去查「并入需求」候选（那个接口按 ID 查，不认路径）
+        result.put("targetDirId", hit.getParentId());
+        result.put("projectName", hit.getProjectName());
+        result.put("reqCode", hit.getReqCode());
+        result.put("tags", selectFileTags(hit.getFileId()));
+        return result;
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public String resolveOrCreateDirectoryPath(String path) {
+        if (StringUtils.isEmpty(path)) {
+            return null;
+        }
+        String normalized = path.trim();
+        if (!normalized.startsWith("/")) {
+            normalized = "/" + normalized;
+        }
+        if (!normalized.endsWith("/")) {
+            normalized = normalized + "/";
+        }
+        // 归档不允许落在根目录
+        if ("/".equals(normalized)) {
+            return null;
+        }
+
+        // 先按原样找：绝大多数情况目录已存在，不必走创建流程
+        String existing = resolveDirectoryPath(normalized, SecurityUtils.getUsername());
+        if (existing != null) {
+            return existing;
+        }
+
+        /*
+         * 逐级向下：存在的复用、缺的创建。
+         * 不直接“按完整路径建一个”是因为中间层可能已存在 ——
+         * 那样会造出同名目录的重复记录。
+         */
+        String[] parts = normalized.substring(1, normalized.length() - 1).split("/");
+        String parentId = "root";
+        String currentPath = "/";
+        for (String dirName : parts) {
+            if (StringUtils.isEmpty(dirName)) {
+                continue;
+            }
+            String childPath = currentPath + dirName + "/";
+            String found = resolveDirectoryPath(childPath, SecurityUtils.getUsername());
+            if (found != null) {
+                parentId = found;
+            } else {
+                FileManage parent = fileManageMapper.selectFileManageById(parentId);
+                FileManage dir = new FileManage();
+                dir.setFileId(String.valueOf(IdUtil.getSnowflake().nextId()));
+                dir.setParentId(parentId);
+                dir.setFileName(dirName);
+                dir.setIsFolder("1");
+                // 文件夹不参与需求流转
+                dir.setAuditStatus(null);
+                dir.setFileType("");
+                dir.setFileSize(0L);
+                dir.setCurrentPath(childPath);
+                dir.setFilePath(childPath);
+                // 项目名随父目录级联 —— 新建出来的层级不能丢归属
+                if (parent != null) {
+                    dir.setProjectName(parent.getProjectName());
+                }
+                dir.setCreateBy(SecurityUtils.getUsername());
+                dir.setCreateTime(DateUtils.getNowDate());
+                fileManageMapper.insertFileManage(dir);
+                parentId = dir.getFileId();
+            }
+            currentPath = childPath;
+        }
+        return parentId;
+    }
+
+    @Override
     public List<FileManage> selectFileManageList(FileManage fileManage) {
         // 不带分页：解析父目录ID后直接查询
         if (!resolveParentId(fileManage)) {

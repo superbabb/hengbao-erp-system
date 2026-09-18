@@ -7,21 +7,7 @@ import java.util.Date;
 
 /**
  * 派发记录 sys_file_assign
- * <p>
- * 承载「两级派发」：
- * <ul>
- *     <li><b>组级</b>（{@code assign_level = 'group'}）—— 审核人员选线路派发到组，
- *         此时 {@code dev_user_id} 为空（尚未指定到人）；</li>
- *     <li><b>人员级</b>（{@code assign_level = 'staff'}）—— 组派发人员指定到开发人，
- *         {@code parent_assign_id} 指向对应的组级记录；</li>
- *     <li><b>返工</b>（{@code assign_level = 'rework'}）—— 临时派单，
- *         {@code parent_assign_id} 指向被返工的原记录。</li>
- * </ul>
- * <p>
- * 说明：「进行中 / 已完成」并非由本表判定 —— 整单完成以
- * {@code sys_file_dev_process} 的过程状态为准。
- * 本表记录的是「谁在什么时候把需求派给了谁」这一事实。
- *
+ * 记录「谁在什么时候把需求派给了谁」
  * @author ruoyi
  */
 @Data

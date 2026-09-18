@@ -214,6 +214,7 @@
           <span class="check-file-path">{{ archiveForm.currentPath || '--' }}</span>
         </el-form-item>
 
+
         <!--
           目标路径：树形下拉。
           - 逐层展开（三角箭头）+ 全量模糊搜索；
@@ -231,41 +232,40 @@
                 :expand-on-click-node="false" :default-expand-all="false" highlight-current empty-text="暂无目录"
                 @node-click="onDirPick" />
             </div>
-            <el-input slot="reference" v-model="archiveForm.targetPath" readonly
-              placeholder="点击选择存放目录（不可选根目录）">
+            <el-input slot="reference" v-model="archiveForm.targetPath"
+              placeholder="可直接输入路径，或点右侧图标从目录树选择">
               <i slot="suffix" class="el-input__icon el-icon-folder-opened" />
             </el-input>
           </el-popover>
-          <div class="edit-tip">必须选定具体目录；不支持根目录「/」。选定后可在其下选择要并入的需求。</div>
+          <div class="edit-tip">
+            可直接输入（如 /项目A/业务1/），该目录不存在时会连同各级一起自动创建；
+            不支持根目录「/」。
+          </div>
         </el-form-item>
 
-        <!-- 并入需求：只列目标路径下的已归档需求 -->
+        <!-- 归属信息不再手填：跟随所选目录自动继承（2026-09-18） -->
+        <el-form-item v-if="!archiveForm.mergeIntoFileId" label="继承归属">
+          <span class="check-file-path">
+            项目：{{ inheritPreview.projectName || '--' }}　业务类型：{{ inheritPreview.tagsText || '跟随目录' }}
+          </span>
+          <div class="edit-tip">这两项跟随目标目录自动继承，不再手填。</div>
+        </el-form-item>
+
+        <!-- 并入需求：列出目标路径下的文件（编号为空显示 ---） -->
         <el-form-item label="并入需求">
           <el-select v-model="archiveForm.mergeIntoFileId" filterable clearable :disabled="!canMergeTarget"
             :loading="mergeLoading" :placeholder="canMergeTarget ? '可选。留空则作为新需求归档' : '请先选择目标路径'"
             style="width:100%">
             <el-option v-for="r in mergeTargets" :key="r.fileId"
-              :label="(r.reqCode || '未归档') + ' · ' + (r.currentVersionOriginalName || r.fileName)"
+              :label="mergeOptionLabel(r)"
               :value="r.fileId" />
           </el-select>
           <div class="edit-tip">
-            只列出目标路径下已归档的需求。选中后文件并入其作为新版本，不生成新编号；路径与归属沿用目标需求。
+            选中后文件并入其作为新版本，不生成新编号。
           </div>
         </el-form-item>
 
-        <!-- 作为新需求归档时的必填项 -->
-        <template v-if="!archiveForm.mergeIntoFileId">
-          <el-form-item label="项目名称" required>
-            <el-input v-model="archiveForm.projectName" placeholder="请输入项目名称" maxlength="200" />
-          </el-form-item>
-          <el-form-item label="业务类型" required>
-            <el-select v-model="archiveForm.tags" multiple collapse-tags clearable placeholder="请选择业务类型"
-              style="width:100%">
-              <el-option v-for="d in (dict.type.sys_business_type || [])" :key="d.value" :label="d.label"
-                :value="d.value" />
-            </el-select>
-          </el-form-item>
-        </template>
+        <!-- 归属信息已改为跟随目录继承，不再有项目名 / 业务类型输入项 -->
 
         <el-form-item label="归档说明">
           <el-input v-model="archiveForm.remark" type="textarea" :rows="3" maxlength="500" show-word-limit
@@ -316,8 +316,8 @@
 
 <script>
 import { mapGetters } from 'vuex'
-import { listReqCenter, checkReq, submitReqChange, archiveReq, assignReqGroup, assignReqStaff, listDevUsers } from '@/api/fileversion/reqcenter'
-import { downloadFile, listDirTree, listFile } from '@/api/fileversion/file'
+import { listReqCenter, checkReq, submitReqChange, archiveReq, assignReqGroup, assignReqStaff, listDevUsers, matchReqByName, listMergeTargets } from '@/api/fileversion/reqcenter'
+import { downloadFile, listDirTree } from '@/api/fileversion/file'
 
 // 状态码 → 需求中心可见权限。
 // ⚠ 必须与后端 FileManageServiceImpl.STATUS_VIEW_PERM_SUFFIX 保持一致。
@@ -368,8 +368,7 @@ export default {
         currentPath: '',
         targetPath: '',
         targetDirId: null,
-        projectName: '',
-        tags: [],
+        // 项目名与业务类型不在这里 —— 2026-09-18 起改为从目标目录继承
         mergeIntoFileId: null,
         remark: ''
       },
@@ -377,6 +376,8 @@ export default {
       dirPopoverVisible: false,
       dirTreeData: [],
       dirFilter: '',
+      // 同名匹配结果（打开弹窗时自动查一次，用于预填目标路径）
+      matchInfo: { matched: false, prefix: '', fileName: '', projectName: '', tags: [] },
       // 并入目标：只列目标路径下的已归档需求
       mergeTargets: [],
       mergeLoading: false,
@@ -430,6 +431,26 @@ export default {
       return !!p && p !== '/'
     },
     /**
+     * 继承预览。
+     * <p>
+     * 优先取「同名匹配」的结果（那里带着目标文件的完整归属）；
+     * 否则从选中的目录节点取项目名。业务类型只有匹配命中时才知道，
+     * 手选目录时显示「跟随目录」—— 后端会去读目录标签，只是前端不预览。
+     */
+    inheritPreview() {
+      if (this.matchInfo && this.matchInfo.matched) {
+        return {
+          projectName: this.matchInfo.projectName,
+          tagsText: this.tagText(this.matchInfo.tags)
+        }
+      }
+      if (!this.archiveForm.targetDirId) {
+        return {}
+      }
+      const node = this.findDirNode(this.dirTreeData, this.archiveForm.targetDirId)
+      return { projectName: node ? node.projectName : '' }
+    },
+    /**
      * 修改弹窗的提示文案：按状态区分。
      * 待审核与已驳回的修改场景不同 —— 前者可只改标签，后者必须换附件
      * （驳回时物理文件已被删除），提示混用会误导。
@@ -468,6 +489,23 @@ export default {
     dirFilter(val) {
       this.$nextTick(() => {
         if (this.$refs.dirTree) this.$refs.dirTree.filter(val)
+      })
+    },
+    /**
+     * 下拉打开时，把输入框当前值同步成搜索词。
+     * <p>
+     * 路径框现在可编辑，用户往往先敲一半目录名再点开下拉 ——
+     * 这时应当按他敲的内容过滤，而不是翻开一个从头开始的列表。
+     * 同步后手动再跑一次 filter：新旧值相同时 dirFilter 的 watch 不会触发。
+     */
+    dirPopoverVisible(val) {
+      if (!val) return
+      const cur = (this.archiveForm.targetPath || '').trim()
+      // 取路径最后一段作为搜索词：输入的通常是「/项目A/业务」，搜「业务」最有用
+      const seg = cur.split('/').filter(Boolean).pop() || ''
+      this.dirFilter = seg
+      this.$nextTick(() => {
+        if (this.$refs.dirTree) this.$refs.dirTree.filter(seg)
       })
     }
   },
@@ -722,15 +760,99 @@ export default {
         currentPath: row.currentPath || '',
         targetPath: '',
         targetDirId: null,
-        projectName: row.projectName || '',
-        tags: (row.tags || []).slice(),
         mergeIntoFileId: null,
         remark: ''
       }
       this.mergeTargets = []
       this.dirFilter = ''
+      this.matchInfo = { matched: false, prefix: '', fileName: '', projectName: '', tags: [] }
       this.archiveVisible = true
       this.loadDirTree()
+      this.autoMatchByName(row.fileId)
+    },
+    /**
+     * 按文件名前缀（截断 V 之前）找同系列文档，命中就预填目标路径。
+     * 只是「预填」—— 审核仍可改；查不到不算错。
+     */
+    autoMatchByName(fileId) {
+      if (!fileId) return
+      matchReqByName(fileId).then(res => {
+        const info = (res && res.data) || { matched: false }
+        this.matchInfo = info
+        if (!info.matched || !info.targetPath) return
+        this.archiveForm.targetPath = this.normalizePath(info.targetPath)
+        // 目录ID直接取匹配结果里的 —— 不必等目录树加载完
+        if (info.targetDirId) {
+          this.archiveForm.targetDirId = info.targetDirId
+        }
+        /*
+         * 命中同系列文档时，顺手把它设为**并入目标** ——
+         * 归档会变成「作为它的新版本」而不是新建一个编号。
+         * ⚠ 只是预选，审核可以清掉。
+         */
+        if (info.fileId) {
+          this.archiveForm.mergeIntoFileId = info.fileId
+        }
+        this.loadMergeTargets()
+        this.$nextTick(() => {
+          const tree = this.$refs.dirTree
+          if (!tree) return
+          const node = this.findDirNodeByPath(tree.data, info.targetPath)
+          if (!node) return
+          tree.setCurrentKey(node.id)
+          const stored = tree.store && tree.store.nodesMap ? tree.store.nodesMap[node.id] : null
+          if (stored && stored.childNodes && stored.childNodes.length) {
+            stored.expanded = true
+          }
+        })
+      }).catch(() => {})
+    },
+    /** 按路径在树里找节点 */
+    findDirNodeByPath(nodes, path) {
+      for (const n of (nodes || [])) {
+        if (n.path === path) return n
+        const hit = this.findDirNodeByPath(n.children, path)
+        if (hit) return hit
+      }
+      return null
+    },
+    /** 按 id 在树里找节点 */
+    findDirNode(nodes, id) {
+      for (const n of (nodes || [])) {
+        if (n.id === id) return n
+        const hit = this.findDirNode(n.children, id)
+        if (hit) return hit
+      }
+      return null
+    },
+    /**
+     * 并入候选的显示文案：需求名（编号）。
+     * 过渡期许多旧数据是直接上传的、没有需求编号，此时编号位显示 --- 而不是留空，
+     * 否则看上去像界面出了错。
+     */
+    mergeOptionLabel(r) {
+      const name = r.currentVersionOriginalName || r.fileName || '(未命名)'
+      return name + '（' + (r.reqCode || '---') + '）'
+    },
+    /**
+     * 路径统一成「/a/b/」形态。
+     * <p>
+     * 库里存量数据的 current_path 有的带尾斜杠有的不带，
+     * 于是自动填充得到「/学习文档」、手动选目录得到「/学习文档/」，两种写法混着看很乱。
+     */
+    normalizePath(p) {
+      let s = (p || '').trim()
+      if (!s) return ''
+      if (!s.startsWith('/')) s = '/' + s
+      if (!s.endsWith('/')) s = s + '/'
+      return s
+    },
+    /** 标签键 → 中文名 */
+    tagText(tags) {
+      if (!tags || !tags.length) return ''
+      const map = {}
+      ;(this.dict.type.sys_business_type || []).forEach(d => { map[d.value] = d.label })
+      return tags.map(t => map[t] || t).join('、')
     },
     /** 加载全部目录并组装成树（每次都重拉，避免新建的目录选不到） */
     loadDirTree() {
@@ -754,6 +876,7 @@ export default {
           label: d.fileName,
           path: d.currentPath || '/',
           parentId: d.parentId,
+          projectName: d.projectName,
           children: undefined
         }
       })
@@ -782,7 +905,7 @@ export default {
      */
     onDirPick(node) {
       if (!node || !node.id) return
-      this.archiveForm.targetPath = node.path
+      this.archiveForm.targetPath = this.normalizePath(node.path)
       this.archiveForm.targetDirId = node.id
       // 路径变了，原先选中的并入目标很可能不在新目录下 —— 清掉，避免带着失效选择提交
       this.archiveForm.mergeIntoFileId = null
@@ -793,7 +916,13 @@ export default {
         stored.expanded = true
       }
     },
-    /** 列出目标路径下的已归档需求（并入候选） */
+    /**
+     * 列出目标目录下已归档的需求（并入候选）。
+     * <p>
+     * 走专用接口 —— 之前复用 /list 查不到东西：它要先过 resolveParentId
+     * （认的是 params.parentPath）再过 minAuditStatus，两处都可能把它卡掉。
+     * 专用接口按 parentId 直查、只认 req_code 非空，没有中间环节。
+     */
     loadMergeTargets() {
       const dirId = this.archiveForm.targetDirId
       if (!dirId) {
@@ -801,9 +930,8 @@ export default {
         return
       }
       this.mergeLoading = true
-      listFile({ parentId: dirId, pageNum: 1, pageSize: 200 }).then(res => {
-        // /list 已强制只公示 >= 40；这里再留一道“必须有编号”的兜底
-        this.mergeTargets = (res.rows || []).filter(r => r.isFolder !== '1' && r.reqCode)
+      listMergeTargets(dirId).then(res => {
+        this.mergeTargets = res.data || []
       }).catch(() => {
         this.mergeTargets = []
       }).finally(() => {
@@ -816,37 +944,24 @@ export default {
      */
     submitArchive() {
       const merging = !!this.archiveForm.mergeIntoFileId
-      const target = (this.archiveForm.targetPath || '').trim()
-      const projectName = (this.archiveForm.projectName || '').trim()
-      const tags = this.archiveForm.tags || []
+      // 路径框可手动输入，统一成「/a/b/」后再提交（后端也容错，但先规整总是好的）
+      const target = this.normalizePath(this.archiveForm.targetPath)
 
-      // 前端先拦一道；真正的把关在后端（归档接口会再校验一次）
-      if (!merging) {
-        if (!projectName) {
-          this.$message.warning('请填写项目名称')
-          return
-        }
-        if (!tags.length) {
-          this.$message.warning('请至少选择一个业务类型')
-          return
-        }
-        if (!target) {
-          this.$message.warning('请指定存放路径')
-          return
-        }
+      // 只剩路径需要拦 —— 项目名 / 业务类型已改为继承，不再校验
+      if (!merging && !target) {
+        this.$message.warning('请指定存放路径')
+        return
       }
 
       const tip = merging
         ? '确认归档？该文件将作为所选需求的新版本并入，不生成新编号。'
-        : '确认归档？归档后将生成需求编号，并把文件移动到「' + target + '」。'
+        : '确认归档？归档后将生成需求编号，并把文件移动到「' + target + '」。若目标目录不存在会自动创建。'
 
       this.$modal.confirm(tip).then(() => {
         this.archiveSubmitting = true
         return archiveReq({
           fileId: this.archiveForm.fileId,
           remark: this.archiveForm.remark,
-          projectName: projectName,
-          tags: tags,
           targetPath: target || null,
           mergeIntoFileId: this.archiveForm.mergeIntoFileId || null
         })

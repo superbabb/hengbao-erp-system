@@ -207,11 +207,74 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         case when EXISTS (select 1 from sys_file_version pv where pv.file_id = sf.file_id and pv.audit_status = '10') then '1' else '0' end as has_pending_version
         from sys_file sf 
         left join sys_user su on sf.create_by = su.user_name
-        left join (select file_id, file_name, original_name, delete_flag from sys_file_version where is_current = '1') fv on sf.file_id = fv.file_id
+        <!--
+          取**最新版本**，而不是 is_current='1' 那条（2026-09-18 改）。
+          旧数据的 is_current 未必维护得住；join 不上时，所有列表页只能
+          回退到 sf.file_name，而那是**最初上传**那个名字 ——
+          于是连续传了几个版本、列表里还是老名字。
+          按 create_time 取最新一条更可靠（与 latestVersionJoin 同一口径）。
+          注意这里**不过滤 delete_flag**：当前版本可能是已作废的那条，
+          与改动前行为保持一致。
+        -->
+        left join (
+            select file_id, file_name, original_name, delete_flag from (
+                select file_id, file_name, original_name, delete_flag,
+                       row_number() over (partition by file_id order by create_time desc) rn
+                  from sys_file_version
+            ) t where t.rn = 1
+        ) fv on sf.file_id = fv.file_id
     </sql>
 
+    <select id="selectArchivedFilesByParentId" resultMap="FileManageResult">
+        select sf.file_id, sf.file_name, sf.current_path, sf.project_name, sf.req_code,
+               sf.audit_status, sf.file_size, sf.create_by, sf.create_time, sf.update_time,
+               fv.original_name as current_version_original_name
+        from sys_file sf
+        <!--
+          取**最新版本**的名字，而不是 is_current='1' 那条。
+          旧数据的 is_current 未必维护得住，join 不上时前端只能回退到 sf.file_name，
+          而那是**最初上传**那个名字 —— 于是连续传了几个版本，列表里还是老名字。
+          按 create_time 取最新一条更可靠（与 latestVersionJoin 同一口径）。
+        -->
+        left join (
+            select file_id, original_name, audit_status from (
+                select file_id, original_name, audit_status,
+                       row_number() over (partition by file_id order by create_time desc) rn
+                  from sys_file_version
+                 where (delete_flag is null or delete_flag = '0')
+            ) t where t.rn = 1
+        ) fv on fv.file_id = sf.file_id
+        where sf.is_folder = '0'
+          and (sf.delete_flag is null or sf.delete_flag = '0')
+          and sf.parent_id = #{parentId}
+        order by sf.update_time desc
+    </select>
+
+    <select id="selectByOriginalNamePrefix" resultMap="FileManageResult">
+        select sf.file_id, sf.parent_id, sf.file_name, sf.current_path, sf.project_name, sf.req_code,
+               sf.audit_status, sf.file_size, sf.create_by, sf.create_time, sf.update_time,
+               fv.original_name as current_version_original_name
+        from sys_file sf
+        <!-- 同 selectArchivedFilesByParentId：取最新版本而非 is_current，理由见那边注释 -->
+        left join (
+            select file_id, original_name from (
+                select file_id, original_name,
+                       row_number() over (partition by file_id order by create_time desc) rn
+                  from sys_file_version
+                 where (delete_flag is null or delete_flag = '0')
+            ) t where t.rn = 1
+        ) fv on fv.file_id = sf.file_id
+        where sf.is_folder = '0'
+          and (sf.delete_flag is null or sf.delete_flag = '0')
+          and fv.original_name like concat(#{prefix}, '%')
+        <if test="excludeFileId != null and excludeFileId != ''">
+            and sf.file_id != #{excludeFileId}
+        </if>
+        order by sf.update_time desc
+    </select>
+
     <select id="selectAllFolders" resultMap="FileManageResult">
-        select sf.file_id, sf.parent_id, sf.file_name, sf.current_path, sf.create_by
+        select sf.file_id, sf.parent_id, sf.file_name, sf.current_path, sf.project_name, sf.create_by
         from sys_file sf
         where sf.is_folder = '1'
           and (sf.delete_flag is null or sf.delete_flag = '0')
@@ -398,8 +461,13 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         select
             isnull(sum(case when lv.audit_status = '10' then 1 else 0 end), 0) as auditing,
             isnull(sum(case when lv.audit_status = '20' then 1 else 0 end), 0) as rejected,
-            isnull(sum(case when lv.audit_status in ('30','40','50') then 1 else 0 end), 0) as archived,
-            isnull(sum(case when lv.audit_status = '60' then 1 else 0 end), 0) as finished
+            isnull(sum(case when lv.audit_status in ('30','40','50') then 1 else 0 end), 0) as archived
+        <!--
+            finished（audit_status = '60'）于 2026-09-18 移除：
+            「我的提交」页与首页都删掉了「已完成」入口，这个数字没有地方展示。
+            注意 60 现在**不计入任何一项** —— 需要的话可并入 archived，
+            但那是口径变更，得你确认。
+        -->
         from sys_file sf
         <include refid="latestVersionJoin"/>
         where sf.is_folder = '0'

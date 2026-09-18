@@ -91,7 +91,6 @@ public class FileAuditController extends BaseController {
 
     /**
      * 写文件作废审核的业务操作日志（sys_file_oper_log）。
-     * <p>
      * 日志属于辅助留痕，失败不应影响审核主流程，因此这里吞掉异常，仅记录错误日志。
      *
      * @param audit    审核申请单（需含 fileId / versionId / versionNumber）

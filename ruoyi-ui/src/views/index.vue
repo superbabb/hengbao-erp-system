@@ -13,13 +13,12 @@
 
     <!--
       快捷入口：按登录角色渲染。
-      数量来自 /system/file/home/summary（后端按角色下发该视角需要的一组），
-      数据范围也在后端锁死 —— 提交方只能统计本人上传的需求。
+      数量来自 /system/file/home/summary，
     -->
     <template v-if="entries.length">
       <h3 class="section-title">快捷入口</h3>
       <el-row v-loading="loading" :gutter="16">
-        <el-col v-for="item in entries" :key="item.key" :xs="24" :sm="12" :md="6">
+        <el-col v-for="item in entries" :key="item.key" :xs="24" :sm="12" :md="8">
           <el-card :class="['entry-card', { 'is-pending': item.disabled }]" shadow="hover"
             @click.native="go(item)">
             <i :class="['entry-icon', item.icon]"></i>
@@ -57,7 +56,6 @@ export default {
       loading: false,
       nickname: "",
       roleText: "账号登录用户",
-      // 后端返回的角色视角：none / submitter / auditor / developer
       summary: { role: "none" },
       roleNameMap: {
         admin: "超级管理员",
@@ -78,7 +76,7 @@ export default {
     },
     greeting() {
       const h = new Date().getHours();
-      if (h < 6) return "夜深了";
+      if (h < 6) return "晚上好";
       if (h < 12) return "早上好";
       if (h < 14) return "中午好";
       if (h < 18) return "下午好";
@@ -114,12 +112,10 @@ export default {
             key: "archived", name: "已归档", count: this.num(d.archived),
             desc: "审核通过 / 已归档 / 开发中", icon: "el-icon-folder-checked",
             path: "/fileversion/mysubmit", query: { status: "archived" }
-          },
-          {
-            key: "finished", name: "已完成", count: this.num(d.finished),
-            desc: "开发已完成", icon: "el-icon-circle-check",
-            path: "/fileversion/mysubmit", query: { status: "60" }
           }
+          // 「已完成」入口于 2026-09-18 移除：
+          // 「我的提交」页已删掉对应的 Tab（对提需求的人而言它和其他状态没区别），
+          // 留着这个入口只会点进去落到「审核中」，看上去像点错了。
         ];
       }
       if (s.role === "auditor") {

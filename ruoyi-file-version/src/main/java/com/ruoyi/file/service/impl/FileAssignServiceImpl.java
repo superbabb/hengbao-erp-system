@@ -6,12 +6,15 @@ import com.ruoyi.common.core.domain.entity.SysUser;
 import com.ruoyi.common.utils.DateUtils;
 import com.ruoyi.common.utils.SecurityUtils;
 import com.ruoyi.common.utils.StringUtils;
+import com.ruoyi.common.utils.file.FileUploadUtils;
+import com.ruoyi.common.config.RuoYiConfig;
 import com.ruoyi.file.domain.FileAssign;
 import com.ruoyi.file.domain.FileDevProcess;
 import com.ruoyi.file.domain.FileManage;
 import com.ruoyi.file.domain.enums.DevLineEnum;
 import com.ruoyi.file.domain.enums.ReqActionEnum;
 import com.ruoyi.file.domain.enums.ReqStatusEnum;
+import com.ruoyi.file.domain.vo.MyTaskVo;
 import com.ruoyi.file.mapper.FileAssignMapper;
 import com.ruoyi.file.mapper.FileDevProcessMapper;
 import com.ruoyi.file.mapper.FileManageMapper;
@@ -22,6 +25,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -306,6 +310,75 @@ public class FileAssignServiceImpl implements IFileAssignService
             return new ArrayList<>();
         }
         return fileDevProcessMapper.selectByFileId(fileId);
+    }
+
+    @Override
+    public List<MyTaskVo> listMyTasks(String status)
+    {
+        Long userId = SecurityUtils.getUserId();
+        if (userId == null)
+        {
+            return new ArrayList<>();
+        }
+        return fileDevProcessMapper.selectMyTasks(userId, status);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public AjaxResult completeProcess(String processId, MultipartFile attachFile, String remark)
+    {
+        if (StringUtils.isEmpty(processId))
+        {
+            return AjaxResult.error("过程ID不能为空");
+        }
+        FileDevProcess process = fileDevProcessMapper.selectByProcessId(processId);
+        if (process == null)
+        {
+            return AjaxResult.error("过程不存在");
+        }
+        // 只能完成派给自己的过程 —— 否则验收人会看到一个不是他派的人提交的东西
+        if (!SecurityUtils.getUserId().equals(process.getDevUserId()))
+        {
+            return AjaxResult.error("只能完成派给本人的过程");
+        }
+        // 只有「未开始」能提交；已提交的应当等验收，已完成的不用再动
+        if (!PROCESS_NOT_STARTED.equals(process.getStatus()))
+        {
+            return AjaxResult.error("该过程已提交，等待派发人员验收");
+        }
+
+        boolean hasNewFile = attachFile != null && !attachFile.isEmpty();
+        // 过程要求附件：本次没传、之前也没存过，就不让提交
+        if ("1".equals(process.getNeedAttach()) && !hasNewFile
+                && StringUtils.isEmpty(process.getAttachPath()))
+        {
+            return AjaxResult.error("该过程需要上传附件后才能提交");
+        }
+
+        String attachPath = process.getAttachPath();
+        String attachName = process.getAttachName();
+        if (hasNewFile)
+        {
+            try
+            {
+                String uploadDir = RuoYiConfig.getUploadPath() + "/process";
+                attachPath = FileUploadUtils.upload(uploadDir, attachFile);
+                attachName = attachFile.getOriginalFilename();
+            }
+            catch (Exception e)
+            {
+                log.error("过程附件上传失败：{}", processId, e);
+                return AjaxResult.error("附件上传失败：" + e.getMessage());
+            }
+        }
+
+        int rows = fileDevProcessMapper.markProcessFinished(processId, attachPath, attachName, remark);
+        if (rows == 0)
+        {
+            // markProcessFinished 的 where 带 status='0'，走到这里说明并发下状态已被改过
+            return AjaxResult.error("提交失败，该过程状态已变化，请刷新后重试");
+        }
+        return AjaxResult.success("已提交，等待派发人员验收");
     }
 
     @Override

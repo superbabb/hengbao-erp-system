@@ -4,6 +4,8 @@ import com.ruoyi.common.core.domain.AjaxResult;
 import com.ruoyi.common.core.domain.entity.SysUser;
 import com.ruoyi.file.domain.FileAssign;
 import com.ruoyi.file.domain.FileDevProcess;
+import com.ruoyi.file.domain.vo.MyTaskVo;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
 
@@ -84,4 +86,25 @@ public interface IFileAssignService
      * @return 派发记录集合
      */
     List<FileAssign> listByFileId(String fileId);
+
+    /**
+     * 「我的任务」：当前登录用户的过程清单（含需求展示信息）。
+     *
+     * @param status 过程状态筛选（0 未开始 / 1 待验收 / 2 已完成）；为空则全部
+     * @return 任务行
+     */
+    List<MyTaskVo> listMyTasks(String status);
+
+    /**
+     * 开发人员标记过程完成（提交验收）。
+     * <p>
+     * 只能完成派给本人的过程；需附件的过程必须先传附件。
+     * 完成后状态为「待验收」（1），**不代表流程结束** —— 还要派发人员验收。
+     *
+     * @param processId  过程ID
+     * @param attachFile 附件（过程要求附件时必传）
+     * @param remark     开发说明（可选）
+     * @return 结果
+     */
+    AjaxResult completeProcess(String processId, MultipartFile attachFile, String remark);
 }
