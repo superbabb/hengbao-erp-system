@@ -27,49 +27,51 @@ public interface IFileAssignService
     /**
      * 审核派发到组（40 已归档 → 50 开发中）——**可一次多选**
      * <p>
-     * 同一需求可以同时派给**多条线路**（V1.4：系统线 / 数据组 /
-     * 工业化线·开发 / 工业化线·测试）；同一条线路不允许重复派发。
+     * 审核把需求派发到**组**（
      * <p>
-     * 提交的多条线在**同一个事务**里写入，不做“部分成功” ——
-     * 一次提交是一个整体意图，半途而废比直接报错更难收拾。
+     * 2026-09-19 改：粒度由「线路」改为「组」。
+     * 审核只需决定派给哪几个组（系统组 / 数据组 / 工业化组），
+     * 组内的支线由组派发人员拿到后再选 —— 工业化组有两条支线，
+     * 审核不该为这个做决定。
+     * <p>
+     * 同一需求的**同一个组、同一个版本**不允许重复派发。
      *
-     * @param fileId    需求ID
-     * @param lineTypes 线路编码列表：{@code system} / {@code data} /
-     *                  {@code industrial_dev} / {@code industrial_test}
-     * @param remark    派发说明（可选）
+     * @param fileId     需求ID
+     * @param groupCodes 组编码列表：{@code system} / {@code data} / {@code industrial}
+     * @param remark     派发说明（可选）
      * @return 结果
      */
-    AjaxResult assignToGroups(String fileId, List<String> lineTypes, String remark);
+    AjaxResult assignToGroups(String fileId, List<String> groupCodes, String remark);
 
     /**
-     * 组派发人员派人（写人员级派发 + 生成该线路全部过程记录）
+     * 组派发人员派人（写人员级派发 + 生成该支线全部过程记录）
      * <p>
-     * 前提：该需求已由审核派发到组（存在 {@code assign_level='group'} 的记录），
-     * 且主线状态为 50 开发中。
+     * 前提：该需求已由审核派发到组，且主线状态为 50 开发中。
      * <p>
-     * 本操作会按线路模板**一次性生成**全部过程记录（串行），
-     * 起点均为「未开始」，并把执行人置为被派发的开发人员。
+     * 2026-09-19 改：支持**一次派多条支线、且各支线可以派给不同的人**。
+     * 工业化组的派发人员因此可以一次把「开发」「测试」两条线分别派给两个人。
+     * 两个列表**按下标一一对应**，长度必须一致。
      *
-     * @param fileId    需求ID
-     * @param lineType  线路类型：{@code system} / {@code data} /
-     *                  {@code industrial_dev} / {@code industrial_test}
-     * @param devUserId 开发人员ID
-     * @param remark    派发说明（可选）
+     * @param fileId     需求ID
+     * @param lineTypes  支线编码列表：{@code system} / {@code data} /
+     *                   {@code industrial_dev} / {@code industrial_test}
+     * @param devUserIds 开发人员ID列表，与 lineTypes 下标对应
+     * @param remark     派发说明（可选）
      * @return 结果
      */
-    AjaxResult assignToStaff(String fileId, String lineType, Long devUserId, String remark);
+    AjaxResult assignToStaff(String fileId, List<String> lineTypes, List<Long> devUserIds, String remark);
 
     /**
-     * 按线路查询可派发的开发人员
+     * 按**组**查询可派发的开发人员
      * <p>
-     * <b>后端过滤</b>：只返回持有该线路角色标记（{@code system} / {@code industrial}）
-     * 且启用、未删除的用户，不依赖前端筛选。
-     * 派发人员只能看到本人所属线路的开发人员；管理员两条线都能看。
+     * <b>后端过滤</b>：只返回持有该组角色标记（{@code system} / {@code data} /
+     * {@code industrial}）且启用、未删除的用户，不依赖前端筛选。
+     * 派发人员只能看到本人所属组的开发人员；管理员不受限。
      *
-     * @param lineType 线路类型：{@code system} / {@code industrial}
-     * @return 开发人员列表（仅含 userId / userName / nickName）；无权限或线路不合法时返回空集合
+     * @param groupCode 组编码：{@code system} / {@code data} / {@code industrial}
+     * @return 开发人员列表（仅含 userId / userName / nickName）；无权限或组不合法时返回空集合
      */
-    List<SysUser> listDevUsers(String lineType);
+    List<SysUser> listDevUsers(String groupCode);
 
     /**
      * 查询某需求的过程记录（按线路、序号排序）
@@ -107,4 +109,21 @@ public interface IFileAssignService
      * @return 结果
      */
     AjaxResult completeProcess(String processId, MultipartFile attachFile, String remark);
+
+    /**
+     * 派发人员验收过程（T27，2026-09-19 本次一并实现）。
+     * <p>
+     * 开发人员提交完成后过程处于「待验收」(1)，**不代表流程结束** ——
+     * 还要派发人员点确定。验收通过置「已完成」(2)并带验收信息；
+     * 不通过则退回「未开始」(0)，开发人员可重新提交。
+     * <p>
+     * 只有该需求所属组的派发人员（或管理员）能验收。
+     * 全部支线的过程都到「已完成」(2) 时，主线由 50 流转到 60。
+     *
+     * @param processId 过程ID
+     * @param pass      是否通过
+     * @param remark    验收意见（可选）
+     * @return 结果
+     */
+    AjaxResult verifyProcess(String processId, boolean pass, String remark);
 }

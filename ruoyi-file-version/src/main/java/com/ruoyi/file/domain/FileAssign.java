@@ -59,4 +59,31 @@ public class FileAssign extends BaseEntity
 
     /** 上级派发ID：人员级指向组级；返工指向原派发 */
     private String parentAssignId;
+
+    /**
+     * 开发组：system / data / industrial。
+     * <p>
+     * 2026-09-19 新增。审核按「组」派发（组级记录写本列），
+     * 而 {@link #lineType} 保持只存支线 —— 两者含义不同，不能挤在一列。
+     * 工业化组一条组级记录可能对应两条支线，这也是一列装不下的。
+     */
+    private String groupCode;
+
+    /**
+     * 派发针对的**版本**。
+     * <p>
+     * 2026-09-19 新增。需求按版本跟踪：同一需求的 V1 派过之后，
+     * V2 再派时若只按 file_id 判重，会被 V1 的记录误判成「已派」。
+     * 判重必须带上本列。
+     */
+    private String versionId;
+
+    /**
+     * 临时派单批次号。
+     * <p>
+     * 2026-09-19 新增。补开支线时若当前线已结束，要走临时派单；
+     * 一次临时派单可能开多条线，这几条记录共享同一个批次号，
+     * 便于归组与追溯。**常规派发该列为空**。
+     */
+    private String tempAssignId;
 }

@@ -20,6 +20,9 @@
         <result property="lineType"       column="line_type"          />
         <result property="assignLevel"    column="assign_level"       />
         <result property="parentAssignId" column="parent_assign_id"   />
+        <result property="groupCode"      column="group_code"        />
+        <result property="versionId"      column="version_id"        />
+        <result property="tempAssignId"   column="temp_assign_id"    />
         <result property="createBy"       column="create_by"          />
         <result property="createTime"     column="create_time"        />
     </resultMap>
@@ -28,6 +31,7 @@
         select assign_id, file_id, dev_user_id, dev_user_name, dev_user_nick_name,
                assign_by, assign_by_name, assign_time, expect_finish_date, assign_remark,
                finish_time, dev_remark, line_type, assign_level, parent_assign_id,
+               group_code, version_id, temp_assign_id,
                create_by, create_time
         from sys_file_assign
     </sql>
@@ -37,11 +41,13 @@
             assign_id, file_id, dev_user_id, dev_user_name, dev_user_nick_name,
             assign_by, assign_by_name, assign_time, expect_finish_date, assign_remark,
             finish_time, dev_remark, line_type, assign_level, parent_assign_id,
+            group_code, version_id, temp_assign_id,
             create_by, create_time
         ) values (
             #{assignId}, #{fileId}, #{devUserId}, #{devUserName}, #{devUserNickName},
             #{assignBy}, #{assignByName}, #{assignTime}, #{expectFinishDate}, #{assignRemark},
             #{finishTime}, #{devRemark}, #{lineType}, #{assignLevel}, #{parentAssignId},
+            #{groupCode}, #{versionId}, #{tempAssignId},
             #{createBy}, GETDATE()
         )
     </insert>
@@ -66,19 +72,42 @@
             <if test="parentAssignId != null and parentAssignId != ''">
                 and parent_assign_id = #{parentAssignId}
             </if>
+            <if test="groupCode != null and groupCode != ''">
+                and group_code = #{groupCode}
+            </if>
+            <if test="versionId != null and versionId != ''">
+                and version_id = #{versionId}
+            </if>
+            <if test="tempAssignId != null and tempAssignId != ''">
+                and temp_assign_id = #{tempAssignId}
+            </if>
         </where>
         order by assign_time desc
     </select>
 
+    <!--
+        取某需求在**某个组 + 某个版本**上的最新组级派发记录。
+
+        2026-09-19 改：判重口径由「线路」改为「组 + 版本」。
+
+        · 按组判：工业化组一条组级记录对应两条支线，用 line_type 判会漏；
+        · 带版本：需求按版本跟踪，同需求 V2 派发时不能拿 V1 的记录挡。
+    -->
     <select id="selectLatestGroupAssign" parameterType="com.ruoyi.file.domain.FileAssign" resultMap="FileAssignResult">
         select top 1 assign_id, file_id, dev_user_id, dev_user_name, dev_user_nick_name,
                assign_by, assign_by_name, assign_time, expect_finish_date, assign_remark,
                finish_time, dev_remark, line_type, assign_level, parent_assign_id,
+               group_code, version_id, temp_assign_id,
                create_by, create_time
         from sys_file_assign
         where file_id = #{fileId}
-          and line_type = #{lineType}
           and assign_level = 'group'
+          <if test="groupCode != null and groupCode != ''">
+              and group_code = #{groupCode}
+          </if>
+          <if test="versionId != null and versionId != ''">
+              and version_id = #{versionId}
+          </if>
         order by assign_time desc
     </select>
 

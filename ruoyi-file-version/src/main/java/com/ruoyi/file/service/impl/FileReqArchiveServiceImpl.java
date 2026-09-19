@@ -298,6 +298,9 @@ public class FileReqArchiveServiceImpl implements IFileReqArchiveService
         update.setFileName(sourceVersion.getOriginalName());
         update.setFilePath(sourceVersion.getFilePath());
         update.setFileSize(sourceVersion.getFileSize());
+        // 同 archiveVersion：主表状态回「已归档」(40)。
+        // 并入也是一种“有了需要开发的新版本”，目标需求若已是 60，不回退就派不出去。
+        update.setAuditStatus(ReqStatusEnum.ARCHIVED.getCode());
         update.setUpdateBy(SecurityUtils.getUsername());
         update.setUpdateTime(DateUtils.getNowDate());
         fileManageMapper.updateFileManage(update);
@@ -383,11 +386,26 @@ public class FileReqArchiveServiceImpl implements IFileReqArchiveService
         update.setFileName(version.getOriginalName());
         update.setFilePath(version.getFilePath());
         update.setFileSize(version.getFileSize());
+        /*
+         * 主表状态一并回到「已归档」(40) —— 2026-09-19 补。
+         *
+         * 主表本来就是「跟随当前版本」的：文件名、物理路径、大小都在这里同步，
+         * 唯独状态漏了。而需求是会迭代的 —— 开发完成(60)很久之后
+         * 用户提交新版本(走 T28)，审完归档到这里时，主表若还停在 60：
+         *
+         *     assignToGroups 要求 40、assignToStaff 要求 50，都不匹配
+         *     → 新版本永远派不出去，停在「已完成但没开发」
+         *
+         * 置回 40 后，新版本能正常走「派发 → 开发」流程。
+         * 对“需求曾经完成过”这件事本身没有影响：完成记录在版本表、
+         * 派发记录与过程记录里，不靠主表这一列承载。
+         */
+        update.setAuditStatus(ReqStatusEnum.ARCHIVED.getCode());
         update.setUpdateBy(SecurityUtils.getUsername());
         update.setUpdateTime(DateUtils.getNowDate());
         fileManageMapper.updateFileManage(update);
 
-        // 4. 文件级状态保持 40，req_code 沿用既有编号
+        // 4. req_code 沿用既有编号
 
         // 5. 业务日志（带 versionId，时间线可区分版本）
         fileOperLogService.insertFileOperLog(fileManage, "archive", version.getVersionId(),

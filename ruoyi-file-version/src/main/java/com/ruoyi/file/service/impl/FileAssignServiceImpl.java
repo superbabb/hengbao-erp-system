@@ -286,20 +286,21 @@ public class FileAssignServiceImpl implements IFileAssignService
     }
 
     @Override
-    public List<SysUser> listDevUsers(String lineType)
+    public List<SysUser> listDevUsers(String groupCode)
     {
-        DevLineEnum line = DevLineEnum.of(lineType);
-        if (line == null)
+        DevGroupEnum group = DevGroupEnum.of(groupCode);
+        if (group == null)
         {
             return new ArrayList<>();
         }
-        // 线路权限：派发人员只能看到本人所属线路的开发人员。
-        // 用 roleKey：工业化组的两条支线共用 industrial 角色，人员是同一批。
-        if (!SecurityUtils.isAdmin() && !SecurityUtils.hasRole(line.getRoleKey()))
+        // 组权限：派发人员只能看到本人所属组的开发人员。
+        // 用 roleKey：工业化组名下两条支线共用 industrial 角色，人员是同一批，
+        // 所以按“组”而不是按“支线”取人员。
+        if (!SecurityUtils.isAdmin() && !SecurityUtils.hasRole(group.getRoleKey()))
         {
             return new ArrayList<>();
         }
-        return fileAssignMapper.selectUsersByRoleKey(line.getRoleKey());
+        return fileAssignMapper.selectUsersByRoleKey(group.getRoleKey());
     }
 
     @Override
@@ -406,17 +407,48 @@ public class FileAssignServiceImpl implements IFileAssignService
      * @param line 线路
      * @return 无权限时返回错误结果；有权限返回 null
      */
-    private AjaxResult checkLinePermission(DevLineEnum line)
+    /**
+     * 组级派发的权限校验。
+     * <p>
+     * 2026-09-19 改：**不再要求操作者拥有被派发方的角色**。
+     *
+     * 原实现（{@code checkLinePermission}）要求「有该线路角色标记才能派发」，
+     * 而组级派发是**审核**的职责 —— 于是审核要派发就得挂着三个业务组的角色，
+     * 语义上是错位的：审核是「下单的人」，不该同时是「接单的组」。
+     * 而且实际效果是审核被直接拦住，根本派不出去。
+     *
+     * 现在接口级的 {@code @PreAuthorize("@ss.hasPermi('system:file:assign:group')")}
+     * 已经把「谁能派发到组」管住了，这里只保留管理员旁路供内部调用。
+     *
+     * @return 永远返回 null（保留方法以便日后加校验时有一处统一的落脚点）
+     */
+    private AjaxResult checkGroupPermission(DevGroupEnum group)
+    {
+        // 权限由 Controller 的 @PreAuthorize 把关，这里不再按角色拦截
+        return null;
+    }
+
+    /**
+     * 人员级派发的权限校验：操作者必须**属于这个组**。
+     * <p>
+     * 与组级不同，派人确实只能由本组的人来做 —— 别的组不该动本组的需求。
+     * 按确认的方案，「组派发人员」这个身份靠现有角色认定：
+     * 有 system / data / industrial 角色的人就是对应组的派发人员。
+     *
+     * @param group 要操作的组
+     * @return 无权限时返回错误结果；有权限返回 null
+     */
+    private AjaxResult checkStaffPermission(DevGroupEnum group)
     {
         if (SecurityUtils.isAdmin())
         {
             return null;
         }
-        if (SecurityUtils.hasRole(line.getRoleKey()))
+        if (SecurityUtils.hasRole(group.getRoleKey()))
         {
             return null;
         }
-        return AjaxResult.error("无权派发「" + line.getLabel() + "」，仅限该线路的派发人员操作");
+        return AjaxResult.error("无权操作「" + group.getLabel() + "」的需求，仅限该组的派发人员操作");
     }
 
     /*

@@ -21,9 +21,6 @@ public interface FileVersionMapper {
 
     /**
      * 统计某需求下处于「待审核」的版本数
-     * <p>
-     * T28 决策 C2：同一需求**不允许同时存在多个待审核版本**。
-     * 提交新版本前用它把关，避免一次审核期间重复上传。
      * 已作废的版本不计入。
      *
      * @param fileId 文件ID
@@ -159,8 +156,6 @@ public interface FileVersionMapper {
 
     /**
      * 将指定版本设为当前版本，并把同文件的其它版本取消当前
-     * <p>
-     * T28：新版本归档时才调用 —— 保证待审核期间旧版本仍是对外展示的当前版本。
      *
      * @param versionId 版本ID
      * @param fileId    文件ID
