@@ -17,6 +17,7 @@ import com.ruoyi.file.domain.enums.DevLineEnum;
 import com.ruoyi.file.domain.enums.ReqActionEnum;
 import com.ruoyi.file.domain.enums.ReqStatusEnum;
 import com.ruoyi.file.domain.vo.DevAssignVo;
+import com.ruoyi.file.domain.vo.LineVerifyVo;
 import com.ruoyi.file.domain.vo.MyTaskVo;
 import com.ruoyi.file.mapper.FileAssignMapper;
 import com.ruoyi.file.mapper.FileDevProcessMapper;
@@ -32,8 +33,10 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 需求派发服务实现
@@ -189,10 +192,15 @@ public class FileAssignServiceImpl implements IFileAssignService
 
         String versionId = currentVersionId(fileId);
 
-        // 4. 第 2 层的前提：审核已经把这个需求派到「开发组」
+        // 4. 第 2 层的前提与权限：必须已派到开发组，且操作者是开发组的派发人员
         FileAssign parentAssign = null;
         if (!topLevel)
         {
+            AjaxResult permCheck = checkDispatcherPermission(DevGroupEnum.DEVELOP);
+            if (permCheck != null)
+            {
+                return permCheck;
+            }
             parentAssign = findGroupAssign(fileId, versionId, DevGroupEnum.DEVELOP.getCode());
             if (parentAssign == null)
             {
@@ -340,7 +348,7 @@ public class FileAssignServiceImpl implements IFileAssignService
             }
 
             // 权限：只能派本组的支线（管理员不受限）
-            AjaxResult permCheck = checkStaffPermission(group);
+            AjaxResult permCheck = checkDispatcherPermission(group);
             if (permCheck != null)
             {
                 return permCheck;
@@ -445,7 +453,8 @@ public class FileAssignServiceImpl implements IFileAssignService
         {
             return new ArrayList<>();
         }
-        if (!SecurityUtils.isAdmin() && !SecurityUtils.hasRole(group.getRoleKey()))
+        // 权限：该组的**派发人员**（方案 A：独立角色，不是成员角色）
+        if (!SecurityUtils.isAdmin() && !SecurityUtils.hasRole(group.getDispatcherRole()))
         {
             return new ArrayList<>();
         }
@@ -465,14 +474,19 @@ public class FileAssignServiceImpl implements IFileAssignService
         {
             return new ArrayList<>();
         }
-        // 组权限：派发人员只能看到本人所属组的开发人员。
-        // 用 roleKey：工业化组名下两条支线共用 industrial 角色，人员是同一批，
-        // 所以按“组”而不是按“支线”取人员。
-        if (!SecurityUtils.isAdmin() && !SecurityUtils.hasRole(group.getRoleKey()))
+        // 组权限：只要本组的**派发人员**能取人。
+        // 注意两个角色是两回事：查权限用 dispatcherRole（谁能派人），
+        // 取人用 memberRole（可以被派的人）—— 后者是全体开发人员。
+        if (!SecurityUtils.isAdmin() && !SecurityUtils.hasRole(group.getDispatcherRole()))
         {
             return new ArrayList<>();
         }
-        return fileAssignMapper.selectUsersByRoleKey(group.getRoleKey());
+        String memberRole = group.getMemberRole();
+        if (memberRole == null)
+        {
+            return new ArrayList<>();
+        }
+        return fileAssignMapper.selectUsersByRoleKey(memberRole);
     }
 
     @Override
@@ -494,6 +508,59 @@ public class FileAssignServiceImpl implements IFileAssignService
             return new ArrayList<>();
         }
         return fileDevProcessMapper.selectMyTasks(userId, status);
+    }
+
+    /**
+     * 「我的任务」页的**派发人员待办**（T27 / 2026-09-20）。
+     * <p>
+     * 按当前用户实际持有的派发人员角色汇总四类东西：
+     *
+     * <pre>
+     *   叶子组派发人员（system_leader / industrial_leader / data_leader）
+     *     pendingAssign     —— 待派人（本组已派到、还没派人）
+     *     processes         —— 待验收的过程
+     *   开发组派发组长（dev_leader）
+     *     pendingSubAssign  —— 待分派（审核已派到开发组、未分到子组）
+     *     lines             —— 待验收的整条线
+     * </pre>
+     *
+     * <p>不是派发人员的用户四者皆空，页面相应 Tab 不渲染。
+     */
+    @Override
+    public Map<String, Object> listMyDispatcherTasks()
+    {
+        List<MyTaskVo> processes = new ArrayList<>();
+        List<LineVerifyVo> lines = new ArrayList<>();
+        List<DevAssignVo> pendingAssign = new ArrayList<>();
+        List<DevAssignVo> pendingSubAssign = new ArrayList<>();
+        boolean isAdmin = SecurityUtils.isAdmin();
+
+        for (DevGroupEnum group : DevGroupEnum.values())
+        {
+            if (!isAdmin && !SecurityUtils.hasRole(group.getDispatcherRole()))
+            {
+                continue;
+            }
+            if (group.subGroups().isEmpty())
+            {
+                // 叶子组：待派人 + 待验收的过程
+                pendingAssign.addAll(fileAssignMapper.selectPendingStaffGroups(group.getCode()));
+                processes.addAll(fileDevProcessMapper.selectPendingVerifyProcesses(group.getCode()));
+            }
+            else
+            {
+                // 中间组（开发组）：待分派 + 待上级验收的线
+                pendingSubAssign.addAll(fileAssignMapper.selectGroupPendingList(group.getCode()));
+                lines.addAll(fileAssignMapper.selectPendingUpperVerifyLines());
+            }
+        }
+
+        Map<String, Object> result = new HashMap<>();
+        result.put("pendingAssign", pendingAssign);
+        result.put("pendingSubAssign", pendingSubAssign);
+        result.put("processes", processes);
+        result.put("lines", lines);
+        return result;
     }
 
     @Override
@@ -603,7 +670,7 @@ public class FileAssignServiceImpl implements IFileAssignService
         {
             return AjaxResult.error("支线「" + line.getLabel() + "」没有对应的组");
         }
-        AjaxResult permCheck = checkStaffPermission(group);
+        AjaxResult permCheck = checkDispatcherPermission(group);
         if (permCheck != null)
         {
             return permCheck;
@@ -624,19 +691,221 @@ public class FileAssignServiceImpl implements IFileAssignService
             return AjaxResult.success("已退回「" + process.getProcessName() + "」，开发人员可重新提交");
         }
 
-        // 全部已派支线的过程都到「已完成」→ 主线 50 → 60（由流转服务 CAS 保证幂等）
-        int unfinished = fileDevProcessMapper.countUnfinishedByFileId(process.getFileId());
-        if (unfinished == 0)
+        // 这条线是否已「组派发人员验收完毕」
+        boolean lineDone = fileDevProcessMapper.countUnfinishedByAssignId(process.getAssignId()) == 0;
+        String hint = "";
+        if (lineDone && group.getParentCode() != null)
         {
-            AjaxResult flowResult = fileReqFlowService.changeStatus(
-                    process.getFileId(), ReqActionEnum.FINISH, remark);
-            if (!isSuccess(flowResult))
-            {
-                return flowResult;
-            }
-            return AjaxResult.success("已验收通过 —— 该需求所有开发支线均已完成");
+            hint = "；该条线已验收完毕，等待「" + DevGroupEnum.labelOf(group.getParentCode())
+                    + "」的派发组长验收";
         }
-        return AjaxResult.success("已验收通过");
+
+        // 整单完成 → 50 → 60（由流转服务 CAS 保证幂等）
+        AjaxResult finishResult = tryFinish(process.getFileId(), remark);
+        if (finishResult != null)
+        {
+            return finishResult;
+        }
+        return AjaxResult.success("已验收通过" + hint);
+    }
+
+    /* ================================================================
+       上级（开发组派发组长）验收整条线（T27，2026-09-20）
+       ================================================================ */
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public AjaxResult verifyAssign(String assignId, boolean pass, String remark)
+    {
+        if (StringUtils.isEmpty(assignId))
+        {
+            return AjaxResult.error("派发记录ID不能为空");
+        }
+        FileAssign assign = fileAssignMapper.selectFileAssignById(assignId);
+        if (assign == null)
+        {
+            return AjaxResult.error("派发记录不存在");
+        }
+        if (!LEVEL_STAFF.equals(assign.getAssignLevel()))
+        {
+            return AjaxResult.error("只有人员级派发记录（一条线）才能做上级验收");
+        }
+
+        DevGroupEnum group = DevGroupEnum.of(assign.getGroupCode());
+        if (group == null)
+        {
+            return AjaxResult.error("该派发记录的组无效：" + assign.getGroupCode());
+        }
+        // 数据组是顶层组、没有上级，过程验收完即这条线完成 —— 不走这里
+        if (group.getParentCode() == null)
+        {
+            return AjaxResult.error("「" + group.getLabel() + "」是顶层组，它的线不需要上级验收");
+        }
+
+        // 权限：上级组的派发人员（即开发组派发组长）
+        AjaxResult permCheck = checkDispatcherPermission(DevGroupEnum.of(group.getParentCode()));
+        if (permCheck != null)
+        {
+            return permCheck;
+        }
+
+        if (assign.getUpperVerifyTime() != null)
+        {
+            return AjaxResult.error("该条线已由「" + assign.getUpperVerifyName() + "」验收过");
+        }
+
+        // 前置：这条线的过程必须已被组派发人员全部验收完
+        int unfinished = fileDevProcessMapper.countUnfinishedByAssignId(assignId);
+        if (unfinished > 0)
+        {
+            return AjaxResult.error("该条线还有 " + unfinished + " 个过程未验收完毕，暂不能验收");
+        }
+
+        if (!pass)
+        {
+            // 线级驳回要把整条线退回重做，语义上属于返工（T25），不在本次范围
+            return AjaxResult.error("线级验收暂不支持驳回；如需返工请走临时派单");
+        }
+
+        int rows = fileAssignMapper.updateUpperVerify(assignId,
+                SecurityUtils.getUsername(), currentNickName(), remark);
+        if (rows == 0)
+        {
+            // where 带 upper_verify_time is null，走到这里说明并发下已被验收
+            return AjaxResult.error("验收失败，该条线状态已变化，请刷新后重试");
+        }
+
+        // 整单完成 → 50 → 60
+        AjaxResult finishResult = tryFinish(assign.getFileId(), remark);
+        if (finishResult != null)
+        {
+            return finishResult;
+        }
+        return AjaxResult.success("已验收通过「" + DevLineEnum.labelOf(assign.getLineType()) + "」");
+    }
+
+    /* ================================================================
+       整单完成判定（T27）
+       ================================================================ */
+
+    /**
+     * 尝试把需求置为「已完成」（50 → 60）。
+     * <p>
+     * <b>判据</b>：所有**已派到组**的组都已做完 ——
+     * 叶子组（系统组 / 工业化组 / 数据组）名下的每条线都完成；
+     * 中间组（开发组）则看它名下**已派**的子组。
+     * <p>
+     * 「线完成」的含义：该线的过程全部被组派发人员验收完，
+     * <b>并且</b>（若它是子组的线）已被开发组派发组长验收。
+     *
+     * @return 已流转则返回结果；未满足完成条件返回 {@code null}
+     */
+    private AjaxResult tryFinish(String fileId, String remark)
+    {
+        if (!canFinish(fileId))
+        {
+            return null;
+        }
+        AjaxResult flowResult = fileReqFlowService.changeStatus(fileId, ReqActionEnum.FINISH, remark);
+        if (!isSuccess(flowResult))
+        {
+            return flowResult;
+        }
+        return AjaxResult.success("—— 该需求所有已派支线均已完成，需求已标记为「已完成」");
+    }
+
+    /** 所有已派的组是否都做完了 */
+    private boolean canFinish(String fileId)
+    {
+        FileAssign query = new FileAssign();
+        query.setFileId(fileId);
+        query.setAssignLevel(LEVEL_GROUP);
+        List<FileAssign> groups = fileAssignMapper.selectFileAssignList(query);
+        if (groups == null || groups.isEmpty())
+        {
+            return false;
+        }
+        for (FileAssign groupAssign : groups)
+        {
+            if (!isGroupDone(fileId, groupAssign))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * 某个**组级派发**是否已完成。
+     * <p>
+     * 中间组（开发组）递归看子组；叶子组看名下的 staff 线。
+     * 未派发的子组不构成待办（只派了系统组就只看系统组）。
+     */
+    private boolean isGroupDone(String fileId, FileAssign groupAssign)
+    {
+        List<DevGroupEnum> subs = DevGroupEnum.subGroupsOf(groupAssign.getGroupCode());
+        if (!subs.isEmpty())
+        {
+            for (DevGroupEnum sub : subs)
+            {
+                FileAssign subAssign = findGroupAssign(fileId, groupAssign.getVersionId(), sub.getCode());
+                if (subAssign == null)
+                {
+                    continue;
+                }
+                if (!isGroupDone(fileId, subAssign))
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        List<FileAssign> staffs = findStaffAssigns(fileId, groupAssign.getAssignId());
+        // 派到了组却还没派人 —— 这单活还没开工，不能算完成
+        if (staffs.isEmpty())
+        {
+            return false;
+        }
+        for (FileAssign staffAssign : staffs)
+        {
+            if (!isLineDone(staffAssign))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** 某个组级记录名下的全部人员级派发（每条对应一条支线） */
+    private List<FileAssign> findStaffAssigns(String fileId, String groupAssignId)
+    {
+        FileAssign query = new FileAssign();
+        query.setFileId(fileId);
+        query.setAssignLevel(LEVEL_STAFF);
+        query.setParentAssignId(groupAssignId);
+        List<FileAssign> list = fileAssignMapper.selectFileAssignList(query);
+        return list == null ? new ArrayList<>() : list;
+    }
+
+    /**
+     * 一条线是否完成。
+     * <p>
+     * 两个条件：过程全部被组派发人员验收完 + （子组的线）已被上级验收。
+     */
+    private boolean isLineDone(FileAssign staffAssign)
+    {
+        if (fileDevProcessMapper.countUnfinishedByAssignId(staffAssign.getAssignId()) > 0)
+        {
+            return false;
+        }
+        DevGroupEnum group = DevGroupEnum.of(staffAssign.getGroupCode());
+        boolean needUpper = group != null && group.getParentCode() != null;
+        if (!needUpper)
+        {
+            return true;
+        }
+        return staffAssign.getUpperVerifyTime() != null;
     }
 
     /* ================================================================
@@ -644,45 +913,34 @@ public class FileAssignServiceImpl implements IFileAssignService
        ================================================================ */
 
     /**
-     * 组级派发的权限校验。
+     * 组级派发（第 2 层）的权限校验。
      * <p>
-     * 2026-09-19 改：**不再要求操作者拥有被派发方的角色**。
+     * <b>2026-09-20（方案 A）改</b>：查的是**该组派发人员的角色**，
+     * 而不再是被派发方的线路标记角色。
      *
      * <p>原实现（{@code checkLinePermission}）要求「有该线路角色标记才能派发」，
-     * 而组级派发是**审核**的职责 —— 于是审核要派发就得挂着三个业务组的角色，
-     * 语义上是错位的：审核是「下单的人」，不该同时是「接单的组」。
-     * 而且实际效果是审核被直接拦住，根本派不出去。
+     * 而销级派发是**审核**的职责 —— 于是审核要派发就得挂着业务组的角色，
+     * 语义错位，实际效果是把审核直接拦住。
      *
-     * <p>现在接口级的 {@code @PreAuthorize} 已经把「谁能派到这一层」管住了：
-     * 第 1 层 {@code system:file:assign:group}（审核）、
-     * 第 2 层 {@code system:file:assign:team}（{@code dev_leader}）。
-     * 这里保留方法是为了日后加校验时有一处统一的落脚点。
+     * <p>现在四个组各有**独立的派发人员角色**
+     * （{@code dev_leader} / {@code system_leader} / {@code industrial_leader} / {@code data_leader}），
+     * 与「开发人员池」的角色（{@code system} / {@code industrial} / {@code data}）分开。
+     * 第 1 层由 Controller 的 {@code assign:group} 把关；这里管第 2 层。
      *
-     * @return 永远返回 null
-     */
-    private AjaxResult checkGroupPermission(DevGroupEnum group)
-    {
-        // 权限由 Controller 的 @PreAuthorize 把关，这里不再按角色拦截
-        return null;
-    }
-
-    /**
-     * 人员级派发的权限校验：操作者必须**属于这个组**。
-     * <p>
-     * 与组级不同，派人确实只能由本组的人来做 —— 别的组不该动本组的需求。
-     * 按确认的方案，「组派发人员」这个身份靠现有角色认定：
-     * 有 system / data / industrial 角色的人就是对应组的派发人员。
-     *
-     * @param group 要操作的组
+     * @param group 派出方所属的组（第 2 层即开发组）
      * @return 无权限时返回错误结果；有权限返回 null
      */
-    private AjaxResult checkStaffPermission(DevGroupEnum group)
+    private AjaxResult checkDispatcherPermission(DevGroupEnum group)
     {
+        if (group == null)
+        {
+            return AjaxResult.error("无法确定该需求所属的组");
+        }
         if (SecurityUtils.isAdmin())
         {
             return null;
         }
-        if (SecurityUtils.hasRole(group.getRoleKey()))
+        if (SecurityUtils.hasRole(group.getDispatcherRole()))
         {
             return null;
         }
@@ -740,7 +998,8 @@ public class FileAssignServiceImpl implements IFileAssignService
      */
     private DevGroupEnum groupOfLine(DevLineEnum line)
     {
-        return line == null ? null : DevGroupEnum.ofRole(line.getRoleKey());
+        // 用**成员角色**反查：industrial_dev / industrial_test 两条支线共用 industrial
+        return line == null ? null : DevGroupEnum.ofMemberRole(line.getRoleKey());
     }
 
     /**

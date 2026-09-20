@@ -9,6 +9,7 @@ import com.ruoyi.file.domain.vo.MyTaskVo;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * 需求派发服务
@@ -168,4 +169,42 @@ public interface IFileAssignService
      * @return 结果
      */
     AjaxResult verifyProcess(String processId, boolean pass, String remark);
+
+    /**
+     * **上级验收**：开发组派发组长验收整条线（T27）。
+     * <p>
+     * 验收是两级：
+     * <ol>
+     *     <li>组派发人员验收**过程**（{@link #verifyProcess}）；</li>
+     *     <li>该线过程全部验收完毕后，到**开发组派发组长**这里验收**整条线**（本方法）。</li>
+     * </ol>
+     * 之后若所有已派的组都已做完，需求自动 50 → 60。
+     * <p>
+     * ⚠ 只有**子组**（系统组 / 工业化组）的线需要上级验收；
+     * 数据组是顶层组、没有上级，过程验收完即这条线完成。
+     *
+     * @param assignId 人员级派发记录ID（一条线）
+     * @param pass     是否通过（当前仅支持通过；线级驳回属于返工 T25）
+     * @param remark   验收意见（可选）
+     * @return 结果
+     */
+    AjaxResult verifyAssign(String assignId, boolean pass, String remark);
+
+    /**
+     * 「我的任务」页的**派发人员待办**（T27，2026-09-20 扩充）。
+     * <p>
+     * 按当前登录用户实际持有的派发人员角色，返回四类东西：
+     * <ul>
+     *     <li>{@code pendingAssign} —— 叶子组派发人员：**待派人**
+     *         （本组已派到、还没派人）；</li>
+     *     <li>{@code processes} —— 叶子组派发人员：待验收的**过程**；</li>
+     *     <li>{@code pendingSubAssign} —— 开发组派发组长：**待分派**
+     *         （审核已派到开发组、未分到子组）；</li>
+     *     <li>{@code lines} —— 开发组派发组长：待验收的**整条线**。</li>
+     * </ul>
+     * 派发人员的全部操作因此都在「我的任务」页完成，不必再进需求中心。
+     *
+     * @return {@code {pendingAssign: [], pendingSubAssign: [], processes: [], lines: []}}
+     */
+    Map<String, Object> listMyDispatcherTasks();
 }

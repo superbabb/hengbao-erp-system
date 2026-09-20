@@ -526,8 +526,21 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test='params.auditTab != null and params.auditTab == "toArchive"'>
                 AND <include refid="latestVersionStatus"/> = '30'
             </if>
-            <!-- 首页「待派发」入口：已归档、尚未派发到组（按最新版本状态） -->
+            <!--
+              首页「待派发」入口：已归档、尚未派发到组。
+
+              2026-09-20 修：**必须同时看文件级**。
+              派发只把文件级 40→50，版本级仍是 40（版本级承载的是审核流转）。
+              只看版本级的话，派发完的需求会一直留在待派发池里 ——
+              用户报的现象就是：派完组后「派发」按钮还在、状态显示「已归档」。
+
+              两个条件都要：
+                · 文件级 = 40  → 尚未开始开发（派发后会变 50）
+                · 版本级 = 40  → 当前版本已归档
+                  （挡掉「已归档需求提交了新版本、新版本还在审核」的情况）
+            -->
             <if test='params.auditTab != null and params.auditTab == "toAssign"'>
+                AND sf.audit_status = '40'
                 AND <include refid="latestVersionStatus"/> = '40'
             </if>
             <if test="fileName != null and fileName != ''">

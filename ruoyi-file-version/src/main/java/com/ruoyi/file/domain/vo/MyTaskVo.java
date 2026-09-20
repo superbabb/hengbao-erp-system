@@ -58,6 +58,9 @@ public class MyTaskVo
     /** 验收意见（不通过时是原因） */
     private String verifyRemark;
 
+    /** 开发人员账号（验收时用来看是谁提交的）；T27 新增 */
+    private String devUserName;
+
     // ---- 以下来自 sys_file，用于列表展示 ----
 
     /**

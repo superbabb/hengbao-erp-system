@@ -45,7 +45,7 @@
       </el-table-column>
       <el-table-column label="状态" width="100" align="center">
         <template slot-scope="scope">
-          <dict-tag :options="dict.type.req_status" :value="scope.row.latestVersionAuditStatus" />
+          <dict-tag :options="dict.type.req_status" :value="rowStatus(scope.row)" />
         </template>
       </el-table-column>
       <el-table-column label="上传人" width="130" show-overflow-tooltip>
@@ -69,21 +69,21 @@
             会 removeChild），复用就会错位；即使指令已修，显式 key 也更稳当。
           -->
           <!-- 已驳回的附件已被物理删除，不提供下载入口 -->
-          <el-button v-if="scope.row.latestVersionAuditStatus !== '20'" key="btn-download" size="mini" type="text"
+          <el-button v-if="rowStatus(scope.row) !== '20'" key="btn-download" size="mini" type="text"
             icon="el-icon-download"
             @click="handleDownload(scope.row)" v-hasPermi="['system:file:download']">下载</el-button>
-          <!-- 过渡期：状态以**最新版本**为准；待审的新版本即最新版本，不再需要 hasPendingVersion -->
+          <!-- 过渡期：审核阶段的状态以**最新版本**为准；进入开发后由文件级接管（见 rowStatus） -->
           <el-button
-            v-if="scope.row.latestVersionAuditStatus === '10'"
+            v-if="rowStatus(scope.row) === '10'"
             key="btn-check"
             size="mini" type="text" icon="el-icon-s-check"
             @click="handleOpenCheck(scope.row)" v-hasPermi="['system:file:check:audit']">审核</el-button>
           <!-- 仅「审核通过」可归档（30 → 40），归档后生成需求编号并对外可见 -->
-          <el-button v-if="scope.row.latestVersionAuditStatus === '30'" key="btn-archive" size="mini" type="text"
+          <el-button v-if="rowStatus(scope.row) === '30'" key="btn-archive" size="mini" type="text"
             icon="el-icon-folder-checked"
             @click="handleArchive(scope.row)" v-hasPermi="['system:file:archive']">归档</el-button>
-          <!-- 仅「已归档」可派发到组（40 → 50） -->
-          <el-button v-if="scope.row.latestVersionAuditStatus === '40'" key="btn-assign" size="mini" type="text"
+          <!-- 仅「已归档」可派发到组（40 → 50）；派发后文件级转为 50，本按钮随之消失（追加派发走「我派发的」详情） -->
+          <el-button v-if="rowStatus(scope.row) === '40'" key="btn-assign" size="mini" type="text"
             icon="el-icon-s-promotion"
             @click="handleOpenAssign(scope.row)" v-hasPermi="['system:file:assign:group']">派发</el-button>
           <!-- 时间线：审核记录 + 操作日志 -->
@@ -405,6 +405,25 @@ export default {
     }
   },
   methods: {
+    /**
+     * 列表行的「状态」口径（2026-09-20 修）。
+     * <p>
+     * 过渡期口径原本一律看最新版本级状态，但**开发阶段的状态由文件级承载** ——
+     * 派发只把文件级 40→50，版本级仍是 40。只看版本级的话，
+     * 派发完的需求在列表里仍显示「已归档」、派发按钮也还在（用户报的 bug）。
+     * <p>
+     * 口径：开发中 / 已完成（50/60）看文件级；其余（审核流转 10/20/30/40）看最新版本级。
+     */
+    rowStatus(row) {
+      if (!row) {
+        return ''
+      }
+      const fileStatus = row.auditStatus
+      if (fileStatus === '50' || fileStatus === '60') {
+        return fileStatus
+      }
+      return row.latestVersionAuditStatus
+    },
     /** 查询列表 */
     getList() {
       this.loading = true

@@ -56,6 +56,28 @@ public interface FileDevProcessMapper
     int countUnfinishedByFileId(String fileId);
 
     /**
+     * 统计**某条线**（一次人员级派发）下未完成（status != '2'）的过程数量。
+     * <p>
+     * T27 层层验收用：为 0 时这条线才算「组派发人员验收完毕」，
+     * 进而进入上级（开发组派发组长）的待验收。
+     *
+     * @param assignId 人员级派发记录ID
+     * @return 未完成数量
+     */
+    int countUnfinishedByAssignId(@Param("assignId") String assignId);
+
+    /**
+     * T27：某组下**待验收**的过程（status='1'）—— 组派发人员的待办。
+     * <p>
+     * 用成员角色对应的组编码过滤（`system` / `industrial` / `data`），
+     * 因为过程挂在人员级派发记录上，而那条记录带着 group_code。
+     *
+     * @param groupCode 组编码
+     * @return 待验收过程（含需求展示信息）
+     */
+    List<MyTaskVo> selectPendingVerifyProcesses(@Param("groupCode") String groupCode);
+
+    /**
      * 统计某需求某线路下的过程数量
      *
      * @param fileId   需求ID

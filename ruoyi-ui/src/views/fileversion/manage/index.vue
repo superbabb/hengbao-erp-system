@@ -427,12 +427,12 @@
         <el-form-item label="当前目录">
           <span style="color: #606266">{{ currentPath }}</span>
         </el-form-item>
-        <el-form-item label="业务类型" required>
+        <el-form-item label="业务类型">
           <el-select v-model="folderFormData.tags" multiple collapse-tags placeholder="请选择">
             <el-option v-for="d in dict.type.sys_business_type" :key="d.value" :label="d.label" :value="d.value" />
           </el-select>
         </el-form-item>
-        <el-form-item label="项目名称" required>
+        <el-form-item label="项目名称">
           <el-input v-model="folderFormData.projectName" placeholder="请输入" />
         </el-form-item>
         <el-form-item label="选择方式">

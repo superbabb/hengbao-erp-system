@@ -20,57 +20,51 @@ import java.util.List;
  * {@code F1 数据组用户} 或 {@code G1 开发组用户}；开发组（G2）再派向
  * {@code H1 系统组} 或 {@code I1 工业化组}；最后由各组派发人员派人到具体开发者。
  *
- * <p><b>V1.4 曾把「开发组用户」解释成三个组的合称</b>（实施方案 §5 Q33），
- * 于是审核越过开发组直接打到系统组／工业化组。V1.6 恢复这一层：
- * 审核只面向 {@link #topGroups()} 两个去向。
+ * <h3>两类角色，别再混为一谈（V1.6 方案 A）</h3>
  *
- * <h3>组与线路的关系</h3>
+ * <p>每个组下面有<b>两种人</b>，必须用<b>两个角色</b>区分：
  *
  * <pre>
- *   数据组    data         →  数据线        data              （1 条，直接派人）
- *   系统组    system       →  系统线        system            （1 条）
- *   工业化组  industrial   →  工业化线·开发  industrial_dev    （2 条）
- *                             工业化线·测试  industrial_test
- *   开发组    develop      →  （无直接支线，需先派到上面两个子组）
+ *   组编码       派发人员角色(dispatcherRole)   成员角色(memberRole)
+ *   data         data_leader                    data
+ *   develop      dev_leader                     （无）
+ *   system       system_leader                  system
+ *   industrial   industrial_leader              industrial
  * </pre>
  *
- * <p>所以**组与线路不是 1:1**，**组本身还分两层**。
- * 「派到组」写 {@code group_code}，「派人」才写 {@code line_type}。
+ * <ul>
+ *   <li><b>派发人员角色</b> —— 管这个组的派发与验收：派人到具体开发者、验收过程。
+ *       权限校验只看它。</li>
+ *   <li><b>成员角色</b> —— 这个组的**开发人员池**，「派人」时从这里选人。
+ *       它就是原来的线路标记角色（T23 / T32 建的 {@code system} / {@code industrial}
+ *       / {@code data}）。</li>
+ * </ul>
  *
- * <h3>与角色的关系</h3>
+ * <p><b>为什么必须分成两个角色</b>：若依的权限绑在<b>角色</b>上
+ * （{@code sys_role_menu}），同一角色下所有用户的权限集合完全相同 ——
+ * 没法在 {@code system} 角色内部再分出「谁是派发人员、谁是普通开发人员」。
+ * 而 {@code system} 同时又是「派人时可选的人」，里面必然是全体系统线开发人员。
+ * 若把 {@code assign:staff} 授给 {@code system}，等于系统线上人人可派人。
  *
- * <p>「组派发人员」这个身份靠现有角色认定（Q3b 方案 A）：
- *
- * <pre>
- *   组编码        roleKey      说明
- *   data          data         数据组的派发人员
- *   develop       dev_leader   ★开发组派发组长（V1.6 新增角色）
- *   system        system       系统组的派发人员
- *   industrial    industrial   工业化组的派发人员
- * </pre>
- *
- * <p>前三个组的编码与角色同名，<b>开发组是例外</b> —— 它的派发人员是
- * 「派发组长」，不是普通开发者（{@code develop} 是公共开发角色，语义不同）。
- *
- * <p>保留 code 与 roleKey 两个字段而不是合并：角色是**人的属性**，
- * 组是**任务的属性**，现在恰好同名，将来未必。
- * 校验权限用 {@link #getRoleKey()}，落库用 {@link #getCode()}。
+ * <p>所以本组原方案（Q3b 方案 A：「有 system/data/industrial 角色即管对应组」）
+ * 于 2026-09-20 细化为：<b>另建派发人员角色</b>，四个组口径一致
+ * （开发组的 {@code dev_leader} 也是同一种做法，不是特例）。
  *
  * @author ruoyi
  */
 public enum DevGroupEnum
 {
-    /** 数据组（顶层，无子组） */
-    DATA("data", "数据组", "data", 1, null),
+    /** 数据组（顶层，无子组，直接派人） */
+    DATA("data", "数据组", "data_leader", "data", 1, null),
 
-    /** 开发组（顶层，下辖系统组与工业化组） */
-    DEVELOP("develop", "开发组", "dev_leader", 1, null),
+    /** 开发组（顶层，下辖系统组与工业化组；它自己不派人） */
+    DEVELOP("develop", "开发组", "dev_leader", null, 1, null),
 
     /** 系统组（开发组下辖） */
-    SYSTEM("system", "系统组", "system", 2, "develop"),
+    SYSTEM("system", "系统组", "system_leader", "system", 2, "develop"),
 
     /** 工业化组（开发组下辖，内部含开发 / 测试两条支线） */
-    INDUSTRIAL("industrial", "工业化组", "industrial", 2, "develop");
+    INDUSTRIAL("industrial", "工业化组", "industrial_leader", "industrial", 2, "develop");
 
     /** 组编码（与 sys_file_assign.group_code 一致） */
     private final String code;
@@ -78,8 +72,11 @@ public enum DevGroupEnum
     /** 组中文名 */
     private final String label;
 
-    /** 该组对应的角色标记，用于认定谁是本组的派发人员 */
-    private final String roleKey;
+    /** 该组**派发人员**的角色标记 —— 权限校验用 */
+    private final String dispatcherRole;
+
+    /** 该组**开发人员**的角色标记（人员池）—— 派人时选人用；开发组为 null */
+    private final String memberRole;
 
     /** 层级：1 = 顶层（审核可派发），2 = 开发组下辖 */
     private final int tier;
@@ -87,11 +84,13 @@ public enum DevGroupEnum
     /** 上级组编码；顶层为 null */
     private final String parentCode;
 
-    DevGroupEnum(String code, String label, String roleKey, int tier, String parentCode)
+    DevGroupEnum(String code, String label, String dispatcherRole, String memberRole,
+                 int tier, String parentCode)
     {
         this.code = code;
         this.label = label;
-        this.roleKey = roleKey;
+        this.dispatcherRole = dispatcherRole;
+        this.memberRole = memberRole;
         this.tier = tier;
         this.parentCode = parentCode;
     }
@@ -106,9 +105,16 @@ public enum DevGroupEnum
         return label;
     }
 
-    public String getRoleKey()
+    /** 派发人员角色标记（权限校验用） */
+    public String getDispatcherRole()
     {
-        return roleKey;
+        return dispatcherRole;
+    }
+
+    /** 开发人员角色标记（人员池）；开发组没有，返回 null */
+    public String getMemberRole()
+    {
+        return memberRole;
     }
 
     public int getTier()
@@ -141,7 +147,11 @@ public enum DevGroupEnum
      */
     public List<DevLineEnum> lines()
     {
-        List<DevLineEnum> lines = DevLineEnum.linesOfRole(roleKey);
+        if (memberRole == null)
+        {
+            return new ArrayList<>();
+        }
+        List<DevLineEnum> lines = DevLineEnum.linesOfRole(memberRole);
         return lines == null ? new ArrayList<>() : lines;
     }
 
@@ -189,15 +199,14 @@ public enum DevGroupEnum
     }
 
     /**
-     * 某个角色对应的组。
+     * 由**派发人员角色**反查组 —— 权限校验用。
      * <p>
-     * 由「这个人有什么角色」推出「他管哪个组」。
-     * 一个角色只对应一个组，所以返回单个而不是列表。
+     * 例：{@code system_leader} → 系统组。
      *
-     * @param roleKey 角色标记
+     * @param roleKey 派发人员角色标记
      * @return 对应的组；无匹配返回 null
      */
-    public static DevGroupEnum ofRole(String roleKey)
+    public static DevGroupEnum ofDispatcherRole(String roleKey)
     {
         if (roleKey == null)
         {
@@ -205,7 +214,32 @@ public enum DevGroupEnum
         }
         for (DevGroupEnum group : values())
         {
-            if (group.roleKey.equals(roleKey))
+            if (roleKey.equals(group.dispatcherRole))
+            {
+                return group;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * 由**成员角色**（原线路标记）反查组。
+     * <p>
+     * 例：{@code industrial} → 工业化组（两条工业化支线共用它）。
+     * 由支线反查所属组走这里。
+     *
+     * @param memberRole 成员角色标记
+     * @return 对应的组；无匹配返回 null
+     */
+    public static DevGroupEnum ofMemberRole(String memberRole)
+    {
+        if (memberRole == null)
+        {
+            return null;
+        }
+        for (DevGroupEnum group : values())
+        {
+            if (memberRole.equals(group.memberRole))
             {
                 return group;
             }
@@ -216,8 +250,7 @@ public enum DevGroupEnum
     /**
      * 顶层组的编码列表 —— **审核派发的可选去向**。
      * <p>
-     * 只有 {@code data} 与 {@code develop} 两个，供第 1 层派发的多选框
-     * 与后端入参校验使用。
+     * 只有 {@code data} 与 {@code develop} 两个。
      *
      * @return 顶层组编码列表
      */
@@ -291,10 +324,8 @@ public enum DevGroupEnum
      * <p>
      * 用途：临时派单 / 补开支线时，需要把组展开成它名下的支线，
      * 逐条判断「这条支线是不是已经开过」。
-     * 工业化组会展开成两条 —— 这正是要逐条判断的原因。
      * <p>
-     * ⚠ 开发组没有直接支线，返回空列表；它的线在子组名下，
-     * 需要先 {@link #subGroupsOf(String)} 再取 {@link #lineCodesOf(String)}。
+     * ⚠ 开发组没有直接支线，返回空列表。
      *
      * @param groupCode 组编码
      * @return 支线编码列表；组无法识别或无直接支线时返回空列表

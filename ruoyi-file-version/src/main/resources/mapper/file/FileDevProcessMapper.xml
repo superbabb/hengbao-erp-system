@@ -76,6 +76,12 @@
         where file_id = #{fileId} and status &lt;&gt; '2'
     </select>
 
+    <!-- T27：某条线（一次人员级派发）下还有几个过程没验收完 -->
+    <select id="countUnfinishedByAssignId" resultType="int">
+        select count(1) from sys_file_dev_process
+        where assign_id = #{assignId} and status &lt;&gt; '2'
+    </select>
+
     <select id="countByFileIdAndLine" resultType="int">
         select count(1) from sys_file_dev_process
         where file_id = #{fileId} and line_type = #{lineType}
@@ -98,6 +104,7 @@
         <result property="attachPath"    column="attach_path"     />
         <result property="attachName"    column="attach_name"     />
         <result property="devRemark"     column="dev_remark"      />
+        <result property="devUserName"   column="dev_user_name"   />
         <result property="devFinishTime" column="dev_finish_time" />
         <result property="verifyRemark"  column="verify_remark"   />
         <result property="fileName"      column="show_file_name"  />
@@ -109,7 +116,7 @@
     <select id="selectMyTasks" resultMap="MyTaskResult">
         select p.process_id, p.file_id, p.assign_id, p.line_type, p.process_code, p.process_name,
                p.seq_no, p.need_attach, p.status, p.attach_path, p.attach_name,
-               p.dev_remark, p.dev_finish_time, p.verify_remark,
+               p.dev_remark, p.dev_finish_time, p.verify_remark, p.dev_user_name,
                sf.req_code, sf.project_name, sf.current_path,
                coalesce(fv.original_name, sf.file_name) as show_file_name
         from sys_file_dev_process p
@@ -131,6 +138,33 @@
             and p.status = #{status}
         </if>
         order by p.create_time desc, p.line_type, p.seq_no
+    </select>
+
+    <!--
+        T27：某组下「待验收」的过程（status='1'）—— 组派发人员的待办。
+        过滤按 sys_file_assign.group_code（过程挂在人员级派发记录上）。
+        只列主线仍在开发中（50）的，已完成的单不必再出现在待办里。
+    -->
+    <select id="selectPendingVerifyProcesses" resultMap="MyTaskResult">
+        select p.process_id, p.file_id, p.assign_id, p.line_type, p.process_code, p.process_name,
+               p.seq_no, p.need_attach, p.status, p.attach_path, p.attach_name,
+               p.dev_remark, p.dev_finish_time, p.verify_remark, p.dev_user_name,
+               sf.req_code, sf.project_name, sf.current_path,
+               coalesce(fv.original_name, sf.file_name) as show_file_name
+        from sys_file_dev_process p
+        join sys_file_assign a on a.assign_id = p.assign_id
+        join sys_file sf on sf.file_id = p.file_id
+        left join (
+            select file_id, original_name from (
+                select file_id, original_name,
+                       row_number() over (partition by file_id order by create_time desc) rn
+                  from sys_file_version
+                 where (delete_flag is null or delete_flag = '0')
+            ) t where t.rn = 1
+        ) fv on fv.file_id = sf.file_id
+        where p.status = '1'
+          and a.group_code = #{groupCode}
+        order by p.dev_finish_time
     </select>
 
     <update id="markProcessFinished">

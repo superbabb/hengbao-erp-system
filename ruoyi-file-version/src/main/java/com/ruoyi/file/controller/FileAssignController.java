@@ -267,9 +267,53 @@ public class FileAssignController extends BaseController
         return fileAssignService.verifyProcess(processId, pass, remark);
     }
 
+    /**
+     * .上级验收整条线（T27，2026-09-20 新增）
+     * <p>
+     * 请求体：
+     * <pre>
+     * {
+     *   "assignId": "...",       // 人员级派发记录ID（一条线）
+     *   "pass":     true,
+     *   "remark":   "验收意见（可选）"
+     * }
+     * </pre>
+     * 只有**开发组派发组长**（或管理员）能调；且该条线的过程必须已被
+     * 组派发人员全部验收完。验收通过后若所有已派组均已做完，需求自动 50 → 60。
+     * <p>
+     * 权限标识与过程验收共用 {@code dev:verify}。
+     */
+    @PreAuthorize("@ss.hasPermi('system:file:dev:verify')")
+    @Log(title = "开发任务", businessType = BusinessType.UPDATE)
+    @PostMapping("/req/assign/verify")
+    public AjaxResult verifyAssign(@RequestBody Map<String, Object> body) {
+        String assignId = body == null || body.get("assignId") == null
+                ? null : String.valueOf(body.get("assignId"));
+        String remark = body == null || body.get("remark") == null
+                ? null : String.valueOf(body.get("remark"));
+        Object rawPass = body == null ? null : body.get("pass");
+        boolean pass = rawPass != null && Boolean.parseBoolean(String.valueOf(rawPass));
+        return fileAssignService.verifyAssign(assignId, pass, remark);
+    }
+
     /* ================================================================
        查询
        ================================================================ */
+
+    /**
+     * .「我的任务」页的派发人员待办（T27）
+     * <p>
+     * 返回 {@code {pendingAssign, pendingSubAssign, processes, lines}}：
+     * 待派人 / 待分派 / 待验收过程 / 待验收线。
+     * 派发人员的全部操作都在「我的任务」页完成。
+     * <p>
+     * 权限用通用的 {@code task:list} —— 各类派发人员都有它。
+     */
+    @PreAuthorize("@ss.hasPermi('system:file:task:list')")
+    @GetMapping("/req/dispatcher/tasks")
+    public AjaxResult myDispatcherTasks() {
+        return AjaxResult.success(fileAssignService.listMyDispatcherTasks());
+    }
 
     /**
      * .查询某需求的过程记录（按线路、序号排序）

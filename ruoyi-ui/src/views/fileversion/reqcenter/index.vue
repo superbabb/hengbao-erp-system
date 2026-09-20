@@ -98,10 +98,12 @@
           <el-button v-if="scope.row.latestVersionAuditStatus === '40'" key="btn-assign" size="mini" type="text"
             icon="el-icon-s-promotion"
             @click="handleAssign(scope.row)" v-hasPermi="['system:file:assign:group']">派发</el-button>
-          <!-- 仅「开发中」可组内派人（写人员级派发 + 生成过程记录） -->
-          <el-button v-if="scope.row.latestVersionAuditStatus === '50'" key="btn-assign-staff" size="mini" type="text"
-            icon="el-icon-user"
-            @click="handleAssignStaff(scope.row)" v-hasPermi="['system:file:assign:staff']">派人</el-button>
+          <!--
+            派人按钮已于 2026-09-20 **移到「我的任务」页**（需求中心将只对审核角色开放，
+            而派发人员不会拿到它的访问权）。
+            下方 handleAssignStaff 等方法保留未删 —— 「我的任务」里那套派人弹窗
+            就是从它们搬过去的，留着便于对照。
+          -->
         </template>
       </el-table-column>
     </el-table>
@@ -499,10 +501,12 @@ export default {
     this.getList()
   },
   watch: {
-    /** 目录搜索框 → 过滤树（el-tree 会保留命中节点的父链） */
+    /** 目录搜索框 → 过滤树，并把命中路径展开 */
     dirFilter(val) {
       this.$nextTick(() => {
-        if (this.$refs.dirTree) this.$refs.dirTree.filter(val)
+        if (!this.$refs.dirTree) return
+        this.$refs.dirTree.filter(val)
+        if (val) this.expandFilteredNodes()
       })
     },
     /**
@@ -519,7 +523,9 @@ export default {
       const seg = cur.split('/').filter(Boolean).pop() || ''
       this.dirFilter = seg
       this.$nextTick(() => {
-        if (this.$refs.dirTree) this.$refs.dirTree.filter(seg)
+        if (!this.$refs.dirTree) return
+        this.$refs.dirTree.filter(seg)
+        if (seg) this.expandFilteredNodes()
       })
     }
   },
@@ -916,10 +922,48 @@ export default {
       })
       return roots
     },
-    /** 目录树模糊过滤 */
-    filterDirNode(value, data) {
+    /**
+     * 目录树模糊过滤。
+     * <p>
+     * 2026-09-20 修：**自身命中，或任一祖先命中，都保留**。
+     * 与审核中心的同名方法保持一致 —— 两处是同一个归档弹窗的两份实现。
+     *
+     * 原实现只比节点自己的 label，于是搜「归档测试」时：
+     * 它自己留下了，但子文件夹「子文件夹1」不匹配，被 el-tree 整个隐藏 ——
+     * 展开箭头还在，点开却是空的。而对目录搜索来说，
+     * 「命中某个目录」的真实意图往往就是「想看它下面的结构」。
+     *
+     * 另一方向（子节点命中、父链保留）本来由 el-tree 自己保证。
+     */
+    filterDirNode(value, data, node) {
       if (!value) return true
-      return (data.label || '').toLowerCase().indexOf(value.toLowerCase()) >= 0
+      const kw = value.toLowerCase()
+      if (!node) {
+        // 防御：拿不到 Node 实例时退化为只比自身
+        return (data && data.label || '').toLowerCase().indexOf(kw) >= 0
+      }
+      let cur = node
+      while (cur) {
+        const label = (cur.data && cur.data.label) || ''
+        if (label.toLowerCase().indexOf(kw) >= 0) {
+          return true
+        }
+        cur = cur.parent
+      }
+      return false
+    },
+    /**
+     * 把过滤后仍然可见的节点展开，让命中的目录连同其子文件夹一眼可见。
+     */
+    expandFilteredNodes() {
+      const tree = this.$refs.dirTree
+      if (!tree || !tree.store || !tree.store.nodesMap) return
+      Object.keys(tree.store.nodesMap).forEach(id => {
+        const node = tree.store.nodesMap[id]
+        if (node && node.visible && node.childNodes && node.childNodes.length) {
+          node.expanded = true
+        }
+      })
     },
     /**
      * 选中目录。

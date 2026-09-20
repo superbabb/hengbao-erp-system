@@ -3,6 +3,7 @@ package com.ruoyi.file.mapper;
 import com.ruoyi.common.core.domain.entity.SysUser;
 import com.ruoyi.file.domain.FileAssign;
 import com.ruoyi.file.domain.vo.DevAssignVo;
+import com.ruoyi.file.domain.vo.LineVerifyVo;
 import org.apache.ibatis.annotations.Param;
 
 import java.util.List;
@@ -68,4 +69,42 @@ public interface FileAssignMapper
      * @return 待分派列表（含已派子组聚合）
      */
     List<DevAssignVo> selectGroupPendingList(@Param("groupCode") String groupCode);
+
+    /**
+     * 记录上级验收（T27）：开发组派发组长验收整条线。
+     * <p>
+     * where 带 {@code upper_verify_time is null} —— 并发下只有一次生效，
+     * 也避免把已验收的线重复改掉。
+     *
+     * @param assignId          人员级派发记录ID（一条线）
+     * @param upperVerifyBy     验收人账号
+     * @param upperVerifyName   验收人昵称
+     * @param upperVerifyRemark 验收意见（可空）
+     * @return 影响行数
+     */
+    int updateUpperVerify(@Param("assignId") String assignId,
+                          @Param("upperVerifyBy") String upperVerifyBy,
+                          @Param("upperVerifyName") String upperVerifyName,
+                          @Param("upperVerifyRemark") String upperVerifyRemark);
+
+    /**
+     * T27：待**上级验收**的线 —— 开发组派发组长的待办。
+     * <p>
+     * 取子组（system / industrial）中：过程已被组派发人员全部验收完
+     * （该线无 status != '2' 的过程）、且 `upper_verify_time` 为空、主线仍在 50 的线。
+     *
+     * @return 待验收的线
+     */
+    List<LineVerifyVo> selectPendingUpperVerifyLines();
+
+    /**
+     * 待派人：某叶子组已派到组、但还没派人（没有以该组级记录为 parent 的 staff 记录）的需求。
+     * <p>
+     * 2026-09-20 新增 —— 「我的任务」页的「待派人」Tab 用。
+     * 派发人员不再需要进需求中心，派人就在自己的任务页完成。
+     *
+     * @param groupCode 叶子组编码（system / industrial / data）
+     * @return 待派人列表
+     */
+    List<DevAssignVo> selectPendingStaffGroups(@Param("groupCode") String groupCode);
 }

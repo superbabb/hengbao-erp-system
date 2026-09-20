@@ -23,6 +23,10 @@
         <result property="groupCode"      column="group_code"        />
         <result property="versionId"      column="version_id"        />
         <result property="tempAssignId"   column="temp_assign_id"    />
+        <result property="upperVerifyBy"     column="upper_verify_by"      />
+        <result property="upperVerifyName"   column="upper_verify_name"    />
+        <result property="upperVerifyTime"   column="upper_verify_time"    />
+        <result property="upperVerifyRemark" column="upper_verify_remark"  />
         <result property="createBy"       column="create_by"          />
         <result property="createTime"     column="create_time"        />
     </resultMap>
@@ -32,6 +36,7 @@
                assign_by, assign_by_name, assign_time, expect_finish_date, assign_remark,
                finish_time, dev_remark, line_type, assign_level, parent_assign_id,
                group_code, version_id, temp_assign_id,
+               upper_verify_by, upper_verify_name, upper_verify_time, upper_verify_remark,
                create_by, create_time
         from sys_file_assign
     </sql>
@@ -98,6 +103,7 @@
                assign_by, assign_by_name, assign_time, expect_finish_date, assign_remark,
                finish_time, dev_remark, line_type, assign_level, parent_assign_id,
                group_code, version_id, temp_assign_id,
+               upper_verify_by, upper_verify_name, upper_verify_time, upper_verify_remark,
                create_by, create_time
         from sys_file_assign
         where file_id = #{fileId}
@@ -173,6 +179,106 @@
           and fa.group_code = #{groupCode}
           and sf.audit_status = '50'
         order by fa.assign_time desc
+    </select>
+
+    <!--
+        记录上级验收（T27）：开发组派发组长验收整条线。
+        where 带 upper_verify_time is null —— 并发下只有一次生效，
+        也避免把已验收的线重复改掉。
+    -->
+    <update id="updateUpperVerify">
+        update sys_file_assign
+        set upper_verify_by = #{upperVerifyBy},
+            upper_verify_name = #{upperVerifyName},
+            upper_verify_time = GETDATE(),
+            upper_verify_remark = #{upperVerifyRemark}
+        where assign_id = #{assignId}
+          and upper_verify_time is null
+    </update>
+
+    <!-- ================================================================
+         T27 层层验收
+         ================================================================ -->
+
+    <resultMap type="com.ruoyi.file.domain.vo.LineVerifyVo" id="LineVerifyResult">
+        <id     property="assignId"        column="assign_id"          />
+        <result property="fileId"          column="file_id"            />
+        <result property="fileName"        column="show_file_name"     />
+        <result property="reqCode"         column="req_code"           />
+        <result property="projectName"     column="project_name"       />
+        <result property="lineType"        column="line_type"          />
+        <result property="groupCode"       column="group_code"         />
+        <result property="devUserNickName" column="dev_user_nick_name" />
+        <result property="processCount"    column="process_count"      />
+    </resultMap>
+
+    <!--
+        待上级验收的线（开发组派发组长的待办）。
+
+        三个条件缺一不可：
+          · 是子组的线（system / industrial）—— 数据组是顶层组、没有上级；
+          · 该线的过程已被组派发人员全部验收完（not exists 未完成过程）；
+          · 尚未被上级验收（upper_verify_time is null）。
+    -->
+    <select id="selectPendingUpperVerifyLines" resultMap="LineVerifyResult">
+        select a.assign_id, a.file_id, a.line_type, a.group_code, a.dev_user_nick_name,
+               sf.req_code, sf.project_name,
+               coalesce(fv.original_name, sf.file_name) as show_file_name,
+               (select count(1) from sys_file_dev_process p
+                 where p.assign_id = a.assign_id) as process_count
+        from sys_file_assign a
+        join sys_file sf on sf.file_id = a.file_id
+        left join (
+            select file_id, original_name from (
+                select file_id, original_name,
+                       row_number() over (partition by file_id order by create_time desc) rn
+                  from sys_file_version
+                 where (delete_flag is null or delete_flag = '0')
+            ) t where t.rn = 1
+        ) fv on fv.file_id = sf.file_id
+        where a.assign_level = 'staff'
+          and a.group_code in ('system', 'industrial')
+          and a.upper_verify_time is null
+          and sf.audit_status = '50'
+          and not exists (
+              select 1 from sys_file_dev_process p2
+               where p2.assign_id = a.assign_id and p2.status &lt;&gt; '2'
+          )
+        order by a.assign_time
+    </select>
+
+    <!--
+        待派人（2026-09-20）：组已派到、但还没派人。
+
+        判据是「没有以该组级记录为 parent 的 staff 记录」——
+        不能用「没有 staff 记录」笼统判定，因为工业化组一条组级记录下
+        可能先派了开发线，测试线还没派（那种情况不应再出现在「待派人」里）。
+    -->
+    <select id="selectPendingStaffGroups" resultMap="DevAssignResult">
+        select a.assign_id, a.file_id, a.version_id, a.assign_by_name, a.assign_time,
+               sf.req_code, sf.project_name, sf.current_path,
+               coalesce(fv.original_name, sf.file_name) as show_file_name,
+               '' as assigned_groups
+        from sys_file_assign a
+        join sys_file sf on sf.file_id = a.file_id
+        left join (
+            select file_id, original_name from (
+                select file_id, original_name,
+                       row_number() over (partition by file_id order by create_time desc) rn
+                  from sys_file_version
+                 where (delete_flag is null or delete_flag = '0')
+            ) t where t.rn = 1
+        ) fv on fv.file_id = sf.file_id
+        where a.assign_level = 'group'
+          and a.group_code = #{groupCode}
+          and sf.audit_status = '50'
+          and not exists (
+              select 1 from sys_file_assign s
+               where s.file_id = a.file_id
+                 and s.assign_level = 'staff'
+                 and s.parent_assign_id = a.assign_id
+          )
+        order by a.assign_time
     </select>
 
     <!-- 按角色标识查用户：用于「派人」时按线路过滤开发人员（后端过滤，不依赖前端） -->

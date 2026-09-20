@@ -86,4 +86,32 @@ public class FileAssign extends BaseEntity
      * 便于归组与追溯。**常规派发该列为空**。
      */
     private String tempAssignId;
+
+    /**
+     * 上级验收人账号（T27，2026-09-20 新增）。
+     * <p>
+     * 验收是**两级**的：
+     * <ul>
+     *     <li>一级 —— 组派发人员验收**过程**，记在
+     *         {@code sys_file_dev_process.verify_*}；</li>
+     *     <li>二级 —— 开发组派发组长验收**整条线**，就是本组字段。</li>
+     * </ul>
+     * 只有子组（系统组 / 工业化组）的线需要二级验收；
+     * 数据组是顶层组、没有上级，过程全部验收完即这条线完成。
+     */
+    private String upperVerifyBy;
+
+    /** 上级验收人昵称 */
+    private String upperVerifyName;
+
+    /**
+     * 上级验收时间。
+     * <p>
+     * <b>非空代表这条线已被上级验收</b> —— 「整单完成」（50 → 60）
+     * 要靠它判定，所以不要用其他字段代替。
+     */
+    private Date upperVerifyTime;
+
+    /** 上级验收意见 */
+    private String upperVerifyRemark;
 }
