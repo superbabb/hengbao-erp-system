@@ -49,8 +49,7 @@ public class SysLoginController
     private ISysConfigService configService;
 
     /**
-     * 普通用户（ghost）一键登录使用的预设密码：
-     * 请将下方占位符替换为 ghost 账号在 sys_user 表中的真实明文密码。
+     * 普通用户（ghost）一键登录使用的预设密码
      */
     private static final String GHOST_PASSWORD = "FpX,+#,r8wk65{YPPU*";
 

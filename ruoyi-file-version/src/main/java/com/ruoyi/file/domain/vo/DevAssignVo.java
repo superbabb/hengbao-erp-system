@@ -42,6 +42,14 @@ public class DevAssignVo
      */
     private String assignedGroups;
 
+    /**
+     * 这条记录属于哪个组（system / industrial）。
+     * <p>
+     * 2026-09-20 补：派人时**组由这条记录本身决定**，不让用户再选一次 ——
+     * 它就是某个组的待办，用户（哪怕是管理员）也没有“选别的组”的道理。
+     */
+    private String groupCode;
+
     // ---- 以下来自 sys_file，用于列表展示 ----
 
     /**

@@ -2,6 +2,7 @@ package com.ruoyi.file.service.impl;
 
 import cn.hutool.core.util.IdUtil;
 import com.ruoyi.common.core.domain.AjaxResult;
+import com.ruoyi.common.core.domain.entity.SysRole;
 import com.ruoyi.common.core.domain.entity.SysUser;
 import com.ruoyi.common.utils.DateUtils;
 import com.ruoyi.common.utils.SecurityUtils;
@@ -40,31 +41,6 @@ import java.util.Map;
 
 /**
  * 需求派发服务实现
- *
- * <h3>三层派发（V1.6，2026-09-20）</h3>
- *
- * <pre>
- *   第 1 层  审核 → 数据组 / 开发组            assignToGroups
- *   第 2 层  开发组派发组长 → 系统组 / 工业化组  assignToSubGroups
- *   第 3 层  各组派发人员 → 具体开发者          assignToStaff
- * </pre>
- *
- * <p>流程原文（{@code doc/新建 文本文档.txt}）：审核（E2）派向
- * {@code F1 数据组用户} 或 {@code G1 开发组用户}；开发组（G2）再派向
- * {@code H1 系统组} 或 {@code I1 工业化组}；最后由各组派发人员派人到具体开发者。
- * <p>
- * <b>V1.4 曾把「开发组用户」解释成三个组的合称</b>（实施方案 §5 Q33），
- * 于是审核越过开发组直接打到系统组／工业化组 —— V1.6 恢复这一层。
- *
- * <h3>落库形状</h3>
- *
- * <pre>
- *   层级   group_code            line_type   parent_assign_id
- *   第 1 层 data / develop       空          空
- *   第 2 层 system / industrial  空          第 1 层的 develop 记录
- *   第 3 层 所属组               具体支线     所属组的记录
- * </pre>
- *
  * @author ruoyi
  */
 @Slf4j
@@ -145,6 +121,8 @@ public class FileAssignServiceImpl implements IFileAssignService
     private AjaxResult assignToGroupInternal(String fileId, List<String> groupCodes,
                                              String remark, boolean topLevel)
     {
+        log.info("[AssignSvc] assignToGroupInternal 入口 topLevel={} fileId={} groupCodes={} remark={} 用户={}",
+                topLevel, fileId, groupCodes, remark, curUserBrief());
         if (StringUtils.isEmpty(fileId))
         {
             return AjaxResult.error("需求ID不能为空");
@@ -202,6 +180,8 @@ public class FileAssignServiceImpl implements IFileAssignService
                 return permCheck;
             }
             parentAssign = findGroupAssign(fileId, versionId, DevGroupEnum.DEVELOP.getCode());
+            log.info("[AssignSvc] 第2层：开发组父派发记录={} versionId={}",
+                    parentAssign == null ? "无" : parentAssign.getAssignId(), versionId);
             if (parentAssign == null)
             {
                 return AjaxResult.error("该需求尚未派发到「开发组」，请先由审核派发到开发组");
@@ -382,6 +362,7 @@ public class FileAssignServiceImpl implements IFileAssignService
                 codes.add(group.getCode());
             }
         }
+        log.info("[AssignSvc] myMemberGroupCodes（我作为「成员」所在的组，用于认领无人过程）={}", codes);
         return codes;
     }
 
@@ -393,6 +374,9 @@ public class FileAssignServiceImpl implements IFileAssignService
     @Transactional(rollbackFor = Exception.class)
     public AjaxResult assignToStaff(String fileId, List<String> lineTypes, List<Long> devUserIds, String remark)
     {
+        log.info("[AssignSvc] ===== assignToStaff 第3层派人 开始 =====");
+        log.info("[AssignSvc] 入参 fileId={} lineTypes={} devUserIds={} remark={}", fileId, lineTypes, devUserIds, remark);
+        log.info("[AssignSvc] 当前用户：{}", curUserBrief());
         if (StringUtils.isEmpty(fileId))
         {
             return AjaxResult.error("需求ID不能为空");
@@ -447,6 +431,9 @@ public class FileAssignServiceImpl implements IFileAssignService
 
             // 该支线所属的组必须已经派发过（第 1 层或第 2 层都可能）
             FileAssign groupAssign = findGroupAssign(fileId, versionId, group.getCode());
+            log.info("[AssignSvc]   支线 {} → 组 {}，组级派发记录={}（versionId={}）",
+                    lineType, group.getCode(),
+                    groupAssign == null ? "无（未派发到该组）" : groupAssign.getAssignId(), versionId);
             if (groupAssign == null)
             {
                 return AjaxResult.error("该需求尚未派发到「" + group.getLabel()
@@ -455,6 +442,7 @@ public class FileAssignServiceImpl implements IFileAssignService
 
             // 权限：只能派本组的支线（管理员不受限）
             AjaxResult permCheck = checkDispatcherPermission(group);
+            log.info("[AssignSvc]   支线 {} 权限校验结果：{}", lineType, permCheck);
             if (permCheck != null)
             {
                 return permCheck;
@@ -486,6 +474,9 @@ public class FileAssignServiceImpl implements IFileAssignService
 
             // 3.1 开发人员必须存在且启用
             SysUser devUser = sysUserMapper.selectUserById(devUserId);
+            log.info("[AssignSvc]   待派开发人员 devUserId={} → {}", devUserId,
+                    devUser == null ? "查不到" : (devUser.getNickName() + "/" + devUser.getUserName()
+                            + " 状态=" + devUser.getStatus()));
             if (devUser == null)
             {
                 return AjaxResult.error("开发人员不存在");
@@ -553,46 +544,73 @@ public class FileAssignServiceImpl implements IFileAssignService
     @Override
     public List<DevAssignVo> listPendingSubAssigns(String groupCode)
     {
+        log.info("[AssignSvc] listPendingSubAssigns 入参 groupCode={} 用户={}", groupCode, curUserBrief());
         DevGroupEnum group = DevGroupEnum.of(groupCode);
         // 只有「有下辖组」的组才有待分派清单 —— 数据组直接派人，没有这一层
         if (group == null || group.subGroups().isEmpty())
         {
+            log.warn("[AssignSvc] listPendingSubAssigns 「{}」无下辖组或无此组，返回空", groupCode);
             return new ArrayList<>();
         }
         // 权限：该组的**派发人员**（方案 A：独立角色，不是成员角色）
-        if (!SecurityUtils.isAdmin() && !SecurityUtils.hasRole(group.getDispatcherRole()))
+        boolean isAdmin = SecurityUtils.isAdmin();
+        boolean hasRole = SecurityUtils.hasRole(group.getDispatcherRole());
+        log.info("[AssignSvc] listPendingSubAssigns 权限：isAdmin={} hasRole({})={}",
+                isAdmin, group.getDispatcherRole(), hasRole);
+        if (!isAdmin && !hasRole)
         {
+            log.warn("[AssignSvc] listPendingSubAssigns 无「{}」派发人员权限，返回空", group.getLabel());
             return new ArrayList<>();
         }
-        return fileAssignMapper.selectGroupPendingList(groupCode);
+        List<DevAssignVo> rows = fileAssignMapper.selectGroupPendingList(groupCode);
+        log.info("[AssignSvc] listPendingSubAssigns 查到 {} 条待分派", rows == null ? 0 : rows.size());
+        return rows;
     }
 
     @Override
     public List<SysUser> listDevUsers(String groupCode)
     {
+        log.info("[AssignSvc] listDevUsers 入参 groupCode={} 用户={}", groupCode, curUserBrief());
         DevGroupEnum group = DevGroupEnum.of(groupCode);
         if (group == null)
         {
+            log.warn("[AssignSvc] listDevUsers 组编码无法识别，返回空：{}", groupCode);
             return new ArrayList<>();
         }
         // 开发组是中间层，它自己没有支线、也不直接派人 —— 派人发生在子组那一层
         if (!group.subGroups().isEmpty())
         {
+            log.warn("[AssignSvc] listDevUsers 「{}」是中间层（有子组），不直接派人，返回空", group.getLabel());
             return new ArrayList<>();
         }
         // 组权限：只要本组的**派发人员**能取人。
         // 注意两个角色是两回事：查权限用 dispatcherRole（谁能派人），
         // 取人用 memberRole（可以被派的人）—— 后者是全体开发人员。
-        if (!SecurityUtils.isAdmin() && !SecurityUtils.hasRole(group.getDispatcherRole()))
+        boolean isAdmin = SecurityUtils.isAdmin();
+        boolean hasRole = SecurityUtils.hasRole(group.getDispatcherRole());
+        log.info("[AssignSvc] listDevUsers 权限：isAdmin={} hasRole({})={}",
+                isAdmin, group.getDispatcherRole(), hasRole);
+        if (!isAdmin && !hasRole)
         {
+            log.warn("[AssignSvc] listDevUsers 无「{}」派发人员权限，返回空", group.getLabel());
             return new ArrayList<>();
         }
         String memberRole = group.getMemberRole();
         if (memberRole == null)
         {
+            log.warn("[AssignSvc] listDevUsers 「{}」没有成员角色，取不到人，返回空", group.getLabel());
             return new ArrayList<>();
         }
-        return fileAssignMapper.selectUsersByRoleKey(memberRole);
+        List<SysUser> users = fileAssignMapper.selectUsersByRoleKey(memberRole);
+        log.info("[AssignSvc] listDevUsers 按成员角色「{}」取到 {} 条：{}",
+                memberRole, users == null ? 0 : users.size(), briefUsers(users));
+        // 兜底：把 null 元素挡在这里，别让它走到前端 ——
+        // 前端 v-for 读 u.userId 会抛异常，整个组件渲染都会被打断。
+        if (users != null)
+        {
+            users.removeIf(u -> u == null);
+        }
+        return users;
     }
 
     @Override
@@ -609,13 +627,17 @@ public class FileAssignServiceImpl implements IFileAssignService
     public List<MyTaskVo> listMyTasks(String status)
     {
         Long userId = SecurityUtils.getUserId();
+        log.info("[AssignSvc] listMyTasks status={} userId={} 用户={}", status, userId, curUserBrief());
         if (userId == null)
         {
+            log.warn("[AssignSvc] listMyTasks 取不到当前用户ID，返回空");
             return new ArrayList<>();
         }
         // 除「派给本人的」之外，还要带上「未指定人、属于我所在组」的过程 ——
         // 自助式的数据组线就是这个形态：组内谁都能看到、谁都能认领完成。
-        return fileDevProcessMapper.selectMyTasks(userId, status, myMemberGroupCodes());
+        List<MyTaskVo> rows = fileDevProcessMapper.selectMyTasks(userId, status, myMemberGroupCodes());
+        log.info("[AssignSvc] listMyTasks 查到 {} 条（status={}）", rows == null ? 0 : rows.size(), status);
+        return rows;
     }
 
     /**
@@ -642,10 +664,14 @@ public class FileAssignServiceImpl implements IFileAssignService
         List<DevAssignVo> pendingAssign = new ArrayList<>();
         List<DevAssignVo> pendingSubAssign = new ArrayList<>();
         boolean isAdmin = SecurityUtils.isAdmin();
+        log.info("[AssignSvc] listMyDispatcherTasks 开始，当前用户：{}", curUserBrief());
 
         for (DevGroupEnum group : DevGroupEnum.values())
         {
-            if (!isAdmin && !SecurityUtils.hasRole(group.getDispatcherRole()))
+            boolean hasRole = SecurityUtils.hasRole(group.getDispatcherRole());
+            log.info("[AssignSvc]   检查组 {}（{}）需要角色 {} → hasRole={} isAdmin={}",
+                    group.getCode(), group.getLabel(), group.getDispatcherRole(), hasRole, isAdmin);
+            if (!isAdmin && !hasRole)
             {
                 continue;
             }
@@ -655,14 +681,27 @@ public class FileAssignServiceImpl implements IFileAssignService
                 // 所以它不会出现在「待派人」里（2026-09-20）
                 if (group.requiresStaff())
                 {
-                    pendingAssign.addAll(fileAssignMapper.selectPendingStaffGroups(group.getCode()));
+                    List<DevAssignVo> rows = fileAssignMapper.selectPendingStaffGroups(group.getCode());
+                    log.info("[AssignSvc]     {} requiresStaff=true → 待派人 {} 条：{}",
+                            group.getCode(), rows == null ? 0 : rows.size(), rows);
+                    pendingAssign.addAll(rows);
                 }
-                processes.addAll(fileDevProcessMapper.selectPendingVerifyProcesses(group.getCode()));
+                else
+                {
+                    log.info("[AssignSvc]     {} requiresStaff=false（自助式），不进待派人", group.getCode());
+                }
+                List<MyTaskVo> vRows = fileDevProcessMapper.selectPendingVerifyProcesses(group.getCode());
+                log.info("[AssignSvc]     {} 待验收过程 {} 条：{}",
+                        group.getCode(), vRows == null ? 0 : vRows.size(), vRows);
+                processes.addAll(vRows);
             }
             else
             {
                 // 中间组（开发组）：待分派 + 待上级验收的线
-                pendingSubAssign.addAll(fileAssignMapper.selectGroupPendingList(group.getCode()));
+                List<DevAssignVo> rows = fileAssignMapper.selectGroupPendingList(group.getCode());
+                log.info("[AssignSvc]     {} 是中间组 → 待分派 {} 条：{}",
+                        group.getCode(), rows == null ? 0 : rows.size(), rows);
+                pendingSubAssign.addAll(rows);
                 lines.addAll(fileAssignMapper.selectPendingUpperVerifyLines());
             }
         }
@@ -672,7 +711,45 @@ public class FileAssignServiceImpl implements IFileAssignService
         result.put("pendingSubAssign", pendingSubAssign);
         result.put("processes", processes);
         result.put("lines", lines);
+        // 当前用户实际管辖的叶子组（派发人员身份）—— 前端用它把「开发组」固定下来
+        result.put("myGroups", myLeafGroups(isAdmin));
+        log.info("[AssignSvc] listMyDispatcherTasks 汇总：待派人={} 待分派={} 待验收过程={} 待验收线={}",
+                pendingAssign.size(), pendingSubAssign.size(), processes.size(), lines.size());
         return result;
+    }
+
+    /**
+     * 当前用户**实际管辖的叶子组**（派发人员身份）。
+     * <p>
+     * 前端用它把派人弹窗里的「开发组」固定下来 —— 派发人员本就只能派
+     * 自己那一组，给一个能选到别组的单选框只会诱发误操作
+     * （用户 2026-09-20 反馈：工业化组派发人员看到了三个组的选项）。
+     * 一个人真的同时管两个组时，前端才需要让他选。
+     *
+     * @param isAdmin 管理员在此列出全部可派人的组（便于调试）
+     * @return [{groupCode, groupLabel}, ...]
+     */
+    private List<Map<String, String>> myLeafGroups(boolean isAdmin)
+    {
+        List<Map<String, String>> groups = new ArrayList<>();
+        for (DevGroupEnum group : DevGroupEnum.values())
+        {
+            // 只要「需要派人」的叶子组（开发组是中间层、数据组是自助式，都不算）
+            if (!group.subGroups().isEmpty() || !group.requiresStaff())
+            {
+                continue;
+            }
+            if (!isAdmin && !SecurityUtils.hasRole(group.getDispatcherRole()))
+            {
+                continue;
+            }
+            Map<String, String> item = new HashMap<>();
+            item.put("groupCode", group.getCode());
+            item.put("groupLabel", group.getLabel());
+            groups.add(item);
+        }
+        log.info("[AssignSvc] myLeafGroups（我管的可派人的叶子组）isAdmin={} → {}", isAdmin, groups);
+        return groups;
     }
 
     @Override
@@ -695,6 +772,8 @@ public class FileAssignServiceImpl implements IFileAssignService
     @Transactional(rollbackFor = Exception.class)
     public AjaxResult completeProcess(String processId, MultipartFile attachFile, String remark)
     {
+        log.info("[AssignSvc] completeProcess 入参 processId={} remark={} 附件={} 用户={}",
+                processId, remark, attachFile == null ? "无" : attachFile.getOriginalFilename(), curUserBrief());
         if (StringUtils.isEmpty(processId))
         {
             return AjaxResult.error("过程ID不能为空");
@@ -785,6 +864,8 @@ public class FileAssignServiceImpl implements IFileAssignService
     @Transactional(rollbackFor = Exception.class)
     public AjaxResult verifyProcess(String processId, boolean pass, String remark)
     {
+        log.info("[AssignSvc] verifyProcess 入参 processId={} pass={} remark={} 用户={}",
+                processId, pass, remark, curUserBrief());
         if (StringUtils.isEmpty(processId))
         {
             return AjaxResult.error("过程ID不能为空");
@@ -862,6 +943,8 @@ public class FileAssignServiceImpl implements IFileAssignService
     @Transactional(rollbackFor = Exception.class)
     public AjaxResult verifyAssign(String assignId, boolean pass, String remark)
     {
+        log.info("[AssignSvc] verifyAssign 入参 assignId={} pass={} remark={} 用户={}",
+                assignId, pass, remark, curUserBrief());
         if (StringUtils.isEmpty(assignId))
         {
             return AjaxResult.error("派发记录ID不能为空");
@@ -972,7 +1055,10 @@ public class FileAssignServiceImpl implements IFileAssignService
         }
         for (FileAssign groupAssign : groups)
         {
-            if (!isGroupDone(fileId, groupAssign))
+            boolean done = isGroupDone(fileId, groupAssign);
+            log.info("[AssignSvc] canFinish 组 {}（组级记录={}）完成={}",
+                    groupAssign.getGroupCode(), groupAssign.getAssignId(), done);
+            if (!done)
             {
                 return false;
             }
@@ -1079,17 +1165,86 @@ public class FileAssignServiceImpl implements IFileAssignService
     {
         if (group == null)
         {
+            log.warn("[AssignSvc] 权限校验：组为 null，直接拒绝");
             return AjaxResult.error("无法确定该需求所属的组");
         }
-        if (SecurityUtils.isAdmin())
+        boolean isAdmin = SecurityUtils.isAdmin();
+        boolean hasRole = SecurityUtils.hasRole(group.getDispatcherRole());
+        log.info("[AssignSvc] 权限校验：组={} 需要派发人员角色={} 当前用户isAdmin={} hasRole={}",
+                group.getCode(), group.getDispatcherRole(), isAdmin, hasRole);
+        if (isAdmin)
         {
             return null;
         }
-        if (SecurityUtils.hasRole(group.getDispatcherRole()))
+        if (hasRole)
         {
             return null;
         }
+        log.warn("[AssignSvc] 权限校验失败：不是「{}」的派发人员", group.getLabel());
         return AjaxResult.error("无权操作「" + group.getLabel() + "」的需求，仅限该组的派发人员操作");
+    }
+
+    /**
+     * 当前登录用户 + 角色的一行摘要（调试用）。
+     * <p>
+     * 派发类问题大多能从此看出：没有那个角色，后面所有分支都会返回空集合。
+     */
+    private String curUserBrief()
+    {
+        try
+        {
+            SysUser u = SecurityUtils.getLoginUser().getUser();
+            if (u == null)
+            {
+                return "<未登录>";
+            }
+            StringBuilder sb = new StringBuilder();
+            sb.append("userId=").append(u.getUserId())
+              .append(" username=").append(u.getUserName())
+              .append(" nick=").append(u.getNickName())
+              .append(" isAdmin=").append(SecurityUtils.isAdmin(u.getUserId()))
+              .append(" roles=[");
+            if (u.getRoles() != null)
+            {
+                for (SysRole role : u.getRoles())
+                {
+                    sb.append(role.getRoleKey()).append(" ");
+                }
+            }
+            return sb.append("]").toString();
+        }
+        catch (Exception e)
+        {
+            return "<取用户信息失败: " + e.getMessage() + ">";
+        }
+    }
+
+    /** 用户列表压成 name(id) 形式 —— SysUser 没有可读的 toString，直接打会是一串地址 */
+    private List<String> briefUsers(List<SysUser> users)
+    {
+        List<String> brief = new ArrayList<>();
+        if (users == null)
+        {
+            return brief;
+        }
+        int nulls = 0;
+        for (SysUser u : users)
+        {
+            // 列表里可能出现 null：MyBatis 对「整行没有任何列能映射到属性」的结果
+            // 会塞一个 null 进 List（典型成因是 resultType + 下划线列名 + 未开驼峰映射）。
+            // 日志本身不该因此崩掉，顺便把这个信号显式打出来。
+            if (u == null)
+            {
+                nulls++;
+                continue;
+            }
+            brief.add(u.getNickName() + "(" + u.getUserName() + "/id=" + u.getUserId() + ")");
+        }
+        if (nulls > 0)
+        {
+            brief.add("<" + nulls + " 个 null 元素！去查该查询的列名是否与属性对不上>");
+        }
+        return brief;
     }
 
     /* ================================================================

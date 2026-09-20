@@ -91,10 +91,18 @@ export function assignReqGroup(fileId, groupCodes, remark) {
 // groupCodes：开发组的下辖组 —— system 系统组 / industrial 工业化组
 // 权限：assign:team（dev_leader 角色）
 export function assignReqTeam(fileId, groupCodes, remark) {
+  console.log('[API] → POST /system/file/req/assignTeam  fileId=' + fileId
+    + ' groupCodes=' + JSON.stringify(groupCodes) + ' remark=' + remark)
   return request({
     url: '/system/file/req/assignTeam',
     method: 'post',
     data: { fileId: fileId, groupCodes: groupCodes, remark: remark }
+  }).then(res => {
+    console.log('[API] ← /system/file/req/assignTeam', res)
+    return res
+  }, err => {
+    console.warn('[API] ✗ /system/file/req/assignTeam', err)
+    throw err
   })
 }
 
@@ -114,10 +122,20 @@ export function listPendingSubAssigns(groupCode) {
 // 工业化组因此可以一次把「开发」「测试」两条支线派给不同的人。
 // 权限：assign:staff（system / industrial / data 角色标记）
 export function assignReqStaff(fileId, lineTypes, devUserIds, remark) {
+  console.log('[API] → POST /system/file/req/assignStaff  fileId=' + fileId
+    + ' lineTypes=' + JSON.stringify(lineTypes)
+    + ' devUserIds=' + JSON.stringify(devUserIds)
+    + ' remark=' + remark)
   return request({
     url: '/system/file/req/assignStaff',
     method: 'post',
     data: { fileId: fileId, lineTypes: lineTypes, devUserIds: devUserIds, remark: remark }
+  }).then(res => {
+    console.log('[API] ← /system/file/req/assignStaff', res)
+    return res
+  }, err => {
+    console.warn('[API] ✗ /system/file/req/assignStaff', err)
+    throw err
   })
 }
 
@@ -155,9 +173,17 @@ export function getReqTimeline(fileId) {
 // 按**组**查询可派发的开发人员（后端已过滤：仅该组角色 + 启用用户）
 // groupCode：data / system / industrial（开发组是中间层，查它返回空集合）
 export function listDevUsers(groupCode) {
+  console.log('[API] → GET /system/file/req/devUsers/' + groupCode)
   return request({
     url: '/system/file/req/devUsers/' + groupCode,
     method: 'get'
+  }).then(res => {
+    console.log('[API] ← /system/file/req/devUsers/' + groupCode
+      + '  ' + ((res.data || []).length) + ' 人', res.data)
+    return res
+  }, err => {
+    console.warn('[API] ✗ /system/file/req/devUsers/' + groupCode, err)
+    throw err
   })
 }
 

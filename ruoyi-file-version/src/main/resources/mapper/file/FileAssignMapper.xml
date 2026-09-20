@@ -138,6 +138,7 @@
         <result property="assignByName"   column="assign_by_name"   />
         <result property="assignTime"     column="assign_time"      />
         <result property="assignedGroups" column="assigned_groups"  />
+        <result property="groupCode"      column="group_code"       />
         <result property="fileName"       column="show_file_name"   />
         <result property="reqCode"        column="req_code"         />
         <result property="projectName"    column="project_name"     />
@@ -153,7 +154,7 @@
         不能用单纯的 = 比较，否则会静默漏掉。
     -->
     <select id="selectGroupPendingList" resultMap="DevAssignResult">
-        select fa.assign_id, fa.file_id, fa.version_id, fa.assign_by_name, fa.assign_time,
+        select fa.assign_id, fa.file_id, fa.version_id, fa.group_code, fa.assign_by_name, fa.assign_time,
                sf.req_code, sf.project_name, sf.current_path,
                coalesce(fv.original_name, sf.file_name) as show_file_name,
                isnull(stuff((select ',' + sub.group_code
@@ -255,7 +256,7 @@
         可能先派了开发线，测试线还没派（那种情况不应再出现在「待派人」里）。
     -->
     <select id="selectPendingStaffGroups" resultMap="DevAssignResult">
-        select a.assign_id, a.file_id, a.version_id, a.assign_by_name, a.assign_time,
+        select a.assign_id, a.file_id, a.version_id, a.group_code, a.assign_by_name, a.assign_time,
                sf.req_code, sf.project_name, sf.current_path,
                coalesce(fv.original_name, sf.file_name) as show_file_name,
                '' as assigned_groups
@@ -281,9 +282,24 @@
         order by a.assign_time
     </select>
 
-    <!-- 按角色标识查用户：用于「派人」时按线路过滤开发人员（后端过滤，不依赖前端） -->
+    <!--
+        按角色标识查用户：用于「派人」时按线路过滤开发人员（后端过滤，不依赖前端）。
+
+        ⚠ 列名必须写成**驼峰别名**（as userId / as userName / as nickName）。
+        mybatis-config.xml 里 mapUnderscoreToCamelCase 是**关闭**的（那一行被注释掉），
+        所以 `select u.user_id` 这类下划线列名一个都映射不到 SysUser 的
+        userId / userName / nickName。MyBatis 在「整行没有任何列可映射」时不报错，
+        而是返回 null 并把它塞进 List —— 调用方拿到的是 [null, null, null]。
+
+        2026-09-20 的故障就出在这里：派人下拉框的数据源全是 null，
+        前端 v-for 读 u.userId 抛异常打断组件渲染，表现为「点哪儿都不对劲、
+        取消按钮没反应」。同一原因也会让 briefUsers 直接 NPE。
+
+        项目里其它用 resultType 的查询（FileDictMapper / FileOperLogMapper）
+        都规规矩矩写了别名，唯独这一处漏了。
+    -->
     <select id="selectUsersByRoleKey" resultType="com.ruoyi.common.core.domain.entity.SysUser">
-        select distinct u.user_id, u.user_name, u.nick_name
+        select distinct u.user_id as userId, u.user_name as userName, u.nick_name as nickName
         from sys_user u
         inner join sys_user_role ur on ur.user_id = u.user_id
         inner join sys_role r on r.role_id = ur.role_id

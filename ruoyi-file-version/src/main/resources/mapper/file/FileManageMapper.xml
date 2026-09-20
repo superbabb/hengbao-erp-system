@@ -206,7 +206,28 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         case when EXISTS (select 1 from sys_file_audit fa where fa.file_id = sf.file_id and fa.audit_status = '0') then '1' else '0' end as has_pending_audit,
         case when EXISTS (select 1 from sys_file_version pv where pv.file_id = sf.file_id and pv.audit_status = '10') then '1' else '0' end as has_pending_version
         from sys_file sf 
-        left join sys_user su on sf.create_by = su.user_name
+        <!--
+          2026-09-20 修：按 user_name 直接 join sys_user **会把行数放大**。
+
+          sys_user 里可能存在同名（user_name 相同）的历史 / 软删除记录 ——
+          于是一个文件被 join 成两行：
+            · 列表页（我的提交 / 审核中心 / 需求中心）出现「两个一模一样的条目」；
+            · selectFileManageById 走 selectOne 时直接抛
+              TooManyResultsException（用户报的就是这个）；
+            · 管理员不犯病，因为 admin 在 sys_user 里只有一条。
+
+          改成先按 user_name 去重：优先取未删除的，再取 user_id 最小的那条。
+          这样无论 sys_user 里有多少条同名记录，一个文件都只会有一行。
+        -->
+        left join (
+            select user_name, nick_name from (
+                select user_name, nick_name,
+                       row_number() over (partition by user_name
+                                          order by case when del_flag = '0' then 0 else 1 end,
+                                                   user_id) rn
+                  from sys_user
+            ) t where t.rn = 1
+        ) su on sf.create_by = su.user_name
         <!--
           取**最新版本**，而不是 is_current='1' 那条（2026-09-18 改）。
           旧数据的 is_current 未必维护得住；join 不上时，所有列表页只能
