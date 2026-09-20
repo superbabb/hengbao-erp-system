@@ -400,7 +400,7 @@ export default {
       completeVisible: false,
       submitting: false,
       attachFileList: [],
-      completeForm: { processId: null, fileName: '', processName: '', needAttach: '0', remark: '' }
+      completeForm: { processId: null, fileName: '', processName: '', needAttach: '0', lineType: '', remark: '' }
     }
   },
   computed: {
@@ -609,6 +609,7 @@ export default {
         fileName: row.fileName,
         processName: (row.seqNo ? row.seqNo + '. ' : '') + row.processName,
         needAttach: row.needAttach || '0',
+        lineType: row.lineType || '',
         remark: ''
       }
       this.attachFileList = []
@@ -638,7 +639,11 @@ export default {
         this.$message.warning('该过程需要上传附件后才能提交')
         return
       }
-      this.$modal.confirm('确认提交？提交后由派发人员验收，通过才算完成。').then(() => {
+      // 数据组线是自助式的：点完成即结束，不经过验收（2026-09-20）
+      const selfService = this.completeForm.lineType === 'data'
+      this.$modal.confirm(selfService
+        ? '确认完成？「数据组线」不需要验收，完成后这条线即结束。'
+        : '确认提交？提交后由派发人员验收，通过才算完成。').then(() => {
         const formData = new FormData()
         formData.append('processId', this.completeForm.processId)
         if (this.completeForm.remark) {

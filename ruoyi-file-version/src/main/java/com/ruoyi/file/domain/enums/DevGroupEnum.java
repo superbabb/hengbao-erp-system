@@ -54,17 +54,17 @@ import java.util.List;
  */
 public enum DevGroupEnum
 {
-    /** 数据组（顶层，无子组，直接派人） */
-    DATA("data", "数据组", "data_leader", "data", 1, null),
+    /** 数据组（顶层，无子组；**自助式**：审核派到即开工，组内任何人可完成，无需派人 / 验收） */
+    DATA("data", "数据组", "data_leader", "data", 1, null, false),
 
     /** 开发组（顶层，下辖系统组与工业化组；它自己不派人） */
-    DEVELOP("develop", "开发组", "dev_leader", null, 1, null),
+    DEVELOP("develop", "开发组", "dev_leader", null, 1, null, false),
 
-    /** 系统组（开发组下辖） */
-    SYSTEM("system", "系统组", "system_leader", "system", 2, "develop"),
+    /** 系统组（开发组下辖，需要派人到具体开发者） */
+    SYSTEM("system", "系统组", "system_leader", "system", 2, "develop", true),
 
-    /** 工业化组（开发组下辖，内部含开发 / 测试两条支线） */
-    INDUSTRIAL("industrial", "工业化组", "industrial_leader", "industrial", 2, "develop");
+    /** 工业化组（开发组下辖，内部含开发 / 测试两条支线，需要派人） */
+    INDUSTRIAL("industrial", "工业化组", "industrial_leader", "industrial", 2, "develop", true);
 
     /** 组编码（与 sys_file_assign.group_code 一致） */
     private final String code;
@@ -84,8 +84,17 @@ public enum DevGroupEnum
     /** 上级组编码；顶层为 null */
     private final String parentCode;
 
+    /**
+     * 是否**需要派人**到具体开发者。
+     * <p>
+     * 系统组 / 工业化组为 true；**数据组为 false** ——
+     * 它是自助式的：审核派发到数据组后，组内所有成员都能看到这条线，
+     * 任意一人点完成，这条线就直接算结束（不需要派人、也不需要验收）。
+     */
+    private final boolean requiresStaff;
+
     DevGroupEnum(String code, String label, String dispatcherRole, String memberRole,
-                 int tier, String parentCode)
+                 int tier, String parentCode, boolean requiresStaff)
     {
         this.code = code;
         this.label = label;
@@ -93,6 +102,7 @@ public enum DevGroupEnum
         this.memberRole = memberRole;
         this.tier = tier;
         this.parentCode = parentCode;
+        this.requiresStaff = requiresStaff;
     }
 
     public String getCode()
@@ -131,6 +141,17 @@ public enum DevGroupEnum
     public boolean isTop()
     {
         return tier == 1;
+    }
+
+    /**
+     * 是否需要派人到具体开发者。
+     * <p>
+     * <b>false</b>（目前只有数据组）= 自助式：审核派到组即开工，
+     * 组内任一人可完成，完成即结束 —— 没有派人环节，也没有验收环节。
+     */
+    public boolean requiresStaff()
+    {
+        return requiresStaff;
     }
 
     /**

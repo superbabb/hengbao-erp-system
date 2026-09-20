@@ -96,7 +96,8 @@ public interface FileDevProcessMapper
      * @return 任务行
      */
     List<MyTaskVo> selectMyTasks(@Param("devUserId") Long devUserId,
-                                 @Param("status") String status);
+                                 @Param("status") String status,
+                                 @Param("groupCodes") List<String> groupCodes);
 
     /**
      * 开发人员标记过程完成（0 未开始 → 1 待验收）。
@@ -114,6 +115,30 @@ public interface FileDevProcessMapper
                             @Param("attachPath") String attachPath,
                             @Param("attachName") String attachName,
                             @Param("devRemark") String devRemark);
+
+    /**
+     * **自助式组**（数据组）的直接完成：{@code status '0'} 直接置 {@code '2'}。
+     * <p>
+     * 与 {@link #markProcessFinished} 的区别：不经过「待验收」(1) ——
+     * 用户 2026-09-20 确认：数据组线不需要验收，
+     * 组内任一人点完成，这条线直接算结束。
+     * <p>
+     * 同时把 {@code dev_user_id} 写成**认领人** —— 原记录是未指定人的。
+     *
+     * @param processId   过程ID
+     * @param devUserId   认领人ID
+     * @param devUserName 认领人账号
+     * @param attachPath  附件物理路径（可空）
+     * @param attachName  附件原始名（可空）
+     * @param devRemark   开发说明（可空）
+     * @return 影响行数
+     */
+    int markProcessFinishedDirectly(@Param("processId") String processId,
+                                    @Param("devUserId") Long devUserId,
+                                    @Param("devUserName") String devUserName,
+                                    @Param("attachPath") String attachPath,
+                                    @Param("attachName") String attachName,
+                                    @Param("devRemark") String devRemark);
 
     /**
      * 派发人员验收过程（T27，2026-09-20 新增）。

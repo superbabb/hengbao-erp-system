@@ -273,10 +273,116 @@ public class FileAssignServiceImpl implements IFileAssignService
             assign.setAssignRemark(remark);
             assign.setCreateBy(SecurityUtils.getUsername());
             fileAssignMapper.insertFileAssign(assign);
+
+            // 自助式的组（数据组）：派到组即开工 ——
+            // 没有「派人」这一步，但要把这条「线」与它的过程先建出来，
+            // 否则组内成员看不到待办、整单完成也判不出来。
+            if (!group.requiresStaff())
+            {
+                autoOpenLine(fileId, versionId, group, assign, remark);
+            }
+
             assignedLabels.add(group.getLabel());
         }
 
         return AjaxResult.success("已派发到「" + String.join("」「", assignedLabels) + "」");
+    }
+
+    /**
+     * 为**自助式**的组（数据组）自动开线。
+     * <p>
+     * 审核派到数据组后，不需要谁来「派人」：这条线当场就建出来，
+     * 只是**不指定人**（{@code dev_user_id} 为空）——
+     * 组内任何成员都能在「我的任务」里看到它并完成，完成即结束，不经验收。
+     * <p>
+     * 用户 2026-09-20 的原话：
+     * 「数据组所有成员都能看到需求；随便一个数据组成员点击完成，
+     *   不需要验收，这条线直接算作结束。」
+     */
+    private void autoOpenLine(String fileId, String versionId, DevGroupEnum group,
+                              FileAssign groupAssign, String remark)
+    {
+        for (DevLineEnum line : group.lines())
+        {
+            String assignId = String.valueOf(IdUtil.getSnowflake().nextId());
+            FileAssign staffAssign = new FileAssign();
+            staffAssign.setAssignId(assignId);
+            staffAssign.setFileId(fileId);
+            staffAssign.setLineType(line.getCode());
+            staffAssign.setGroupCode(group.getCode());
+            staffAssign.setVersionId(versionId);
+            staffAssign.setAssignLevel(LEVEL_STAFF);
+            staffAssign.setParentAssignId(groupAssign.getAssignId());
+            staffAssign.setAssignBy(SecurityUtils.getUsername());
+            staffAssign.setAssignByName(currentNickName());
+            staffAssign.setAssignTime(DateUtils.getNowDate());
+            staffAssign.setAssignRemark(remark);
+            staffAssign.setCreateBy(SecurityUtils.getUsername());
+            fileAssignMapper.insertFileAssign(staffAssign);
+
+            List<FileDevProcess> processes = new ArrayList<>();
+            int seq = 1;
+            for (DevLineEnum.ProcessDef def : line.getProcesses())
+            {
+                FileDevProcess process = new FileDevProcess();
+                process.setProcessId(String.valueOf(IdUtil.getSnowflake().nextId()));
+                process.setFileId(fileId);
+                process.setAssignId(assignId);
+                process.setLineType(line.getCode());
+                process.setProcessCode(def.getCode());
+                process.setProcessName(def.getName());
+                process.setSeqNo(seq++);
+                process.setNeedAttach(def.isNeedAttach() ? "1" : "0");
+                process.setStatus(PROCESS_NOT_STARTED);
+                // dev_user_id 留空：这条线没有指定人，组内任何成员都能完成
+                process.setDevUserId(null);
+                process.setDevUserName(null);
+                process.setCreateBy(SecurityUtils.getUsername());
+                processes.add(process);
+            }
+            fileDevProcessMapper.batchInsertFileDevProcess(processes);
+        }
+    }
+
+    /**
+     * 这条线是否是**自助式**（不需要派人 / 验收）。
+     * <p>
+     * 判据是它所属的组：{@code requiresStaff()} 为 false 的组（目前只有数据组）。
+     */
+    private boolean isSelfServiceLine(FileDevProcess process)
+    {
+        DevGroupEnum group = groupOfLine(DevLineEnum.of(process.getLineType()));
+        return group != null && !group.requiresStaff();
+    }
+
+    /**
+     * 未指定人的过程能不能由当前用户认领 —— 必须是他所在组的过程。
+     */
+    private boolean canClaimProcess(FileDevProcess process)
+    {
+        if (SecurityUtils.isAdmin())
+        {
+            return true;
+        }
+        DevGroupEnum group = groupOfLine(DevLineEnum.of(process.getLineType()));
+        return group != null && group.getMemberRole() != null
+                && SecurityUtils.hasRole(group.getMemberRole());
+    }
+
+    /**
+     * 当前用户所在的组（成员角色对应的），用于认领自助式组的过程。
+     */
+    private List<String> myMemberGroupCodes()
+    {
+        List<String> codes = new ArrayList<>();
+        for (DevGroupEnum group : DevGroupEnum.values())
+        {
+            if (group.getMemberRole() != null && SecurityUtils.hasRole(group.getMemberRole()))
+            {
+                codes.add(group.getCode());
+            }
+        }
+        return codes;
     }
 
     /* ================================================================
@@ -507,7 +613,9 @@ public class FileAssignServiceImpl implements IFileAssignService
         {
             return new ArrayList<>();
         }
-        return fileDevProcessMapper.selectMyTasks(userId, status);
+        // 除「派给本人的」之外，还要带上「未指定人、属于我所在组」的过程 ——
+        // 自助式的数据组线就是这个形态：组内谁都能看到、谁都能认领完成。
+        return fileDevProcessMapper.selectMyTasks(userId, status, myMemberGroupCodes());
     }
 
     /**
@@ -543,8 +651,12 @@ public class FileAssignServiceImpl implements IFileAssignService
             }
             if (group.subGroups().isEmpty())
             {
-                // 叶子组：待派人 + 待验收的过程
-                pendingAssign.addAll(fileAssignMapper.selectPendingStaffGroups(group.getCode()));
+                // 自助式的组（数据组）**不需要派人** —— 审核派到组即开工，
+                // 所以它不会出现在「待派人」里（2026-09-20）
+                if (group.requiresStaff())
+                {
+                    pendingAssign.addAll(fileAssignMapper.selectPendingStaffGroups(group.getCode()));
+                }
                 processes.addAll(fileDevProcessMapper.selectPendingVerifyProcesses(group.getCode()));
             }
             else
@@ -592,15 +704,26 @@ public class FileAssignServiceImpl implements IFileAssignService
         {
             return AjaxResult.error("过程不存在");
         }
-        // 只能完成派给自己的过程 —— 否则验收人会看到一个不是他派的人提交的东西
-        if (!SecurityUtils.getUserId().equals(process.getDevUserId()))
+        // 归属校验：可以是派给本人的过程，也可以是**未指定人**的过程
+        // （自助式的数据组线：审核派到组即开工，组内任何成员都能认领完成）
+        boolean unassigned = process.getDevUserId() == null;
+        if (unassigned)
+        {
+            if (!canClaimProcess(process))
+            {
+                return AjaxResult.error("只能完成本组的过程");
+            }
+        }
+        else if (!SecurityUtils.getUserId().equals(process.getDevUserId()))
         {
             return AjaxResult.error("只能完成派给本人的过程");
         }
         // 只有「未开始」能提交；已提交的应当等验收，已完成的不用再动
         if (!PROCESS_NOT_STARTED.equals(process.getStatus()))
         {
-            return AjaxResult.error("该过程已提交，等待派发人员验收");
+            return AjaxResult.error(isSelfServiceLine(process)
+                    ? "该过程已完成"
+                    : "该过程已提交，等待派发人员验收");
         }
 
         boolean hasNewFile = attachFile != null && !attachFile.isEmpty();
@@ -628,13 +751,30 @@ public class FileAssignServiceImpl implements IFileAssignService
             }
         }
 
-        int rows = fileDevProcessMapper.markProcessFinished(processId, attachPath, attachName, remark);
+        // 自助式的线（数据组）：完成即结束，直接置「已完成」，不经过验收
+        boolean selfService = isSelfServiceLine(process);
+        int rows = selfService
+                ? fileDevProcessMapper.markProcessFinishedDirectly(processId,
+                        SecurityUtils.getUserId(), currentNickName(), attachPath, attachName, remark)
+                : fileDevProcessMapper.markProcessFinished(processId, attachPath, attachName, remark);
         if (rows == 0)
         {
-            // markProcessFinished 的 where 带 status='0'，走到这里说明并发下状态已被改过
+            // 两个 update 的 where 都带 status='0'，走到这里说明并发下状态已被改过
             return AjaxResult.error("提交失败，该过程状态已变化，请刷新后重试");
         }
-        return AjaxResult.success("已提交，等待派发人员验收");
+
+        if (!selfService)
+        {
+            return AjaxResult.success("已提交，等待派发人员验收");
+        }
+
+        // 这条线完成可能直接导致整单完成
+        AjaxResult finishResult = tryFinish(process.getFileId(), remark);
+        if (finishResult != null)
+        {
+            return finishResult;
+        }
+        return AjaxResult.success("已完成 —— 该条线到此结束");
     }
 
     /* ================================================================
@@ -669,6 +809,11 @@ public class FileAssignServiceImpl implements IFileAssignService
         if (group == null)
         {
             return AjaxResult.error("支线「" + line.getLabel() + "」没有对应的组");
+        }
+        // 自助式的组（数据组）不需要验收：组内成员点完成即结束（2026-09-20）
+        if (!group.requiresStaff())
+        {
+            return AjaxResult.error("「" + group.getLabel() + "」的线不需要验收 —— 组内成员点完成即结束");
         }
         AjaxResult permCheck = checkDispatcherPermission(group);
         if (permCheck != null)
