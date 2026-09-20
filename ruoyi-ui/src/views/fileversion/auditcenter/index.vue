@@ -209,15 +209,16 @@
         <el-form-item label="需求名称">
           <span class="check-file-name">{{ assignForm.fileName }}</span>
         </el-form-item>
-        <el-form-item label="开发线路">
-          <!-- V1.4：可一次多选。工业化线已拆为「开发」与「测试」两条支线 -->
-          <el-checkbox-group v-model="assignForm.lineTypes">
-            <el-checkbox label="system">系统线</el-checkbox>
+        <el-form-item label="派发去向">
+          <!-- V1.6：审核只派向**顶层两个组**；系统组 / 工业化组由开发组派发组长再分 -->
+          <el-checkbox-group v-model="assignForm.groupCodes">
             <el-checkbox label="data">数据组</el-checkbox>
-            <el-checkbox label="industrial_dev">工业化线·开发</el-checkbox>
-            <el-checkbox label="industrial_test">工业化线·测试</el-checkbox>
+            <el-checkbox label="develop">开发组</el-checkbox>
           </el-checkbox-group>
-          <div class="tip-text">可多选；同一条线不可重复派发，但可补开另一条。</div>
+          <div class="tip-text">
+            可多选；同一个组、同一个版本不可重复派发。<br>
+            审核只派到组 —— 系统组 / 工业化组由开发组派发组长再往下分。
+          </div>
         </el-form-item>
         <el-form-item label="派发说明">
           <el-input v-model="assignForm.remark" type="textarea" :rows="3" placeholder="可选" />
@@ -280,7 +281,7 @@ export default {
       // 派发弹窗
       assignVisible: false,
       assignSubmitting: false,
-      assignForm: { fileId: null, fileName: '', lineTypes: [], remark: '' },
+      assignForm: { fileId: null, fileName: '', groupCodes: [], remark: '' },
       // 归档弹窗
       archiveVisible: false,
       archiveSubmitting: false,
@@ -364,10 +365,12 @@ export default {
     }
   },
   watch: {
-    /** 目录搜索框 → 过滤树（el-tree 会保留命中节点的父链） */
+    /** 目录搜索框 → 过滤树，并把命中路径展开 */
     dirFilter(val) {
       this.$nextTick(() => {
-        if (this.$refs.dirTree) this.$refs.dirTree.filter(val)
+        if (!this.$refs.dirTree) return
+        this.$refs.dirTree.filter(val)
+        if (val) this.expandFilteredNodes()
       })
     },
     /**
@@ -395,7 +398,9 @@ export default {
               : (cur.split('/').filter(Boolean).pop() || '')
       this.dirFilter = seg
       this.$nextTick(() => {
-        if (this.$refs.dirTree) this.$refs.dirTree.filter(seg)
+        if (!this.$refs.dirTree) return
+        this.$refs.dirTree.filter(seg)
+        if (seg) this.expandFilteredNodes()
       })
     }
   },
@@ -620,19 +625,49 @@ export default {
       return roots
     },
     /**
-     * 目录树模糊过滤：只有**自身名字**命中才保留（el-tree 会保留命中节点的父链）。
+     * 目录树模糊过滤。
      * <p>
-     * 注意这里**没有**“子孙命中则保留自身”那回事 —— 原注释是这么写的，
-     * 但实现一直只比自己的 label，注释与代码不符。
+     * <b>2026-09-20 修</b>：**自身命中，或任一祖先命中，都保留**。
      *
-     * 这带来一个后果：过滤状态下只显示命中节点及其父链，
-     * **不命中的子节点会被一并滤掉**（el-tree 的 filter 会隐藏整个不匹配的子树）。
-     * 所以“选中父文件夹后能看到它所有子文件夹”这个诉求，
-     * 不能指望靠搜索词实现 —— 得靠不过滤（见 dirPopoverVisible 里的 autoFilledPath 处理）。
+     * 原实现只比节点自己的 label，于是搜「归档测试」时：
+     * 它自己留下了，但子文件夹「子文件夹1」不匹配，被 el-tree 整个隐藏 ——
+     * 展开箭头还在，点开却是空的（用户报的就是这个现象）。
+     * 而对目录搜索来说，「命中某个目录」的真实意图往往就是「想看它下面的结构」。
+     *
+     * 另一方向（子节点命中、父链保留）本来由 el-tree 自己保证，不需要在这里写。
      */
-    filterDirNode(value, data) {
+    filterDirNode(value, data, node) {
       if (!value) return true
-      return (data.label || '').toLowerCase().indexOf(value.toLowerCase()) >= 0
+      const kw = value.toLowerCase()
+      if (!node) {
+        // 防御：拿不到 Node 实例时退化为只比自身
+        return (data && data.label || '').toLowerCase().indexOf(kw) >= 0
+      }
+      let cur = node
+      while (cur) {
+        const label = (cur.data && cur.data.label) || ''
+        if (label.toLowerCase().indexOf(kw) >= 0) {
+          return true
+        }
+        cur = cur.parent
+      }
+      return false
+    },
+    /**
+     * 把过滤后仍然可见的节点展开，让命中的目录连同其子文件夹一眼可见。
+     * <p>
+     * 光靠 filterDirNode 保留子树还不够 —— 节点默认是收起的，
+     * 用户仍要点一下才能看到子文件夹（他描述的就是「点了没反应」）。
+     */
+    expandFilteredNodes() {
+      const tree = this.$refs.dirTree
+      if (!tree || !tree.store || !tree.store.nodesMap) return
+      Object.keys(tree.store.nodesMap).forEach(id => {
+        const node = tree.store.nodesMap[id]
+        if (node && node.visible && node.childNodes && node.childNodes.length) {
+          node.expanded = true
+        }
+      })
     },
     /**
      * 选中目录。
@@ -719,19 +754,19 @@ export default {
       this.assignForm = {
         fileId: row.fileId,
         fileName: row.currentVersionOriginalName || row.fileName,
-        lineTypes: [],
+        groupCodes: [],
         remark: ''
       }
       this.assignVisible = true
     },
     /** 提交派发（可多选） */
     submitAssign() {
-      if (!this.assignForm.lineTypes || !this.assignForm.lineTypes.length) {
-        this.$message.warning('请至少选择一条开发线路')
+      if (!this.assignForm.groupCodes || !this.assignForm.groupCodes.length) {
+        this.$message.warning('请至少选择一个派发去向（数据组 / 开发组）')
         return
       }
       this.assignSubmitting = true
-      assignReqGroup(this.assignForm.fileId, this.assignForm.lineTypes, this.assignForm.remark)
+      assignReqGroup(this.assignForm.fileId, this.assignForm.groupCodes, this.assignForm.remark)
         .then(() => {
           this.$modal.msgSuccess('派发成功')
           this.assignVisible = false

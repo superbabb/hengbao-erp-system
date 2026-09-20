@@ -92,4 +92,23 @@ public interface FileDevProcessMapper
                             @Param("attachPath") String attachPath,
                             @Param("attachName") String attachName,
                             @Param("devRemark") String devRemark);
+
+    /**
+     * 派发人员验收过程（T27，2026-09-20 新增）。
+     * <p>
+     * where 带 {@code status = '1'}：只有「待验收」能被验收，
+     * 并发下只有一次生效，也避免把未提交的过程直接置为完成。
+     *
+     * @param processId    过程ID
+     * @param status       目标状态：{@code '2'} 已完成 / {@code '0'} 退回未开始（可重新提交）
+     * @param verifyBy     验收人账号
+     * @param verifyName   验收人昵称
+     * @param verifyRemark 验收意见（可空）
+     * @return 影响行数
+     */
+    int markProcessVerified(@Param("processId") String processId,
+                            @Param("status") String status,
+                            @Param("verifyBy") String verifyBy,
+                            @Param("verifyName") String verifyName,
+                            @Param("verifyRemark") String verifyRemark);
 }

@@ -4,6 +4,7 @@ import com.ruoyi.common.core.domain.AjaxResult;
 import com.ruoyi.common.core.domain.entity.SysUser;
 import com.ruoyi.file.domain.FileAssign;
 import com.ruoyi.file.domain.FileDevProcess;
+import com.ruoyi.file.domain.vo.DevAssignVo;
 import com.ruoyi.file.domain.vo.MyTaskVo;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -12,36 +13,77 @@ import java.util.List;
 /**
  * 需求派发服务
  * <p>
- * 承载「两级派发」的第一级：<b>审核人员选线路，把需求派发到组</b>。
- * 第二级（组派发人员指定到人）由后续任务实现。
- * <p>
- * 主线状态变化：40 已归档 → 50 开发中，经
+ * 承载**三层派发**（V1.6）：
+ *
+ * <pre>
+ *   第 1 层  审核 → 数据组 / 开发组              {@link #assignToGroups}
+ *   第 2 层  开发组派发组长 → 系统组 / 工业化组     {@link #assignToSubGroups}
+ *   第 3 层  各组派发人员 → 具体开发者            {@link #assignToStaff}
+ * </pre>
+ *
+ * <p>流程原文（{@code doc/新建 文本文档.txt}）：审核（E2）派向
+ * {@code F1 数据组用户} 或 {@code G1 开发组用户}；开发组（G2）再派向
+ * {@code H1 系统组} 或 {@code I1 工业化组}；最后各组派发人员派人到具体开发者。
+ *
+ * <p>主线状态变化：40 已归档 → 50 开发中，经
  * {@code IFileReqFlowService.changeStatus} 完成，自动写流转日志。
- * <p>
- * 权限：{@code system:file:assign:group}，授权给审核角色（T23 脚本第 4 节）。
+ * 该流转只由第 1 层触发，第 2、3 层要求已是 50。
+ *
+ * <p>权限：第 1 层 {@code system:file:assign:group}（审核）、
+ * 第 2 层 {@code system:file:assign:team}（{@code dev_leader}）、
+ * 第 3 层 {@code system:file:assign:staff}（各子组派发人员）。
  *
  * @author ruoyi
  */
 public interface IFileAssignService
 {
     /**
-     * 审核派发到组（40 已归档 → 50 开发中）——**可一次多选**
+     * **第 1 层**：审核派发到组（40 已归档 → 50 开发中）——可一次多选。
      * <p>
-     * 审核把需求派发到**组**（
-     * <p>
-     * 2026-09-19 改：粒度由「线路」改为「组」。
-     * 审核只需决定派给哪几个组（系统组 / 数据组 / 工业化组），
-     * 组内的支线由组派发人员拿到后再选 —— 工业化组有两条支线，
-     * 审核不该为这个做决定。
+     * V1.6：去向限**顶层两个组** —— {@code data}（数据组）/ {@code develop}（开发组）。
+     * 审核不再直接派到系统组 / 工业化组，那一层由开发组派发组长决定
+     * （见 {@link #assignToSubGroups}）。
      * <p>
      * 同一需求的**同一个组、同一个版本**不允许重复派发。
      *
      * @param fileId     需求ID
-     * @param groupCodes 组编码列表：{@code system} / {@code data} / {@code industrial}
+     * @param groupCodes 组编码列表：{@code data} / {@code develop}
      * @param remark     派发说明（可选）
      * @return 结果
      */
     AjaxResult assignToGroups(String fileId, List<String> groupCodes, String remark);
+
+    /**
+     * **第 2 层**：开发组派发组长分派到**下辖组**（{@code dev_leader}）。
+     * <p>
+     * 前提：该需求已由审核派发到「开发组」，且主线状态为 50 开发中。
+     * 去向限开发组的下辖组：{@code system}（系统组）/ {@code industrial}（工业化组）。
+     * <p>
+     * ⚠ 这一层是 V1.6 恢复的 —— 它对应流程原文的 {@code G1 开发组用户 → G2 → H1/I1}。
+     * V1.4 曾把它略去，于是审核直接打到了系统组 / 工业化组。
+     * <p>
+     * 同一需求的**同一个组、同一个版本**不允许重复派发。
+     *
+     * @param fileId     需求ID
+     * @param groupCodes 子组编码列表：{@code system} / {@code industrial}
+     * @param remark     派发说明（可选）
+     * @return 结果
+     */
+    AjaxResult assignToSubGroups(String fileId, List<String> groupCodes, String remark);
+
+    /**
+     * 「开发组派发」页：列出已派到某组、主线仍在开发中的待办。
+     * <p>
+     * 返回行里带 {@code assignedGroups}（已往下派到哪些子组），
+     * 页面靠它把已派完的行置灰、避免重复派发。
+     * <p>
+     * 只有**有下辖组**的组才有这个清单（即开发组）；数据组直接派人，没有这一层。
+     * 无权限（非本组派发人员且非管理员）或组不合法时返回空集合。
+     *
+     * @param groupCode 组编码（第 2 层传 {@code develop}）
+     * @return 待分派列表
+     */
+    List<DevAssignVo> listPendingSubAssigns(String groupCode);
 
     /**
      * 组派发人员派人（写人员级派发 + 生成该支线全部过程记录）

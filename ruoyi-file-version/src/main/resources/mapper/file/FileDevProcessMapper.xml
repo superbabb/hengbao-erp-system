@@ -144,4 +144,20 @@
           and status = '0'
     </update>
 
+    <!--
+        派发人员验收（T27）。
+        where 带 status = '1'：只有「待验收」能验收，并发下只有一次生效。
+        退回（status = '0'）时保留附件与开发说明 —— 开发人员重新提交时会覆盖。
+    -->
+    <update id="markProcessVerified">
+        update sys_file_dev_process
+        set status = #{status},
+            verify_by = #{verifyBy},
+            verify_name = #{verifyName},
+            verify_time = GETDATE(),
+            verify_remark = #{verifyRemark}
+        where process_id = #{processId}
+          and status = '1'
+    </update>
+
 </mapper>

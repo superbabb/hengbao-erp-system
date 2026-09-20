@@ -2,6 +2,7 @@ package com.ruoyi.file.mapper;
 
 import com.ruoyi.common.core.domain.entity.SysUser;
 import com.ruoyi.file.domain.FileAssign;
+import com.ruoyi.file.domain.vo.DevAssignVo;
 import org.apache.ibatis.annotations.Param;
 
 import java.util.List;
@@ -55,4 +56,16 @@ public interface FileAssignMapper
      * @return 用户列表（仅含 user_id / user_name / nick_name）
      */
     List<SysUser> selectUsersByRoleKey(@Param("roleKey") String roleKey);
+
+    /**
+     * 「开发组派发」页：查派到某个组、且主线仍在开发中（50）的需求，
+     * 并带出它**已经分派到了哪些下辖组**。
+     * <p>
+     * V1.6 新增。第 2 层派发用：开发组派发组长看这个列表，
+     * 再决定把哪条往下派到系统组 / 工业化组。
+     *
+     * @param groupCode 组编码（第 2 层传 {@code develop}）
+     * @return 待分派列表（含已派子组聚合）
+     */
+    List<DevAssignVo> selectGroupPendingList(@Param("groupCode") String groupCode);
 }

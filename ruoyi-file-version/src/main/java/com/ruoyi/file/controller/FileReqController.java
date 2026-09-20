@@ -1,0 +1,293 @@
+package com.ruoyi.file.controller;
+
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Date;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
+import javax.servlet.http.HttpServletResponse;
+
+import cn.hutool.core.util.IdUtil;
+import com.ruoyi.common.annotation.Log;
+import com.ruoyi.common.core.controller.BaseController;
+import com.ruoyi.common.core.domain.AjaxResult;
+import com.ruoyi.common.core.page.TableDataInfo;
+import com.ruoyi.common.enums.BusinessType;
+import com.ruoyi.common.utils.SecurityUtils;
+import com.ruoyi.common.utils.ServletUtils;
+import com.ruoyi.common.utils.StringUtils;
+import com.ruoyi.common.utils.file.FileUtils;
+import com.ruoyi.common.utils.ip.IpUtils;
+import com.ruoyi.file.domain.FileManage;
+import com.ruoyi.file.domain.FileOperLog;
+import com.ruoyi.file.domain.FileVersion;
+import com.ruoyi.file.domain.enums.ReqActionEnum;
+import com.ruoyi.file.domain.enums.ReqStatusEnum;
+import com.ruoyi.file.domain.vo.ReqArchiveDTO;
+import com.ruoyi.file.service.*;
+import com.ruoyi.framework.config.ServerConfig;
+import com.ruoyi.system.mapper.SysUserMapper;
+import org.apache.commons.io.FilenameUtils;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DeadlockLoserDataAccessException;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
+
+/**
+ * FileReq 控制器
+ *
+ * <p>由 FileManageController 按业务域拆分而来（2026-09-19）。
+ * 前缀仍为 {@code /system/file}，前端路径不受影响。
+ *
+ * @author ruoyi
+ */
+@RestController
+@RequestMapping("/system/file")
+public class FileReqController extends BaseController
+{
+    private static final Logger log = LoggerFactory.getLogger(FileReqController.class);
+
+    // 本类需要的服务（@Autowired 字段由拆分脚本按组注入）
+    @Autowired
+    private IFileManageService fileManageService;
+
+    @Autowired
+    private IFileOperLogService fileOperLogService;
+
+    @Autowired
+    private IFileCheckService fileCheckService;
+
+    @Autowired
+    private IFileReqEditService fileReqEditService;
+
+    @Autowired
+    private IFileReqArchiveService fileReqArchiveService;
+
+
+
+    /**
+     * .需求中心列表（扁平分页，不含文件夹）
+     * 按登录角色决定可见状态与数据范围。
+     */
+    @PreAuthorize("@ss.hasPermi('system:file:check:list')")
+    @GetMapping("/req/list")
+    public TableDataInfo reqList(FileManage fileManage) {
+        startPage();
+        List<FileManage> list = fileManageService.selectReqList(fileManage);
+        return getDataTable(list);
+    }
+
+
+    /**
+     * .上传审核（通过 / 驳回）
+     * 仅「待审核」状态的需求可审；审核意见必填。每次审核追加一行 {@code sys_file_check}，
+     */
+    @PreAuthorize("@ss.hasPermi('system:file:check:audit')")
+    @Log(title = "上传审核", businessType = BusinessType.UPDATE)
+    @PostMapping("/check")
+    public AjaxResult check(@RequestBody Map<String, Object> body) {
+        String fileId = body.get("fileId") == null ? null : String.valueOf(body.get("fileId"));
+        String checkResult = body.get("checkResult") == null ? null : String.valueOf(body.get("checkResult"));
+        String remark = body.get("remark") == null ? null : String.valueOf(body.get("remark"));
+        return fileCheckService.check(fileId, checkResult, remark);
+    }
+
+
+    /**
+     * .查询某需求的审核记录（详情页时间线用，按审核时间正序）
+     */
+    @PreAuthorize("@ss.hasPermi('system:file:check:list')")
+    @GetMapping("/check/list/{fileId}")
+    public AjaxResult checkList(@PathVariable("fileId") String fileId) {
+        return AjaxResult.success(fileCheckService.listByFileId(fileId));
+    }
+
+
+    /**
+     * 提交需求（「我的提交」页顶端入口）——直接进审核。
+     */
+    @PreAuthorize("@ss.hasPermi('system:file:req:submit')")
+    @Log(title = "提交需求", businessType = BusinessType.INSERT)
+    @PostMapping("/req/submitNew")
+    public AjaxResult submitNewReq(MultipartFile file, String fileName, String remark) {
+        return fileManageService.submitNewRequirement(file, fileName, remark);
+    }
+
+
+    /**
+     * .替换需求附件（仅 10 待审核 / 20 已驳回 状态）
+     * <p>
+     * 驳回后重新上传同名文件会被普通上传入口的同名校验拦截，因此「重新提交」
+     * 通过本接口替换原记录的附件完成。
+     */
+    @PreAuthorize("@ss.hasPermi('system:file:req:edit')")
+    @Log(title = "需求修改", businessType = BusinessType.UPDATE)
+    @PostMapping("/req/submitChange")
+    public AjaxResult submitReqChange(MultipartFile file, String fileId, String tags, String remark) {
+        // tags 以逗号分隔传递；null 表示本次不改标签，空字符串表示清空
+        List<String> tagList = null;
+        if (tags != null) {
+            tagList = new ArrayList<>();
+            for (String t : tags.split(",")) {
+                String v = t.trim();
+                if (!v.isEmpty() && !tagList.contains(v)) {
+                    tagList.add(v);
+                }
+            }
+        }
+        return fileReqEditService.submitChange(file, fileId, tagList, remark);
+    }
+
+
+    /**
+     * .审核中心列表（与当前审核人员相关的需求）
+     * 审核能看到相关需求的全部状态。
+     */
+    @PreAuthorize("@ss.hasPermi('system:file:audit:center')")
+    @GetMapping("/req/auditCenter/list")
+    public TableDataInfo auditCenterList(FileManage fileManage, String auditTab) {
+        // auditTab 不是 FileManage 的属性，Spring 不会自动绑到 params 里，
+        // 必须显式接收再放入 —— 否则 SQL 里的 <if> 全部跳过，三个 Tab 都返回全部数据
+        fileManage.getParams().put("auditTab", auditTab);
+        startPage();
+        List<FileManage> list = fileManageService.selectAuditCenterList(fileManage);
+        return getDataTable(list);
+    }
+
+
+    /**
+     * .我的提交列表（提交方视角）
+     * 查「本人上传」的需求，<b>不做状态可见性过滤</b> ——
+     * 提交方对自己的提交物应看到全部状态（含 40 已归档，
+     */
+    @PreAuthorize("@ss.hasPermi('system:file:req:mysubmit')")
+    @GetMapping("/req/mySubmit/list")
+    public TableDataInfo mySubmitList(FileManage fileManage) {
+        startPage();
+        List<FileManage> list = fileManageService.selectMySubmitList(fileManage);
+        return getDataTable(list);
+    }
+
+
+    /**
+     * .首页统计（快捷入口的数量一览）
+     * <p>
+     * 按登录角色返回**一组**数据，前端据此渲染卡片：
+     * <p>
+     * <b>不加权限注解</b>：首页是每个登录用户都会看到的，
+     * 不应要求某个业务权限。数据范围与角色判定均在 Service 层完成，
+     * 提交方只能拿到本人（create_by 锁死）的统计。
+     */
+    @GetMapping("/home/summary")
+    public AjaxResult homeSummary() {
+        return AjaxResult.success(fileManageService.homeSummary());
+    }
+
+
+    /**
+     * .需求时间线（审核记录 + 操作日志）
+     * <p>
+     * 两个来源分开返回，由前端合并排序后展示：
+     * {@code checks} 是结构化审核记录（含审核意见），{@code logs} 是通用操作流水。
+     * <p>
+     * <b>去重</b>：审核动作两处都会写，时间线只保留 {@code checks} 那一条，
+     * 否则会出现「审核驳回」与「check_reject」两个重复节点。
+     */
+    @PreAuthorize("@ss.hasPermi('system:file:list')")
+    @GetMapping("/req/timeline/{fileId}")
+    public AjaxResult timeline(@PathVariable("fileId") String fileId) {
+        Map<String, Object> data = new LinkedHashMap<>();
+        try {
+            data.put("checks", fileCheckService.listByFileId(fileId));
+        } catch (Exception e) {
+            log.error("查询审核记录失败：fileId={}", fileId, e);
+            data.put("checks", new ArrayList<>());
+        }
+        try {
+            FileOperLog logQuery = new FileOperLog();
+            logQuery.setFileId(fileId);
+            List<FileOperLog> allLogs = fileOperLogService.selectFileOperLogList(logQuery);
+            // 审核动作会**同时**写两处：
+            //   sys_file_check    —— 结构化审核记录（含审核意见），信息更完整
+            //   sys_file_oper_log —— 通用操作流水（changeStatus 的职责）
+            // 两者都并入时间线会导致同一动作出现两个节点（一个中文、一个英文 oper_type）。
+            // 这里剔除操作日志中的审核类型，只保留 sys_file_check 那一条。
+            List<FileOperLog> logs = new ArrayList<>();
+            if (allLogs != null) {
+                String passType = ReqActionEnum.CHECK_PASS.getOperType();
+                String rejectType = ReqActionEnum.CHECK_REJECT.getOperType();
+                for (FileOperLog item : allLogs) {
+                    String operType = item.getOperType();
+                    if (passType.equals(operType) || rejectType.equals(operType)) {
+                        continue;
+                    }
+                    logs.add(item);
+                }
+            }
+            data.put("logs", logs);
+        } catch (Exception e) {
+            log.error("查询操作日志失败：fileId={}", fileId, e);
+            data.put("logs", new ArrayList<>());
+        }
+        return AjaxResult.success(data);
+    }
+
+
+    /**
+     * .归档需求（30 审核通过 → 40 已归档）
+     *
+     * 归档后生成唯一需求编号（{@code REQ-yyyyMMdd-0001}），需求进入需求库、内容锁定、可被派发。
+     * 编号唯一性由索引 {@code uk_sys_file_req_code} 兜底，并发归档时允许跳号。
+     * 请求体可带：{@code remark} —— 归档说明，记入需求时间线（可选）
+     * {@code targetPath} —— 归档同时把文件挪到该目录，如 {@code /项目A/业务1/}；
+     *         **必填**；目录不存在时会自动逐级创建
+     */
+    /**
+     * .归档时选「并入需求」的候选：按目录ID列出已归档的文件。
+     * <p>
+     * 不复用 /list —— 那条路会过 resolveParentId 与 minAuditStatus，
+     * 两个前置条件都会让“查不到”变成黑盒。这里按 parentId 直查，只认已归档。
+     */
+    @PreAuthorize("@ss.hasPermi('system:file:archive')")
+    @GetMapping("/req/mergeTargets/{parentId}")
+    public AjaxResult mergeTargets(@PathVariable("parentId") String parentId) {
+        return AjaxResult.success(fileManageService.listMergeTargets(parentId));
+    }
+
+
+    /**
+     * .归档自动填路径：按文件名前缀（截断 V 之前）匹配库里已有的同系列文件。
+     * <p>
+     * 命中时返回那个文件所在目录与归属信息，让审核不必手找；
+     * 未命中返回 {@code matched=false}，不是错误。
+     */
+    @PreAuthorize("@ss.hasPermi('system:file:archive')")
+    @GetMapping("/req/matchByName/{fileId}")
+    public AjaxResult matchByName(@PathVariable("fileId") String fileId) {
+        return AjaxResult.success(fileManageService.matchExistingByName(fileId));
+    }
+
+
+    /**
+     * .需求归档
+     * 项目名称与业务类型继承targetPath目录（2026-09-18）：
+     */
+    @PreAuthorize("@ss.hasPermi('system:file:archive')")
+    @Log(title = "需求归档", businessType = BusinessType.UPDATE)
+    @PostMapping("/req/archive")
+    public AjaxResult archiveReq(@RequestBody ReqArchiveDTO dto) {
+        return fileReqArchiveService.archive(dto);
+    }
+}

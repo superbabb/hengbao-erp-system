@@ -116,15 +116,16 @@
         <el-form-item label="需求名称">
           <span class="check-file-name">{{ assignForm.fileName }}</span>
         </el-form-item>
-        <el-form-item label="开发线路">
-          <!-- V1.4：可一次多选。工业化线已拆为「开发」与「测试」两条支线 -->
-          <el-checkbox-group v-model="assignForm.lineTypes">
-            <el-checkbox label="system">系统线</el-checkbox>
+        <el-form-item label="派发去向">
+          <!-- V1.6：审核只派向**顶层两个组**；系统组 / 工业化组由开发组派发组长再分 -->
+          <el-checkbox-group v-model="assignForm.groupCodes">
             <el-checkbox label="data">数据组</el-checkbox>
-            <el-checkbox label="industrial_dev">工业化线·开发</el-checkbox>
-            <el-checkbox label="industrial_test">工业化线·测试</el-checkbox>
+            <el-checkbox label="develop">开发组</el-checkbox>
           </el-checkbox-group>
-          <div class="edit-tip">可多选；同一条线不可重复派发，但可补开另一条。</div>
+          <div class="edit-tip">
+            可多选；同一个组、同一个版本不可重复派发。<br>
+            审核只派到组 —— 系统组 / 工业化组由开发组派发组长再往下分。
+          </div>
         </el-form-item>
         <el-form-item label="派发说明">
           <el-input v-model="assignForm.remark" type="textarea" :rows="3" placeholder="可选" />
@@ -143,24 +144,25 @@
         <el-form-item label="需求名称">
           <span class="check-file-name">{{ staffForm.fileName }}</span>
         </el-form-item>
-        <el-form-item label="开发线路">
-          <el-radio-group v-model="staffForm.lineType" @change="onStaffLineChange">
-            <el-radio label="system">系统线</el-radio>
-            <el-radio label="industrial">工业化线</el-radio>
+        <el-form-item label="开发组">
+          <!-- V1.6：先选组，再按该组的支线逐条选人（工业化组有两条支线） -->
+          <el-radio-group v-model="staffForm.groupCode" @change="onStaffGroupChange">
+            <el-radio label="system">系统组</el-radio>
+            <el-radio label="industrial">工业化组</el-radio>
             <el-radio label="data">数据组</el-radio>
           </el-radio-group>
-          <div class="edit-tip">只能派发本人所属线路；派人后会按线路生成全部过程记录。</div>
+          <div class="edit-tip">只能派发本人所属组；派人后会按支线生成全部过程记录。</div>
         </el-form-item>
-        <el-form-item label="开发人员">
-          <el-select v-model="staffForm.devUserId" filterable placeholder="选择开发人员" style="width: 100%"
+        <el-form-item v-for="item in staffForm.lines" :key="item.lineType" :label="item.label">
+          <el-select v-model="item.devUserId" filterable placeholder="选择开发人员" style="width: 100%"
             :loading="devUserLoading">
             <el-option v-for="u in devUserOptions" :key="u.userId"
               :label="u.nickName ? (u.nickName + '（' + u.userName + '）') : u.userName" :value="u.userId" />
           </el-select>
-          <div v-if="!devUserLoading && !devUserOptions.length" class="edit-tip">
-            该线路暂无可派发的开发人员（需先为用户分配「系统组」或「工业化组」角色）
-          </div>
         </el-form-item>
+        <div v-if="!devUserLoading && !devUserOptions.length" class="edit-tip" style="padding-left: 90px;">
+          该组暂无可派发的开发人员（需先为用户分配「系统组」「工业化组」或「数据组」角色）
+        </div>
         <el-form-item label="派发说明">
           <el-input v-model="staffForm.remark" type="textarea" :rows="3" placeholder="可选" />
         </el-form-item>
@@ -317,6 +319,17 @@
 <script>
 import { mapGetters } from 'vuex'
 import { listReqCenter, checkReq, submitReqChange, archiveReq, assignReqGroup, assignReqStaff, listDevUsers, matchReqByName, listMergeTargets } from '@/api/fileversion/reqcenter'
+
+// V1.6：组 → 支线的映射，与后端 DevGroupEnum / DevLineEnum 保持一致。
+// 派人时先选组，再按这里的支线逐条选人 —— 工业化组因此有两个选人框。
+const GROUP_LINES = {
+  system: [{ lineType: 'system', label: '系统线' }],
+  industrial: [
+    { lineType: 'industrial_dev', label: '工业化线·开发' },
+    { lineType: 'industrial_test', label: '工业化线·测试' }
+  ],
+  data: [{ lineType: 'data', label: '数据组线' }]
+}
 import { downloadFile, listDirTree } from '@/api/fileversion/file'
 
 // 状态码 → 需求中心可见权限。
@@ -396,8 +409,8 @@ export default {
       assignForm: {
         fileId: null,
         fileName: '',
-        // V1.4：线路改为多选，存数组
-        lineTypes: [],
+        // V1.6：去向改为**顶层两个组**（data / develop），存数组
+        groupCodes: [],
         remark: ''
       },
       // 组内派人弹窗
@@ -408,8 +421,9 @@ export default {
       staffForm: {
         fileId: null,
         fileName: '',
-        lineType: 'system',
-        devUserId: null,
+        // V1.6：先选组，再按该组的支线逐条选人（lines 里每项带 lineType / label / devUserId）
+        groupCode: 'system',
+        lines: [],
         remark: ''
       },
       editForm: {
@@ -681,19 +695,19 @@ export default {
       this.assignForm = {
         fileId: row.fileId,
         fileName: row.currentVersionOriginalName || row.fileName,
-        lineTypes: [],
+        groupCodes: [],
         remark: ''
       }
       this.assignVisible = true
     },
     /** 提交派发（40 已归档 → 50 开发中），可多选 */
     submitAssign() {
-      if (!this.assignForm.lineTypes || !this.assignForm.lineTypes.length) {
-        this.$message.warning('请至少选择一条开发线路')
+      if (!this.assignForm.groupCodes || !this.assignForm.groupCodes.length) {
+        this.$message.warning('请至少选择一个派发去向（数据组 / 开发组）')
         return
       }
       this.assignSubmitting = true
-      assignReqGroup(this.assignForm.fileId, this.assignForm.lineTypes, this.assignForm.remark)
+      assignReqGroup(this.assignForm.fileId, this.assignForm.groupCodes, this.assignForm.remark)
         .then(() => {
           this.$modal.msgSuccess('派发成功')
           this.assignVisible = false
@@ -707,24 +721,27 @@ export default {
       this.staffForm = {
         fileId: row.fileId,
         fileName: row.currentVersionOriginalName || row.fileName,
-        lineType: 'system',
-        devUserId: null,
+        groupCode: 'system',
+        lines: [],
         remark: ''
       }
-      this.devUserOptions = []
       this.staffVisible = true
-      this.loadDevUsers('system')
+      this.onStaffGroupChange('system')
     },
-    /** 切换线路时重新加载该线路的开发人员，并清空已选 */
-    onStaffLineChange(lineType) {
-      this.staffForm.devUserId = null
+    /** 切换组：按该组的支线重建选人行，并加载该组开发人员 */
+    onStaffGroupChange(groupCode) {
+      this.staffForm.lines = (GROUP_LINES[groupCode] || []).map(l => ({
+        lineType: l.lineType,
+        label: l.label,
+        devUserId: null
+      }))
       this.devUserOptions = []
-      this.loadDevUsers(lineType)
+      this.loadDevUsers(groupCode)
     },
-    /** 按线路加载开发人员（后端已按角色过滤） */
-    loadDevUsers(lineType) {
+    /** 按组加载开发人员（后端已按角色过滤） */
+    loadDevUsers(groupCode) {
       this.devUserLoading = true
-      listDevUsers(lineType).then(res => {
+      listDevUsers(groupCode).then(res => {
         this.devUserOptions = res.data || []
       }).catch(() => {
         this.devUserOptions = []
@@ -732,25 +749,31 @@ export default {
         this.devUserLoading = false
       })
     },
-    /** 提交派人（写人员级派发 + 生成过程记录） */
+    /** 提交派人（写人员级派发 + 生成过程记录；可一次派多条支线、各派不同的人） */
     submitAssignStaff() {
-      if (!this.staffForm.lineType) {
-        this.$message.warning('请选择开发线路')
+      const lines = this.staffForm.lines || []
+      if (!lines.length) {
+        this.$message.warning('请选择开发组')
         return
       }
-      if (!this.staffForm.devUserId) {
-        this.$message.warning('请选择开发人员')
+      const missing = lines.find(l => !l.devUserId)
+      if (missing) {
+        this.$message.warning('请为「' + missing.label + '」选择开发人员')
         return
       }
       this.staffSubmitting = true
-      assignReqStaff(this.staffForm.fileId, this.staffForm.lineType, this.staffForm.devUserId, this.staffForm.remark)
-        .then(() => {
-          this.$modal.msgSuccess('派发成功')
-          this.staffVisible = false
-          this.getList()
-        }).catch(() => {}).finally(() => {
-          this.staffSubmitting = false
-        })
+      assignReqStaff(
+        this.staffForm.fileId,
+        lines.map(l => l.lineType),
+        lines.map(l => l.devUserId),
+        this.staffForm.remark
+      ).then(() => {
+        this.$modal.msgSuccess('派发成功')
+        this.staffVisible = false
+        this.getList()
+      }).catch(() => {}).finally(() => {
+        this.staffSubmitting = false
+      })
     },
     /** 打开归档弹窗（补齐归属 + 分配路径 + 可选并入已有需求） */
     handleArchive(row) {

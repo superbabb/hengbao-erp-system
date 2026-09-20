@@ -1,0 +1,63 @@
+package com.ruoyi.file.domain.vo;
+
+import lombok.Data;
+
+import java.util.Date;
+
+/**
+ * 「开发组派发」页的一行：一条已经派到某个组、但还没往下分派的待办。
+ *
+ * <p>V1.6（2026-09-20）新增。第 2 层派发的入口页要用它 ——
+ * 开发组派发组长打开页面，看到的是「审核已经派到开发组的需求」，
+ * 每条还要能看出**已经往下派到了哪些组**，免得重复派。
+ *
+ * <p>为什么不直接返回 {@code FileAssign}：那条记录里只有 file_id，
+ * 而页面要显示需求名与编号；另外「已派到哪些子组」是聚合出来的，
+ * 在实体上无处安放。这里由 SQL 一次带出。
+ *
+ * @author ruoyi
+ */
+@Data
+public class DevAssignVo
+{
+    /** 组级派发记录ID（派到这个组的那一条） */
+    private String assignId;
+
+    /** 需求ID */
+    private String fileId;
+
+    /** 派发针对的版本ID */
+    private String versionId;
+
+    /** 派发人昵称 */
+    private String assignByName;
+
+    /** 派发时间 */
+    private Date assignTime;
+
+    /**
+     * 已经分派到的下辖组，逗号分隔（如 {@code system,industrial}）。
+     * <p>
+     * 空串表示一个都还没往下派 —— 这正是本页要处理的待办。
+     */
+    private String assignedGroups;
+
+    // ---- 以下来自 sys_file，用于列表展示 ----
+
+    /**
+     * 需求展示名。
+     * <p>
+     * 取**最新版本**的原始名，而不是 {@code sys_file.file_name} ——
+     * 同上「我的任务」页的理由：后者是最初上传那个名字，传新版本不会变。
+     */
+    private String fileName;
+
+    /** 需求编号（旧数据可能为空） */
+    private String reqCode;
+
+    /** 项目名称 */
+    private String projectName;
+
+    /** 当前路径 */
+    private String currentPath;
+}
