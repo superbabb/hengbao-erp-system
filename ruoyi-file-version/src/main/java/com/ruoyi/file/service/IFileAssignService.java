@@ -6,6 +6,7 @@ import com.ruoyi.file.domain.FileAssign;
 import com.ruoyi.file.domain.FileDevProcess;
 import com.ruoyi.file.domain.vo.DevAssignVo;
 import com.ruoyi.file.domain.vo.MyTaskVo;
+import com.ruoyi.file.domain.vo.ReqReportVo;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
@@ -233,4 +234,52 @@ public interface IFileAssignService
      * @return 结果
      */
     AjaxResult reassignStaff(String assignId, Long newDevUserId, String remark);
+
+    /**
+     * **T25 临时派单（返工）**（2026-09-21）。
+     * <p>
+     * 用在「一条线已经跑完、但需要重做」的场合：线级验收发现问题、
+     * 或需求已全部完成（60）后又要重开某条线。
+     *
+     * <p><b>只适用于开发组线</b>（系统组 / 工业化组）—— 数据组线是自助式的，
+     * 派到组即开工、完成即结束，没有返工机制。
+     *
+     * <p><b>做法</b>（历史不删）：
+     * <ol>
+     *     <li>新建一条 {@code assign_level='rework'} 记录（带 {@code temp_assign_id} 批次号），
+     *         原记录原样保留 —— 界面看得出这条线此前跑过一轮；</li>
+     *     <li>按返工点复制过程：**返工点之前**的过程直接算已完成（连同附件与说明继承），
+     *         **返工点及之后**的归零重做；</li>
+     *     <li>主线 60 已完成 → 50 开发中（走 {@code ReqActionEnum.REWORK}）；
+     *         若本来就还在 50（线级返工），则不流转；</li>
+     *     <li>写一条 {@code rework} 业务日志，需求时间线可见。</li>
+     * </ol>
+     *
+     * @param assignId      要返工的线（人员级 / 返工级记录ID）
+     * @param fromProcessId 返工点（从哪个过程开始重做）；为空则从第一个过程开始
+     * @param newDevUserId  返工后派给谁；为空则仍派给原来那个人
+     * @param remark        返工说明（可选，记入时间线）
+     * @return 结果
+     */
+    AjaxResult reworkLine(String assignId, String fromProcessId, Long newDevUserId, String remark);
+
+    /**
+     * **T26 报告汇总视图**（2026-09-21）。
+     * <p>
+     * 把一个需求下**所有线**的过程与附件汇总成一个视图：
+     * 三条线（数据组 / 系统组 / 工业化线的开发与测试支线）+ 返工开出来的线。
+     * 原先这些附件分散在各条线的过程记录里，验收时得逐个点开看。
+     *
+     * @param fileId 需求ID
+     * @return 汇总视图；需求不存在时返回 null
+     */
+    ReqReportVo getReqReport(String fileId);
+
+    /**
+     * T26：按过程ID取一条过程记录（下载该过程附件时要用）。
+     *
+     * @param processId 过程ID
+     * @return 过程记录；不存在返回 null
+     */
+    FileDevProcess getProcessById(String processId);
 }

@@ -20,6 +20,7 @@ import com.ruoyi.file.domain.enums.ReqStatusEnum;
 import com.ruoyi.file.domain.vo.DevAssignVo;
 import com.ruoyi.file.domain.vo.LineVerifyVo;
 import com.ruoyi.file.domain.vo.MyTaskVo;
+import com.ruoyi.file.domain.vo.ReqReportVo;
 import com.ruoyi.file.mapper.FileAssignMapper;
 import com.ruoyi.file.mapper.FileDevProcessMapper;
 import com.ruoyi.file.mapper.FileManageMapper;
@@ -59,6 +60,9 @@ public class FileAssignServiceImpl implements IFileAssignService
 
     /** 派发层级：人员级（第 3 层） */
     private static final String LEVEL_STAFF = "staff";
+
+    /** 派发层级：返工级（T25 临时派单开出来的线） */
+    private static final String LEVEL_REWORK = "rework";
 
     /** 过程状态：未开始（驳回退回后也回到这里） */
     private static final String PROCESS_NOT_STARTED = "0";
@@ -669,6 +673,8 @@ public class FileAssignServiceImpl implements IFileAssignService
         List<DevAssignVo> pendingSubAssign = new ArrayList<>();
         // T13：已派人、还能换人的线（「待派人」页签的第二个列表）
         List<DevAssignVo> reassignable = new ArrayList<>();
+        // T25：已经跑完、可以返工的线（临时派单）
+        List<DevAssignVo> reworkable = new ArrayList<>();
         boolean isAdmin = SecurityUtils.isAdmin();
         log.info("[AssignSvc] listMyDispatcherTasks 开始，当前用户：{}", curUserBrief());
 
@@ -697,13 +703,19 @@ public class FileAssignServiceImpl implements IFileAssignService
                     log.info("[AssignSvc]     {} 可更换人员的线 {} 条：{}",
                             group.getCode(), reassignRows == null ? 0 : reassignRows.size(), reassignRows);
                     reassignable.addAll(reassignRows);
+
+                   // T25：已经跑完、可以返工的线
+                    List<DevAssignVo> reworkRows = fileAssignMapper.selectReworkableLines(group.getCode());
+                    log.info("[AssignSvc]     {} 可返工（临时派单）的线 {} 条：{}",
+                            group.getCode(), reworkRows == null ? 0 : reworkRows.size(), reworkRows);
+                    reworkable.addAll(reworkRows);
                 }
                 else
                 {
                     log.info("[AssignSvc]     {} requiresStaff=false（自助式），不进待派人", group.getCode());
                 }
                 List<MyTaskVo> vRows = fileDevProcessMapper.selectPendingVerifyProcesses(group.getCode());
-                log.info("[AssignSvc]     {} 待验收过程 {} 条：{}",
+                    log.info("[AssignSvc]     {} 待验收过程 {} 条：{}",
                         group.getCode(), vRows == null ? 0 : vRows.size(), vRows);
                 processes.addAll(vRows);
             }
@@ -711,10 +723,22 @@ public class FileAssignServiceImpl implements IFileAssignService
             {
                 // 中间组（开发组）：待分派 + 待上级验收的线
                 List<DevAssignVo> rows = fileAssignMapper.selectGroupPendingList(group.getCode());
-                log.info("[AssignSvc]     {} 是中间组 → 待分派 {} 条：{}",
+                    log.info("[AssignSvc]     {} 是中间组 → 待分派 {} 条：{}",
                         group.getCode(), rows == null ? 0 : rows.size(), rows);
                 pendingSubAssign.addAll(rows);
-                lines.addAll(fileAssignMapper.selectPendingUpperVerifyLines());
+                List<LineVerifyVo> lRows = fileAssignMapper.selectPendingUpperVerifyLines();
+                    log.info("[AssignSvc]     {} 待上级验收的线 {} 条：{}",
+                        group.getCode(), lRows == null ? 0 : lRows.size(), lRows);
+                lines.addAll(lRows);
+
+                // T25：开发组派发组长也能发起返工 —— 它管的是下辖两个子组的线
+                for (DevGroupEnum sub : group.subGroups())
+                {
+                    List<DevAssignVo> reworkRows = fileAssignMapper.selectReworkableLines(sub.getCode());
+                    log.info("[AssignSvc]     {}（下辖）可返工（临时派单）的线 {} 条：{}",
+                            sub.getCode(), reworkRows == null ? 0 : reworkRows.size(), reworkRows);
+                    reworkable.addAll(reworkRows);
+                }
             }
         }
 
@@ -725,6 +749,7 @@ public class FileAssignServiceImpl implements IFileAssignService
         result.put("lines", lines);
         // 当前用户实际管辖的叶子组（派发人员身份）—— 前端用它把「开发组」固定下来
         result.put("reassignable", reassignable);
+        result.put("reworkable", reworkable);
         result.put("myGroups", myLeafGroups(isAdmin));
         log.info("[AssignSvc] listMyDispatcherTasks 汇总：待派人={} 待分派={} 待验收过程={} 待验收线={}",
                 pendingAssign.size(), pendingSubAssign.size(), processes.size(), lines.size());
@@ -1193,8 +1218,342 @@ public class FileAssignServiceImpl implements IFileAssignService
     }
 
     /* ================================================================
-       整单完成判定（T27）
+       T25 临时派单（返工，2026-09-21）
        ================================================================ */
+
+    /**
+     * 临时派单：把一条**已经跑完**的线重开一轮。
+     * <p>
+     * 用户 2026-09-21 的口径：「开发组线跑完后再开新线」——
+     * 原先代码只会在派发时拦截并提示"请走临时派单"，而那个功能并不存在。
+     * <p>
+     * 只适用于开发组线（系统组 / 工业化组）：
+     * 数据组线是自助式的，派到组即开工、完成即结束，没有返工机制。
+     */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public AjaxResult reworkLine(String assignId, String fromProcessId, Long newDevUserId, String remark)
+    {
+        log.info("[AssignSvc] ===== reworkLine 临时派单（返工）开始 =====");
+        log.info("[AssignSvc] 入参 assignId={} fromProcessId={} newDevUserId={} remark={}",
+                assignId, fromProcessId, newDevUserId, remark);
+        log.info("[AssignSvc] 当前用户：{}", curUserBrief());
+
+        if (StringUtils.isEmpty(assignId))
+        {
+            return AjaxResult.error("派发记录ID不能为空");
+        }
+
+        // 1. 原线存在、是「一条线」（人员级或返工级）
+        FileAssign origin = fileAssignMapper.selectFileAssignById(assignId);
+        if (origin == null)
+        {
+            return AjaxResult.error("派发记录不存在");
+        }
+        if (!LEVEL_STAFF.equals(origin.getAssignLevel()) && !LEVEL_REWORK.equals(origin.getAssignLevel()))
+        {
+            return AjaxResult.error("只有人员级派发记录（一条线）才能返工");
+        }
+
+        // 2. 组 + 权限 + 数据组排除
+        DevGroupEnum group = DevGroupEnum.of(origin.getGroupCode());
+        if (group == null)
+        {
+            return AjaxResult.error("该派发记录的组无效：" + origin.getGroupCode());
+        }
+        if (!group.requiresStaff())
+        {
+            return AjaxResult.error("「" + group.getLabel() + "」是自助式线（派到组即开工、完成即结束），没有返工机制");
+        }
+        AjaxResult permCheck = checkDispatcherPermission(group);
+        if (permCheck != null)
+        {
+            return permCheck;
+        }
+
+        // 3. 主线必须是 50 或 60（60 时下面要拉回 50）
+        String currentStatus = fileReqFlowService.getStatus(origin.getFileId());
+        boolean finished = ReqStatusEnum.FINISHED.getCode().equals(currentStatus);
+        if (!finished && !ReqStatusEnum.DEVELOPING.getCode().equals(currentStatus))
+        {
+            return AjaxResult.error("当前状态为「" + ReqStatusEnum.labelOf(currentStatus)
+                    + "」，仅「开发中」或「已完成」可返工");
+        }
+
+        // 4. 这条线必须已经跑完 —— 没跑完的直接往下做，不需要返工
+        List<FileDevProcess> oldProcesses = fileDevProcessMapper.selectByAssignId(assignId);
+        if (oldProcesses == null || oldProcesses.isEmpty())
+        {
+            return AjaxResult.error("该条线没有过程记录，无法返工");
+        }
+        int unfinished = 0;
+        for (FileDevProcess p : oldProcesses)
+        {
+            if (!PROCESS_FINISHED.equals(p.getStatus()))
+            {
+                unfinished++;
+            }
+        }
+        if (unfinished > 0)
+        {
+            return AjaxResult.error("该条线还有 " + unfinished + " 个过程未完成（或待验收），"
+                    + "直接往下做即可，无需返工");
+        }
+
+        // 5. 返工点：不传就从第一个过程整条重做
+        int fromIndex = 0;
+        if (!StringUtils.isEmpty(fromProcessId))
+        {
+            boolean found = false;
+            for (int i = 0; i < oldProcesses.size(); i++)
+            {
+                if (fromProcessId.equals(oldProcesses.get(i).getProcessId()))
+                {
+                    fromIndex = i;
+                    found = true;
+                    break;
+                }
+            }
+            if (!found)
+            {
+                return AjaxResult.error("返工点不在该条线的过程清单里，请刷新后重试");
+            }
+        }
+        FileDevProcess fromProcess = oldProcesses.get(fromIndex);
+        log.info("[AssignSvc]   返工点：{}（第 {} / {} 个过程）—— 它及之后要重做",
+                fromProcess.getProcessName(), fromIndex + 1, oldProcesses.size());
+
+        // 6. 返工后派给谁：不传就还是原来那个人
+        Long devUserId = newDevUserId == null ? origin.getDevUserId() : newDevUserId;
+        if (devUserId == null)
+        {
+            return AjaxResult.error("请选择返工后的开发人员");
+        }
+        SysUser devUser = sysUserMapper.selectUserById(devUserId);
+        if (devUser == null)
+        {
+            return AjaxResult.error("开发人员不存在");
+        }
+        if (!"0".equals(devUser.getStatus()))
+        {
+            return AjaxResult.error("开发人员「" + devUser.getNickName() + "」已停用，无法派发");
+        }
+
+        // 7. 新建 rework 记录（原记录原样保留 —— 界面看得出这条线跑过一轮）
+        String batchId = String.valueOf(IdUtil.getSnowflake().nextId());
+        FileAssign groupAssign = findGroupAssign(origin.getFileId(), origin.getVersionId(), group.getCode());
+        String newAssignId = String.valueOf(IdUtil.getSnowflake().nextId());
+        FileAssign rework = new FileAssign();
+        rework.setAssignId(newAssignId);
+        rework.setFileId(origin.getFileId());
+        rework.setDevUserId(devUser.getUserId());
+        rework.setDevUserName(devUser.getUserName());
+        rework.setDevUserNickName(devUser.getNickName());
+        rework.setLineType(origin.getLineType());
+        rework.setGroupCode(group.getCode());
+        rework.setVersionId(origin.getVersionId());
+        rework.setAssignLevel(LEVEL_REWORK);
+        rework.setParentAssignId(groupAssign == null ? origin.getParentAssignId() : groupAssign.getAssignId());
+        rework.setTempAssignId(batchId);
+        rework.setAssignBy(SecurityUtils.getUsername());
+        rework.setAssignByName(currentNickName());
+        rework.setAssignTime(DateUtils.getNowDate());
+        rework.setAssignRemark(remark);
+        rework.setCreateBy(SecurityUtils.getUsername());
+        fileAssignMapper.insertFileAssign(rework);
+
+        // 8. 复制过程清单
+        List<FileDevProcess> newProcesses = new ArrayList<>();
+        for (int i = 0; i < oldProcesses.size(); i++)
+        {
+            FileDevProcess oldP = oldProcesses.get(i);
+            FileDevProcess p = new FileDevProcess();
+            p.setProcessId(String.valueOf(IdUtil.getSnowflake().nextId()));
+            p.setFileId(origin.getFileId());
+            p.setAssignId(newAssignId);
+            p.setLineType(oldP.getLineType());
+            p.setProcessCode(oldP.getProcessCode());
+            p.setProcessName(oldP.getProcessName());
+            p.setSeqNo(oldP.getSeqNo());
+            p.setNeedAttach(oldP.getNeedAttach());
+            if (i < fromIndex)
+            {
+                // 返工点之前：这部分不用重做，连同附件与开发说明一起继承下来
+                p.setStatus(PROCESS_FINISHED);
+                p.setDevUserId(oldP.getDevUserId());
+                p.setDevUserName(oldP.getDevUserName());
+                p.setAttachPath(oldP.getAttachPath());
+                p.setAttachName(oldP.getAttachName());
+                p.setDevRemark(oldP.getDevRemark());
+                p.setDevFinishTime(oldP.getDevFinishTime());
+                p.setVerifyRemark("（返工前已完成，自动继承）");
+            }
+            else
+            {
+                // 返工点及之后：归零重做
+                p.setStatus(PROCESS_NOT_STARTED);
+                p.setDevUserId(devUser.getUserId());
+                p.setDevUserName(devUser.getUserName());
+            }
+            p.setCreateBy(SecurityUtils.getUsername());
+            newProcesses.add(p);
+        }
+        fileDevProcessMapper.batchInsertFileDevProcess(newProcesses);
+        log.info("[AssignSvc]   返工线已建：assignId={} 批次={} 继承 {} 个 / 重做 {} 个",
+                newAssignId, batchId, fromIndex, newProcesses.size() - fromIndex);
+
+        // 9. 主线回 50（已完成的才需要流转；还在 50 的保持原状）
+        if (finished)
+        {
+            AjaxResult flowResult = fileReqFlowService.changeStatus(origin.getFileId(),
+                    ReqActionEnum.REWORK, remark);
+            if (!isSuccess(flowResult))
+            {
+                return flowResult;
+            }
+        }
+
+        // 10. 业务日志 —— 需求时间线要看得出「从哪个过程重走、派给了谁」
+        FileManage fileManage = fileManageMapper.selectFileManageById(origin.getFileId());
+        if (fileManage != null)
+        {
+            String desc = "临时派单（返工）：「" + DevLineEnum.labelOf(origin.getLineType()) + "」"
+                    + "从「" + fromProcess.getProcessName() + "」重走，派给 " + devUser.getNickName()
+                    + "（" + (newProcesses.size() - fromIndex) + " 个过程重做，"
+                    + fromIndex + " 个过程继承；原记录保留）"
+                    + (StringUtils.isEmpty(remark) ? "" : "；说明：" + remark);
+            fileOperLogService.insertFileOperLog(fileManage, "rework",
+                    origin.getVersionId(), null, desc, currentStatus,
+                    finished ? ReqStatusEnum.DEVELOPING.getCode() : currentStatus);
+        }
+
+        return AjaxResult.success("已返工：从「" + fromProcess.getProcessName() + "」重走，派给「"
+                + devUser.getNickName() + "」（" + (newProcesses.size() - fromIndex) + " 个过程重做）");
+    }
+
+   /* ================================================================
+       T26 报告汇总视图（2026-09-21）
+      ================================================================ */
+
+  /**
+   * 把一个需求下所有线的过程与附件汇总起来。
+   * <p>
+   * 只做组装，不新增 SQL：过程用 {@code selectByFileId} 一次捞出、
+   * 派发记录用 {@code selectFileAssignList} 一次捞出，在内存里按 assignId 归位。
+   */
+  @Override
+  public ReqReportVo getReqReport(String fileId)
+  {
+      log.info("[AssignSvc] getReqReport fileId={} 用户={}", fileId, curUserBrief());
+      if (StringUtils.isEmpty(fileId))
+      {
+          return null;
+      }
+      FileManage fm = fileManageMapper.selectFileManageById(fileId);
+      if (fm == null)
+      {
+          log.warn("[AssignSvc] getReqReport 需求不存在：{}", fileId);
+          return null;
+      }
+
+      ReqReportVo vo = new ReqReportVo();
+      vo.setFileId(fileId);
+      vo.setFileName(fm.getFileName());
+      vo.setReqCode(fm.getReqCode());
+      vo.setProjectName(fm.getProjectName());
+      vo.setCurrentPath(fm.getCurrentPath());
+      vo.setAuditStatus(fm.getAuditStatus());
+
+      // 过程：一次查出，按 assignId 归位
+      List<FileDevProcess> processes = fileDevProcessMapper.selectByFileId(fileId);
+      Map<String, List<FileDevProcess>> byAssign = new HashMap<>();
+      if (processes != null)
+      {
+          for (FileDevProcess p : processes)
+          {
+              byAssign.computeIfAbsent(p.getAssignId(), k -> new ArrayList<>()).add(p);
+          }
+      }
+
+      // 线：人员级（staff）与返工级（rework）都算 —— 与整单完成判定同一口径
+      FileAssign query = new FileAssign();
+      query.setFileId(fileId);
+      List<FileAssign> assigns = fileAssignMapper.selectFileAssignList(query);
+      int attachCount = 0;
+      int processCount = 0;
+      for (FileAssign a : assigns)
+      {
+          if (!LEVEL_STAFF.equals(a.getAssignLevel()) && !LEVEL_REWORK.equals(a.getAssignLevel()))
+          {
+              continue;
+          }
+          ReqReportVo.Line line = new ReqReportVo.Line();
+          line.setAssignId(a.getAssignId());
+          line.setLineType(a.getLineType());
+          line.setGroupCode(a.getGroupCode());
+          line.setAssignLevel(a.getAssignLevel());
+          line.setDevUserName(a.getDevUserName());
+          line.setDevUserNickName(a.getDevUserNickName());
+          line.setAssignTime(a.getAssignTime());
+          line.setUpperVerifyTime(a.getUpperVerifyTime());
+          line.setUpperVerifyName(a.getUpperVerifyName());
+          line.setDone(isLineDone(a));
+
+          List<FileDevProcess> ps = byAssign.get(a.getAssignId());
+          if (ps != null)
+          {
+              for (FileDevProcess p : ps)
+              {
+                  ReqReportVo.Process pv = new ReqReportVo.Process();
+                  pv.setProcessId(p.getProcessId());
+                  pv.setSeqNo(p.getSeqNo());
+                  pv.setProcessName(p.getProcessName());
+                  pv.setStatus(p.getStatus());
+                  pv.setNeedAttach(p.getNeedAttach());
+                  pv.setAttachName(p.getAttachName());
+                  pv.setHasAttach(!StringUtils.isEmpty(p.getAttachPath()));
+                  pv.setDevRemark(p.getDevRemark());
+                  pv.setVerifyRemark(p.getVerifyRemark());
+                  pv.setDevUserName(p.getDevUserName());
+                  pv.setDevFinishTime(p.getDevFinishTime());
+                  if (!StringUtils.isEmpty(p.getAttachPath()))
+                  {
+                      attachCount++;
+                  }
+                  processCount++;
+                  line.getProcesses().add(pv);
+              }
+              line.getProcesses().sort((x, y) -> Integer.compare(
+                      x.getSeqNo() == null ? 0 : x.getSeqNo(),
+                      y.getSeqNo() == null ? 0 : y.getSeqNo()));
+          }
+          vo.getLines().add(line);
+      }
+      vo.getLines().sort((x, y) -> {
+          if (x.getAssignTime() == null) return 1;
+          if (y.getAssignTime() == null) return -1;
+          return x.getAssignTime().compareTo(y.getAssignTime());
+      });
+      vo.setProcessCount(processCount);
+      vo.setAttachCount(attachCount);
+      log.info("[AssignSvc] getReqReport 汇总：线={} 过程={} 附件={}",
+              vo.getLines().size(), processCount, attachCount);
+      return vo;
+  }
+
+  @Override
+  public FileDevProcess getProcessById(String processId)
+  {
+      if (StringUtils.isEmpty(processId))
+      {
+          return null;
+      }
+      return fileDevProcessMapper.selectByProcessId(processId);
+  }
+
+  /* ================================================================
+      整单完成判定（T27）
+     ================================================================ */
 
     /**
      * 尝试把需求置为「已完成」（50 → 60）。
@@ -1291,11 +1650,9 @@ public class FileAssignServiceImpl implements IFileAssignService
     /** 某个组级记录名下的全部人员级派发（每条对应一条支线） */
     private List<FileAssign> findStaffAssigns(String fileId, String groupAssignId)
     {
-        FileAssign query = new FileAssign();
-        query.setFileId(fileId);
-        query.setAssignLevel(LEVEL_STAFF);
-        query.setParentAssignId(groupAssignId);
-        List<FileAssign> list = fileAssignMapper.selectFileAssignList(query);
+        // 必须把返工线（rework）也算进来 —— 否则返工那条线做完了，
+        // 「这组做完了吗」仍然只看到原本的 staff 线，需求回不到 60。
+        List<FileAssign> list = fileAssignMapper.selectLineAssigns(fileId, groupAssignId);
         return list == null ? new ArrayList<>() : list;
     }
 

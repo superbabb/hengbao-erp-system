@@ -54,11 +54,12 @@
         <el-table-column label="开发说明" min-width="140" show-overflow-tooltip>
           <template slot-scope="scope">{{ scope.row.devRemark || '--' }}</template>
         </el-table-column>
-        <el-table-column label="操作" width="140" align="center" fixed="right">
+        <el-table-column label="操作" width="200" align="center" fixed="right">
           <template slot-scope="scope">
             <el-button size="mini" type="primary"
               @click="handleVerifyProcess(scope.row, true)">通过</el-button>
             <el-button size="mini" @click="handleVerifyProcess(scope.row, false)">退回</el-button>
+            <el-button size="mini" type="text" @click="handleOpenReport(scope.row)">汇总</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -86,10 +87,11 @@
         <el-table-column label="说明" min-width="160">
           <template slot-scope="scope">该线过程已全部验收完毕，待你验收整条线</template>
         </el-table-column>
-        <el-table-column label="操作" width="100" align="center" fixed="right">
+        <el-table-column label="操作" width="160" align="center" fixed="right">
           <template slot-scope="scope">
             <el-button size="mini" type="primary"
               @click="handleVerifyLine(scope.row)">验收</el-button>
+            <el-button size="mini" type="text" @click="handleOpenReport(scope.row)">汇总</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -259,6 +261,43 @@
         </div>
     </div>
 
+    <!-- ⑤ 返工（临时派单，T25）：把已经跑完的线重开一轮 -->
+    <div v-else-if="activeTab === 'rework'" key="tab-rework">
+        <el-alert type="info" :closable="false" show-icon class="tab-tip">
+          <template slot="title">
+            下面是已经跑完的线 —— 需要重做时在这里发起临时派单：
+            从「返工点」重走，之前的过程自动继承，主线回到开发中，原记录保留。
+          </template>
+        </el-alert>
+        <el-table v-loading="dispatcherLoading" :data="reworkable" size="small" border>
+          <el-table-column label="需求名称" prop="fileName" min-width="220" show-overflow-tooltip>
+            <template slot-scope="scope">{{ scope.row.fileName || '--' }}</template>
+          </el-table-column>
+          <el-table-column label="需求编号" width="160" align="center">
+            <template slot-scope="scope">{{ scope.row.reqCode || '---' }}</template>
+          </el-table-column>
+          <el-table-column label="支线" width="130" align="center">
+            <template slot-scope="scope">
+              <el-tag size="mini" effect="plain">{{ lineLabel(scope.row.lineType) }}</el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column label="当前开发人员" width="140" align="center">
+            <template slot-scope="scope">
+              {{ scope.row.devUserNickName || scope.row.devUserName || '--' }}
+            </template>
+          </el-table-column>
+          <el-table-column label="操作" width="110" align="center" fixed="right">
+            <template slot-scope="scope">
+              <el-button size="mini" type="danger" plain
+                @click="handleOpenRework(scope.row)">返工</el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+        <div v-if="!dispatcherLoading && !reworkable.length" class="empty-tip">
+          当前没有可返工的线（只有已经跑完的线才需要返工）
+        </div>
+    </div>
+
     <!--
       完成弹窗。
 
@@ -382,6 +421,112 @@
       </div>
     </el-dialog>
 
+    <!-- 报告汇总弹窗（T26，2026-09-21） -->
+    <el-dialog title="报告汇总" :visible.sync="reportVisible" width="780px" append-to-body
+      :close-on-click-modal="false" :destroy-on-close="true"
+      @open="onDialogOpen('汇总弹窗')" @opened="onDialogOpened('汇总弹窗')"
+      @close="onDialogClose('汇总弹窗')" @closed="onDialogClosed('汇总弹窗')">
+      <div v-loading="reportLoading" class="report-body">
+        <div class="report-head">
+          <span class="check-file-name">{{ report.fileName || '--' }}</span>
+          <el-tag size="mini" effect="plain" style="margin-left:8px">{{ report.reqCode || '---' }}</el-tag>
+          <span class="tip-text" style="margin-left:10px">
+            共 {{ report.processCount }} 个过程 / {{ report.attachCount }} 个附件
+          </span>
+        </div>
+
+        <div v-for="line in report.lines" :key="line.assignId" class="report-line">
+          <div class="section-title">
+            <el-tag size="mini" effect="plain">{{ lineLabel(line.lineType) }}</el-tag>
+            <span style="margin-left:8px">{{ line.devUserNickName || line.devUserName || '--' }}</span>
+            <el-tag v-if="line.assignLevel === 'rework'" size="mini" type="danger" effect="plain"
+              style="margin-left:6px">返工</el-tag>
+            <el-tag v-if="line.done" size="mini" type="success" effect="plain"
+              style="margin-left:6px">已完成</el-tag>
+          </div>
+          <el-table :data="line.processes" size="mini" border>
+            <el-table-column label="过程" min-width="180">
+              <template slot-scope="scope">{{ scope.row.seqNo }}. {{ scope.row.processName }}</template>
+            </el-table-column>
+            <el-table-column label="状态" width="80" align="center">
+              <template slot-scope="scope">
+                <el-tag :type="statusType(scope.row.status)" size="mini">{{ statusLabel(scope.row.status) }}</el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="附件" min-width="190" show-overflow-tooltip>
+              <template slot-scope="scope">
+                <el-link v-if="scope.row.hasAttach" type="primary"
+                  @click="handleDownloadAttach(scope.row)">{{ scope.row.attachName || '下载' }}</el-link>
+                <span v-else class="none-text">
+                  {{ scope.row.needAttach === '1' ? '（该过程要求附件，尚未上传）' : '--' }}
+                </span>
+              </template>
+            </el-table-column>
+            <el-table-column label="说明 / 意见" min-width="150" show-overflow-tooltip>
+              <template slot-scope="scope">
+                {{ scope.row.verifyRemark || scope.row.devRemark || '--' }}
+              </template>
+            </el-table-column>
+          </el-table>
+        </div>
+        <div v-if="!reportLoading && !report.lines.length" class="empty-tip">
+          该需求还没有任何派发记录
+        </div>
+      </div>
+      <div slot="footer">
+        <el-button type="primary" :loading="reportDownloading" :disabled="!report.attachCount"
+          @click="handleDownloadReport">
+          打包下载全部附件（{{ report.attachCount }}）
+        </el-button>
+        <el-button @click="reportVisible = false">关闭</el-button>
+      </div>
+    </el-dialog>
+
+    <!-- 临时派单 / 返工弹窗（T25，2026-09-21） -->
+    <el-dialog title="临时派单（返工）" :visible.sync="reworkVisible" width="500px" append-to-body
+      :close-on-click-modal="false" :destroy-on-close="true"
+      @open="onDialogOpen('返工弹窗')" @opened="onDialogOpened('返工弹窗')"
+      @close="onDialogClose('返工弹窗')" @closed="onDialogClosed('返工弹窗')">
+      <el-form label-width="120px">
+        <el-form-item label="需求名称">
+          <span class="check-file-name">{{ reworkForm.fileName || '--' }}</span>
+        </el-form-item>
+        <el-form-item label="支线">
+          <el-tag size="mini" effect="plain">{{ lineLabel(reworkForm.lineType) }}</el-tag>
+        </el-form-item>
+        <el-form-item label="当前开发人员">
+          <span class="check-file-name">{{ reworkForm.oldDevName || '--' }}</span>
+        </el-form-item>
+        <el-form-item label="返工点">
+          <el-select v-model="reworkForm.fromProcessId" placeholder="从哪个过程开始重做"
+            style="width: 100%">
+            <el-option v-for="p in reworkForm.processes" :key="p.processId"
+              :label="p.seqNo + '. ' + p.processName" :value="p.processId" />
+          </el-select>
+          <div class="tip-text">
+            从这一步开始（含它）重做；它之前的过程自动继承为已完成。
+          </div>
+        </el-form-item>
+        <el-form-item label="返工后派给">
+          <el-select v-model="reworkForm.newDevUserId" filterable placeholder="选择开发人员"
+            style="width: 100%" :loading="devUserLoading">
+            <el-option v-for="u in devUserOptions" :key="u.userId"
+              :label="u.nickName ? (u.nickName + '（' + u.userName + '）') : u.userName"
+              :value="u.userId" />
+          </el-select>
+          <div class="tip-text">默认仍是原来那个人，可改派给别人。</div>
+        </el-form-item>
+        <el-form-item label="返工说明">
+          <el-input v-model="reworkForm.remark" type="textarea" :rows="3" maxlength="500"
+            show-word-limit placeholder="可选。会记入时间线" />
+        </el-form-item>
+      </el-form>
+      <div slot="footer">
+        <el-button type="primary" :loading="reworkSubmitting" @click="submitRework">确定</el-button>
+        <el-button @click="reworkVisible = false">取消</el-button>
+      </div>
+    </el-dialog>
+
     <!-- 分派弹窗（第 2 层，从开发组派发页搬来） -->
     <el-dialog title="分派到开发组" :visible.sync="teamAssignVisible" width="480px" append-to-body
       :close-on-click-modal="false" :destroy-on-close="true"
@@ -418,8 +563,9 @@
 </template>
 
 <script>
-import { listMyTasks, completeProcess, myDispatcherTasks, verifyProcess, verifyAssign, reassignReqStaff } from '@/api/fileversion/mytask'
-import { listDevUsers, assignReqStaff, assignReqTeam } from '@/api/fileversion/reqcenter'
+import { listMyTasks, completeProcess, myDispatcherTasks, verifyProcess, verifyAssign, reassignReqStaff, reworkReqLine,
+  getReqReport, downloadReqReportBlob, downloadProcessAttachBlob } from '@/api/fileversion/mytask'
+import { listDevUsers, assignReqStaff, assignReqTeam, listReqProcess } from '@/api/fileversion/reqcenter'
 import { checkPermi } from '@/utils/permission'
 
 // 线路编码 → 中文名。与后端 DevLineEnum 的 label 保持一致。
@@ -486,6 +632,36 @@ export default {
         newDevUserId: null,
         remark: ''
       },
+      // T25：已经跑完、可以返工的线（临时派单）
+      reworkable: [],
+      // T26 报告汇总
+      reportVisible: false,
+      reportLoading: false,
+      reportDownloading: false,
+      report: {
+        fileId: null,
+        fileName: '',
+        reqCode: '',
+        processCount: 0,
+        attachCount: 0,
+        lines: []
+      },
+      // 返工弹窗
+      reworkVisible: false,
+      reworkSubmitting: false,
+      reworkForm: {
+        assignId: null,
+        fileId: null,
+        fileName: '',
+        lineType: '',
+        groupCode: '',
+        oldDevUserId: null,
+        oldDevName: '',
+        processes: [],
+        fromProcessId: null,
+        newDevUserId: null,
+        remark: ''
+      },
       // 派人弹窗（从需求中心搬来）
       staffVisible: false,
       staffSubmitting: false,
@@ -546,6 +722,10 @@ export default {
       }
       if (this.canDevAssign) {
         tabs.push({ name: 'devAssign', label: '开发组派发' })
+      }
+      // T25 临时派单：开发组派发组长与两个子组的派发人员都能发起
+      if (this.canAssignStaff || this.canDevAssign) {
+        tabs.push({ name: 'rework', label: '返工（临时派单）' })
       }
       return tabs
     },
@@ -638,6 +818,7 @@ export default {
         this.pendingAssign = data.pendingAssign || []
         this.pendingSubAssign = data.pendingSubAssign || []
         this.reassignable = data.reassignable || []
+        this.reworkable = data.reworkable || []
         console.log('[MyTask] getDispatcherTasks 返回：'
           + ' 待派人=' + this.pendingAssign.length
           + ' 待分派=' + this.pendingSubAssign.length
@@ -646,7 +827,8 @@ export default {
           + ' myGroups=' + JSON.stringify(data.myGroups || []))
         console.log('[MyTask]   待派人明细（每行的 groupCode 决定派人弹窗里显示哪个组）：', this.pendingAssign)
         console.log('[MyTask]   待分派明细：', this.pendingSubAssign)
-        console.log('[MyTask]   可更换人员的线 ' + this.reassignable.length + ' 条：', this.reassignable)
+      console.log('[MyTask]   可更换人员的线 ' + this.reassignable.length + ' 条：', this.reassignable)
+     console.log('[MyTask]   可返工（临时派单）的线 ' + this.reworkable.length + ' 条：', this.reworkable)
       }).catch((err) => {
         console.warn('[MyTask] getDispatcherTasks 失败：', err)
         this.verifyProcesses = []
@@ -849,6 +1031,179 @@ export default {
         }).finally(() => {
           this.reassignSubmitting = false
         })
+    },
+
+    /* ---------- 报告汇总（T26，2026-09-21） ---------- */
+
+    /**
+     * 打开报告汇总：把一个需求下所有线的过程与附件一次拉出来。
+     * <p>
+     * 「待我验收」的两个表格（过程 / 线）都有入口 —— 验收前要看附件时用。
+     */
+    handleOpenReport(row) {
+      console.log('[MyTask] ===== 打开报告汇总 =====')
+      console.log('[MyTask]   fileId=' + row.fileId + ' file=' + row.fileName)
+      if (!row.fileId) {
+        console.error('[MyTask]   ⚠ row.fileId 为空，无法取汇总')
+        return
+      }
+      this.report = {
+        fileId: row.fileId,
+        fileName: row.fileName || '',
+        reqCode: row.reqCode || '',
+        processCount: 0,
+        attachCount: 0,
+        lines: []
+      }
+      this.reportVisible = true
+      this.dumpOverlay('open-report-dialog')
+      this.reportLoading = true
+      getReqReport(row.fileId).then(res => {
+        this.report = res.data || this.report
+        console.log('[MyTask]   汇总返回：线=' + ((this.report.lines || []).length)
+          + ' 过程=' + this.report.processCount + ' 附件=' + this.report.attachCount, this.report)
+      }).catch(err => {
+        console.warn('[MyTask]   取汇总失败：', err)
+      }).finally(() => {
+        this.reportLoading = false
+      })
+    },
+    /** 下载单个过程的附件 */
+    handleDownloadAttach(row) {
+      console.log('[MyTask]   下载过程附件 processId=' + row.processId
+        + ' name=' + row.attachName)
+      downloadProcessAttachBlob(row.processId).then(blob => {
+        this.saveBlob(blob, row.attachName || 'attachment')
+      }).catch(err => {
+        console.warn('[MyTask]   附件下载失败：', err)
+        this.$modal.msgError('附件下载失败')
+      })
+    },
+    /** 打包下载该需求的全部附件 */
+    handleDownloadReport() {
+      const f = this.report
+      console.log('[MyTask]   打包下载 fileId=' + f.fileId + ' 附件数=' + f.attachCount)
+      this.reportDownloading = true
+      downloadReqReportBlob(f.fileId).then(blob => {
+        this.saveBlob(blob, (f.reqCode || '需求') + '-' + (f.fileName || f.fileId) + '.zip')
+      }).catch(err => {
+        console.warn('[MyTask]   打包下载失败：', err)
+        this.$modal.msgError('打包下载失败')
+      }).finally(() => {
+        this.reportDownloading = false
+      })
+    },
+    /**
+     * 把响应体存成文件。
+     * <p>
+     * 后端出错时回的是 JSON（不是 zip/附件），别把错误信息当文件存下来 ——
+     * 那种「下载了个 200 字节的坏文件」最难查。
+     */
+    saveBlob(blob, fileName) {
+      if (blob && blob.type && blob.type.indexOf('application/json') >= 0) {
+        const reader = new FileReader()
+        reader.onload = () => {
+          console.warn('[MyTask]   下载返回的其实是错误信息：', reader.result)
+          this.$modal.msgError('下载失败：' + reader.result)
+        }
+        reader.readAsText(blob)
+        return
+      }
+      const url = window.URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = fileName
+      document.body.appendChild(a)
+      a.click()
+      document.body.removeChild(a)
+      window.URL.revokeObjectURL(url)
+      console.log('[MyTask]   已保存文件：' + fileName)
+    },
+
+    /* ---------- 临时派单 / 返工（T25，2026-09-21） ---------- */
+
+    /**
+     * 打开返工弹窗。
+     * <p>
+     * 顺带取两样东西：这条线自己的过程清单（选返工点用）与该组可选人员。
+     * 过程清单接口返回的是**整个需求**的过程（跨线），所以按 assignId 过滤一道。
+     */
+    handleOpenRework(row) {
+      console.log('[MyTask] ===== 点击「返工」，打开临时派单弹窗 =====')
+      console.log('[MyTask]   表格行原始数据：', row)
+      console.log('[MyTask]   线=' + row.assignId + ' 支线=' + row.lineType + ' 组=' + row.groupCode
+        + ' 当前人=' + (row.devUserNickName || row.devUserName) + '(id=' + row.devUserId + ')')
+      if (!row.assignId) {
+        console.error('[MyTask]   ⚠ row.assignId 为空，后端 DevAssignVo 少了 assignId')
+        return
+      }
+      this.reworkForm = {
+        assignId: row.assignId,
+        fileId: row.fileId,
+        fileName: row.fileName,
+        lineType: row.lineType,
+        groupCode: row.groupCode,
+        oldDevUserId: row.devUserId,
+        oldDevName: row.devUserNickName || row.devUserName || '',
+        processes: [],
+        fromProcessId: null,
+        newDevUserId: row.devUserId,
+        remark: ''
+      }
+      this.reworkVisible = true
+      this.dumpOverlay('open-rework-dialog')
+
+      // 该线的过程清单（返工点下拉）
+      listReqProcess(row.fileId).then(res => {
+        const all = res.data || []
+        const mine = all.filter(p => p && p.assignId === row.assignId)
+          .sort((a, b) => (a.seqNo || 0) - (b.seqNo || 0))
+        this.reworkForm.processes = mine
+        this.reworkForm.fromProcessId = mine.length ? mine[0].processId : null
+        console.log('[MyTask]   该线过程 ' + mine.length + ' 个，默认从第一个重做：', mine)
+        if (!mine.length) {
+          console.warn('[MyTask]   ⚠ 没有取到这条线的过程记录，返工点会是空的')
+        }
+      }).catch(err => {
+        console.warn('[MyTask]   取过程清单失败：', err)
+      })
+
+      this.devUserOptions = []
+      this.loadDevUsers(row.groupCode)
+    },
+    /** 提交临时派单 */
+    submitRework() {
+      const f = this.reworkForm
+      console.log('[MyTask] ===== 点击返工弹窗「确定」 =====')
+      console.log('[MyTask]   reworkForm =', f)
+      if (!f.newDevUserId) {
+        console.warn('[MyTask]   校验失败：没选返工后的人')
+        this.$message.warning('请选择返工后派给谁')
+        return
+      }
+      if (!f.fromProcessId) {
+        console.warn('[MyTask]   校验失败：没选返工点')
+        this.$message.warning('请选择返工点（从哪个过程开始重做）')
+        return
+      }
+      const fromP = (f.processes || []).find(p => p.processId === f.fromProcessId)
+      this.$modal.confirm('确认发起临时派单？将从「' + ((fromP && fromP.processName) || '第一个过程')
+        + '」重做，主线回到开发中；原记录会保留。').then(() => {
+        this.reworkSubmitting = true
+        return reworkReqLine(f.assignId, f.fromProcessId, f.newDevUserId, f.remark)
+      }).then((res) => {
+        console.log('[MyTask]   返工成功，后端返回：', res)
+        this.$modal.msgSuccess((res && res.msg) || '已发起临时派单')
+        this.reworkVisible = false
+        this.getDispatcherTasks()
+      }).catch((err) => {
+        // 用户点「取消」时 err 是 'cancel'，不算失败
+        if (err && err !== 'cancel') {
+          console.warn('[MyTask]   返工失败：', err)
+        }
+      }).finally(() => {
+        this.reworkSubmitting = false
+      })
     },
 
     /* ---------- 分派（开发组派发组长，第 2 层） ---------- */
@@ -1136,5 +1491,19 @@ export default {
   text-align: center;
   color: #8993A4;
   font-size: 13px;
+}
+
+/* T26 报告汇总 */
+.my-task .report-body {
+  max-height: 60vh;
+  overflow-y: auto;
+}
+
+.my-task .report-head {
+  margin-bottom: 12px;
+}
+
+.my-task .report-line {
+  margin-bottom: 16px;
 }
 </style>

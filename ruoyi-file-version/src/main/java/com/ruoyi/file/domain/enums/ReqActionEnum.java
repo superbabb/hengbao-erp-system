@@ -30,7 +30,18 @@ public enum ReqActionEnum {
     ASSIGN("assign", "派发", ReqStatusEnum.ARCHIVED, ReqStatusEnum.DEVELOPING),
 
     /** 标记完成：50 开发中 → 60 已完成 */
-    FINISH("finish", "完成", ReqStatusEnum.DEVELOPING, ReqStatusEnum.FINISHED);
+    FINISH("finish", "完成", ReqStatusEnum.DEVELOPING, ReqStatusEnum.FINISHED),
+
+    /**
+     * 临时派单返工（T25，2026-09-21）：60 已完成 → 50 开发中。
+     * <p>
+     * 需求已全部做完、但又要重开某条线时用。**只适用于开发组线**
+     * （系统组 / 工业化组）—— 数据组线是自助式的，没有返工机制。
+     * <p>
+     * 原先 60 是终点，没有任何动作能离开它；返工把主线拉回开发中，
+     * 那条返工线做完后由 {@code tryFinish} 再推回 60。
+     */
+    REWORK("rework", "返工", ReqStatusEnum.FINISHED, ReqStatusEnum.DEVELOPING);
 
     /** 操作类型（写入 sys_file_oper_log.oper_type） */
     private final String operType;

@@ -300,8 +300,8 @@ public class FileManageController extends BaseController
             return;
         }
 
-        // 打包下载
-        String zipName = "文件打包下载_" + System.currentTimeMillis() + ".zip";
+        // 打包下载（T20：同一个已归档需求时命名成「需求编号-需求名称.zip」）
+        String zipName = resolveBatchZipName(entries);
         response.setContentType("application/zip");
         try {
             FileUtils.setAttachmentResponseHeader(response, zipName);
@@ -310,6 +310,54 @@ public class FileManageController extends BaseController
             return;
         }
         writeZipEntries(entries, response);
+    }
+
+    /**
+     * 批量下载的 zip 命名（T20，2026-09-21）。
+     * <p>
+     * 选中的条目**全部属于同一个已归档需求**（`req_code` 相同且非空）时，
+     * 命名为「需求编号-需求名称.zip」；否则退回原来的通用名。
+     * <p>
+     * 为什么不「取第一个的名字」：跨需求批量下载时，用其中某一个的名字命名会误导 ——
+     * 打开一看里面是别人的东西。
+     * <p>
+     * 需求编号在归档时生成（T10），所以没归档过的条目套不上这个命名，走兜底。
+     */
+    private String resolveBatchZipName(LinkedHashMap<String, FileManage> entries) {
+        String reqCode = null;
+        String displayName = null;
+        for (FileManage fm : entries.values()) {
+            String code = fm.getReqCode();
+            if (StringUtils.isEmpty(code)) {
+                // 有没归档的（还没有需求编号），套不上需求名
+                return genericBatchZipName();
+            }
+            if (reqCode == null) {
+                reqCode = code;
+                displayName = fm.getFileName();
+            } else if (!reqCode.equals(code)) {
+                // 跨需求：用任何一个的名字都会误导
+                return genericBatchZipName();
+            }
+        }
+        if (StringUtils.isEmpty(reqCode)) {
+            return genericBatchZipName();
+        }
+        String safe = safeZipPart(displayName);
+        return StringUtils.isEmpty(safe) ? reqCode + ".zip" : reqCode + "-" + safe + ".zip";
+    }
+
+    /** 兜底命名：不满足 T20 口径时沿用原来的时间戳名 */
+    private String genericBatchZipName() {
+        return "文件打包下载_" + System.currentTimeMillis() + ".zip";
+    }
+
+    /** 去掉不能出现在 zip 名里的字符 */
+    private String safeZipPart(String s) {
+        if (StringUtils.isEmpty(s)) {
+            return "";
+        }
+        return s.replaceAll("[\\\\/:*?\"<>|]", "_").trim();
     }
 
 

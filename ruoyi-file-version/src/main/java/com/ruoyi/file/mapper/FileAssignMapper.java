@@ -138,4 +138,29 @@ public interface FileAssignMapper
                             @Param("newDevUserId") Long newDevUserId,
                             @Param("newDevUserName") String newDevUserName,
                             @Param("newDevUserNickName") String newDevUserNickName);
+
+    /**
+     * T25 临时派单（2026-09-21 新增）：某叶子组下**可以返工**的线。
+     * <p>
+     * 条件是「这条线已经跑完」（名下过程全部 {@code '2'}）且主线在 50 / 60。
+     * 没跑完的线不需要返工，直接往下做就行。
+     *
+     * @param groupCode 叶子组编码（system / industrial）
+     * @return 可返工的线
+     */
+    List<DevAssignVo> selectReworkableLines(@Param("groupCode") String groupCode);
+
+    /**
+     * T25：某个组级记录名下的全部**线**（人员级 + 返工级）。
+     * <p>
+     * 原来的 {@code selectFileAssignList} 只能按单个 assign_level 等值过滤，
+     * 而「一条线」既可能是常规派人（staff）也可能是返工开出来的（rework）——
+     * 整单完成判定必须两者都算，否则返工线做完了需求也回不到 60。
+     *
+     * @param fileId          需求ID
+     * @param parentAssignId  组级派发记录ID
+     * @return 该组名下的全部线
+     */
+    List<FileAssign> selectLineAssigns(@Param("fileId") String fileId,
+                                       @Param("parentAssignId") String parentAssignId);
 }

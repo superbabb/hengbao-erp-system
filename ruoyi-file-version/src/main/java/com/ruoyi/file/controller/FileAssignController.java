@@ -18,6 +18,8 @@ import com.ruoyi.common.core.domain.model.LoginUser;
 import com.ruoyi.common.core.page.TableDataInfo;
 import com.ruoyi.common.enums.BusinessType;
 import com.ruoyi.common.utils.SecurityUtils;
+import com.ruoyi.common.config.RuoYiConfig;
+import com.ruoyi.common.constant.Constants;
 import com.ruoyi.common.utils.ServletUtils;
 import com.ruoyi.common.utils.StringUtils;
 import com.ruoyi.common.utils.file.FileUtils;
@@ -29,6 +31,7 @@ import com.ruoyi.file.domain.FileVersion;
 import com.ruoyi.file.domain.enums.ReqActionEnum;
 import com.ruoyi.file.domain.enums.ReqStatusEnum;
 import com.ruoyi.file.domain.vo.ReqArchiveDTO;
+import com.ruoyi.file.domain.vo.ReqReportVo;
 import com.ruoyi.file.service.*;
 import com.ruoyi.framework.config.ServerConfig;
 import com.ruoyi.system.mapper.SysUserMapper;
@@ -313,6 +316,219 @@ public class FileAssignController extends BaseController
         AjaxResult result = fileAssignService.reassignStaff(assignId, newDevUserId, remark);
         logOut("/req/assign/reassign", result);
         return result;
+    }
+
+    /**
+     * .T25 临时派单（返工，2026-09-21 新增）
+     * <p>
+     * 请求体：
+     * <pre>
+     * {
+     *   "assignId":      "...",   // 要返工的线（人员级 / 返工级记录ID）
+     *   "fromProcessId": "...",   // 返工点，可空（空 = 从第一个过程整条重做）
+     *   "newDevUserId":  15,      // 派给谁，可空（空 = 仍派给原来那个人）
+     *   "remark":         "可选"
+     * }
+     * </pre>
+     * 用在「一条线已经跑完、但需要重做」的场合。**只适用于开发组线**
+     * （系统组 / 工业化组）—— 数据组线是自助式的，没有返工机制。
+     * <p>
+     * 新建一条 {@code assign_level='rework'} 记录（原记录保留），
+     * 返工点及之后的过程归零重做，主线 60 → 50。
+     * <p>
+     * 权限用两个已有的派发标识的「或」：子组派发人员拿 {@code assign:staff}，
+     * 开发组派发组长拿 {@code assign:team} —— 不新造权限标识，省一次建库脚本。
+     */
+    @PreAuthorize("@ss.hasPermi('system:file:assign:staff') or @ss.hasPermi('system:file:assign:team')")
+    @Log(title = "需求派发", businessType = BusinessType.UPDATE)
+    @PostMapping("/req/assign/rework")
+    public AjaxResult reworkLine(@RequestBody Map<String, Object> body) {
+        log.info("[AssignAPI] >>> POST /req/assign/rework（T25 临时派单/返工）原始体={}", body);
+        log.info("[AssignAPI]     当前用户：{}", curUser());
+
+        String assignId = body == null || body.get("assignId") == null
+                ? null : String.valueOf(body.get("assignId"));
+        String fromProcessId = body == null || body.get("fromProcessId") == null
+                ? null : String.valueOf(body.get("fromProcessId"));
+        String remark = body == null || body.get("remark") == null
+                ? null : String.valueOf(body.get("remark"));
+
+        Long newDevUserId = null;
+        Object rawNew = body == null ? null : body.get("newDevUserId");
+        if (rawNew != null && !StringUtils.isEmpty(String.valueOf(rawNew))) {
+            try {
+                newDevUserId = Long.valueOf(String.valueOf(rawNew));
+            } catch (NumberFormatException e) {
+                log.warn("[AssignAPI]     newDevUserId 格式不正确：{}", rawNew);
+                return AjaxResult.error("开发人员ID格式不正确：" + rawNew);
+            }
+        }
+
+        log.info("[AssignAPI]     解析后：assignId={} fromProcessId={} newDevUserId={} remark={}",
+                assignId, fromProcessId, newDevUserId, remark);
+        AjaxResult result = fileAssignService.reworkLine(assignId, fromProcessId, newDevUserId, remark);
+        logOut("/req/assign/rework", result);
+        return result;
+    }
+
+    /* ================================================================
+       T26 报告汇总视图（2026-09-21）
+      ================================================================ */
+
+    /**
+     * .某需求的全部过程与附件汇总（T26）
+     * <p>
+     * 把三条线（数据组 / 系统组 / 工业化线）以及返工线的过程与附件
+     * 汇总成一个视图，验收人员一次看完 —— 原先得逐个过程点开。
+     */
+    @PreAuthorize("@ss.hasPermi('system:file:list')")
+    @GetMapping("/req/report/{fileId}")
+    public AjaxResult reqReport(@PathVariable("fileId") String fileId) {
+        log.info("[AssignAPI] >>> GET /req/report/{}（T26 报告汇总）当前用户：{}", fileId, curUser());
+        ReqReportVo report = fileAssignService.getReqReport(fileId);
+        if (report == null) {
+            return AjaxResult.error("需求不存在");
+        }
+        log.info("[AssignAPI]     汇总：线={} 过程={} 附件={}",
+                report.getLines().size(), report.getProcessCount(), report.getAttachCount());
+        AjaxResult result = AjaxResult.success(report);
+        logOut("/req/report/{fileId}", result);
+        return result;
+    }
+
+    /**
+     * .下载某个过程的附件（T26）
+     */
+    @PreAuthorize("@ss.hasPermi('system:file:list')")
+    @GetMapping("/req/report/attach/{processId}")
+    public void downloadProcessAttach(@PathVariable("processId") String processId,
+                                      HttpServletResponse response) {
+        log.info("[AssignAPI] >>> GET /req/report/attach/{} 当前用户：{}", processId, curUser());
+        FileDevProcess process = fileAssignService.getProcessById(processId);
+        if (process == null) {
+            writeJsonError(response, "过程不存在");
+            return;
+        }
+        if (StringUtils.isEmpty(process.getAttachPath())) {
+            writeJsonError(response, "该过程没有附件");
+            return;
+        }
+        String physical = toPhysicalPath(process.getAttachPath());
+        File f = new File(physical);
+        if (!f.exists() || !f.isFile()) {
+            log.warn("[AssignAPI]     附件物理文件缺失：{}", physical);
+            writeJsonError(response, "附件文件已丢失");
+            return;
+        }
+        try {
+            String name = StringUtils.isNotEmpty(process.getAttachName())
+                    ? process.getAttachName() : f.getName();
+            FileUtils.setAttachmentResponseHeader(response, name);
+            FileUtils.writeBytes(physical, response.getOutputStream());
+            log.info("[AssignAPI]     已下发附件 {} → {}", name, physical);
+        } catch (Exception e) {
+            log.error("[AssignAPI] 附件下载失败：{}", processId, e);
+        }
+    }
+
+    /**
+     * .打包下载某需求全部过程的附件（T26）
+     * <p>
+     * zip 命名按 T20 的口径：{@code 需求编号-需求名称.zip}。
+     * 条目名带「序号.过程名」，避免不同线的同名附件互相覆盖。
+     */
+    @PreAuthorize("@ss.hasPermi('system:file:list')")
+    @GetMapping("/req/report/download/{fileId}")
+    public void downloadReqReport(@PathVariable("fileId") String fileId,
+                                  HttpServletResponse response) {
+        log.info("[AssignAPI] >>> GET /req/report/download/{}（打包下载）当前用户：{}", fileId, curUser());
+        ReqReportVo report = fileAssignService.getReqReport(fileId);
+        if (report == null) {
+            writeJsonError(response, "需求不存在");
+            return;
+        }
+        List<FileDevProcess> processes = fileAssignService.listProcesses(fileId);
+        String zipName = (StringUtils.isNotEmpty(report.getReqCode()) ? report.getReqCode() : "需求")
+                + "-" + (StringUtils.isNotEmpty(report.getFileName()) ? report.getFileName() : fileId)
+                + ".zip";
+        Set<String> used = new HashSet<>();
+        int written = 0;
+        try {
+            response.setContentType("application/zip");
+            response.setCharacterEncoding("utf-8");
+            FileUtils.setAttachmentResponseHeader(response, zipName);
+            try (ZipOutputStream zos = new ZipOutputStream(response.getOutputStream())) {
+                for (FileDevProcess p : processes) {
+                    if (StringUtils.isEmpty(p.getAttachPath())) {
+                        continue;
+                    }
+                    String physical = toPhysicalPath(p.getAttachPath());
+                    File f = new File(physical);
+                    if (!f.exists() || !f.isFile()) {
+                        log.warn("[AssignAPI]     跳过缺失附件：processId={} path={}",
+                                p.getProcessId(), physical);
+                        continue;
+                    }
+                    String original = StringUtils.isNotEmpty(p.getAttachName())
+                            ? p.getAttachName() : f.getName();
+                    zos.putNextEntry(new ZipEntry(uniqueEntryName(p, original, used)));
+                    try (FileInputStream in = new FileInputStream(f)) {
+                        byte[] buf = new byte[8192];
+                        int n;
+                        while ((n = in.read(buf)) != -1) {
+                            zos.write(buf, 0, n);
+                        }
+                    }
+                    zos.closeEntry();
+                    written++;
+                }
+                zos.finish();
+            }
+            log.info("[AssignAPI]     打包完成：{} 个附件 → {}", written, zipName);
+        } catch (Exception e) {
+            log.error("[AssignAPI] 打包下载失败：{}", fileId, e);
+        }
+    }
+
+    /** zip 内条目名：序号.过程名-原名；重名时补 (1)(2)… */
+    private String uniqueEntryName(FileDevProcess p, String original, Set<String> used) {
+        String base = (p.getSeqNo() == null ? "" : p.getSeqNo() + ".")
+                + (StringUtils.isNotEmpty(p.getProcessName()) ? p.getProcessName() + "-" : "")
+                + original;
+        String name = base;
+        int i = 1;
+        while (used.contains(name)) {
+            name = base + "(" + i++ + ")";
+        }
+        used.add(name);
+        return name;
+    }
+
+    /**
+     * 附件路径 → 物理路径。
+     * <p>
+     * 过程附件存的是 {@code FileUploadUtils.upload()} 的返回值，形如
+     * {@code /profile/upload/process/xxx.doc}（**相对路径**），
+     * 而 {@code FileUtils.writeBytes} 要物理路径。已是物理路径的原样返回，两种都兼容。
+     */
+    private String toPhysicalPath(String path) {
+        if (StringUtils.isEmpty(path)) {
+            return null;
+        }
+        if (path.startsWith(Constants.RESOURCE_PREFIX)) {
+            return RuoYiConfig.getProfile() + path.substring(Constants.RESOURCE_PREFIX.length());
+        }
+        return path;
+    }
+
+    /** 下载类接口出错时回 JSON（照 FileManageController 的做法） */
+    private void writeJsonError(HttpServletResponse response, String msg) {
+        try {
+            response.setContentType("application/json;charset=utf-8");
+            response.getWriter().write("{\"code\":500,\"msg\":\"" + msg + "\",\"data\":null}");
+        } catch (Exception e) {
+            log.error("[AssignAPI] 写错误响应失败", e);
+        }
     }
 
     /**

@@ -95,6 +95,71 @@ export function verifyProcess(processId, pass, remark) {
 // 底层派发人员把一条线上的人换成另一个：未开始的过程改派给新人，
 // 已提交/已完成的过程保留在原人员名下，并写一条 reassign_staff 业务日志。
 // 权限：assign:staff（各叶子组派发人员）
+// 【T25】临时派单（返工，2026-09-21）
+// 把一条已经跑完的线重开一轮：新建 level='rework' 记录（原记录保留），
+// 返工点及之后的过程归零重做，主线 60 → 50。
+// 权限：assign:staff 或 assign:team（后端用 or 判定）
+export function reworkReqLine(assignId, fromProcessId, newDevUserId, remark) {
+  console.log('[API] → POST /system/file/req/assign/rework  assignId=' + assignId
+    + ' fromProcessId=' + fromProcessId + ' newDevUserId=' + newDevUserId + ' remark=' + remark)
+  return request({
+    url: '/system/file/req/assign/rework',
+    method: 'post',
+    data: {
+      assignId: assignId,
+      fromProcessId: fromProcessId,
+      newDevUserId: newDevUserId,
+      remark: remark
+    }
+  }).then(res => {
+    console.log('[API] ← /system/file/req/assign/rework', res)
+    return res
+  }, err => {
+    console.warn('[API] ✗ /system/file/req/assign/rework', err)
+    throw err
+  })
+}
+
+// ── T26 报告汇总视图（2026-09-21）────────────────────────────
+//
+// 把一个需求下**所有线**的过程与附件汇总起来，验收时一次看完 ——
+// 原先 attachments 分散在各条线的过程记录里，得逐个点开。
+
+// 汇总数据：{ fileId, fileName, reqCode, processCount, attachCount, lines:[{ ..., processes:[] }] }
+export function getReqReport(fileId) {
+  console.log('[API] → GET /system/file/req/report/' + fileId)
+  return request({
+    url: '/system/file/req/report/' + fileId,
+    method: 'get'
+  }).then(res => {
+    console.log('[API] ← /system/file/req/report/' + fileId, res)
+    return res
+  }, err => {
+    console.warn('[API] ✗ /system/file/req/report/' + fileId, err)
+    throw err
+  })
+}
+
+// 打包下载全部附件（二进制流）。命名由后端定：需求编号-需求名称.zip
+export function downloadReqReportBlob(fileId) {
+  console.log('[API] → GET /system/file/req/report/download/' + fileId)
+  return request({
+    url: '/system/file/req/report/download/' + fileId,
+    method: 'get',
+    responseType: 'blob'
+  })
+}
+
+// 下载单个过程的附件（二进制流）
+export function downloadProcessAttachBlob(processId) {
+  console.log('[API] → GET /system/file/req/report/attach/' + processId)
+  return request({
+    url: '/system/file/req/report/attach/' + processId,
+    method: 'get',
+    responseType: 'blob'
+  })
+}
+
 export function reassignReqStaff(assignId, newDevUserId, remark) {
   console.log('[API] → POST /system/file/req/assign/reassign  assignId=' + assignId
     + ' newDevUserId=' + newDevUserId + ' remark=' + remark)

@@ -242,7 +242,7 @@
                  where (delete_flag is null or delete_flag = '0')
             ) t where t.rn = 1
         ) fv on fv.file_id = sf.file_id
-        where a.assign_level = 'staff'
+        where a.assign_level in ('staff', 'rework')
           and a.group_code in ('system', 'industrial')
           and a.upper_verify_time is null
           and sf.audit_status = '50'
@@ -345,7 +345,7 @@
                  where (delete_flag is null or delete_flag = '0')
             ) t where t.rn = 1
         ) fv on fv.file_id = sf.file_id
-        where a.assign_level = 'staff'
+        where a.assign_level in ('staff', 'rework')
           and a.group_code = #{groupCode}
           and a.dev_user_id is not null
           and a.upper_verify_time is null
@@ -369,5 +369,55 @@
         where assign_id = #{assignId}
           and dev_user_id = #{oldDevUserId}
     </update>
+
+   <!-- ================================================================
+       T25 临时派单（返工，2026-09-21）
+       ================================================================ -->
+
+  <!--
+      某叶子组下**可以返工**的线：这条线已经跑完（名下过程全部 '2'）、
+      且主线在 50 / 60。没跑完的线不需要返工。
+
+      只认子组（system / industrial）：数据组是自助式、没有返工机制。
+  -->
+  <select id="selectReworkableLines" resultMap="DevAssignResult">
+      select a.assign_id, a.file_id, a.version_id, a.group_code, a.line_type,
+             a.dev_user_id, a.dev_user_name, a.dev_user_nick_name,
+             a.assign_by_name, a.assign_time,
+             sf.req_code, sf.project_name, sf.current_path,
+             coalesce(fv.original_name, sf.file_name) as show_file_name,
+             '' as assigned_groups
+      from sys_file_assign a
+      join sys_file sf on sf.file_id = a.file_id
+      left join (
+          select file_id, original_name from (
+              select file_id, original_name,
+                     row_number() over (partition by file_id order by create_time desc) rn
+                from sys_file_version
+               where (delete_flag is null or delete_flag = '0')
+          ) t where t.rn = 1
+      ) fv on fv.file_id = sf.file_id
+      where a.assign_level in ('staff', 'rework')
+        and a.group_code = #{groupCode}
+        and a.dev_user_id is not null
+        and sf.audit_status in ('50', '60')
+        and not exists (
+            select 1 from sys_file_dev_process p
+             where p.assign_id = a.assign_id and p.status &lt;&gt; '2'
+        )
+      order by a.assign_time desc
+  </select>
+
+  <!--
+      某个组级记录名下的全部「线」：常规派人（staff）与返工开出来的（rework）都算。
+      整单完成判定用它 —— 只认 staff 的话，返工线做完需求也回不到 60。
+  -->
+  <select id="selectLineAssigns" resultMap="FileAssignResult">
+      <include refid="selectFileAssignVo"/>
+      where file_id = #{fileId}
+        and assign_level in ('staff', 'rework')
+        and parent_assign_id = #{parentAssignId}
+      order by assign_time
+  </select>
 
 </mapper>
