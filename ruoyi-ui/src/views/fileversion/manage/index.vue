@@ -379,12 +379,12 @@
     <el-dialog title="上传文件" :visible.sync="singleUploadVisible" width="560px" append-to-body
       :close-on-click-modal="false" @close="beforeCloseSingleUploadDialog" custom-class="modern-dialog">
       <el-form ref="singleUploadForm" :model="singleFileForm" label-width="100px">
-        <el-form-item v-if="!currentDirId" label="业务类型" required>
+        <el-form-item v-if="!currentDirId" label="业务类型" >
           <el-select v-model="singleFileForm.tags" multiple collapse-tags placeholder="请选择">
             <el-option v-for="d in dict.type.sys_business_type" :key="d.value" :label="d.label" :value="d.value" />
           </el-select>
         </el-form-item>
-        <el-form-item v-if="!currentDirId" label="项目名称" required>
+        <el-form-item v-if="!currentDirId" label="项目名称">
           <el-input v-model="singleFileForm.projectName" placeholder="请输入" />
         </el-form-item>
         <el-form-item v-else label="当前目录">

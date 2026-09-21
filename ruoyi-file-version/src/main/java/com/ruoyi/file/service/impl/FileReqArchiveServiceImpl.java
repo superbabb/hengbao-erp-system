@@ -79,6 +79,14 @@ public class FileReqArchiveServiceImpl implements IFileReqArchiveService
         {
             return AjaxResult.error("需求不存在");
         }
+        log.info("[Archive] ===== 归档请求进入 =====");
+        log.info("[Archive] fileId={}", fileId);
+        log.info("[Archive] 文件名=[{}]", fileManage.getFileName());
+        log.info("[Archive] 目标路径=[{}]", dto.getTargetPath());
+        log.info("[Archive] merge(并入已有需求)={} mergeIntoFileId=[{}]", merge, dto.getMergeIntoFileId());
+        log.info("[Archive] 文件级状态={} reqCode=[{}] parentId=[{}] isFolder={} deleteFlag={}",
+                fileManage.getAuditStatus(), fileManage.getReqCode(),
+                fileManage.getParentId(), fileManage.getIsFolder(), fileManage.getDeleteFlag());
         if ("1".equals(fileManage.getIsFolder()))
         {
             return AjaxResult.error("文件夹不支持归档");
@@ -100,8 +108,10 @@ public class FileReqArchiveServiceImpl implements IFileReqArchiveService
          */
         if (merge)
         {
+            log.info("[Archive] 分支判定 → 走「并入已有需求」mergeIntoExisting（不查同名）");
             return mergeIntoExisting(dto, fileManage);
         }
+        log.info("[Archive] 分支判定 → 不是并入，继续往下判");
 
         /*
          * T28：先判断是否存在「审核通过待归档」的**版本**—— 但**仅限文件级已归档的情况**。
@@ -116,9 +126,13 @@ public class FileReqArchiveServiceImpl implements IFileReqArchiveService
          * 判据改为：**文件级已归档** + 存在已通过版本 → 才是 T28 的新版本归档。
          */
         List<FileVersion> passedVersions = fileVersionMapper.selectPassedVersionListByFileId(fileId);
+        log.info("[Archive] 已通过待归档的版本数={} 文件级是否已归档={}",
+                passedVersions == null ? -1 : passedVersions.size(),
+                ReqStatusEnum.isArchivedOrAbove(fileManage.getAuditStatus()));
         if (passedVersions != null && !passedVersions.isEmpty()
                 && ReqStatusEnum.isArchivedOrAbove(fileManage.getAuditStatus()))
         {
+            log.info("[Archive] ★ 分支判定 → 走「T28 版本归档」archiveVersion —— **这个分支不查同名**！");
             return archiveVersion(passedVersions.get(0), fileManage, remark);
         }
 
@@ -140,27 +154,45 @@ public class FileReqArchiveServiceImpl implements IFileReqArchiveService
          * 目录用 resolveOrCreateDirectoryPath 解析 —— 它在同一事务里，
          * 若此处拦下并返回错误，连它可能创建的目录也一并回滚，不留痕迹。
          */
+        log.info("[Archive] 分支判定 → 走「主流程」，开始同名检查");
         String targetDirId = fileManageService.resolveOrCreateDirectoryPath(dto.getTargetPath());
+        log.info("[Archive] 目标路径解析结果：targetDirId=[{}]", targetDirId);
         if (StringUtils.isEmpty(targetDirId))
         {
             return AjaxResult.error("目标路径无效：" + dto.getTargetPath());
         }
-        FileManage conflict = null;
+        FileManage dirInfo = fileManageMapper.selectFileManageById(targetDirId);
+        if (dirInfo != null)
+        {
+            log.info("[Archive] 解析到的目录：name=[{}] parentId=[{}] path=[{}] isFolder={}",
+                    dirInfo.getFileName(), dirInfo.getParentId(),
+                    dirInfo.getCurrentPath(), dirInfo.getIsFolder());
+        }
+
         List<FileManage> sameName = fileManageMapper
                 .selectFileManageByParentIdAndFileName(targetDirId, fileManage.getFileName());
+        log.info("[Archive] 同名查询：parentId=[{}] fileName=[{}] → 命中 {} 条",
+                targetDirId, fileManage.getFileName(), sameName == null ? -1 : sameName.size());
+        FileManage conflict = null;
         if (sameName != null)
         {
             for (FileManage f : sameName)
             {
+                log.info("[Archive]   命中项：fileId={} fileName=[{}] parentId=[{}] reqCode=[{}] deleteFlag={} isFolder={} 是自己={}",
+                        f.getFileId(), f.getFileName(), f.getParentId(),
+                        f.getReqCode(), f.getDeleteFlag(), f.getIsFolder(),
+                        fileId.equals(f.getFileId()));
                 // 排除自己：归档尚未移动文件，正常情况下不会匹配到本身，
                 // 但若这个文件本来就在目标目录里，得把它跳过。
-                if (!fileId.equals(f.getFileId()))
+                if (!fileId.equals(f.getFileId()) && conflict == null)
                 {
                     conflict = f;
-                    break;
                 }
             }
         }
+        log.info("[Archive] 同名检查结论：{}", conflict == null
+                ? "未发现冲突 → **放行，继续归档**"
+                : ("发现冲突 fileId=" + conflict.getFileId() + " → **拦住**"));
         if (conflict != null)
         {
             String code = StringUtils.isNotEmpty(conflict.getReqCode())
@@ -243,10 +275,12 @@ public class FileReqArchiveServiceImpl implements IFileReqArchiveService
         //    路径改不了就整体回滚 —— 归档是带唯一编号的动作，
         //    留下「已归档但没搬到指定目录」的中间态比直接失败更麻烦。
         AjaxResult moveResult = fileManageService.moveFile(fileId, dto.getTargetPath());
+        log.info("[Archive] 移动结果：{}", moveResult);
         if (!isSuccess(moveResult))
         {
             throw new RuntimeException(String.valueOf(moveResult.get("msg")));
         }
+        log.info("[Archive] ===== 归档成功：reqCode={} 落到 [{}] =====", reqCode, dto.getTargetPath());
 
         AjaxResult result = AjaxResult.success("归档成功");
         result.put("reqCode", reqCode);
