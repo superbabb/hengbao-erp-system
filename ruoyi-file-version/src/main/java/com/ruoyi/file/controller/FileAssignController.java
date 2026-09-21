@@ -271,6 +271,51 @@ public class FileAssignController extends BaseController
     }
 
     /**
+     * .T13 更换开发人员（2026-09-21 新增）
+     * <p>
+     * 请求体：
+     * <pre>
+     * {
+     *   "assignId":     "...",   // 人员级派发记录ID（一条线）
+     *   "newDevUserId": 15,
+     *   "remark":       "可选"
+     * }
+     * </pre>
+     * 底层派发人员（系统组 / 工业化组的 {@code *_leader}）发现派错了人，
+     * 或那个人临时不在时用这个接口换人。**原地替换**：不删派发记录，
+     * 未开始的过程改派给新人，已提交/已完成的过程保留在原人员名下，
+     * 并写一条 {@code reassign_staff} 业务日志（需求时间线可见）。
+     */
+    @PreAuthorize("@ss.hasPermi('system:file:assign:staff')")
+    @Log(title = "需求派发", businessType = BusinessType.UPDATE)
+    @PostMapping("/req/assign/reassign")
+    public AjaxResult reassignStaff(@RequestBody Map<String, Object> body) {
+        log.info("[AssignAPI] >>> POST /req/assign/reassign（T13 更换开发人员）原始体={}", body);
+        log.info("[AssignAPI]     当前用户：{}", curUser());
+
+        String assignId = body == null || body.get("assignId") == null
+                ? null : String.valueOf(body.get("assignId"));
+        String remark = body == null || body.get("remark") == null
+                ? null : String.valueOf(body.get("remark"));
+
+        Long newDevUserId = null;
+        Object rawNew = body == null ? null : body.get("newDevUserId");
+        if (rawNew != null && !StringUtils.isEmpty(String.valueOf(rawNew))) {
+            try {
+                newDevUserId = Long.valueOf(String.valueOf(rawNew));
+            } catch (NumberFormatException e) {
+                log.warn("[AssignAPI]     newDevUserId 格式不正确：{}", rawNew);
+                return AjaxResult.error("开发人员ID格式不正确：" + rawNew);
+            }
+        }
+
+        log.info("[AssignAPI]     解析后：assignId={} newDevUserId={} remark={}", assignId, newDevUserId, remark);
+        AjaxResult result = fileAssignService.reassignStaff(assignId, newDevUserId, remark);
+        logOut("/req/assign/reassign", result);
+        return result;
+    }
+
+    /**
      * .按**组**查询可派发的开发人员（后端过滤，不依赖前端）
      * <p>
      * 只返回持有该组角色标记且启用、未删除的用户。

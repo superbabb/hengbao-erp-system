@@ -142,7 +142,12 @@
         <result property="fileName"       column="show_file_name"   />
         <result property="reqCode"        column="req_code"         />
         <result property="projectName"    column="project_name"     />
-        <result property="currentPath"    column="current_path"     />
+       <result property="currentPath"    column="current_path"     />
+        <!-- T13 更换开发人员：人员级记录才有值的几列 -->
+        <result property="lineType"        column="line_type"           />
+        <result property="devUserId"       column="dev_user_id"         />
+        <result property="devUserName"     column="dev_user_name"       />
+        <result property="devUserNickName" column="dev_user_nick_name"  />
     </resultMap>
 
     <!--
@@ -309,5 +314,60 @@
           and r.del_flag = '0'
         order by u.user_id
     </select>
+
+    <!-- ================================================================
+        T13 更换开发人员（2026-09-21）
+       ================================================================ -->
+
+    <!--
+        某叶子组下**还能换人**的线。
+
+        四个条件：
+          · 人员级记录、且**已指定人** —— 数据组的线是未指定人的（自助式），不在这里换；
+          · 还没被上级验收（upper_verify_time 为空）—— 已验收的线不能再换人；
+          · 主线仍在 50 开发中；
+          · 该线**还有未开始的过程**（status='0'）—— 全部提交/完成的线没必要换人。
+    -->
+    <select id="selectReassignableStaffLines" resultMap="DevAssignResult">
+        select a.assign_id, a.file_id, a.version_id, a.group_code, a.line_type,
+               a.dev_user_id, a.dev_user_name, a.dev_user_nick_name,
+               a.assign_by_name, a.assign_time,
+               sf.req_code, sf.project_name, sf.current_path,
+               coalesce(fv.original_name, sf.file_name) as show_file_name,
+               '' as assigned_groups
+        from sys_file_assign a
+        join sys_file sf on sf.file_id = a.file_id
+        left join (
+            select file_id, original_name from (
+                select file_id, original_name,
+                       row_number() over (partition by file_id order by create_time desc) rn
+                  from sys_file_version
+                 where (delete_flag is null or delete_flag = '0')
+            ) t where t.rn = 1
+        ) fv on fv.file_id = sf.file_id
+        where a.assign_level = 'staff'
+          and a.group_code = #{groupCode}
+          and a.dev_user_id is not null
+          and a.upper_verify_time is null
+          and sf.audit_status = '50'
+          and exists (
+              select 1 from sys_file_dev_process p
+               where p.assign_id = a.assign_id and p.status = '0'
+          )
+        order by a.assign_time desc
+    </select>
+
+    <!--
+        T13：换人。where 带旧人ID 做乐观锁 ——
+        并发下只有第一次生效，也避免两个人同时换时后写的把先写的覆盖掉。
+    -->
+    <update id="updateStaffAssignee">
+        update sys_file_assign
+        set dev_user_id = #{newDevUserId},
+            dev_user_name = #{newDevUserName},
+            dev_user_nick_name = #{newDevUserNickName}
+        where assign_id = #{assignId}
+          and dev_user_id = #{oldDevUserId}
+    </update>
 
 </mapper>

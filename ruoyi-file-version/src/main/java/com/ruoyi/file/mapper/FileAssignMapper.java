@@ -107,4 +107,35 @@ public interface FileAssignMapper
      * @return 待派人列表
      */
     List<DevAssignVo> selectPendingStaffGroups(@Param("groupCode") String groupCode);
+
+    /**
+     * T13「更换开发人员」（2026-09-21 新增）：某叶子组下**还能换人**的线。
+     * <p>
+     * 四个条件：是人员级记录且**已指定人**（数据组的线未指定人、不在此列）、
+     * 尚未被上级验收、主线仍在 50、且该线**还有未开始的过程**。
+     * 全部已提交/已完成的线换人没有意义，不返回。
+     *
+     * @param groupCode 叶子组编码（system / industrial）
+     * @return 可更换人员的线
+     */
+    List<DevAssignVo> selectReassignableStaffLines(@Param("groupCode") String groupCode);
+
+    /**
+     * T13：把某条人员级派发的执行人换成另一个。
+     * <p>
+     * {@code where} 带旧人ID 做乐观锁 —— 并发下只有第一次生效，
+     * 也避免两个人同时换时后写的把先写的覆盖掉。
+     *
+     * @param assignId          人员级派发记录ID（一条线）
+     * @param oldDevUserId      当前执行人ID（乐观锁比对）
+     * @param newDevUserId      新执行人ID
+     * @param newDevUserName    新执行人账号
+     * @param newDevUserNickName 新执行人昵称
+     * @return 影响行数；0 表示这条线的人员已被别人改过
+     */
+    int updateStaffAssignee(@Param("assignId") String assignId,
+                            @Param("oldDevUserId") Long oldDevUserId,
+                            @Param("newDevUserId") Long newDevUserId,
+                            @Param("newDevUserName") String newDevUserName,
+                            @Param("newDevUserNickName") String newDevUserNickName);
 }

@@ -158,4 +158,19 @@ public interface FileDevProcessMapper
                             @Param("verifyBy") String verifyBy,
                             @Param("verifyName") String verifyName,
                             @Param("verifyRemark") String verifyRemark);
+
+    /**
+     * T13「更换开发人员」（2026-09-21 新增）：把某条线下**尚未开始**的过程改派给新的人。
+     * <p>
+     * {@code where} 带 {@code status = '0'}：已提交（1）与已完成（2）的过程**保持原样** ——
+     * 那是上一个人做的工作，换人只影响还没开工的部分。
+     *
+     * @param assignId    人员级派发记录ID（一条线）
+     * @param devUserId   新开发人员ID
+     * @param devUserName 新开发人员账号
+     * @return 影响行数（被改派的过程数）
+     */
+    int reassignUnstartedProcesses(@Param("assignId") String assignId,
+                                   @Param("devUserId") Long devUserId,
+                                   @Param("devUserName") String devUserName);
 }

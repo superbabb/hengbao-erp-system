@@ -207,4 +207,30 @@ public interface IFileAssignService
      * @return {@code {pendingAssign: [], pendingSubAssign: [], processes: [], lines: []}}
      */
     Map<String, Object> listMyDispatcherTasks();
+
+    /**
+     * **T13 更换开发人员**（2026-09-21）。
+     * <p>
+     * 底层派发人员（系统组 / 工业化组的 {@code *_leader}）派错了人、
+     * 或那个人临时不在时，把这条线换成另一个开发者 —— 用来处理
+     * 「需要更换开发人员」的情况。
+     *
+     * <p><b>换法</b>：这条线的人员**原地替换**，不删除记录、不新建记录。
+     * 过程记录挂在 {@code assign_id} 上，删掉派发记录会让过程变孤儿、
+     * 也会丢掉已经做过的工作。具体地：
+     * <ul>
+     *     <li>未开始（0）的过程 → 改派给新人；</li>
+     *     <li>已提交（1）/ 已完成（2）的过程 → **保持原样**，仍记在旧人名下；</li>
+     *     <li>整件事写一条 {@code reassign_staff} 业务日志，需求时间线可见。</li>
+     * </ul>
+     *
+     * <p><b>不允许换的情形</b>：该线已被上级验收、主线不在 50 开发中、
+     * 该线已没有未开始的过程（全部提交或完成）、新人不是本组成员。
+     *
+     * @param assignId     人员级派发记录ID（一条线）
+     * @param newDevUserId 新开发人员ID
+     * @param remark       更换说明（可选，记入时间线）
+     * @return 结果
+     */
+    AjaxResult reassignStaff(String assignId, Long newDevUserId, String remark);
 }

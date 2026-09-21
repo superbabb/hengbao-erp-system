@@ -176,6 +176,46 @@
         <div v-if="!dispatcherLoading && !pendingAssign.length" class="empty-tip">
           当前没有待派人需求
         </div>
+
+        <!--
+          T13 更换开发人员（2026-09-21）
+          已经派了人的线在下面 —— 派错了人或那个人临时不在时，在这里换一个。
+          只列出「还有未开始的过程、且尚未被上级验收」的线。
+        -->
+        <div class="section-title" style="margin-top:20px">
+          已派人（可更换开发人员）
+          <el-tag v-if="reassignable.length" size="mini" type="info" effect="plain">
+            {{ reassignable.length }} 条
+          </el-tag>
+        </div>
+        <el-table v-if="reassignable.length" v-loading="dispatcherLoading" :data="reassignable"
+          size="small" border>
+          <el-table-column label="需求名称" prop="fileName" min-width="220" show-overflow-tooltip>
+            <template slot-scope="scope">{{ scope.row.fileName || '--' }}</template>
+          </el-table-column>
+          <el-table-column label="需求编号" width="160" align="center">
+            <template slot-scope="scope">{{ scope.row.reqCode || '---' }}</template>
+          </el-table-column>
+          <el-table-column label="支线" width="130" align="center">
+            <template slot-scope="scope">
+              <el-tag size="mini" effect="plain">{{ lineLabel(scope.row.lineType) }}</el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column label="当前开发人员" width="140" align="center">
+            <template slot-scope="scope">
+              {{ scope.row.devUserNickName || scope.row.devUserName || '--' }}
+            </template>
+          </el-table-column>
+          <el-table-column label="操作" width="120" align="center" fixed="right">
+            <template slot-scope="scope">
+              <el-button size="mini" type="warning"
+                @click="handleOpenReassign(scope.row)">更换人员</el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+        <div v-if="!dispatcherLoading && !reassignable.length" class="empty-tip">
+          当前没有可更换人员的线
+        </div>
     </div>
 
     <!-- ④ 开发组派发：仅开发组派发组长可见（dev_leader / assign:team） -->
@@ -301,6 +341,47 @@
       </div>
     </el-dialog>
 
+    <!-- 更换开发人员弹窗（T13，2026-09-21） -->
+    <el-dialog title="更换开发人员" :visible.sync="reassignVisible" width="480px" append-to-body
+      :close-on-click-modal="false" :destroy-on-close="true"
+      @open="onDialogOpen('更换人员弹窗')" @opened="onDialogOpened('更换人员弹窗')"
+      @close="onDialogClose('更换人员弹窗')" @closed="onDialogClosed('更换人员弹窗')">
+      <el-form label-width="110px">
+        <el-form-item label="需求名称">
+          <span class="check-file-name">{{ reassignForm.fileName || '--' }}</span>
+        </el-form-item>
+        <el-form-item label="支线">
+          <el-tag size="mini" effect="plain">{{ lineLabel(reassignForm.lineType) }}</el-tag>
+        </el-form-item>
+        <el-form-item label="当前开发人员">
+          <span class="check-file-name">{{ reassignForm.oldDevName || '--' }}</span>
+        </el-form-item>
+        <el-form-item label="新开发人员">
+          <el-select v-model="reassignForm.newDevUserId" filterable placeholder="选择开发人员"
+            style="width: 100%" :loading="devUserLoading">
+            <el-option v-for="u in devUserOptions" :key="u.userId"
+              :label="u.nickName ? (u.nickName + '（' + u.userName + '）') : u.userName"
+              :value="u.userId" :disabled="u.userId === reassignForm.oldDevUserId" />
+          </el-select>
+          <div class="tip-text">
+            只改派「未开始」的过程；已提交 / 已完成的过程保留在原人员名下。<br>
+            本次更换会写入需求时间线。
+          </div>
+        </el-form-item>
+        <div v-if="!devUserLoading && !devUserOptions.length" class="tip-text" style="padding-left:110px">
+          该组暂无可派发的开发人员（需先为用户分配成员角色）
+        </div>
+        <el-form-item label="更换说明">
+          <el-input v-model="reassignForm.remark" type="textarea" :rows="3" maxlength="500"
+            show-word-limit placeholder="可选。会记入时间线" />
+        </el-form-item>
+      </el-form>
+      <div slot="footer">
+        <el-button type="primary" :loading="reassignSubmitting" @click="submitReassign">确定</el-button>
+        <el-button @click="reassignVisible = false">取消</el-button>
+      </div>
+    </el-dialog>
+
     <!-- 分派弹窗（第 2 层，从开发组派发页搬来） -->
     <el-dialog title="分派到开发组" :visible.sync="teamAssignVisible" width="480px" append-to-body
       :close-on-click-modal="false" :destroy-on-close="true"
@@ -337,7 +418,7 @@
 </template>
 
 <script>
-import { listMyTasks, completeProcess, myDispatcherTasks, verifyProcess, verifyAssign } from '@/api/fileversion/mytask'
+import { listMyTasks, completeProcess, myDispatcherTasks, verifyProcess, verifyAssign, reassignReqStaff } from '@/api/fileversion/mytask'
 import { listDevUsers, assignReqStaff, assignReqTeam } from '@/api/fileversion/reqcenter'
 import { checkPermi } from '@/utils/permission'
 
@@ -390,6 +471,21 @@ export default {
       dispatcherLoading: false,
       pendingAssign: [],
       pendingSubAssign: [],
+      // T13：已派人、还能换人的线
+      reassignable: [],
+      // 更换人员弹窗
+      reassignVisible: false,
+      reassignSubmitting: false,
+      reassignForm: {
+        assignId: null,
+        fileName: '',
+        lineType: '',
+        groupCode: '',
+        oldDevUserId: null,
+        oldDevName: '',
+        newDevUserId: null,
+        remark: ''
+      },
       // 派人弹窗（从需求中心搬来）
       staffVisible: false,
       staffSubmitting: false,
@@ -541,6 +637,7 @@ export default {
         this.verifyLines = data.lines || []
         this.pendingAssign = data.pendingAssign || []
         this.pendingSubAssign = data.pendingSubAssign || []
+        this.reassignable = data.reassignable || []
         console.log('[MyTask] getDispatcherTasks 返回：'
           + ' 待派人=' + this.pendingAssign.length
           + ' 待分派=' + this.pendingSubAssign.length
@@ -549,6 +646,7 @@ export default {
           + ' myGroups=' + JSON.stringify(data.myGroups || []))
         console.log('[MyTask]   待派人明细（每行的 groupCode 决定派人弹窗里显示哪个组）：', this.pendingAssign)
         console.log('[MyTask]   待分派明细：', this.pendingSubAssign)
+        console.log('[MyTask]   可更换人员的线 ' + this.reassignable.length + ' 条：', this.reassignable)
       }).catch((err) => {
         console.warn('[MyTask] getDispatcherTasks 失败：', err)
         this.verifyProcesses = []
@@ -685,6 +783,72 @@ export default {
       }).finally(() => {
         this.staffSubmitting = false
       })
+    },
+
+    /* ---------- 更换开发人员（T13，2026-09-21） ---------- */
+
+    /**
+     * 打开更换人员弹窗。
+     * <p>
+     * 组由行记录本身决定（`row.groupCode`），人员下拉复用派人弹窗那一套 ——
+     * 同一时刻只会有一个弹窗开着，共用一个数据源没有问题。
+     */
+    handleOpenReassign(row) {
+      console.log('[MyTask] ===== 点击「更换人员」，打开更换弹窗 =====')
+      console.log('[MyTask]   表格行原始数据：', row)
+      console.log('[MyTask]   当前人=' + (row.devUserNickName || row.devUserName)
+        + '(id=' + row.devUserId + ') 支线=' + row.lineType + ' 组=' + row.groupCode)
+      if (!row.assignId) {
+        console.error('[MyTask]   ⚠ row.assignId 为空，后端 DevAssignVo 少了 assignId')
+        return
+      }
+      this.reassignForm = {
+        assignId: row.assignId,
+        fileName: row.fileName,
+        lineType: row.lineType,
+        groupCode: row.groupCode,
+        oldDevUserId: row.devUserId,
+        oldDevName: row.devUserNickName || row.devUserName || '',
+        newDevUserId: null,
+        remark: ''
+      }
+      this.reassignVisible = true
+      this.dumpOverlay('open-reassign-dialog')
+      this.devUserOptions = []
+      this.loadDevUsers(row.groupCode)
+    },
+    /** 提交更换人员 */
+    submitReassign() {
+      const f = this.reassignForm
+      console.log('[MyTask] ===== 点击更换弹窗「确定」 =====')
+      console.log('[MyTask]   reassignForm =', f)
+      if (!f.newDevUserId) {
+        console.warn('[MyTask]   校验失败：没选新人员')
+        this.$message.warning('请选择新的开发人员')
+        return
+      }
+      if (f.newDevUserId === f.oldDevUserId) {
+        console.warn('[MyTask]   校验失败：新旧人员相同')
+        this.$message.warning('新人员与当前人员是同一个人，无需更换')
+        return
+      }
+      this.$modal.confirm('确认更换开发人员？未开始的过程会转给新人；已提交 / 已完成的过程保留在原人员名下。')
+        .then(() => {
+          this.reassignSubmitting = true
+          return reassignReqStaff(f.assignId, f.newDevUserId, f.remark)
+        }).then((res) => {
+          console.log('[MyTask]   更换成功，后端返回：', res)
+          this.$modal.msgSuccess((res && res.msg) || '已更换')
+          this.reassignVisible = false
+          this.getDispatcherTasks()
+        }).catch((err) => {
+          // 用户点「取消」时 err 是 'cancel'，不算失败
+          if (err && err !== 'cancel') {
+            console.warn('[MyTask]   更换失败：', err)
+          }
+        }).finally(() => {
+          this.reassignSubmitting = false
+        })
     },
 
     /* ---------- 分派（开发组派发组长，第 2 层） ---------- */

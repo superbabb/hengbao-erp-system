@@ -227,4 +227,17 @@
           and status = '1'
     </update>
 
+    <!--
+        T13 更换开发人员（2026-09-21）：只改**尚未开始**（status='0'）的过程。
+        已提交（1）与已完成（2）的保持原样 —— 那是上一个人做的工作，
+        换人只影响还没开工的部分。
+    -->
+    <update id="reassignUnstartedProcesses">
+        update sys_file_dev_process
+        set dev_user_id = #{devUserId},
+            dev_user_name = #{devUserName}
+        where assign_id = #{assignId}
+          and status = '0'
+    </update>
+
 </mapper>

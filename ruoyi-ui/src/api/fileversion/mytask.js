@@ -91,6 +91,26 @@ export function verifyProcess(processId, pass, remark) {
 
 // 开发组派发组长验收整条线（二级验收）
 // 前置：该线的过程已被组派发人员全部验收完
+// 【T13】更换开发人员（2026-09-21）
+// 底层派发人员把一条线上的人换成另一个：未开始的过程改派给新人，
+// 已提交/已完成的过程保留在原人员名下，并写一条 reassign_staff 业务日志。
+// 权限：assign:staff（各叶子组派发人员）
+export function reassignReqStaff(assignId, newDevUserId, remark) {
+  console.log('[API] → POST /system/file/req/assign/reassign  assignId=' + assignId
+    + ' newDevUserId=' + newDevUserId + ' remark=' + remark)
+  return request({
+    url: '/system/file/req/assign/reassign',
+    method: 'post',
+    data: { assignId: assignId, newDevUserId: newDevUserId, remark: remark }
+  }).then(res => {
+    console.log('[API] ← /system/file/req/assign/reassign', res)
+    return res
+  }, err => {
+    console.warn('[API] ✗ /system/file/req/assign/reassign', err)
+    throw err
+  })
+}
+
 export function verifyAssign(assignId, pass, remark) {
   console.log('[API] → POST /system/file/req/assign/verify  assignId=' + assignId + ' pass=' + pass)
   return request({

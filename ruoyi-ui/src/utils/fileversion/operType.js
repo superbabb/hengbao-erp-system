@@ -50,6 +50,7 @@ export const OPER_TYPE_LABELS = {
   // —— 开发双线（T23 / T24，部分尚未实现，先登记避免后续漏配）——
   assign_group: '派发到组',
   assign_staff: '派发到人',
+  reassign_staff: '更换开发人员',
   rework: '返工',
   dev_finish: '开发完成',
   dev_verify: '过程验收'

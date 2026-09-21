@@ -24,6 +24,7 @@ import com.ruoyi.file.mapper.FileAssignMapper;
 import com.ruoyi.file.mapper.FileDevProcessMapper;
 import com.ruoyi.file.mapper.FileManageMapper;
 import com.ruoyi.file.service.IFileAssignService;
+import com.ruoyi.file.service.IFileOperLogService;
 import com.ruoyi.file.service.IFileReqFlowService;
 import com.ruoyi.file.service.IFileVersionService;
 import com.ruoyi.system.mapper.SysUserMapper;
@@ -85,6 +86,9 @@ public class FileAssignServiceImpl implements IFileAssignService
 
     @Autowired
     private SysUserMapper sysUserMapper;
+
+    @Autowired
+    private IFileOperLogService fileOperLogService;
 
     /* ================================================================
        第 1 层：审核派发到组
@@ -663,6 +667,8 @@ public class FileAssignServiceImpl implements IFileAssignService
         List<LineVerifyVo> lines = new ArrayList<>();
         List<DevAssignVo> pendingAssign = new ArrayList<>();
         List<DevAssignVo> pendingSubAssign = new ArrayList<>();
+        // T13：已派人、还能换人的线（「待派人」页签的第二个列表）
+        List<DevAssignVo> reassignable = new ArrayList<>();
         boolean isAdmin = SecurityUtils.isAdmin();
         log.info("[AssignSvc] listMyDispatcherTasks 开始，当前用户：{}", curUserBrief());
 
@@ -685,6 +691,12 @@ public class FileAssignServiceImpl implements IFileAssignService
                     log.info("[AssignSvc]     {} requiresStaff=true → 待派人 {} 条：{}",
                             group.getCode(), rows == null ? 0 : rows.size(), rows);
                     pendingAssign.addAll(rows);
+
+                    // T13：已派人但还能换人的线
+                    List<DevAssignVo> reassignRows = fileAssignMapper.selectReassignableStaffLines(group.getCode());
+                    log.info("[AssignSvc]     {} 可更换人员的线 {} 条：{}",
+                            group.getCode(), reassignRows == null ? 0 : reassignRows.size(), reassignRows);
+                    reassignable.addAll(reassignRows);
                 }
                 else
                 {
@@ -712,6 +724,7 @@ public class FileAssignServiceImpl implements IFileAssignService
         result.put("processes", processes);
         result.put("lines", lines);
         // 当前用户实际管辖的叶子组（派发人员身份）—— 前端用它把「开发组」固定下来
+        result.put("reassignable", reassignable);
         result.put("myGroups", myLeafGroups(isAdmin));
         log.info("[AssignSvc] listMyDispatcherTasks 汇总：待派人={} 待分派={} 待验收过程={} 待验收线={}",
                 pendingAssign.size(), pendingSubAssign.size(), processes.size(), lines.size());
@@ -1010,6 +1023,173 @@ public class FileAssignServiceImpl implements IFileAssignService
             return finishResult;
         }
         return AjaxResult.success("已验收通过「" + DevLineEnum.labelOf(assign.getLineType()) + "」");
+    }
+
+    /* ================================================================
+       T13 更换开发人员（2026-09-21）
+       ================================================================ */
+
+    /**
+     * 把一条线上的人**原地换掉**。
+     * <p>
+     * 为什么不「删掉派发再新建一条」：过程记录挂在 {@code assign_id} 上，
+     * 删记录会让过程变孤儿；而且已完成的工作会失去归属。
+     * 原地换人既能达到「换个人做」的效果，又保住了历史。
+     * <p>
+     * 用户 2026-09-21 的原话：
+     * 「底层派发人员派发到个人的时候，可以删除派发，再次派发给另一个人（记录到日志）。
+     *   用来处理需要更换开发人员的情况。」
+     */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public AjaxResult reassignStaff(String assignId, Long newDevUserId, String remark)
+    {
+        log.info("[AssignSvc] ===== reassignStaff 更换开发人员 开始 =====");
+        log.info("[AssignSvc] 入参 assignId={} newDevUserId={} remark={}", assignId, newDevUserId, remark);
+        log.info("[AssignSvc] 当前用户：{}", curUserBrief());
+
+        if (StringUtils.isEmpty(assignId))
+        {
+            return AjaxResult.error("派发记录ID不能为空");
+        }
+        if (newDevUserId == null)
+        {
+            return AjaxResult.error("请选择新的开发人员");
+        }
+
+        // 1. 记录存在，且必须是「一条线」（人员级）
+        FileAssign assign = fileAssignMapper.selectFileAssignById(assignId);
+        if (assign == null)
+        {
+            return AjaxResult.error("派发记录不存在");
+        }
+        if (!LEVEL_STAFF.equals(assign.getAssignLevel()))
+        {
+            return AjaxResult.error("只有人员级派发记录（一条线）才能更换开发人员");
+        }
+        if (assign.getDevUserId() == null)
+        {
+            return AjaxResult.error("该条线没有指定开发人员（自助式），无需更换");
+        }
+        if (assign.getDevUserId().equals(newDevUserId))
+        {
+            return AjaxResult.error("新人员与当前人员是同一个人，无需更换");
+        }
+        log.info("[AssignSvc]   该线：fileId={} group={} line={} 当前人={}(id={})",
+                assign.getFileId(), assign.getGroupCode(), assign.getLineType(),
+                assign.getDevUserNickName(), assign.getDevUserId());
+
+        // 2. 所属组 + 权限（只能换本组的线）
+        DevGroupEnum group = DevGroupEnum.of(assign.getGroupCode());
+        if (group == null)
+        {
+            return AjaxResult.error("该派发记录的组无效：" + assign.getGroupCode());
+        }
+        AjaxResult permCheck = checkDispatcherPermission(group);
+        if (permCheck != null)
+        {
+            return permCheck;
+        }
+
+        // 3. 已被上级验收的线不能再换人
+        if (assign.getUpperVerifyTime() != null)
+        {
+            return AjaxResult.error("该条线已由「" + assign.getUpperVerifyName()
+                    + "」验收过，不能再更换人员");
+        }
+
+        // 4. 主线必须还在开发中（60 已完成说明这条线整个结束了，换人没有意义）
+        String currentStatus = fileReqFlowService.getStatus(assign.getFileId());
+        if (!ReqStatusEnum.DEVELOPING.getCode().equals(currentStatus))
+        {
+            return AjaxResult.error("当前状态为「" + ReqStatusEnum.labelOf(currentStatus)
+                    + "」，仅「开发中」可更换开发人员");
+        }
+
+        // 5. 得还有没开工的过程，换人才有意义
+        List<FileDevProcess> processes = fileDevProcessMapper.selectByAssignId(assignId);
+        int unstarted = 0;
+        for (FileDevProcess p : processes)
+        {
+            if (PROCESS_NOT_STARTED.equals(p.getStatus()))
+            {
+                unstarted++;
+            }
+        }
+        if (unstarted == 0)
+        {
+            return AjaxResult.error("该条线已没有未开始的过程（全部已提交或已完成），无需更换人员");
+        }
+        log.info("[AssignSvc]   该线过程 {} 个，其中未开始 {} 个（将改派给新人）", processes.size(), unstarted);
+
+        // 6. 新人必须存在、启用
+        SysUser newDev = sysUserMapper.selectUserById(newDevUserId);
+        if (newDev == null)
+        {
+            return AjaxResult.error("开发人员不存在");
+        }
+        if (!"0".equals(newDev.getStatus()))
+        {
+            return AjaxResult.error("开发人员「" + newDev.getNickName() + "」已停用，无法派发");
+        }
+
+        // 6.1 非管理员只能换成本组成员 —— 与「派人」时的可选范围保持一致，
+        //     否则等于给派发人员开了一个跨组调人的口子
+        String memberRole = group.getMemberRole();
+        if (memberRole != null && !SecurityUtils.isAdmin())
+        {
+            List<SysUser> members = fileAssignMapper.selectUsersByRoleKey(memberRole);
+            boolean inGroup = false;
+            if (members != null)
+            {
+                for (SysUser u : members)
+                {
+                    if (u != null && newDevUserId.equals(u.getUserId()))
+                    {
+                        inGroup = true;
+                        break;
+                    }
+                }
+            }
+            if (!inGroup)
+            {
+                return AjaxResult.error("「" + newDev.getNickName() + "」不是「"
+                        + group.getLabel() + "」的成员，无法派发");
+            }
+        }
+
+        // 7. 换人：先改派发记录（乐观锁），再把未开始的过程转过去
+        int rows = fileAssignMapper.updateStaffAssignee(assignId, assign.getDevUserId(),
+                newDev.getUserId(), newDev.getUserName(), newDev.getNickName());
+        if (rows == 0)
+        {
+            return AjaxResult.error("更换失败，该条线的人员已被改动，请刷新后重试");
+        }
+        int moved = fileDevProcessMapper.reassignUnstartedProcesses(assignId,
+                newDev.getUserId(), newDev.getUserName());
+        log.info("[AssignSvc]   已更换：{} → {}，改派未开始过程 {} 个",
+                assign.getDevUserNickName(), newDev.getNickName(), moved);
+
+        // 8. 写业务日志 —— 需求时间线要能看到「谁把谁换成了谁」
+        FileManage fileManage = fileManageMapper.selectFileManageById(assign.getFileId());
+        if (fileManage != null)
+        {
+            String oldName = StringUtils.isEmpty(assign.getDevUserNickName())
+                    ? assign.getDevUserName() : assign.getDevUserNickName();
+            String desc = "更换开发人员：「" + DevLineEnum.labelOf(assign.getLineType()) + "」"
+                    + oldName + " → " + newDev.getNickName()
+                    + "（改派未开始过程 " + moved + " 个；已提交/已完成的过程仍记在原人员名下）"
+                    + (StringUtils.isEmpty(remark) ? "" : "；说明：" + remark);
+            fileOperLogService.insertFileOperLog(fileManage, "reassign_staff",
+                    assign.getVersionId(), null, desc, currentStatus, currentStatus);
+        }
+        else
+        {
+            log.warn("[AssignSvc]   取不到需求信息，本次更换未写业务日志：fileId={}", assign.getFileId());
+        }
+
+        return AjaxResult.success("已更换为「" + newDev.getNickName() + "」，未开始的 "
+                + moved + " 个过程已转给他");
     }
 
     /* ================================================================

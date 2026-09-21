@@ -68,4 +68,23 @@ public class DevAssignVo
 
     /** 当前路径 */
     private String currentPath;
+
+    // ---- 以下仅「已派人 / 可更换人员」列表（T13）用 ----
+
+    /**
+     * 支线编码（{@code system} / {@code industrial_dev} / {@code industrial_test}）。
+     * <p>
+     * 只有**人员级**记录才有值 —— 组级记录的 line_type 是空的
+     * （工业化组一条组级记录对应两条支线，支线要等派人时才定）。
+     */
+    private String lineType;
+
+    /** 当前被派的开发人员ID（更换人员时用来把「他本人」在选项里置灰） */
+    private Long devUserId;
+
+    /** 当前被派的开发人员账号 */
+    private String devUserName;
+
+    /** 当前被派的开发人员昵称 */
+    private String devUserNickName;
 }
