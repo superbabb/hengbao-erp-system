@@ -127,6 +127,48 @@ public class FileReqArchiveServiceImpl implements IFileReqArchiveService
             return AjaxResult.error("该需求已归档，编号为 " + fileManage.getReqCode());
         }
 
+        /*
+         * 目标路径下不得已有同名文件（2026-09-21 修）。
+         *
+         * 原先后端不查这一层，于是这条路径能通：
+         *   归档 A.exp → 再上传同名 A.exp → 归档时自动填充了上次的路径 →
+         *   审核**故意把「并入需求」清空** → 归档成功
+         * 结果同一个目录里落下两条「需求名相同、编号不同」的记录。
+         *
+         * 这里复用「移动同名冲突检测」那个查询
+         * （selectFileManageByParentIdAndFileName，注释里就写着它干这个）。
+         * 目录用 resolveOrCreateDirectoryPath 解析 —— 它在同一事务里，
+         * 若此处拦下并返回错误，连它可能创建的目录也一并回滚，不留痕迹。
+         */
+        String targetDirId = fileManageService.resolveOrCreateDirectoryPath(dto.getTargetPath());
+        if (StringUtils.isEmpty(targetDirId))
+        {
+            return AjaxResult.error("目标路径无效：" + dto.getTargetPath());
+        }
+        FileManage conflict = null;
+        List<FileManage> sameName = fileManageMapper
+                .selectFileManageByParentIdAndFileName(targetDirId, fileManage.getFileName());
+        if (sameName != null)
+        {
+            for (FileManage f : sameName)
+            {
+                // 排除自己：归档尚未移动文件，正常情况下不会匹配到本身，
+                // 但若这个文件本来就在目标目录里，得把它跳过。
+                if (!fileId.equals(f.getFileId()))
+                {
+                    conflict = f;
+                    break;
+                }
+            }
+        }
+        if (conflict != null)
+        {
+            String code = StringUtils.isNotEmpty(conflict.getReqCode())
+                    ? "（需求编号 " + conflict.getReqCode() + "）" : "";
+            return AjaxResult.error("目标路径下已存在同名文件「" + fileManage.getFileName() + "」" + code
+                    + "。若它其实是同一需求的新版本，请改用「并入已有需求」；否则请先改文件名再归档。");
+        }
+
         // 1. 先做状态流转。CAS 保证并发下只有一个请求能从 30 走到 40，
         //    状态不符（未审核通过）或已被他人归档都会在此被拦下。
         AjaxResult flowResult = fileReqFlowService.changeStatus(fileId, ReqActionEnum.ARCHIVE, remark);
@@ -179,11 +221,7 @@ public class FileReqArchiveServiceImpl implements IFileReqArchiveService
          *
          * 目录不存在时自动逐级创建 —— 归档常常落到还没建过的新层级（新项目、新业务线）。
          */
-        String targetDirId = fileManageService.resolveOrCreateDirectoryPath(dto.getTargetPath());
-        if (StringUtils.isEmpty(targetDirId))
-        {
-            throw new RuntimeException("目标路径无效：" + dto.getTargetPath());
-        }
+        // 目标目录已在上面的「同名检查」里解析过（同一个变量复用），此处不再重复解析
         FileManage targetDir = fileManageMapper.selectFileManageById(targetDirId);
         java.util.List<String> inheritTags = fileManageService.selectFileTags(targetDirId);
 
