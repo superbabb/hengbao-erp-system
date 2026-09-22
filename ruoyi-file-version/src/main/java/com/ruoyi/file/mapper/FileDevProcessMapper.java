@@ -22,6 +22,21 @@ public interface FileDevProcessMapper
     int batchInsertFileDevProcess(@Param("list") List<FileDevProcess> list);
 
     /**
+     * 工序级换人（S3.5 第 2 项 / 2026-09-22）：只换**这一道**工序的开发人员。
+     * <p>
+     * where 带 {@code status='0'} —— 只允许换还没开始的工序；
+     * 已提交('1')或已验收('2')的工序背后有附件与验收记录，直接换人会让记录对不上人。
+     */
+    int reassignProcessDevUser(@Param("processId") String processId,
+            @Param("devUserId") Long devUserId,
+            @Param("devUserName") String devUserName);
+
+    /**
+     * 某个任务下的工序清单（S3.5 第 2 项），按顺序号排。
+     */
+    List<FileDevProcess> selectByTaskId(@Param("taskId") Long taskId);
+
+    /**
      * 按需求ID查询全部过程（按线路、序号排序）
      *
      * @param fileId 需求ID
@@ -75,7 +90,7 @@ public interface FileDevProcessMapper
      * @param groupCode 组编码
      * @return 待验收过程（含需求展示信息）
      */
-    List<MyTaskVo> selectPendingVerifyProcesses(@Param("groupCode") String groupCode);
+    List<MyTaskVo> selectPendingVerifyProcesses(@Param("lineTypes") List<String> lineTypes);
 
     /**
      * 统计某需求某线路下的过程数量

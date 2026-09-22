@@ -95,6 +95,13 @@ export default {
      */
     entries() {
       const s = this.summary || {};
+      // S9-a（2026-09-22）：开发 / 派发 / 组长 / 数据组这几个**新身份**的卡片。
+      // 有身份卡就只显示身份卡 —— 原 submitter / auditor 两类角色的行为完全不变
+      // （管理员仍然归 auditor，走下面那条分支）。
+      const identityCards = this.buildIdentityEntries(s);
+      if (identityCards.length) {
+        return identityCards;
+      }
       if (s.role === "submitter") {
         const d = s.submitter || {};
         return [
@@ -185,6 +192,55 @@ export default {
     num(v) {
       const n = Number(v);
       return Number.isFinite(n) ? n : 0;
+    },
+    /**
+     * S9-a（2026-09-22）：按后端给的 identities / counts 生成身份卡。
+     * <p>
+     * 跳转落点统一是「我的任务」页的对应页签 —— 与审核卡跳 auditcenter + tab 同构。
+     * 所以「我的任务」页是**落地页**，不再是入口，不在此次删除范围内。
+     */
+    buildIdentityEntries(s) {
+      const ids = s.identities || [];
+      const c = s.counts || {};
+      const M = "/fileversion/mytask";
+      const devCards = [
+        { k: "todo", n: "待完成", d: "派给我、还没提交的工序", i: "el-icon-edit-outline", q: { tab: "0" } },
+        { k: "toVerify", n: "待验收", d: "我提交后等待验收", i: "el-icon-time", q: { tab: "1" } }
+      ];
+      const dispatchCards = [
+        { k: "toAssign", n: "待派人", d: "已派到本组、还没派人", i: "el-icon-s-promotion", q: { tab: "pendingAssign" } },
+        { k: "toClose", n: "待结单", d: "工序已验完，等组长关闭", i: "el-icon-s-claim", q: { tab: "closing" } }
+      ];
+      const defs = {
+        devSystem: devCards,
+        devIndustrial: devCards,
+        dispatchSystem: dispatchCards,
+        dispatchIndustrial: dispatchCards,
+        devLeader: [
+          { k: "toVerify", n: "待我验收", d: "工序全部完成、待确认关闭", i: "el-icon-s-check", q: { tab: "verify" } }
+        ],
+        // 数据组：S10 未完成，先只报数字、不给跳转（go() 会提示“尚未开放”）
+        data: [
+          { k: "toReceive", n: "待收取", d: "派到数据组、还没收取", i: "el-icon-download", q: null },
+          { k: "received", n: "已收取", d: "数据组已处理完的", i: "el-icon-folder-checked", q: null }
+        ]
+      };
+      const out = [];
+      ids.forEach(id => {
+        const group = c[id] || {};
+        (defs[id] || []).forEach(t => {
+          out.push({
+            key: id + ":" + t.k,
+            name: t.n,
+            count: this.num(group[t.k]),
+            desc: t.d,
+            icon: t.i,
+            path: t.q ? M : null,
+            query: t.q || {}
+          });
+        });
+      });
+      return out;
     },
     go(item) {
       if (!item.path) {

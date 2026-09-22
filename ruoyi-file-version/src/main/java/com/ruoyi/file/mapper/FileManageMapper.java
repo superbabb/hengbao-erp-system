@@ -260,4 +260,9 @@ public interface FileManageMapper {
      * @return 所有子孙集合（平铺）
      */
     List<FileManage> selectFileManageDescendants(FileManage fileManage);
+
+    /**
+     * S7 归档信息区块（2026-09-22）：一次取齐提交页区块 3 要的六项。
+     */
+    java.util.Map<String, Object> selectArchiveInfo(@Param("fileId") String fileId);
 }

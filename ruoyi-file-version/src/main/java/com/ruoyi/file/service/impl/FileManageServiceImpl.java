@@ -55,6 +55,10 @@ public class FileManageServiceImpl implements IFileManageService {
     @Autowired
     private IFileOperLogService fileOperLogService;
 
+    /** S9-a（2026-09-22）：首页身份卡计数要用任务体系的已有查询（用全限定名，免动 import 区） */
+    @Autowired
+    private com.ruoyi.file.mapper.SysDevTaskMapper sysDevTaskMapper;
+
     // 定义时间戳格式（yyyyMMddHHmmss：年-月-日-时-分-秒，比如20260106134906）
     private static final SimpleDateFormat TIMESTAMP_FORMAT = new SimpleDateFormat("yyyyMMddHHmmss");
 
@@ -506,7 +510,19 @@ public class FileManageServiceImpl implements IFileManageService {
         }
 
         // 取最近更新的一条 —— 同系列里最新传的那个，它的目录最可能是当前该用的
-        FileManage hit = hits.get(0);
+        java.util.List<FileManage> usable = new java.util.ArrayList<>();
+        for (FileManage h : hits) {
+            String p = h.getCurrentPath();
+            if (StringUtils.isEmpty(p) || "/".equals(p.trim())) {
+                continue;
+            }
+            usable.add(h);
+        }
+        if (usable.isEmpty()) {
+            return result;
+        }
+
+        FileManage hit = usable.get(0);
         result.put("matched", true);
         result.put("fileId", hit.getFileId());
         result.put("fileName", hit.getCurrentVersionOriginalName());
@@ -729,7 +745,94 @@ public class FileManageServiceImpl implements IFileManageService {
         }
         // developer：T14/T15/T27 未开发，暂无数据可查，
         // 前端仅渲染占位卡片；跳转路由规划见实施方案 T31
+        //
+        // S9-a（2026-09-22）：新增「身份数组 + 各自计数」。
+        // 原有 role / submitter / auditor 一律**保留、语义不变**，只并列新增，
+        // 避免动到已验收的提交方 / 审核方首页。
+        result.put("identities", resolveIdentities());
+        result.put("counts", buildIdentityCounts());
         return result;
+    }
+
+    /**
+     * S9-a（2026-09-22）：当前用户在工作流里有哪些**身份**。
+     * <p>
+     * 与 {@link #resolveHomeRole()} 的区别：那个是**单值**（多角色取其一，
+     * 供提交方 / 审核方首页用）；这个是**数组**，因为一个人完全可能
+     * 既是系统线开发、又是系统线派发 —— 两张卡都该显示。
+     * <p>
+     * 只看角色，不看有没有数据：数字统一由 counts 给，
+     * 前端按 identities 决定渲染哪几张卡（数字 0 也照样显示）。
+     */
+    private java.util.List<String> resolveIdentities()
+    {
+        java.util.List<String> ids = new java.util.ArrayList<>();
+        String[][] dict = {
+                { "system", "devSystem" },
+                { "industrial", "devIndustrial" },
+                { "data", "data" },
+                { "system_leader", "dispatchSystem" },
+                { "industrial_leader", "dispatchIndustrial" },
+                { "dev_leader", "devLeader" }
+        };
+        for (String[] pair : dict)
+        {
+            if (SecurityUtils.hasRole(pair[0]))
+            {
+                ids.add(pair[1]);
+            }
+        }
+        return ids;
+    }
+
+    /**
+     * S9-a：各身份的待办计数。
+     * <p>
+     * 数据源全部复用任务体系**已有的查询**（不新写 SQL）——
+     * 首页是低频页面、数据量很小，直接用列表长度即可，
+     * 不必为它再养一套 count 查询（两套口径反而容易走偏）。
+     * <p>
+     * 数据组那两张卡依赖 S10（待收取 / 已收取的接口还没做），先给 0，
+     * 等 S10 口径定下来再接。
+     */
+    private java.util.Map<String, Object> buildIdentityCounts()
+    {
+        java.util.Map<String, Object> all = new java.util.LinkedHashMap<>();
+        for (String id : resolveIdentities())
+        {
+            java.util.Map<String, Object> one = new java.util.LinkedHashMap<>();
+            if ("devSystem".equals(id) || "devIndustrial".equals(id))
+            {
+                Long uid = SecurityUtils.getUserId();
+                // '0' 未开始 + '1' 待验收 = 这个人手上还没交的活
+                one.put("todo", listSize(sysDevTaskMapper.selectMyTasksByProcess(uid, "0", null)));
+                one.put("toVerify", listSize(sysDevTaskMapper.selectMyTasksByProcess(uid, "1", null)));
+            }
+            else if ("dispatchSystem".equals(id) || "dispatchIndustrial".equals(id))
+            {
+                String group = "dispatchSystem".equals(id) ? "system" : "industrial";
+                one.put("toAssign", listSize(sysDevTaskMapper.selectPendingDispatchFiles(group, 1)));
+                one.put("toClose", listSize(sysDevTaskMapper.selectPendingUpperVerifyTasks()));
+            }
+            else if ("devLeader".equals(id))
+            {
+                one.put("toVerify", listSize(sysDevTaskMapper.selectPendingUpperVerifyTasks()));
+            }
+            else if ("data".equals(id))
+            {
+                // S10 就位后接上真实数字
+                one.put("toReceive", 0);
+                one.put("received", 0);
+            }
+            all.put(id, one);
+        }
+        return all;
+    }
+
+    /** 列表长度（null 安全） */
+    private int listSize(java.util.List<?> list)
+    {
+        return list == null ? 0 : list.size();
     }
 
     /**
@@ -1640,6 +1743,16 @@ public class FileManageServiceImpl implements IFileManageService {
             boolean reqNewVersion = ReqStatusEnum.isArchivedOrAbove(fileManage.getAuditStatus());
             // 过渡期：管理员上传/提交视为不进入审核流程，直接置「已完成」(60)
             boolean adminUpload = SecurityUtils.isAdmin();
+        /*
+         * 新版本是否**立即生效**（顶掉旧版本成为当前版本、主表指向它）—— 2026-09-22 加。
+         *
+         * 只有一种情形不立即生效：「已归档需求提交的新版本，且要正常走审核」。
+         * 那时旧版本继续对外展示与下载，等审完归档再切。
+         *
+         * 管理员上传不走审核、直接置 60 完成 —— 它已经算完成了，就不能再挂着
+         * 「当前版本还是旧版本」，否则出现「版本级 60、当前版本却指着旧版本」的自我矛盾。
+         */
+        boolean effectiveNow = !reqNewVersion || adminUpload;
 
             /*
              * T28 决策 C2：同一需求**不允许同时存在多个待审核版本**。
@@ -1721,8 +1834,8 @@ public class FileManageServiceImpl implements IFileManageService {
             }
 
             // 所有旧版本设置为非当前版本
-            // T28 分支下**不执行** —— 旧版本继续作为当前（已归档）版本对外展示与下载
-            if (!reqNewVersion) {
+            // 不生效的新版本（已归档 + 走审核）才跳过 —— 那时旧版本要继续作为当前版本对外展示与下载
+            if (effectiveNow) {
                 fileVersionMapper.updateFileVersionToNonCurrent(fileId);
             }
 
@@ -1734,7 +1847,7 @@ public class FileManageServiceImpl implements IFileManageService {
 
             version.setFileName(newFileName);
             version.setOriginalName(file.getOriginalFilename());
-            version.setIsCurrent(reqNewVersion ? "0" : "1");
+            version.setIsCurrent(effectiveNow ? "1" : "0");
             // 版本级审核状态：提交新版本走待审核；普通版本管理跟随文件当前状态。
             // 过渡期例外：管理员直接置「已完成」(60)
             version.setAuditStatus(adminUpload
@@ -1756,30 +1869,33 @@ public class FileManageServiceImpl implements IFileManageService {
             }
 
             // 更新文件的最新信息
-            if (reqNewVersion) {
+            if (reqNewVersion && !adminUpload) {
                 // T28：**不**改文件名与物理路径 —— 它们必须继续指向已归档的当前版本，
                 // 否则未审核的新版本会被下载。仅更新时间戳。
-                // 过渡期：管理员提交的新版本直接生效，文件级一并置「已完成」(60)，
-                // 与版本级保持一致（各页面按版本级展示，两边不能打架）。
                 FileManage touch = new FileManage();
                 touch.setFileId(fileId);
-                if (adminUpload) {
-                    touch.setAuditStatus(ReqStatusEnum.FINISHED.getCode());
-                }
                 touch.setUpdateTime(DateUtils.getNowDate());
                 fileManageMapper.updateFileManage(touch);
             } else {
+                // 普通版本管理，或**管理员上传（立即生效）**：主表跟着指向新版本。
+                // 主表指向哪里，项目下载页就下载到哪里 —— 版本级说自己是当前版本，
+                // 主表却还指着旧文件，下载就会给错东西。
                 fileManage.setFileSize(file.getSize());
                 fileManage.setFilePath(version.getFilePath());
+                if (adminUpload) {
+                    fileManage.setFileName(version.getOriginalName());
+                    fileManage.setAuditStatus(ReqStatusEnum.FINISHED.getCode());
+                }
                 fileManage.setUpdateTime(DateUtils.getNowDate());
                 fileManageMapper.updateFileManage(fileManage);
             }
 
-            AjaxResult result = buildResult(fileManage, reqNewVersion
+            AjaxResult result = buildResult(fileManage, (reqNewVersion && !adminUpload)
                     ? "新版本已提交，等待审核"
-                    : "成功创建新版本文件");
+                    : "新版本已上传并生效");
             result.put("versionNumber", version.getVersionNumber());
-            result.put("requireAudit", reqNewVersion);
+            // 管理员上传不走审核 —— 别再告诉前端「等待审核」，那会让人以为还要审
+            result.put("requireAudit", reqNewVersion && !adminUpload);
             return result;
         } catch (Exception e) {
             // 标记回滚：该方法内含多步数据库操作，且已捕获异常不外抛，
@@ -2153,6 +2269,33 @@ public class FileManageServiceImpl implements IFileManageService {
      * @param folderId 文件夹ID
      * @return 有序 Map：zip 内相对路径（含文件夹名/文件名） -> 文件信息
      */
+    @Override
+    /**
+     * S7 归档信息区块（2026-09-22）。
+     * <p>
+     * 六项里有一项是**算出来的**：预提交版本 = 「文件名（版本 x+1）」，
+     * x 是该需求目前已归档的最新版本号 —— 它是个预测值，
+     * 表示「若这次提交通过审核并归档，会变成第几版」。
+     */
+    public java.util.Map<String, Object> getArchiveInfo(String fileId)
+    {
+        java.util.Map<String, Object> info = fileManageMapper.selectArchiveInfo(fileId);
+        if (info == null)
+        {
+            return null;
+        }
+        Object maxV = info.get("archivedVersion");
+        int archived = 0;
+        if (maxV instanceof Number)
+        {
+            archived = ((Number) maxV).intValue();
+        }
+        Object name = info.get("latestOriginalName");
+        info.put("preSubmitLabel",
+                (name == null ? "" : String.valueOf(name)) + "（版本 " + (archived + 1) + "）");
+        return info;
+    }
+
     @Override
     public LinkedHashMap<String, FileManage> collectFolderFilesForDownload(String folderId) {
         LinkedHashMap<String, FileManage> result = new LinkedHashMap<>();

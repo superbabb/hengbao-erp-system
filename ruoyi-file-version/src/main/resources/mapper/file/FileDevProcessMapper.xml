@@ -8,6 +8,8 @@
         <id     property="processId"     column="process_id"      />
         <result property="fileId"        column="file_id"         />
         <result property="assignId"      column="assign_id"       />
+        <!-- S3.5（2026-09-22）：工序挂在任务下；数据组的行该列为 NULL -->
+        <result property="taskId"        column="task_id"         />
         <result property="lineType"      column="line_type"       />
         <result property="processCode"   column="process_code"    />
         <result property="processName"   column="process_name"    />
@@ -29,7 +31,7 @@
     </resultMap>
 
     <sql id="selectDevProcessVo">
-        select process_id, file_id, assign_id, line_type, process_code, process_name,
+        select process_id, file_id, assign_id, task_id, line_type, process_code, process_name,
                seq_no, need_attach, status, attach_path, attach_name,
                dev_user_id, dev_user_name, dev_finish_time, dev_remark,
                verify_by, verify_name, verify_time, verify_remark,
@@ -37,22 +39,41 @@
         from sys_file_dev_process
     </sql>
 
+    <!--
+      工序级换人（S3.5 第 2 项 / 2026-09-22）：只换这一道工序的开发人员。
+      where 带 status='0'，只允许换还没开始的；已提交/已验收的要先退回再换。
+    -->
+    <update id="reassignProcessDevUser">
+        update sys_file_dev_process
+           set dev_user_id = #{devUserId},
+               dev_user_name = #{devUserName}
+         where process_id = #{processId}
+           and status = '0'
+    </update>
+
     <insert id="batchInsertFileDevProcess">
         insert into sys_file_dev_process (
-            process_id, file_id, assign_id, line_type, process_code, process_name,
+            process_id, file_id, assign_id, task_id, line_type, process_code, process_name,
             seq_no, need_attach, status, dev_user_id, dev_user_name,
             create_by, create_time
         )
         values
         <foreach collection="list" item="item" separator=",">
             (
-            #{item.processId}, #{item.fileId}, #{item.assignId}, #{item.lineType},
+            #{item.processId}, #{item.fileId}, #{item.assignId}, #{item.taskId,jdbcType=BIGINT}, #{item.lineType},
             #{item.processCode}, #{item.processName}, #{item.seqNo}, #{item.needAttach},
             #{item.status}, #{item.devUserId}, #{item.devUserName},
             #{item.createBy}, GETDATE()
             )
         </foreach>
     </insert>
+
+    <!-- 某个任务下的工序清单（S3.5 第 2 项）：按顺序号排 -->
+    <select id="selectByTaskId" parameterType="Long" resultMap="FileDevProcessResult">
+        <include refid="selectDevProcessVo"/>
+        where task_id = #{taskId}
+        order by seq_no asc
+    </select>
 
     <select id="selectByFileId" parameterType="String" resultMap="FileDevProcessResult">
         <include refid="selectDevProcessVo"/>
@@ -167,7 +188,11 @@
                sf.req_code, sf.project_name, sf.current_path,
                coalesce(fv.original_name, sf.file_name) as show_file_name
         from sys_file_dev_process p
-        join sys_file_assign a on a.assign_id = p.assign_id
+        /*
+          S3.5（2026-09-22）：这里原来还有一句 join sys_file_assign a on a.assign_id = p.assign_id，
+          已删。新体系的工序挂在 task_id 下、没有 assign_id，那条 join 会把新数据全部滤掉，
+          「待我验收」因此永远是空的。改成按工序自己的 line_type 圈组（见下面的 where）。
+        */
         join sys_file sf on sf.file_id = p.file_id
         left join (
             select file_id, original_name from (
@@ -178,7 +203,8 @@
             ) t where t.rn = 1
         ) fv on fv.file_id = sf.file_id
         where p.status = '1'
-          and a.group_code = #{groupCode}
+          and p.line_type in
+          <foreach collection="lineTypes" item="lt" open="(" separator="," close=")">#{lt}</foreach>
         order by p.dev_finish_time
     </select>
 

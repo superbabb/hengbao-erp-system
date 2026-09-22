@@ -229,6 +229,15 @@ export function matchReqByName(fileId) {
 //           （提交人在「我的提交」页上传时只填文件名，这些只有审核这一关能补）；
 //   并入已有需求：传 mergeIntoFileId，路径与归属继承目标需求，前三项忽略。
 // data: { fileId, remark, targetPath, projectName, tags[], mergeIntoFileId }
+// S7 归档信息区块（2026-09-22）：六项归档信息 + 预提交版本（后端算好的预测值）
+export function getArchiveInfo(fileId) {
+  return request({
+    url: '/system/file/req/archiveInfo',
+    method: 'get',
+    params: { fileId: fileId }
+  })
+}
+
 export function archiveReq(data) {
   return request({
     url: '/system/file/req/archive',

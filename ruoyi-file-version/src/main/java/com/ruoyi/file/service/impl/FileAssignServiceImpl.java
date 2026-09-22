@@ -24,6 +24,7 @@ import com.ruoyi.file.domain.vo.ReqReportVo;
 import com.ruoyi.file.mapper.FileAssignMapper;
 import com.ruoyi.file.mapper.FileDevProcessMapper;
 import com.ruoyi.file.mapper.FileManageMapper;
+import com.ruoyi.file.mapper.SysDevTaskMapper;
 import com.ruoyi.file.service.IFileAssignService;
 import com.ruoyi.file.service.IFileOperLogService;
 import com.ruoyi.file.service.IFileReqFlowService;
@@ -93,6 +94,10 @@ public class FileAssignServiceImpl implements IFileAssignService
 
     @Autowired
     private IFileOperLogService fileOperLogService;
+
+    /** S3.5 第 2 项：工序验收完之后要把所属任务推到「待结单」 */
+    @Autowired
+    private SysDevTaskMapper sysDevTaskMapper;
 
     /* ================================================================
        第 1 层：审核派发到组
@@ -714,7 +719,10 @@ public class FileAssignServiceImpl implements IFileAssignService
                 {
                     log.info("[AssignSvc]     {} requiresStaff=false（自助式），不进待派人", group.getCode());
                 }
-                List<MyTaskVo> vRows = fileDevProcessMapper.selectPendingVerifyProcesses(group.getCode());
+                // S3.5（2026-09-22）：改成按**支线**查。新体系的工序挂在任务下、没有 assign_id，
+        // 原来那句 join sys_file_assign 会把新数据整个滤掉，「待我验收」永远空。
+        List<MyTaskVo> vRows = fileDevProcessMapper.selectPendingVerifyProcesses(
+                DevGroupEnum.lineCodesOf(group.getCode()));
                     log.info("[AssignSvc]     {} 待验收过程 {} 条：{}",
                         group.getCode(), vRows == null ? 0 : vRows.size(), vRows);
                 processes.addAll(vRows);
@@ -964,6 +972,10 @@ public class FileAssignServiceImpl implements IFileAssignService
                     + "」的派发组长验收";
         }
 
+        // S3.5 第 2 项：这道工序验完了，看它所属任务的工序是不是也都验完了 ——
+        // 是的话把任务推到「待结单」，它才会出现在开发组派发组长的「待我验收」里
+        advanceTaskIfProcessesDone(process);
+
         // 整单完成 → 50 → 60（由流转服务 CAS 保证幂等）
         AjaxResult finishResult = tryFinish(process.getFileId(), remark);
         if (finishResult != null)
@@ -971,6 +983,33 @@ public class FileAssignServiceImpl implements IFileAssignService
             return finishResult;
         }
         return AjaxResult.success("已验收通过" + hint);
+    }
+
+    /**
+     * 工序验收通过后推进所属任务（S3.5 第 2 项 / 2026-09-22）。
+     * <p>
+     * 任务下的工序全部 '2' → 任务 20 → 30（待结单），组长才能关掉它。
+     * <p>
+     * 为何需要这一步：以前 {@code finishTask} 只改任务、压根不碰工序，
+     * 而两级验收都盯工序（一级看 status='1'、二级要求全部 '2'）——
+     * 两边各说各话，任务就卡在中间。现在统一到「逐工序提交 → 逐工序验收」这一条口径上。
+     */
+    private void advanceTaskIfProcessesDone(FileDevProcess process)
+    {
+        Long taskId = process.getTaskId();
+        if (taskId == null)
+        {
+            // 没有所属任务的工序（数据组的线、过渡期的老记录）不参与任务流转
+            return;
+        }
+        int unfinished = sysDevTaskMapper.countUnfinishedByTaskId(taskId);
+        if (unfinished > 0)
+        {
+            log.info("[AssignSvc] 任务 {} 尚有 {} 道工序未验收完，暂不推进", taskId, unfinished);
+            return;
+        }
+        int rows = sysDevTaskMapper.markTaskToClose(taskId, SecurityUtils.getUsername());
+        log.info("[AssignSvc] 任务 {} 工序已全部验收完毕 → 待结单（影响行数={}）", taskId, rows);
     }
 
     /* ================================================================

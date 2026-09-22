@@ -22,33 +22,9 @@
     <!-- 搜索区域 -->
     <div class="search-section">
       <el-form :model="queryParams" ref="queryForm" size="small" :inline="true" v-show="showSearch" label-width="80px">
-        <el-form-item label="项目名称" prop="projectName">
-          <el-input v-model="queryParams.projectName" placeholder="输入项目名称" clearable @keyup.enter.native="handleQuery"
-            class="modern-input" />
-        </el-form-item>
         <el-form-item label="文件名称" prop="fileName">
           <el-input v-model="queryParams.fileName" placeholder="搜索文件..." clearable @keyup.enter.native="handleQuery"
             prefix-icon="el-icon-search" class="modern-input" />
-        </el-form-item>
-        <el-form-item label="业务类型" prop="tags">
-          <el-select v-model="queryParams.tags" multiple collapse-tags placeholder="全部类型" clearable
-            class="modern-select">
-            <el-option v-for="dict in dict.type.sys_business_type" :key="dict.value" :label="dict.label"
-              :value="dict.value" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="上传人" prop="createBy">
-          <el-select v-model="queryParams.createBy" placeholder="选择上传人" clearable filterable remote
-            :remote-method="searchUser" class="modern-select" :loading="loadingUsers">
-            <el-option :key="'all'" :label="'- 全部用户 -'" :value="''" />
-            <el-option :key="'self'" :label="'● 我自己'" :value="currentUserName" />
-            <el-option v-for="user in filteredUserOptions" :key="user.userName"
-              :label="user.nickName + ' (' + user.userName + ')'" :value="user.userName" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="上传时间" prop="dateRange">
-          <el-date-picker v-model="dateRange" type="daterange" range-separator="至" start-placeholder="开始日期"
-            end-placeholder="结束日期" value-format="yyyy-MM-dd" class="modern-date" />
         </el-form-item>
         <el-form-item>
           <el-button type="primary" icon="el-icon-search" size="small" @click="handleQuery" class="btn-search">搜索
@@ -706,7 +682,6 @@ export default {
       fileList: [],
       versionList: [],
       showSearch: true,
-      dateRange: [],
       currentPath: '/',
       currentDirId: null,
       currentFolderInfo: {},
@@ -721,10 +696,7 @@ export default {
         pageNum: 1,
         pageSize: 10,
         fileName: null,
-        tags: [],
-        projectName: null,
-        createBy: null,
-        params: { beginTime: null, endTime: null, parentPath: '/' }
+        params: { parentPath: '/' }
       },
       // 命中文件夹后是否清空搜索切回浏览态（后期若需“不清空搜索”，置为 false 即可，保留余地）
       clearSearchOnEnterMatch: true,
@@ -769,8 +741,6 @@ export default {
       tagForm: { fileId: null, versionId: null, tags: [] },
       tagLoading: false,
       creatingFolder: false,
-      userOptions: [],
-      filteredUserOptions: [],
       loadingUsers: false,
       currentUserName: '',
       auditUsers: [],
@@ -868,14 +838,7 @@ export default {
   },
   created() {
     this.currentUserName = this.$store.state.user.name
-    this.queryParams.createBy = ''
-    const end = new Date(), start = new Date();
-    start.setDate(end.getDate() - 3650)
-    this.dateRange = [this.parseTime(start, '{y}-{m}-{d}'), this.parseTime(end, '{y}-{m}-{d}')]
-    this.queryParams.params.beginTime = this.dateRange[0];
-    this.queryParams.params.endTime = this.dateRange[1]
     this.getList()
-    this.loadUserOptions()
   },
   mounted() {
     this.updateViewport();
@@ -916,22 +879,6 @@ export default {
         this.updateGridColumns();
       });
     },
-    loadUserOptions() {
-      listUsers().then(res => {
-        this.userOptions = res.data.map(u => ({ userName: u.userName, nickName: u.nickName }))
-        this.filteredUserOptions = this.userOptions
-      })
-    },
-    searchUser(query) {
-      if (!query) {
-        this.filteredUserOptions = this.userOptions
-      } else {
-        this.filteredUserOptions = this.userOptions.filter(user =>
-          user.nickName.toLowerCase().includes(query.toLowerCase()) ||
-          user.userName.toLowerCase().includes(query.toLowerCase())
-        )
-      }
-    },
     getList(keepScroll) {
       // keepScroll：刷新后保持当前滚动位置（用于弹窗关闭等就地刷新场景），默认回到顶部
       const scrollContainer = keepScroll ? this.$refs.scrollContainer : null;
@@ -956,31 +903,28 @@ export default {
     },
     handleQuery() {
       this.queryParams.pageNum = 1;
-      if (this.dateRange && this.dateRange.length === 2) {
-        this.queryParams.params.beginTime = this.dateRange[0];
-        this.queryParams.params.endTime = this.dateRange[1];
-      } else {
-        this.queryParams.params.beginTime = null;
-        this.queryParams.params.endTime = null;
-      }
       this.getList();
     },
+    /**
+     * S8：重置 = 清空筛选 + **回到根目录**。
+     * <p>
+     * 以前只清筛选条件、保留浏览路径（parentPath），于是在子目录里点「重置」
+     * 会停在原地 —— 而重置的语义应当是「回到一切开始的地方」。
+     * getList 由 goToRoot 内部触发，这里不重复调。
+     */
     resetQuery() {
-      this.dateRange = [];
       this.resetForm('queryForm');
-      this.queryParams.params.beginTime = null;
-      this.queryParams.params.endTime = null;
-      this.handleQuery()
+      this.clearSearchConditions();
+      this.goToRoot();
     },
-    // 仅清空搜索条件（不含 parentPath），不立即触发查询（由后续 getList 触发）；用于进入命中文件夹时切回浏览态
+    /**
+     * 仅清空搜索条件（不含 parentPath），不立即触发查询（由后续 getList 触发）；
+     * 用于进入命中文件夹时切回浏览态。
+     * <p>
+     * S8 精简筛选后只剩「文件名称」一项。
+     */
     clearSearchConditions() {
-      this.queryParams.projectName = null;
       this.queryParams.fileName = null;
-      this.queryParams.tags = [];
-      this.queryParams.createBy = null;
-      this.dateRange = [];
-      this.queryParams.params.beginTime = null;
-      this.queryParams.params.endTime = null;
     },
     getFileTypeTagType(type) {
       const m = {

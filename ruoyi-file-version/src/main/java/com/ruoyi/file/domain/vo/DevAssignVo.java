@@ -43,6 +43,14 @@ public class DevAssignVo
     private String assignedGroups;
 
     /**
+     * 该需求在本组**已建过任务的支线**（逗号拼接，S3.5 / 2026-09-22）。
+     * <p>
+     * 前端据此把已派的支线从「逐工序派人」弹窗里去掉 ——
+     * 工业化组有两条支线，派完一条后不该再让用户看到它。
+     */
+    private String dispatchedLines;
+
+    /**
      * 这条记录属于哪个组（system / industrial）。
      * <p>
      * 2026-09-20 补：派人时**组由这条记录本身决定**，不让用户再选一次 ——

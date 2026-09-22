@@ -1,13 +1,13 @@
 <template>
   <div class="app-container audit-center">
     <!-- 查询区 -->
-    <el-form :model="queryParams" ref="queryForm" size="small" :inline="true" v-show="showSearch" label-width="80px">
+    <el-form :model="curQuery" ref="queryForm" size="small" :inline="true" v-show="showSearch" label-width="80px">
       <el-form-item label="需求名称" prop="fileName">
-        <el-input v-model="queryParams.fileName" placeholder="输入需求名称" clearable style="width: 200px"
+        <el-input v-model="curQuery.fileName" placeholder="输入需求名称" clearable style="width: 200px"
           @keyup.enter.native="handleQuery" />
       </el-form-item>
       <el-form-item label="项目名称" prop="projectName">
-        <el-input v-model="queryParams.projectName" placeholder="输入项目名称" clearable style="width: 200px"
+        <el-input v-model="curQuery.projectName" placeholder="输入项目名称" clearable style="width: 200px"
           @keyup.enter.native="handleQuery" />
       </el-form-item>
       <el-form-item>
@@ -93,8 +93,8 @@
       </el-table-column>
     </el-table>
 
-    <pagination v-show="total > 0" :total="total" :page.sync="queryParams.pageNum"
-      :limit.sync="queryParams.pageSize" @pagination="getList" />
+    <pagination v-show="total > 0" :total="total" :page.sync="curQuery.pageNum"
+      :limit.sync="curQuery.pageSize" @pagination="getList" />
 
     <!-- 审核弹窗 -->
     <el-dialog title="上传审核" :visible.sync="checkVisible" width="520px" append-to-body
@@ -263,13 +263,9 @@ export default {
       list: [],
       // 当前分池：pending 待我审核 / checked 我审核的 / assigned 我派发的
       activeTab: 'pending',
-      queryParams: {
-        pageNum: 1,
-        pageSize: 10,
-        auditTab: 'pending',
-        fileName: null,
-        projectName: null
-      },
+      // S5 查询下沉（2026-09-22）：五个分池各持一份「条件 + 页码」。
+      // key = 分池名（pending / toArchive / toAssign / checked / assigned），由 ensureQuery() 懒创建。
+      queryMap: {},
       // 审核弹窗
       checkVisible: false,
       checkLoading: false,
@@ -330,11 +326,21 @@ export default {
     const valid = ['pending', 'toArchive', 'toAssign', 'checked', 'assigned']
     if (q.tab && valid.indexOf(q.tab) !== -1) {
       this.activeTab = q.tab
-      this.queryParams.auditTab = q.tab
     }
+    // S5：先把这个分池的条件建好，再查（否则模板读不到 curQuery）
+    this.ensureQuery(this.activeTab)
     this.getList()
   },
   computed: {
+    /**
+     * 当前分池的查询条件（S5 查询下沉）。
+     * <p>
+     * 返回的是 queryMap 里那个**对象本身**，模板 v-model 写进去的就是它。
+     * created 里已建好首个分池的条件，正常不会走到兵底分支。
+     */
+    curQuery() {
+      return this.queryMap[this.activeTab] || { pageNum: 1, pageSize: 10, fileName: null, projectName: null }
+    },
     /**
      * 能否填「并入需求」：目标路径已选定且不是根目录。
      * 根目录下不归属任何项目，把需求并入根目录下的某张表没有语义。
@@ -426,8 +432,11 @@ export default {
     },
     /** 查询列表 */
     getList() {
+      const q = this.ensureQuery(this.activeTab)
       this.loading = true
-      listAuditCenter(this.queryParams).then(res => {
+      // 分池永远以当前 Tab 为准（S5）
+      q.auditTab = this.activeTab
+      listAuditCenter(q).then(res => {
         this.list = res.rows || []
         this.total = res.total || 0
       }).catch(() => {
@@ -437,21 +446,44 @@ export default {
         this.loading = false
       })
     },
-    /** 切换分池 */
+    /**
+     * 取（必要时创建）某个分池的查询条件。
+     * <p>
+     * 必须用 $set：Vue2 监听不到新增的 key，否则第一次切到该分池时模板读到 undefined。
+     */
+    ensureQuery(tab) {
+      if (!this.queryMap[tab]) {
+        this.$set(this.queryMap, tab, {
+          pageNum: 1,
+          pageSize: 10,
+          auditTab: tab,
+          fileName: null,
+          projectName: null
+        })
+      }
+      return this.queryMap[tab]
+    },
+    /**
+     * 切换分池（S5 查询下沉）。
+     * <p>
+     * 不再重置页码：待审核翻到第 3 页、又去「我审核的」看一眼，切回来还在第 3 页。
+     */
     handleTabChange() {
-      this.queryParams.auditTab = this.activeTab
-      this.queryParams.pageNum = 1
+      this.ensureQuery(this.activeTab)
       this.getList()
     },
+    /** 搜索：只作用于当前分池 */
     handleQuery() {
-      this.queryParams.pageNum = 1
+      this.curQuery.pageNum = 1
       this.getList()
     },
+    /** 重置：只清当前分池的条件，别的分池不动 */
     resetQuery() {
-      this.$refs.queryForm && this.$refs.queryForm.resetFields()
-      this.queryParams.fileName = null
-      this.queryParams.projectName = null
-      this.handleQuery()
+      const q = this.curQuery
+      q.fileName = null
+      q.projectName = null
+      q.pageNum = 1
+      this.getList()
     },
     /** 下载当前版本 */
     handleDownload(row) {

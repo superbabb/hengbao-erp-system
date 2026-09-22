@@ -287,6 +287,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         ) fv on fv.file_id = sf.file_id
         where sf.is_folder = '0'
           and (sf.delete_flag is null or sf.delete_flag = '0')
+          and sf.audit_status &gt;= '40'   <!-- 2026-09-22：只认已归档的。未归档的 current_path 是 '/'，被当成目标路径填进去会导致归档失败 -->
           and fv.original_name like concat(#{prefix}, '%')
         <if test="excludeFileId != null and excludeFileId != ''">
             and sf.file_id != #{excludeFileId}
@@ -604,6 +605,39 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     </select>
 
     <!-- 根据父目录ID和文件名精确查询文件/文件夹（用于移动同名冲突检测） -->
+    <!--
+      S7 归档信息区块（2026-09-22）。
+      一次取齐提交页区块 3 要的六项：
+        · 预提交版本 = 已归档版本数 + 1（「文件名（版本 x+1）」里的 x+1）
+        · 归档版本   = 已归档的最新 version_number
+        · 归档时间   = sys_file_check 里流转到已归档(after_status='40') 的最新时间
+          —— 这张表**没有 action 列**，所以用「流转到已归档」判定归档动作
+          （需求文档写的是「archive 动作」，跟实际表结构对不上，已按真实列名实现）
+      用 try_cast：历史脏数据的 version_number 可能不是纯数字。
+    -->
+    <select id="selectArchiveInfo" resultType="java.util.HashMap">
+        select sf.file_id      as fileId,
+               sf.current_path as currentPath,
+               sf.create_by    as createBy,
+               su.nick_name    as submitterName,
+               convert(varchar(19), sf.create_time, 120) as createTime,
+               (select max(try_cast(v.version_number as int))
+                  from sys_file_version v
+                 where v.file_id = sf.file_id and v.audit_status = '40') as archivedVersion,
+               (select count(1)
+                  from sys_file_version v
+                 where v.file_id = sf.file_id and v.audit_status = '40') as archivedCount,
+               (select convert(varchar(19), max(c.check_time), 120)
+                  from sys_file_check c
+                 where c.file_id = sf.file_id and c.after_status = '40') as archiveTime,
+               (select top 1 v.original_name from sys_file_version v
+                 where v.file_id = sf.file_id
+                 order by v.create_time desc) as latestOriginalName
+          from sys_file sf
+          left join sys_user su on su.user_name = sf.create_by
+         where sf.file_id = #{fileId}
+    </select>
+
     <select id="selectFileManageByParentIdAndFileName" resultMap="FileManageResult">
         <include refid="selectFileManageVo" />
         where sf.file_name = #{fileName}

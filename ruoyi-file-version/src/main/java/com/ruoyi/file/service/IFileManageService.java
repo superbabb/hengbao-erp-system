@@ -348,5 +348,13 @@ public interface IFileManageService
      */
     public LinkedHashMap<String, FileManage> collectFolderFilesForDownload(String folderId);
 
+  /**
+   * S7 归档信息区块（2026-09-22）：取某个需求的归档信息六项。
+   * <p>
+   * 额外回一个 {@code preSubmitLabel}＝「文件名（版本 x+1）」，是**预测值**：
+   * 如果这次提交通过审核并归档，会变成第几版。前端直接展示它即可。
+   */
+  java.util.Map<String, Object> getArchiveInfo(String fileId);
+
 
 }

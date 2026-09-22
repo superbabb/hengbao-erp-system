@@ -704,6 +704,19 @@ public class FileManageController extends BaseController
         return AjaxResult.success(users);
     }
 
+    /**
+     * S7 归档信息区块（2026-09-22 / 按需求文档 §五 规则）。
+     * <p>
+     * 返回六项：预提交版本（预测值「文件名（版本 x+1）」）、归档版本、归档版本路径、
+     * 归档时间、提交人员、提交时间。全部实时算出，不落库。
+     */
+    @PreAuthorize("@ss.hasPermi('system:file:list')")
+    @GetMapping("/archiveInfo")
+    public AjaxResult archiveInfo(String fileId)
+    {
+        return AjaxResult.success(fileManageService.getArchiveInfo(fileId));
+    }
+
 
     /**
      * 写下载失败的错误响应（JSON）

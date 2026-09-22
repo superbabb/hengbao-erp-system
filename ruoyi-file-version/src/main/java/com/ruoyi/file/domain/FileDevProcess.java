@@ -33,6 +33,12 @@ public class FileDevProcess extends BaseEntity
     /** 关联的派发记录ID（人员级派发） */
     private String assignId;
 
+    /**
+     * 所属任务Id
+     * 可空 。
+     */
+    private Long taskId;
+
     /** 线路类型：system / industrial */
     private String lineType;
 
