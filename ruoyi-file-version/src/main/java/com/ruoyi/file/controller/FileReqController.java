@@ -96,12 +96,72 @@ public class FileReqController extends BaseController
      */
     @PreAuthorize("@ss.hasPermi('system:file:check:audit')")
     @Log(title = "上传审核", businessType = BusinessType.UPDATE)
+        @org.springframework.transaction.annotation.Transactional(rollbackFor = Exception.class)
     @PostMapping("/check")
     public AjaxResult check(@RequestBody Map<String, Object> body) {
         String fileId = body.get("fileId") == null ? null : String.valueOf(body.get("fileId"));
         String checkResult = body.get("checkResult") == null ? null : String.valueOf(body.get("checkResult"));
         String remark = body.get("remark") == null ? null : String.valueOf(body.get("remark"));
-        return fileCheckService.check(fileId, checkResult, remark);
+
+        AjaxResult result = fileCheckService.check(fileId, checkResult, remark);
+
+        /*
+         * S12（2026-09-23）：审核通过时**顺带归档到审核时指定的路径**。
+         *
+         * 需求原文（需求细节调整.md）：「合并审核派发流程……后端暂时不改已有的
+         * 代码结构，让被审核通过的条目先转为审核通过，再转为已派发」——
+         * 所以这里只是**顺序调用**已有的 archive 服务，
+         * 不动 check / archive 内部的任何流转逻辑。
+         *
+         * 三个前提缺一不可：
+         *   ① 审核本身成功；
+         *   ② 结果是「通过」（驳回当然不归档）；
+         *   ③ 前端带了 targetPath（审核弹窗里选的归档位置）。
+         * 第三条同时兜住「已归档需求提交新版本」的情形 —— 那种情况文件级状态
+         * 停在 40（只走版本级流转），archive 会因状态不符而拒绝。
+         * 归档失败**不影响审核结果**（审核已经成功了），但要在返回里说清楚。
+         */
+        String targetPath = body.get("targetPath") == null ? null : String.valueOf(body.get("targetPath"));
+        boolean hasPath = targetPath != null && targetPath.trim().length() > 0;
+        if (result.isSuccess() && IFileCheckService.RESULT_PASS.equals(checkResult) && hasPath)
+        {
+            Object rawTags = body.get("tags");
+            ReqArchiveDTO dto = new ReqArchiveDTO();
+            dto.setFileId(fileId);
+            dto.setTargetPath(targetPath);
+            dto.setProjectName(body.get("projectName") == null ? null : String.valueOf(body.get("projectName")));
+            dto.setRemark("审核通过后自动归档");
+            if (rawTags instanceof java.util.List)
+            {
+                java.util.List<String> tags = new java.util.ArrayList<>();
+                for (Object t : (java.util.List<?>) rawTags)
+                {
+                    if (t != null && String.valueOf(t).trim().length() > 0)
+                    {
+                        tags.add(String.valueOf(t));
+                    }
+                }
+                dto.setTags(tags);
+            }
+            AjaxResult archiveResult = fileReqArchiveService.archive(dto);
+            if (!archiveResult.isSuccess())
+            {
+                /*
+                 * 归档失败 → **整个审核也失败**（2026-09-23 用户要求）。
+                 *
+                 * 道理：审核通过与归档是**捆绑的一步** —— 既然点了通过就一定要入库，
+                 * 那归档没成，这次通过就不能算数。否则会留下一条
+                 * 「已通过但没入库」的悬空需求（正是 30 这个中间态带来的麻烦）。
+                 *
+                 * 靠本方法上的 @Transactional 回滚：check 内部的流转（10 → 30）
+                 * 会一起撤销，状态回到 10，可以重新审。
+                 */
+                throw new com.ruoyi.common.exception.ServiceException(
+                        "归档失败，审核未生效：" + archiveResult.get("msg"));
+            }
+            result.put("archiveMsg", "已归档到 " + targetPath);
+        }
+        return result;
     }
 
 

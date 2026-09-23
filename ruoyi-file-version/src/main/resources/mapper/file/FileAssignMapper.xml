@@ -420,4 +420,31 @@
       order by assign_time
   </select>
 
+<!-- S10（2026-09-23）：数据组线的「待收取 / 已收取」。
+         口径：line_type='data' 的工序，status='2' 为已收取，其余为待收取。
+         显示名沿用全库惯例：coalesce(版本原始名, 文件名)。
+         返回 Map，别名直接写驼峰，前端拿到就能用，不绕 VO。 -->
+    <select id="selectDataGroupLines" resultType="java.util.Map">
+        select p.file_id                              as fileId,
+               p.assign_id                            as assignId,
+               a.version_id                           as versionId,
+               sf.req_code                            as reqCode,
+               sf.project_name                        as projectName,
+               sf.current_path                        as currentPath,
+               coalesce(fv.original_name, sf.file_name) as fileName,
+               p.process_code                         as processCode,
+               p.status                               as processStatus,
+               p.dev_finish_time                      as devFinishTime,
+               p.verify_time                          as verifyTime,
+               p.create_time                          as createTime
+          from sys_file_dev_process p
+          left join sys_file_assign a on a.assign_id = p.assign_id
+          left join sys_file sf on sf.file_id = p.file_id
+          left join sys_file_version fv on fv.version_id = a.version_id
+         where p.line_type = 'data'
+           and ((#{done} = '1' and p.status = '2')
+             or (#{done} = '0' and p.status &lt;&gt; '2'))
+         order by p.create_time desc
+    </select>
+
 </mapper>

@@ -282,4 +282,15 @@ public interface IFileAssignService
      * @return 过程记录；不存在返回 null
      */
     FileDevProcess getProcessById(String processId);
+
+    /**
+     * S10（2026-09-23）：数据组线的「待收取 / 已收取」。
+     * <p>
+     * 数据组不建台账（方案 §三），这两张列表完全由工序状态推导：
+     * {@code line_type='data'} 的工序，{@code status='2'} 视为已收取，其余为待收取。
+     *
+     * @param done '1' 只看已收取；'0' 只看待收取
+     * @return 需求行（Map，字段为驼峰别名）
+     */
+    java.util.List<java.util.Map<String, Object>> listDataGroupLines(String done);
 }

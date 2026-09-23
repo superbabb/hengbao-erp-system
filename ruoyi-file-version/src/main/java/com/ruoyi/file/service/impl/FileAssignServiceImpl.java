@@ -50,6 +50,19 @@ import java.util.Map;
 @Service
 public class FileAssignServiceImpl implements IFileAssignService
 {
+    /**
+     * S10（2026-09-23）：数据组线的「待收取 / 已收取」。
+     * <p>
+     * 口径：{@code line_type='data'} 的工序，{@code status='2'} 视为已收取，
+     * 其余为待收取（已用根目录 report.rpt 验证：现状 2 条需求、工序均为 '0'）。
+     * 数据组不建台账，这两张列表完全由工序状态推导，不新增表。
+     */
+    @Override
+    public java.util.List<java.util.Map<String, Object>> listDataGroupLines(String done)
+    {
+        return fileAssignMapper.selectDataGroupLines(done == null ? "0" : done);
+    }
+
     /*
      * 线路编码（system / data / industrial）统一由 DevLineEnum 维护，
      * 组编码与层级统一由 DevGroupEnum 维护，不在这里再放一份常量 ——

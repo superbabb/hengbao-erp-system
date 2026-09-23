@@ -573,6 +573,20 @@ public class FileAssignController extends BaseController
      * <p>
      * 数据范围由后端锁死在本人（用 dev_user_id），前端传什么都不影响。
      */
+        /**
+     * S10（2026-09-23）：数据组首页 —— 待收取 / 已收取。
+     * <p>
+     * 数据组的线由工序状态推导，不建台账（方案 §三）。
+     *
+     * @param done '1' 已收取；'0'（默认）待收取
+     */
+    @PreAuthorize("@ss.hasPermi('system:file:task:list')")
+    @GetMapping("/req/data/list")
+    public AjaxResult dataList(@RequestParam(value = "done", required = false) String done)
+    {
+        return AjaxResult.success(fileAssignService.listDataGroupLines(done));
+    }
+
     @PreAuthorize("@ss.hasPermi('system:file:task:list')")
     @GetMapping("/req/myTasks")
     public AjaxResult myTasks(String status) {

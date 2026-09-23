@@ -120,9 +120,6 @@ export default {
             desc: "审核通过 / 已归档 / 开发中", icon: "el-icon-folder-checked",
             path: "/fileversion/mysubmit", query: { status: "archived" }
           }
-          // 「已完成」入口于 2026-09-18 移除：
-          // 「我的提交」页已删掉对应的 Tab（对提需求的人而言它和其他状态没区别），
-          // 留着这个入口只会点进去落到「审核中」，看上去像点错了。
         ];
       }
       if (s.role === "auditor") {
@@ -133,11 +130,7 @@ export default {
             desc: "等待审核处理", icon: "el-icon-s-check",
             path: "/fileversion/auditcenter", query: { tab: "pending" }
           },
-          {
-            key: "toArchive", name: "待归档", count: this.num(d.toArchive),
-            desc: "审核已通过，待归档入库", icon: "el-icon-folder-add",
-            path: "/fileversion/auditcenter", query: { tab: "toArchive" }
-          },
+          // 「待归档」入口已移除（S12，2026-09-23）：审核通过即自动归档，不再需要人工二次点击。
           {
             key: "toAssign", name: "待派发", count: this.num(d.toAssign),
             desc: "已归档，待派发开发", icon: "el-icon-s-promotion",
@@ -202,7 +195,10 @@ export default {
     buildIdentityEntries(s) {
       const ids = s.identities || [];
       const c = s.counts || {};
-      const M = "/fileversion/mytask";
+      // 1137「我的任务」当前是**一级菜单**（parent_id=0，path=mytask）→ 路由就是 /mytask。
+      // ⚠ 若将来按 S9「首页 / 项目下载 / 审核中心」重排菜单，或把它挂到「项目管理」下，
+      //   这个常量要跟着改（后端若能把路径一并下发，就不用改了）。
+      const M = "/mytask";
       const devCards = [
         { k: "todo", n: "待完成", d: "派给我、还没提交的工序", i: "el-icon-edit-outline", q: { tab: "0" } },
         { k: "toVerify", n: "待验收", d: "我提交后等待验收", i: "el-icon-time", q: { tab: "1" } }
@@ -221,8 +217,8 @@ export default {
         ],
         // 数据组：S10 未完成，先只报数字、不给跳转（go() 会提示“尚未开放”）
         data: [
-          { k: "toReceive", n: "待收取", d: "派到数据组、还没收取", i: "el-icon-download", q: null },
-          { k: "received", n: "已收取", d: "数据组已处理完的", i: "el-icon-folder-checked", q: null }
+          { k: "toReceive", n: "待完成", d: "派到数据组、还没收取", i: "el-icon-download", p: "/mytask", q: { tab: "0" } },
+          { k: "received", n: "已完成", d: "数据组已处理完的", i: "el-icon-folder-checked", p: "/mytask", q: { tab: "2" } }
         ]
       };
       const out = [];
@@ -235,7 +231,7 @@ export default {
             count: this.num(group[t.k]),
             desc: t.d,
             icon: t.i,
-            path: t.q ? M : null,
+            path: t.p || (t.q ? M : null),
             query: t.q || {}
           });
         });
@@ -244,7 +240,7 @@ export default {
     },
     go(item) {
       if (!item.path) {
-        this.$modal.msgInfo(item.name + "功能尚未开放，请等待后续版本");
+        this.$modal.msg(item.name + "功能尚未开放，请等待后续版本");
         return;
       }
       this.$router.push({ path: item.path, query: item.query || {} }).catch(() => {});

@@ -22,7 +22,7 @@
     -->
     <el-tabs v-model="activeTab" @tab-click="handleTabChange">
       <el-tab-pane label="待审核" name="pending" />
-      <el-tab-pane label="待归档" name="toArchive" />
+      <!-- 待归档页签已移除（S12，2026-09-23）：审核通过即自动归档，不再单独一步 -->
       <el-tab-pane label="待派发" name="toAssign" />
       <el-tab-pane label="我审核的" name="checked" />
       <el-tab-pane label="我派发的" name="assigned" />
@@ -113,7 +113,33 @@
             <el-radio label="2">驳回</el-radio>
           </el-radio-group>
         </el-form-item>
-        <el-form-item label="审核意见" prop="remark">
+                  <!-- S12（2026-09-23）：审核通过与归档已捆绑为一步，
+               归档信息必须在审核弹窗里一次填完（需求文档：项目名称、
+               业务类型、存放路径由审核在归档时补齐）。驳回时不需要。 -->
+          <template v-if="checkForm.checkResult === '1'">
+            <el-form-item label="存放路径" required>
+              <!-- S12（2026-09-23）：复用本页归档弹窗那套目录树 ——
+                   dirTreeData / loadDirTree / buildDirTree / filterDirNode / onDirPick
+                   都已经在本文件里，不需要重写。ref 用独立名（dirTreeCheck），
+                   否则两个弹窗的 el-tree 会同名冲突。 -->
+              <el-popover v-model="dirPopoverVisible" placement="bottom-start" :width="420" trigger="click">
+                <div class="dir-tree-panel">
+                  <el-input v-model="dirFilter" size="mini" placeholder="搜索目录" clearable
+                    prefix-icon="el-icon-search" />
+                  <el-tree ref="dirTreeCheck" :data="dirTreeData" node-key="id"
+                    :props="{ label: 'label', children: 'children' }" :filter-node-method="filterDirNode"
+                    :expand-on-click-node="false" :default-expand-all="false" highlight-current
+                    empty-text="暂无目录" @node-click="onDirPick" />
+                </div>
+                <el-input slot="reference" v-model="checkForm.targetPath"
+                  placeholder="可直接输入路径，或点右侧图标从目录树选择">
+                  <i slot="suffix" class="el-input__icon el-icon-folder-opened" />
+                </el-input>
+              </el-popover>
+              <div class="tip-text">目录不存在时会自动创建；不支持根目录「/」。</div>
+            </el-form-item>
+          </template>
+          <el-form-item label="审核意见" prop="remark">
           <el-input v-model="checkForm.remark" type="textarea" :rows="4" maxlength="500" show-word-limit
             placeholder="请填写审核意见（必填）" />
         </el-form-item>
@@ -269,7 +295,7 @@ export default {
       // 审核弹窗
       checkVisible: false,
       checkLoading: false,
-      checkForm: { fileId: null, fileName: '', currentPath: '', checkResult: '1', remark: '' },
+      checkForm: { fileId: null, fileName: '', currentPath: '', checkResult: '1', remark: '', targetPath: '' },
       checkRules: {
         checkResult: [{ required: true, message: '请选择审核结果', trigger: 'change' }],
         remark: [{ required: true, message: '审核意见不能为空', trigger: 'blur' }]
@@ -323,7 +349,7 @@ export default {
   created() {
     // 支持从首页快捷入口带 tab 参数直达对应分池（如 tab=toArchive）
     const q = this.$route.query || {}
-    const valid = ['pending', 'toArchive', 'toAssign', 'checked', 'assigned']
+    const valid = ['pending', 'toAssign', 'checked', 'assigned']
     if (q.tab && valid.indexOf(q.tab) !== -1) {
       this.activeTab = q.tab
     }
@@ -498,8 +524,12 @@ export default {
         fileName: row.currentVersionOriginalName || row.fileName,
         currentPath: row.currentPath || '',
         checkResult: '1',
-        remark: ''
+        remark: '',
+        // S12：审核通过即自动归档，归档路径随审核一起提交
+        targetPath: ''
       }
+      // S12：审核弹窗也要选归档路径，先把目录树加载好（与归档弹窗共用同一份数据）
+      this.loadDirTree()
       this.checkVisible = true
       this.$nextTick(() => {
         this.$refs.checkForm && this.$refs.checkForm.clearValidate()
@@ -510,10 +540,21 @@ export default {
       this.$refs.checkForm.validate(valid => {
         if (!valid) return
         this.checkLoading = true
+        // S12（2026-09-23）：审核通过与归档已捆绑为一步（后端一次完成），
+        // 所以点「通过」时必须先填好归档信息，否者归档没位置可去。
+        const passed = this.checkForm.checkResult === '1'
+        if (passed && !this.checkForm.targetPath)
+        {
+          this.$modal.msgError('请选择归档存放路径')
+          this.checkLoading = false
+          return
+        }
         checkReq({
           fileId: this.checkForm.fileId,
           checkResult: this.checkForm.checkResult,
-          remark: this.checkForm.remark
+          remark: this.checkForm.remark,
+          // 驳回时后端不会用到
+          targetPath: passed ? this.checkForm.targetPath : null
         }).then(() => {
           this.$modal.msgSuccess('审核完成')
           this.checkVisible = false
@@ -728,15 +769,29 @@ export default {
      */
     onDirPick(node) {
       if (!node || !node.id) return
-      this.archiveForm.targetPath = this.normalizePath(node.path)
-      this.archiveForm.targetDirId = node.id
-      // 用户主动选过了，自动填充的“一次性”状态解除，以后打开下拉恢复正常搜索
-      this.autoFilledPath = ''
-      // 路径变了，原先选中的并入目标很可能不在新目录下 —— 清掉，避免带着失效选择提交
-      this.archiveForm.mergeIntoFileId = null
-      this.loadMergeTargets()
+      /*
+       * S12（2026-09-23）：这棵目录树现在被**两个弹窗共用** —— 归档弹窗和审核弹窗。
+       * 审核弹窗没有「并入需求」，选完路径就够；归档弹窗还要连带处理并入目标。
+       * 用「哪个弹窗开着」分流，避开把路径写错对象。
+       */
+      const toCheck = this.checkVisible && !this.archiveVisible
+      const pickedPath = this.normalizePath(node.path)
+      if (toCheck)
+      {
+        this.checkForm.targetPath = pickedPath
+      }
+      else
+      {
+        this.archiveForm.targetPath = pickedPath
+        this.archiveForm.targetDirId = node.id
+        // 用户主动选过了，自动填充的“一次性”状态解除，以后打开下拉恢复正常搜索
+        this.autoFilledPath = ''
+        // 路径变了，原先选中的并入目标很可能不在新目录下 —— 清掉，避免带着失效选择提交
+        this.archiveForm.mergeIntoFileId = null
+        this.loadMergeTargets()
+      }
       // 展开该节点，展示其所有子文件夹（有子节点才有箭头，没子节点则展开为空）
-      const tree = this.$refs.dirTree
+      const tree = toCheck ? this.$refs.dirTreeCheck : this.$refs.dirTree
       const stored = tree && tree.store && tree.store.nodesMap ? tree.store.nodesMap[node.id] : null
       if (stored && stored.childNodes && stored.childNodes.length) {
         stored.expanded = true

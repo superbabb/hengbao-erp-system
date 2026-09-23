@@ -163,4 +163,22 @@ public interface FileAssignMapper
      */
     List<FileAssign> selectLineAssigns(@Param("fileId") String fileId,
                                        @Param("parentAssignId") String parentAssignId);
+
+    /**
+     * S10（2026-09-23）：数据组这条线的「待收取 / 已收取」。
+     * <p>
+     * 口径（已用根目录 report.rpt 验证）：数据组的线就是
+     * {@code sys_file_dev_process.line_type = 'data'}（全库唯一工序 data_deploy），
+     * 由**工序状态**决定收没收 —— {@code status = '2'} 即已收取，其余为待收取。
+     * <p>
+     * 为什么不看 assign 层级：数据组在 DevGroupEnum 里是 self-service
+     * （requiresStaff=false），但实际数据里 group / staff 两级记录**都存在**，
+     * 拿层级当判据反而两边不讨好。
+     * <p>
+     * 返回 Map（不套 VO）：字段太多且高度重叠，用别名直接给前端，
+     * 免得为一个列表再养一个 VO 类。
+     *
+     * @param done '1' 只看已收取；'0' 只看待收取
+     */
+    java.util.List<java.util.Map<String, Object>> selectDataGroupLines(@Param("done") String done);
 }

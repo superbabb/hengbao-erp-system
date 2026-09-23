@@ -157,15 +157,15 @@
       <el-table-column label="需求名称" prop="fileName" min-width="220" show-overflow-tooltip>
         <template slot-scope="scope">{{ scope.row.fileName || '--' }}</template>
       </el-table-column>
-      <el-table-column label="任务编号" width="150" align="center">
+      <el-table-column v-if="!isDataTab" label="任务编号" width="150" align="center">
         <template slot-scope="scope">{{ scope.row.taskNo || '---' }}</template>
       </el-table-column>
-      <el-table-column label="线路" width="130" align="center">
+      <el-table-column v-if="!isDataTab" label="线路" width="130" align="center">
         <template slot-scope="scope">
           <el-tag size="mini" effect="plain">{{ lineLabel(scope.row.lineType) }}</el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="过程" min-width="200">
+      <el-table-column v-if="!isDataTab" label="过程" min-width="200">
         <template slot-scope="scope">
           <span>{{ scope.row.seqNo }}. {{ scope.row.processName }}</span>
           <el-tag v-if="scope.row.needAttach === '1'" size="mini" type="warning" effect="plain"
@@ -243,9 +243,6 @@
             </template>
           </el-table-column>
         </el-table>
-        <div v-if="!dispatchLoading && !dispatchList.length" class="empty-tip">
-          当前没有待派发需求
-        </div>
 
         <!--
           T13 更换开发人员（2026-09-21）
@@ -289,7 +286,7 @@
           </el-table-column>
         </el-table>
         <div v-if="!dispatcherLoading && !reassignable.length" class="empty-tip">
-          当前没有可更换人员的线
+          当前没有数据
         </div>
     </div>
 
@@ -329,9 +326,7 @@
             </template>
           </el-table-column>
         </el-table>
-        <div v-if="!dispatcherLoading && !pendingSubAssign.length" class="empty-tip">
-          当前没有待分派需求
-        </div>
+
     </div>
 
     <!-- ⑤ 返工（临时派单，T25）：把已经跑完的线重开一轮 -->
@@ -366,9 +361,6 @@
             </template>
           </el-table-column>
         </el-table>
-        <div v-if="!dispatcherLoading && !reworkable.length" class="empty-tip">
-          当前没有可返工的线（只有已经跑完的线才需要返工）
-        </div>
     </div>
 
     <!-- ⑥ 待结单（S4 / 2026-09-22）：未结单的任务 —— 进行中(20) + 待结单(30) -->
@@ -421,9 +413,6 @@
             <template slot-scope="scope">{{ scope.row.workerRemark || '--' }}</template>
           </el-table-column>
         </el-table>
-        <div v-if="!closingLoading && !closingList.length" class="empty-tip">
-          当前没有未结单的任务
-        </div>
     </div>
 
     <!--
@@ -777,9 +766,9 @@ import { checkPermi } from '@/utils/permission'
 
 // 线路编码 → 中文名。与后端 DevLineEnum 的 label 保持一致。
 const LINE_LABELS = {
-  system: '系统线',
+  system: '系统组',
   data: '数据组',
-  industrial_dev: '开发',
+  industrial_dev: '工业化开发',
   industrial_test: 'PPT测试'
 }
 
@@ -916,6 +905,26 @@ export default {
     canDevFinish() {
       return checkPermi(['system:file:dev:finish'])
     },
+    /**
+     * S10（2026-09-23）：数据组两个页签的依据。
+     * <p>
+     * 判据用**权限**而不是角色 —— 以后要调整「谁能看数据组待办」，
+     * 只需改角色授权（sys_role_menu），不用动前端代码。
+     * <p>
+     * 数据组是自助式的（DevGroupEnum.DATA：requiresStaff=false）：
+     * 派到组即开工、组内任一人点完成即结束，没有派人、也没有验收环节，
+     * 所以只给「待完成 / 已完成」两个页签，且走**工序版**接口。
+     */
+    canDataTodo() {
+      return checkPermi(['system:file:data:todo'])
+    },
+    canDataDone() {
+      return checkPermi(['system:file:data:done'])
+    },
+    /** S10：当前是不是数据组的工序版页签 —— 决定表格里藏掉「任务编号/线路/过程」三列 */
+    isDataTab() {
+      return this.activeTab === 'dataTodo' || this.activeTab === 'dataDone'
+    },
     /** 派发人员：验收（一级验过程 / 二级验整线） */
     canVerify() {
       return checkPermi(['system:file:dev:verify']) || checkPermi(['system:file:assign:team'])  // 组长也要用这个 tag 关任务（2026-09-22）
@@ -946,6 +955,14 @@ export default {
         tabs.push({ name: '2', label: '已完成' })
         tabs.push({ name: 'all', label: '全部' })
       }
+      // S10：数据组走**工序版**（他们只有工序、没有任务），单独两个页签。
+      // 与上面四个不共存：权限脚本会把 dev:finish 从数据组收回，所以他们只看到这两个。
+      if (this.canDataTodo) {
+        tabs.push({ name: 'dataTodo', label: '待完成' })
+      }
+      if (this.canDataDone) {
+        tabs.push({ name: 'dataDone', label: '已完成' })
+      }
       if (this.canVerify) {
         tabs.push({ name: 'verify', label: '待我验收' })
       }
@@ -968,7 +985,7 @@ export default {
     },
     /** 当前标签是不是「过程清单」那四个之一 */
     isProcessTab() {
-      return ['0', '1', '2', 'all'].indexOf(this.activeTab) >= 0
+      return ['0', '1', '2', 'all', 'dataTodo', 'dataDone'].indexOf(this.activeTab) >= 0
     }
   },
   created() {
@@ -1001,6 +1018,21 @@ export default {
     }
   },
   mounted() {
+    /*
+     * S9-a（2026-09-22）：支持从首页卡片带页签参数进来，如 /mytask?tab=verify。
+     * <p>
+     * 为什么在 mounted 而不是 created：allTabs 是按权限算的 computed，
+     * 而权限要等用户信息就绪；在 created 里切可能切到一个当前角色根本看不到的页签上，
+     * 结果就是白屏。所以这里**先校验它真在 allTabs 里**再切。
+     */
+    const want = this.$route && this.$route.query ? this.$route.query.tab : null
+    if (want) {
+      const name = String(want)
+      if (this.allTabs.some(t => t.name === name)) {
+        this.activeTab = name
+        this.handleTabChange({ name: name })
+      }
+    }
     // 全局点击探针（捕获阶段）。
     // 排查「点了按钮没反应 / 点 A 却触发了 B」时就看这一行 ——
     // 它会告诉你点击**实际**落在哪个元素上、当时有几个遮罩层挡着。
@@ -1032,6 +1064,34 @@ export default {
       }
       this.loading = true
       console.log('[MyTask] getList 请求 → status=' + (this.activeTab === 'all' ? null : this.activeTab))
+
+      /*
+       * S10（2026-09-23）：数据组两个页签走**工序版**接口。
+       * 他们只有工序（sys_file_dev_process 里 line_type='data'、无人认领），
+       * 根本没有任务 —— 任务版 myDevTasks 永远查不到。
+       * MyTaskVo 本身就是工序粒度（processId/processCode/status/fileName/reqCode…），
+       * 可以直接当「工序行」用，只需补齐 fileName 与几个任务字段的空位。
+       */
+      if (this.activeTab === 'dataTodo' || this.activeTab === 'dataDone') {
+        const st = this.activeTab === 'dataDone' ? '2' : '0'
+        listMyTasks(st).then(res => {
+          this.list = (res.data || []).map(p => Object.assign({}, p, {
+            taskId: null,
+            taskNo: null,
+            taskStatus: null,
+            fileName: p.fileName || p.projectName,
+            lineType: p.lineType || 'data'
+          }))
+          console.log('[MyTask] 数据组 tab=' + this.activeTab + ' → ' + this.list.length + ' 道工序：', this.list)
+        }).catch(err => {
+          console.warn('[MyTask] 数据组工序查询失败：', err)
+          this.list = []
+        }).finally(() => {
+          this.loading = false
+        })
+        return
+      }
+
       myDevTasks(this.activeTab).then(res => {
         // S3.5 第 2 项（2026-09-22）：后端给的是**任务**（每个带工序清单），
         // 这里展开成工序行 —— 开发人员按工序干活，展开后每行就是一道工序，
