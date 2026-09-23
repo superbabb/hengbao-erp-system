@@ -320,23 +320,42 @@
        ================================================================ -->
 
     <!--
-        某叶子组下**还能换人**的线。
+        已派人、但**还没开工**的工序 —— 「待派人」页下方那张「已派人（可更换开发人员）」表。
 
-        四个条件：
-          · 人员级记录、且**已指定人** —— 数据组的线是未指定人的（自助式），不在这里换；
-          · 还没被上级验收（upper_verify_time 为空）—— 已验收的线不能再换人；
-          · 主线仍在 50 开发中；
-          · 该线**还有未开始的过程**（status='0'）—— 全部提交/完成的线没必要换人。
+        2026-09-23 大修。旧口径是：
+          · 主表 sys_file_assign(assign_level in ('staff','rework'))
+          · 四个过滤条件（已指定人 / 未上级验收 / 主线 50 / 还有 status='0' 的工序）
+        但新任务体系的“派人”只写 sys_file_dev_process.dev_user_id
+        （全项目 insertFileAssign 只在 FileAssignServiceImpl 调得到，
+         SysDevTaskServiceImpl 一次都没有），sys_file_assign 里根本没有 staff 行，
+        所以那张表恒为空。
+
+        现在直接读工序表，粒度从“线”下沉到“工序”：
+        「更换人员」走的 reassignProcess 本来就是按 process_id 改的，
+        两边粒度这下对齐了。
+        工业化线不换人、走「删除重派」，那条路径用 fileId + lineType，
+        本查询同样给得出，所以前端不用分叉。
     -->
-    <select id="selectReassignableStaffLines" resultMap="DevAssignResult">
-        select a.assign_id, a.file_id, a.version_id, a.group_code, a.line_type,
-               a.dev_user_id, a.dev_user_name, a.dev_user_nick_name,
-               a.assign_by_name, a.assign_time,
+    <resultMap type="com.ruoyi.file.domain.vo.DevAssignVo" id="ReassignProcResult">
+        <id     property="processId"   column="process_id"     />
+        <result property="processName" column="process_name"   />
+        <result property="fileId"      column="file_id"        />
+        <result property="lineType"    column="line_type"      />
+        <result property="devUserId"   column="dev_user_id"    />
+        <result property="devUserName" column="dev_user_name"  />
+        <result property="fileName"    column="show_file_name" />
+        <result property="reqCode"     column="req_code"       />
+        <result property="projectName" column="project_name"   />
+        <result property="currentPath" column="current_path"   />
+    </resultMap>
+
+    <select id="selectReassignableStaffLines" resultMap="ReassignProcResult">
+        select p.process_id, p.process_name, p.file_id, p.line_type,
+               p.dev_user_id, p.dev_user_name,
                sf.req_code, sf.project_name, sf.current_path,
-               coalesce(fv.original_name, sf.file_name) as show_file_name,
-               '' as assigned_groups
-        from sys_file_assign a
-        join sys_file sf on sf.file_id = a.file_id
+               coalesce(fv.original_name, sf.file_name) as show_file_name
+        from sys_file_dev_process p
+        join sys_file sf on sf.file_id = p.file_id
         left join (
             select file_id, original_name from (
                 select file_id, original_name,
@@ -345,16 +364,12 @@
                  where (delete_flag is null or delete_flag = '0')
             ) t where t.rn = 1
         ) fv on fv.file_id = sf.file_id
-        where a.assign_level in ('staff', 'rework')
-          and a.group_code = #{groupCode}
-          and a.dev_user_id is not null
-          and a.upper_verify_time is null
+        where p.status = '0'
+          and p.dev_user_id is not null
           and sf.audit_status = '50'
-          and exists (
-              select 1 from sys_file_dev_process p
-               where p.assign_id = a.assign_id and p.status = '0'
-          )
-        order by a.assign_time desc
+          and p.line_type in
+          <foreach collection="lineTypes" item="lt" open="(" separator="," close=")">#{lt}</foreach>
+        order by p.create_time desc
     </select>
 
     <!--

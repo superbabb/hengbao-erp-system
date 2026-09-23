@@ -361,7 +361,7 @@ export default {
       }
       listDevTask(q).then(res => {
         this.list = res.rows || []
-        this.total = res.total || 0
+        this.total = Number(res.total) || 0
       }).catch(() => {
         this.list = []
         this.total = 0

@@ -163,10 +163,13 @@ export function listAuditCenter(query) {
 }
 
 // 需求时间线（审核记录 + 操作日志，两个来源分开返回）
-export function getReqTimeline(fileId) {
+export function getReqTimeline(fileId, scope) {
   return request({
     url: '/system/file/req/timeline/' + fileId,
-    method: 'get'
+    method: 'get',
+    // scope='public'（项目下载页）：后端只下发上传/审核/归档；
+    // 不传（审核中心）：额外下发派发/返工/完成。
+    params: scope ? { scope } : {}
   })
 }
 
@@ -232,7 +235,10 @@ export function matchReqByName(fileId) {
 // S7 归档信息区块（2026-09-22）：六项归档信息 + 预提交版本（后端算好的预测值）
 export function getArchiveInfo(fileId) {
   return request({
-    url: '/system/file/req/archiveInfo',
+    // 注意：这个接口挂在 FileManageController（前缀 /system/file），
+    // 不是 FileReqController（那个才是 /req/...）—— 路径里**没有** /req，
+    // 早期写成 /system/file/req/archiveInfo 会 404（2026-09-23 修）。
+    url: '/system/file/archiveInfo',
     method: 'get',
     params: { fileId: fileId }
   })

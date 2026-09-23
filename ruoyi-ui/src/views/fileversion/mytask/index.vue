@@ -268,6 +268,10 @@
               <el-tag size="mini" effect="plain">{{ lineLabel(scope.row.lineType) }}</el-tag>
             </template>
           </el-table-column>
+          <!-- 2026-09-23：数据源换成工序表后，这里一行 = 一道工序，补上工序名 -->
+          <el-table-column label="工序" min-width="130" show-overflow-tooltip>
+            <template slot-scope="scope">{{ scope.row.processName || '--' }}</template>
+          </el-table-column>
           <el-table-column label="当前开发人员" width="140" align="center">
             <template slot-scope="scope">
               {{ scope.row.devUserNickName || scope.row.devUserName || '--' }}
@@ -275,12 +279,10 @@
           </el-table-column>
           <el-table-column label="操作" width="120" align="center" fixed="right">
             <template slot-scope="scope">
-              <!-- S11：派错人了怎么补救，按组不同 ——
-                   工业化线：删除重派（一单多工序、工序间有先后，整单重来更干净）
-                   系统线：  更换人员（原地换人，保留历史） -->
-              <el-button v-if="isIndustrialLine(scope.row.lineType)" size="mini" type="danger"
-                @click="handleDeleteAndRedispatch(scope.row)">删除重派</el-button>
-              <el-button v-else size="mini" type="warning"
+              <!-- 2026-09-23：工业化线原来走「删除重派」（整单撤掉重来），
+                   现与系统线统一为「更换人员」。粒度已下沉到工序，
+                   原地换人更干净 —— 不必把已完成的工序一起撤掉。 -->
+              <el-button size="mini" type="warning"
                 @click="handleOpenReassign(scope.row)">更换人员</el-button>
             </template>
           </el-table-column>
@@ -761,7 +763,7 @@ import { listMyTasks, completeProcess, myDispatcherTasks, verifyProcess, verifyA
 import { listDevUsers, assignReqStaff, assignReqTeam, listReqProcess } from '@/api/fileversion/reqcenter'
 // S4 待结单页（2026-09-22）：与「开发任务」页共用同一套任务查询
 // S3.5 逐工序派人（2026-09-22）：待派发清单 + 按工序派人 + 工序定义
-import { listDevTask, pendingDispatch, dispatchTasks, processDefs, pendingUpperVerify, closeDevTask, searchFiles, myDevTasks, reassignProcess, deleteAndRedispatch } from '@/api/fileversion/devtask'
+import { listDevTask, pendingDispatch, dispatchTasks, processDefs, pendingUpperVerify, closeDevTask, searchFiles, myDevTasks, reassignProcess } from '@/api/fileversion/devtask'
 import { checkPermi } from '@/utils/permission'
 
 // 线路编码 → 中文名。与后端 DevLineEnum 的 label 保持一致。
@@ -995,13 +997,6 @@ export default {
     // ── 调试日志（2026-09-20）─────────────────────────────
     // 用途：排查「我的任务」页派发相关的问题（待派人 / 派人弹窗）。
     // 排查结束后可整块删除；正文检索 "[MyTask" 即可定位全部日志。
-    console.log('[MyTask] created —— 权限与标签装配')
-    console.log('[MyTask]   canDevFinish(dev:finish)     =', this.canDevFinish)
-    console.log('[MyTask]   canVerify(dev:verify)        =', this.canVerify)
-    console.log('[MyTask]   canAssignStaff(assign:staff) =', this.canAssignStaff)
-    console.log('[MyTask]   canDevAssign(assign:team)    =', this.canDevAssign)
-    console.log('[MyTask]   allTabs =', JSON.stringify(this.allTabs))
-    console.log('[MyTask]   初始 activeTab =', this.activeTab)
     this.getList()
     // 派发待办只有派发人员需要。普通开发人员调 /req/dispatcher/tasks 会被 403，
     // 页面右上角弹「当前操作没有权限」—— 虽然不影响使用，但很吓人（2026-09-22 修）
@@ -1040,30 +1035,22 @@ export default {
       const t = e.target
       const cls = t && typeof t.className === 'string' ? t.className : ''
       const text = ((t && (t.innerText || t.textContent)) || '').replace(/\s+/g, ' ').trim().slice(0, 24)
-      console.log('[MyTask/click] <' + (t ? t.tagName.toLowerCase() : '?') + ' class="' + cls + '">'
-        + ' 文本="' + text + '"'
-        + ' | .v-modal=' + document.querySelectorAll('.v-modal').length
-        + ' | 显示中的弹窗=' + this.visibleDialogs())
     }
     document.addEventListener('click', this.logClickHandler, true)
-    console.log('[MyTask] mounted —— 全局点击探针已装上（每次点击都会打印一行 [MyTask/click]）')
     this.dumpOverlay('mounted')
   },
   beforeDestroy() {
     if (this.logClickHandler) {
       document.removeEventListener('click', this.logClickHandler, true)
-      console.log('[MyTask] beforeDestroy —— 全局点击探针已移除')
     }
   },
   methods: {
     /** 查询「我的任务」—— 只在过程标签下有意义 */
     getList() {
       if (!this.isProcessTab) {
-        console.log('[MyTask] getList 跳过（当前标签不是过程标签）：activeTab=' + this.activeTab)
         return
       }
       this.loading = true
-      console.log('[MyTask] getList 请求 → status=' + (this.activeTab === 'all' ? null : this.activeTab))
 
       /*
        * S10（2026-09-23）：数据组两个页签走**工序版**接口。
@@ -1082,9 +1069,7 @@ export default {
             fileName: p.fileName || p.projectName,
             lineType: p.lineType || 'data'
           }))
-          console.log('[MyTask] 数据组 tab=' + this.activeTab + ' → ' + this.list.length + ' 道工序：', this.list)
         }).catch(err => {
-          console.warn('[MyTask] 数据组工序查询失败：', err)
           this.list = []
         }).finally(() => {
           this.loading = false
@@ -1110,11 +1095,7 @@ export default {
           })
         })
         this.list = rows
-        console.log('[MyTask] 我的任务 tab=' + this.activeTab + ' → ' + tasks.length
-          + ' 个任务 / ' + rows.length + ' 道工序：', rows)
-        console.log('[MyTask] getList 返回 ' + this.list.length + ' 条：', this.list)
       }).catch((err) => {
-        console.warn('[MyTask] getList 失败：', err)
         this.list = []
       }).finally(() => {
         this.loading = false
@@ -1122,9 +1103,6 @@ export default {
     },
     /** 切换标签：过程标签重查；派发类标签的数据在 getDispatcherTasks 里已加载 */
     handleTabChange(tab) {
-      console.log('[MyTask] 切换标签 → activeTab=' + this.activeTab
-        + '（el-tabs 传入 name=' + (tab && tab.name) + '）'
-        + ' 是否过程标签=' + this.isProcessTab)
       this.dumpOverlay('tab-change')
       this.getList()
       // S4 待结单（2026-09-22）：切到这个标签才查，避免每次切页都打一次任务接口
@@ -1150,9 +1128,7 @@ export default {
       searchFiles(this.tempKeyword).then(res => {
         this.tempFiles = res.data || []
         this.tempLoading = false
-        console.log('[MyTask] 临时派单候选 ' + this.tempFiles.length + ' 条：', this.tempFiles)
       }).catch((err) => {
-        console.warn('[MyTask] 临时派单搜需求失败：', err)
         this.tempFiles = []
         this.tempLoading = false
       })
@@ -1169,7 +1145,6 @@ export default {
         this.$message.warning('你不在任何可派发的组里，无法临时派单')
         return
       }
-      console.log('[MyTask] 临时派单选中的需求：', row, ' 组=' + groupCode)
       this.tempDispatchVisible = false
       this.handleOpenDispatch({
         fileId: row.fileId,
@@ -1195,7 +1170,6 @@ export default {
         return
       }
       this.dispatchLoading = true
-      console.log('[MyTask] 待派发查询 → 组=' + JSON.stringify(groups))
       Promise.all(groups.map(code => pendingDispatch(code).then(res => {
         return (res.data || []).map(r => {
           // 接口按组查，行里可能没带 groupCode，用查询的组补上
@@ -1203,12 +1177,10 @@ export default {
           return r
         })
       }).catch(err => {
-        console.warn('[MyTask] 待派发查询失败 group=' + code, err)
         return []
       }))).then(lists => {
         this.dispatchList = [].concat.apply([], lists)
         this.dispatchLoading = false
-        console.log('[MyTask] 待派发共 ' + this.dispatchList.length + ' 条：', this.dispatchList)
       })
     },
     /**
@@ -1225,9 +1197,6 @@ export default {
       // （后端也会拒绝重复派同一道工序，这里只是不给他机会踩）
       const done = (row.dispatchedLines || '').split(',').map(s => s.trim()).filter(s => s)
       const todo = defs.filter(l => done.indexOf(l.lineType) < 0)
-      console.log('[MyTask] 打开逐工序派人：groupCode=' + groupCode
-        + ' 全部支线=' + JSON.stringify(defs.map(l => l.lineType))
-        + ' 已派=' + JSON.stringify(done) + ' row=', row)
       this.dispatchForm = {
         fileId: row.fileId,
         assignId: row.assignId,
@@ -1252,9 +1221,7 @@ export default {
       pendingUpperVerify().then(res => {
         this.upperVerifyTasks = res.data || []
         this.upperVerifyLoading = false
-        console.log('[MyTask] 待二级验收任务 ' + this.upperVerifyTasks.length + ' 条：', this.upperVerifyTasks)
       }).catch((err) => {
-        console.warn('[MyTask] 待二级验收查询失败：', err)
         this.upperVerifyTasks = []
         this.upperVerifyLoading = false
       })
@@ -1265,33 +1232,6 @@ export default {
      * 关闭后后端会判定：该需求名下任务是否都已结单 —— 是则本线关闭，
      * 已派的组都结束则需求 50 → 60。
      */
-    /**
-     * S11：是不是工业化线（industrial_dev / industrial_test）。
-     * <p>
-     * 决定「派错人了」给哪个按钮：工业化线用「删除重派」（整单撤掉重来），
-     * 系统线用「更换人员」（原地换人、保留历史）。
-     */
-    isIndustrialLine(lineType) {
-      return !!lineType && lineType.indexOf('industrial') === 0
-    },
-    /**
-     * S11：工业化组的「删除重派」——撤掉这条线的整个任务（含其全部工序），
-     * 该线随之回到「待派人」重新派发。
-     * <p>
-     * 传的是 fileId + lineType，不是 taskId：「待派人」那行是 DevAssignVo，
-     * 本身不带任务ID（见 SysDevTaskMapper.selectUnfinishedByFileAndLine 的注释）。
-     */
-    handleDeleteAndRedispatch(row) {
-      const label = row.fileName || row.reqCode || row.currentPath || '这条线'
-      this.$modal.confirm('确认删除并重新派发「' + label + '」？'
-        + '该线的任务及其全部工序会被撤销，随后回到「待派人」等待重新派发。')
-        .then(() => deleteAndRedispatch({ fileId: row.fileId, lineType: row.lineType }))
-        .then(() => {
-          this.$modal.msgSuccess('已删除，可重新派发')
-          this.getDispatcherTasks()
-        })
-        .catch(() => {})
-    },
     handleCloseTask(row) {
       this.$modal.confirm('确认关闭任务「' + (row.taskNo || '') + '」？该任务工序已全部验收通过。')
         .then(() => closeDevTask({ taskId: row.taskId }))
@@ -1313,9 +1253,7 @@ export default {
           devUserId: null,
           expectFinishTime: ''
         }))
-        console.log('[MyTask] 支线 ' + line.lineType + ' 取到工序 ' + line.processes.length + ' 道')
       }).catch(err => {
-        console.warn('[MyTask] 取工序定义失败 lineType=' + line.lineType, err)
       })
     },
     /**
@@ -1344,7 +1282,6 @@ export default {
         this.$message.warning('至少给一道工序指定开发人员')
         return
       }
-      console.log('[MyTask] 提交逐工序派人：', JSON.stringify(jobs))
       this.dispatchSubmitting = true
       Promise.all(jobs.map(j => dispatchTasks({
         fileId: f.fileId,
@@ -1363,7 +1300,6 @@ export default {
         this.getPendingDispatch()
         this.getDispatcherTasks()
       }).catch((err) => {
-        console.warn('[MyTask] 逐工序派人失败：', err)
         this.dispatchSubmitting = false
       })
     },
@@ -1376,14 +1312,11 @@ export default {
      */
     getClosingTasks() {
       this.closingLoading = true
-      console.log('[MyTask] 待结单请求 → listDevTask(statusIn=20,30)')
       listDevTask({ statusIn: '20,30', pageNum: 1, pageSize: 200 }).then(res => {
         // RuoYi 分页列表返回 rows+total；无分页时退化为 data
         this.closingList = res.rows || res.data || []
         this.closingLoading = false
-        console.log('[MyTask] 待结单返回 ' + this.closingList.length + ' 条：', this.closingList)
       }).catch((err) => {
-        console.warn('[MyTask] 待结单查询失败：', err)
         this.closingList = []
         this.closingLoading = false
       })
@@ -1413,7 +1346,6 @@ export default {
     getDispatcherTasks() {
       this.verifyLoading = true
       this.dispatcherLoading = true
-      console.log('[MyTask] getDispatcherTasks 请求 → /req/dispatcher/tasks')
       myDispatcherTasks().then(res => {
         const data = res.data || {}
         this.verifyProcesses = data.processes || []
@@ -1426,18 +1358,7 @@ export default {
         this.myGroups = data.myGroups || []
         // S3.5 二级验收：与其它待办一起刷新
         this.getUpperVerifyTasks()
-        console.log('[MyTask] getDispatcherTasks 返回：'
-          + ' 待派人=' + this.pendingAssign.length
-          + ' 待分派=' + this.pendingSubAssign.length
-          + ' 待验收过程=' + this.verifyProcesses.length
-          + ' 待验收线=' + this.verifyLines.length
-          + ' myGroups=' + JSON.stringify(data.myGroups || []))
-        console.log('[MyTask]   待派人明细（每行的 groupCode 决定派人弹窗里显示哪个组）：', this.pendingAssign)
-        console.log('[MyTask]   待分派明细：', this.pendingSubAssign)
-      console.log('[MyTask]   可更换人员的线 ' + this.reassignable.length + ' 条：', this.reassignable)
-     console.log('[MyTask]   可返工（临时派单）的线 ' + this.reworkable.length + ' 条：', this.reworkable)
       }).catch((err) => {
-        console.warn('[MyTask] getDispatcherTasks 失败：', err)
         this.verifyProcesses = []
         this.verifyLines = []
         this.pendingAssign = []
@@ -1459,12 +1380,7 @@ export default {
      */
     handleOpenStaff(row) {
       const groupCode = row.groupCode || 'system'
-      console.log('[MyTask] ===== 点击「派人」，打开派人弹窗 =====')
-      console.log('[MyTask]   表格行原始数据：', row)
-      console.log('[MyTask]   row.groupCode=' + row.groupCode + ' → 最终采用的组=' + groupCode
-        + '（' + this.groupLabel(groupCode) + '）')
       if (!row.groupCode) {
-        console.warn('[MyTask]   ⚠ row.groupCode 为空，回退成 system —— 后端 DevAssignVo 可能没带出 group_code')
       }
       this.staffForm = {
         fileId: row.fileId,
@@ -1474,24 +1390,19 @@ export default {
         remark: ''
       }
       this.staffVisible = true
-      console.log('[MyTask]   staffVisible → true，弹窗应已打开')
       this.dumpOverlay('open-staff-dialog')
       this.onStaffGroupChange(groupCode)
     },
     /** 按组重建选人行并加载该组开发人员（界面上已无切换入口） */
     onStaffGroupChange(groupCode) {
       const defs = GROUP_LINES[groupCode] || []
-      console.log('[MyTask] onStaffGroupChange groupCode=' + groupCode
-        + ' → 该组支线=' + JSON.stringify(defs))
       if (!defs.length) {
-        console.warn('[MyTask]   ⚠ 组「' + groupCode + '」在 GROUP_LINES 里没有支线定义，选人行会是空的')
       }
       this.staffForm.lines = defs.map(l => ({
         lineType: l.lineType,
         label: l.label,
         devUserId: null
       }))
-      console.log('[MyTask]   生成选人行：', this.staffForm.lines)
       this.devUserOptions = []
       this.loadDevUsers(groupCode)
     },
@@ -1504,31 +1415,22 @@ export default {
     loadDevUsers(groupCode) {
       const seq = ++this.devUserSeq
       this.devUserLoading = true
-      console.log('[MyTask] loadDevUsers 请求 → groupCode=' + groupCode + ' seq=' + seq
-        + '（当前最大 seq=' + this.devUserSeq + '）')
       listDevUsers(groupCode).then(res => {
         if (seq !== this.devUserSeq) {
-          console.warn('[MyTask] loadDevUsers 响应丢弃：seq=' + seq + ' ≠ devUserSeq=' + this.devUserSeq)
           return
         }
         const raw = res.data || []
         // 后端若返回含 null 的列表（resultType 的列名与属性对不上时 MyBatis 会塞 null），
         // v-for 读 u.userId 会抛异常并打断整个组件渲染 —— 这里先滤掉，并留个醒目日志。
         this.devUserOptions = raw.filter(u => u && u.userId)
-        console.log('[MyTask] loadDevUsers 返回 ' + raw.length + ' 条，过滤后可用 '
-          + this.devUserOptions.length + ' 人：', this.devUserOptions)
         if (raw.length !== this.devUserOptions.length) {
-          console.error('[MyTask]   ⚠ 后端返回了 ' + (raw.length - this.devUserOptions.length)
-            + ' 个 null/无效元素！查 selectUsersByRoleKey 的列名是否与 SysUser 属性对不上', raw)
         }
         if (!this.devUserOptions.length) {
-          console.warn('[MyTask]   ⚠ 该组没有可派开发人员 —— 检查后端 listDevUsers 的权限判定与角色分配')
         }
       }).catch((err) => {
         if (seq !== this.devUserSeq) {
           return
         }
-        console.warn('[MyTask] loadDevUsers 失败：', err)
         this.devUserOptions = []
       }).finally(() => {
         if (seq === this.devUserSeq) {
@@ -1539,23 +1441,15 @@ export default {
     /** 提交派人（可一次派多条支线、各派不同的人） */
     submitStaff() {
       const lines = this.staffForm.lines || []
-      console.log('[MyTask] ===== 点击派人弹窗「确定」 =====')
-      console.log('[MyTask]   staffForm =', this.staffForm)
       if (!lines.length) {
-        console.warn('[MyTask]   校验失败：没有选人行')
         this.$message.warning('请选择开发组')
         return
       }
       const missing = lines.find(l => !l.devUserId)
       if (missing) {
-        console.warn('[MyTask]   校验失败：未为「' + missing.label + '」选人')
         this.$message.warning('请为「' + missing.label + '」选择开发人员')
         return
       }
-      console.log('[MyTask]   提交参数 fileId=' + this.staffForm.fileId
-        + ' lineTypes=' + JSON.stringify(lines.map(l => l.lineType))
-        + ' devUserIds=' + JSON.stringify(lines.map(l => l.devUserId))
-        + ' remark=' + this.staffForm.remark)
       this.staffSubmitting = true
       assignReqStaff(
         this.staffForm.fileId,
@@ -1563,12 +1457,10 @@ export default {
         lines.map(l => l.devUserId),
         this.staffForm.remark
       ).then((res) => {
-        console.log('[MyTask]   派人成功，后端返回：', res)
         this.$modal.msgSuccess('派发成功')
         this.staffVisible = false
         this.getDispatcherTasks()
       }).catch((err) => {
-        console.warn('[MyTask]   派人失败：', err)
       }).finally(() => {
         this.staffSubmitting = false
       })
@@ -1583,16 +1475,11 @@ export default {
      * 同一时刻只会有一个弹窗开着，共用一个数据源没有问题。
      */
     handleOpenReassign(row) {
-      console.log('[MyTask] ===== 点击「更换人员」，打开更换弹窗 =====')
-      console.log('[MyTask]   表格行原始数据：', row)
-      console.log('[MyTask]   当前人=' + (row.devUserNickName || row.devUserName)
-        + '(id=' + row.devUserId + ') 支线=' + row.lineType + ' 组=' + row.groupCode)
-      if (!row.assignId) {
-        console.error('[MyTask]   ⚠ row.assignId 为空，后端 DevAssignVo 少了 assignId')
+      if (!row.processId) {
         return
       }
       this.reassignForm = {
-        assignId: row.assignId,
+        processId: row.processId,
         fileName: row.fileName,
         lineType: row.lineType,
         groupCode: row.groupCode,
@@ -1609,31 +1496,28 @@ export default {
     /** 提交更换人员 */
     submitReassign() {
       const f = this.reassignForm
-      console.log('[MyTask] ===== 点击更换弹窗「确定」 =====')
-      console.log('[MyTask]   reassignForm =', f)
       if (!f.newDevUserId) {
-        console.warn('[MyTask]   校验失败：没选新人员')
         this.$message.warning('请选择新的开发人员')
         return
       }
       if (f.newDevUserId === f.oldDevUserId) {
-        console.warn('[MyTask]   校验失败：新旧人员相同')
         this.$message.warning('新人员与当前人员是同一个人，无需更换')
         return
       }
-      this.$modal.confirm('确认更换开发人员？未开始的过程会转给新人；已提交 / 已完成的过程保留在原人员名下。')
+      // 2026-09-23：粒度下沉到工序后，这里只改这一道工序（原来是一整条线一起转）。
+      this.$modal.confirm('确认把这道工序改派给新的人员？')
         .then(() => {
           this.reassignSubmitting = true
-          return reassignReqStaff(f.assignId, f.newDevUserId, f.remark)
+          // 2026-09-23：改走工序粒度的换人接口（原来按 assignId 换，
+          // 但新任务体系没有 sys_file_assign 记录，那条路走不通）。
+          return reassignProcess({ processId: f.processId, devUserId: f.newDevUserId, remark: f.remark })
         }).then((res) => {
-          console.log('[MyTask]   更换成功，后端返回：', res)
           this.$modal.msgSuccess((res && res.msg) || '已更换')
           this.reassignVisible = false
           this.getDispatcherTasks()
         }).catch((err) => {
           // 用户点「取消」时 err 是 'cancel'，不算失败
           if (err && err !== 'cancel') {
-            console.warn('[MyTask]   更换失败：', err)
           }
         }).finally(() => {
           this.reassignSubmitting = false
@@ -1648,10 +1532,7 @@ export default {
      * 「待我验收」的两个表格（过程 / 线）都有入口 —— 验收前要看附件时用。
      */
     handleOpenReport(row) {
-      console.log('[MyTask] ===== 打开报告汇总 =====')
-      console.log('[MyTask]   fileId=' + row.fileId + ' file=' + row.fileName)
       if (!row.fileId) {
-        console.error('[MyTask]   ⚠ row.fileId 为空，无法取汇总')
         return
       }
       this.report = {
@@ -1667,34 +1548,26 @@ export default {
       this.reportLoading = true
       getReqReport(row.fileId).then(res => {
         this.report = res.data || this.report
-        console.log('[MyTask]   汇总返回：线=' + ((this.report.lines || []).length)
-          + ' 过程=' + this.report.processCount + ' 附件=' + this.report.attachCount, this.report)
       }).catch(err => {
-        console.warn('[MyTask]   取汇总失败：', err)
       }).finally(() => {
         this.reportLoading = false
       })
     },
     /** 下载单个过程的附件 */
     handleDownloadAttach(row) {
-      console.log('[MyTask]   下载过程附件 processId=' + row.processId
-        + ' name=' + row.attachName)
       downloadProcessAttachBlob(row.processId).then(blob => {
         this.saveBlob(blob, row.attachName || 'attachment')
       }).catch(err => {
-        console.warn('[MyTask]   附件下载失败：', err)
         this.$modal.msgError('附件下载失败')
       })
     },
     /** 打包下载该需求的全部附件 */
     handleDownloadReport() {
       const f = this.report
-      console.log('[MyTask]   打包下载 fileId=' + f.fileId + ' 附件数=' + f.attachCount)
       this.reportDownloading = true
       downloadReqReportBlob(f.fileId).then(blob => {
         this.saveBlob(blob, (f.reqCode || '需求') + '-' + (f.fileName || f.fileId) + '.zip')
       }).catch(err => {
-        console.warn('[MyTask]   打包下载失败：', err)
         this.$modal.msgError('打包下载失败')
       }).finally(() => {
         this.reportDownloading = false
@@ -1710,7 +1583,6 @@ export default {
       if (blob && blob.type && blob.type.indexOf('application/json') >= 0) {
         const reader = new FileReader()
         reader.onload = () => {
-          console.warn('[MyTask]   下载返回的其实是错误信息：', reader.result)
           this.$modal.msgError('下载失败：' + reader.result)
         }
         reader.readAsText(blob)
@@ -1724,7 +1596,6 @@ export default {
       a.click()
       document.body.removeChild(a)
       window.URL.revokeObjectURL(url)
-      console.log('[MyTask]   已保存文件：' + fileName)
     },
 
     /* ---------- 临时派单 / 返工（T25，2026-09-21） ---------- */
@@ -1736,12 +1607,7 @@ export default {
      * 过程清单接口返回的是**整个需求**的过程（跨线），所以按 assignId 过滤一道。
      */
     handleOpenRework(row) {
-      console.log('[MyTask] ===== 点击「返工」，打开临时派单弹窗 =====')
-      console.log('[MyTask]   表格行原始数据：', row)
-      console.log('[MyTask]   线=' + row.assignId + ' 支线=' + row.lineType + ' 组=' + row.groupCode
-        + ' 当前人=' + (row.devUserNickName || row.devUserName) + '(id=' + row.devUserId + ')')
       if (!row.assignId) {
-        console.error('[MyTask]   ⚠ row.assignId 为空，后端 DevAssignVo 少了 assignId')
         return
       }
       this.reworkForm = {
@@ -1767,12 +1633,9 @@ export default {
           .sort((a, b) => (a.seqNo || 0) - (b.seqNo || 0))
         this.reworkForm.processes = mine
         this.reworkForm.fromProcessId = mine.length ? mine[0].processId : null
-        console.log('[MyTask]   该线过程 ' + mine.length + ' 个，默认从第一个重做：', mine)
         if (!mine.length) {
-          console.warn('[MyTask]   ⚠ 没有取到这条线的过程记录，返工点会是空的')
         }
       }).catch(err => {
-        console.warn('[MyTask]   取过程清单失败：', err)
       })
 
       this.devUserOptions = []
@@ -1781,15 +1644,11 @@ export default {
     /** 提交临时派单 */
     submitRework() {
       const f = this.reworkForm
-      console.log('[MyTask] ===== 点击返工弹窗「确定」 =====')
-      console.log('[MyTask]   reworkForm =', f)
       if (!f.newDevUserId) {
-        console.warn('[MyTask]   校验失败：没选返工后的人')
         this.$message.warning('请选择返工后派给谁')
         return
       }
       if (!f.fromProcessId) {
-        console.warn('[MyTask]   校验失败：没选返工点')
         this.$message.warning('请选择返工点（从哪个过程开始重做）')
         return
       }
@@ -1799,14 +1658,12 @@ export default {
         this.reworkSubmitting = true
         return reworkReqLine(f.assignId, f.fromProcessId, f.newDevUserId, f.remark)
       }).then((res) => {
-        console.log('[MyTask]   返工成功，后端返回：', res)
         this.$modal.msgSuccess((res && res.msg) || '已发起临时派单')
         this.reworkVisible = false
         this.getDispatcherTasks()
       }).catch((err) => {
         // 用户点「取消」时 err 是 'cancel'，不算失败
         if (err && err !== 'cancel') {
-          console.warn('[MyTask]   返工失败：', err)
         }
       }).finally(() => {
         this.reworkSubmitting = false
@@ -1816,10 +1673,6 @@ export default {
     /* ---------- 分派（开发组派发组长，第 2 层） ---------- */
 
     handleOpenTeamAssign(row) {
-      console.log('[MyTask] ===== 点击「分派」，打开分派弹窗 =====')
-      console.log('[MyTask]   表格行原始数据：', row)
-      console.log('[MyTask]   row.assignedGroups=' + row.assignedGroups
-        + ' 已全派完=' + this.isFullyAssigned(row))
       this.teamAssignRow = row
       this.teamAssignForm = {
         fileId: row.fileId,
@@ -1849,28 +1702,22 @@ export default {
       return SUB_GROUPS.every(g => assigned.indexOf(g.code) >= 0)
     },
     submitTeamAssign() {
-      console.log('[MyTask] ===== 点击分派弹窗「确定」 =====')
-      console.log('[MyTask]   teamAssignForm =', this.teamAssignForm)
       if (!this.teamAssignForm.groupCodes || !this.teamAssignForm.groupCodes.length) {
-        console.warn('[MyTask]   校验失败：没选组')
         this.$message.warning('请至少选择一个组（系统组 / 工业化组）')
         return
       }
       const dup = this.teamAssignForm.groupCodes.find(c => this.isAssignedGroup(c))
       if (dup) {
-        console.warn('[MyTask]   校验失败：重复派发 ' + dup)
         this.$message.warning('「' + this.groupLabel(dup) + '」已经派发过，请勿重复派发')
         return
       }
       this.teamAssignSubmitting = true
       assignReqTeam(this.teamAssignForm.fileId, this.teamAssignForm.groupCodes, this.teamAssignForm.remark)
         .then((res) => {
-          console.log('[MyTask]   分派成功，后端返回：', res)
           this.$modal.msgSuccess('分派成功')
           this.teamAssignVisible = false
           this.getDispatcherTasks()
         }).catch((err) => {
-          console.warn('[MyTask]   分派失败：', err)
         }).finally(() => {
           this.teamAssignSubmitting = false
         })
@@ -1903,21 +1750,17 @@ export default {
 
     /** 弹窗生命周期 —— 打开 */
     onDialogOpen(name) {
-      console.log('[MyTask/dialog] ' + name + '：open 事件（visible 已置 true）')
       this.dumpOverlay(name + '-open')
     },
     /** 弹窗生命周期 —— 打开动画结束 */
     onDialogOpened(name) {
-      console.log('[MyTask/dialog] ' + name + '：opened 事件（动画结束，此刻才开始能点）')
       this.dumpOverlay(name + '-opened')
     },
     /** 弹窗生命周期 —— 关闭（点了取消 / × / 遮罩，或代码置 false） */
     onDialogClose(name) {
-      console.log('[MyTask/dialog] ' + name + '：close 事件（visible 已置 false）')
     },
     /** 弹窗生命周期 —— 关闭动画结束 */
     onDialogClosed(name) {
-      console.log('[MyTask/dialog] ' + name + '：closed 事件（DOM 已清除）')
       this.dumpOverlay(name + '-closed')
     },
     /**
@@ -1929,18 +1772,8 @@ export default {
     dumpOverlay(where) {
       const modals = document.querySelectorAll('.v-modal')
       const wrappers = document.querySelectorAll('.el-dialog__wrapper')
-      console.log('[MyTask/overlay] @' + where
-        + ' | .v-modal 数量=' + modals.length
-        + ' | .el-dialog__wrapper 数量=' + wrappers.length
-        + ' | 显示中的弹窗=' + this.visibleDialogs()
-        + ' | activeTab=' + this.activeTab
-        + ' | staffVisible=' + this.staffVisible
-        + ' teamAssignVisible=' + this.teamAssignVisible
-        + ' completeVisible=' + this.completeVisible)
       modals.forEach((m, i) => {
         const s = window.getComputedStyle(m)
-        console.log('[MyTask/overlay]   .v-modal[' + i + '] display=' + s.display
-          + ' zIndex=' + s.zIndex + ' pointerEvents=' + s.pointerEvents)
       })
     },
     /** 当前处于显示状态的弹窗标题列表 */

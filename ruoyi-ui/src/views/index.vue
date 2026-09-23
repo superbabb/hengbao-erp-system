@@ -213,7 +213,13 @@ export default {
         dispatchSystem: dispatchCards,
         dispatchIndustrial: dispatchCards,
         devLeader: [
-          { k: "toVerify", n: "待我验收", d: "工序全部完成、待确认关闭", i: "el-icon-s-check", q: { tab: "verify" } }
+          { k: "toVerify", n: "待我验收", d: "工序全部完成、待确认关闭", i: "el-icon-s-check", q: { tab: "verify" } },
+          // 2026-09-23：开发组派发组长原来只有「待我验收」。
+          // 另两张卡落到「我的任务」的对应页签上（tab 名与 mytask 的 allTabs 一致）：
+          //   devAssign —— 「开发组派发」页签
+          //   closing   —— 「待结单」页签
+          { k: "toAssign", n: "待派发", d: "本组已收到、还没派到子组的", i: "el-icon-s-promotion", q: { tab: "devAssign" } },
+          { k: "toClose", n: "待结单", d: "工序已验完，等组长关闭", i: "el-icon-s-claim", q: { tab: "closing" } }
         ],
         // 数据组：S10 未完成，先只报数字、不给跳转（go() 会提示“尚未开放”）
         data: [

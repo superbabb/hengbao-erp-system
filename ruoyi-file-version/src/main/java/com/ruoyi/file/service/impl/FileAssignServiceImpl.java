@@ -716,8 +716,20 @@ public class FileAssignServiceImpl implements IFileAssignService
                             group.getCode(), rows == null ? 0 : rows.size(), rows);
                     pendingAssign.addAll(rows);
 
-                    // T13：已派人但还能换人的线
-                    List<DevAssignVo> reassignRows = fileAssignMapper.selectReassignableStaffLines(group.getCode());
+                    // T13：已派人但还能换人的工序。
+                    // 2026-09-23 修：数据源从 sys_file_assign 改为工序表（见 XML 注释），
+                    // 粒度下沉到工序 —— 与 reassignProcess 的入参对齐。
+                    // 组编码不在工序表里，查完由这里补上。
+                    List<DevAssignVo> reassignRows =
+                            fileAssignMapper.selectReassignableStaffLines(
+                                    DevGroupEnum.lineCodesOf(group.getCode()));
+                    if (reassignRows != null)
+                    {
+                        for (DevAssignVo r : reassignRows)
+                        {
+                            r.setGroupCode(group.getCode());
+                        }
+                    }
                     log.info("[AssignSvc]     {} 可更换人员的线 {} 条：{}",
                             group.getCode(), reassignRows == null ? 0 : reassignRows.size(), reassignRows);
                     reassignable.addAll(reassignRows);

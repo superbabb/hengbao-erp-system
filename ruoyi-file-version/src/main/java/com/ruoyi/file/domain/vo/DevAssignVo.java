@@ -23,6 +23,14 @@ public class DevAssignVo
     /** 组级派发记录ID（派到这个组的那一条） */
     private String assignId;
 
+    /**
+     * 2026-09-23：「已派人」表下沉到**工序**粒度后用的字段。
+     * 新任务体系不写 sys_file_assign，所以 assign_id / assign_by_name
+     * 在新数据上拿不到，改由工序自己的 process_id 定位。
+     */
+    private String processId;
+    private String processName;
+
     /** 需求ID */
     private String fileId;
 

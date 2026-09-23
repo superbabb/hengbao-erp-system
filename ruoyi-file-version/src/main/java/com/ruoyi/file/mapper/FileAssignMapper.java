@@ -118,7 +118,7 @@ public interface FileAssignMapper
      * @param groupCode 叶子组编码（system / industrial）
      * @return 可更换人员的线
      */
-    List<DevAssignVo> selectReassignableStaffLines(@Param("groupCode") String groupCode);
+    List<DevAssignVo> selectReassignableStaffLines(@Param("lineTypes") java.util.List<String> lineTypes);
 
     /**
      * T13：把某条人员级派发的执行人换成另一个。

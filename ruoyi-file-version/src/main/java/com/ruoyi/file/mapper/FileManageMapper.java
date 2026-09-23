@@ -265,4 +265,25 @@ public interface FileManageMapper {
      * S7 归档信息区块（2026-09-22）：一次取齐提交页区块 3 要的六项。
      */
     java.util.Map<String, Object> selectArchiveInfo(@Param("fileId") String fileId);
+
+    /**
+     * T28 补丁（2026-09-23）：把**最新版本**的审核状态同步成文件级的新状态。
+     * <p>
+     * 背景：{@code sys_file_version.audit_status}（版本级）与
+     * {@code sys_file.audit_status}（文件级）是两级状态，而列表与首页统计
+     * 一律按**最新版本**筛选（见 {@code latestVersionStatus}）。
+     * 审核与归档在各自服务里已双写，但其余流转（RESUBMIT / ASSIGN / FINISH /
+     * REWORK）只经 changeStatus 改文件级 —— 于是 RESUBMIT 之后文件级是 10、
+     * 版本级仍是 20，表现为「重新提交后仍列在已驳回池里」。
+     * <p>
+     * 「最新版本」的口径必须与读取端一致：按 {@code create_time} 倒序、
+     * 跳过已作废（{@code delete_flag='1'}）—— 否则同步的那一行和列表读到的
+     * 那一行可能不是同一个版本。
+     *
+     * @param fileId   需求ID
+     * @param toStatus 目标状态（与文件级同步后的值）
+     * @return 影响行数
+     */
+    int updateLatestVersionAuditStatus(@Param("fileId") String fileId,
+                                       @Param("toStatus") String toStatus);
 }

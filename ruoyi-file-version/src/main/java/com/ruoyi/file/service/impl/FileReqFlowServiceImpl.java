@@ -87,6 +87,17 @@ public class FileReqFlowServiceImpl implements IFileReqFlowService {
             return AjaxResult.error("操作失败：状态已被他人变更，请刷新后重试");
         }
 
+        /*
+         * T28 补丁（2026-09-23）：同步「最新版本」的审核状态。
+         *
+         * 审核与归档在各自服务里已经双写过，但其余流转（RESUBMIT / ASSIGN /
+         * FINISH / REWORK）只经过这里，只改了文件级 —— 于是 RESUBMIT 之后
+         * 文件级是 10 而版本级仍是 20，表现为「重新提交后仍列在已驳回池里」。
+         *
+         * 在这里统一补齐：对已经双写过的动作是幂等的（值相同，不会覆盖成错值）。
+         */
+        fileManageMapper.updateLatestVersionAuditStatus(fileId, to.getCode());
+
         writeFlowLog(fileManage, action, currentStatus, to.getCode(), remark);
         return AjaxResult.success(action.getLabel() + "成功");
     }

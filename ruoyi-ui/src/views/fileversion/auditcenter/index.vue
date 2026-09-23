@@ -24,8 +24,8 @@
       <el-tab-pane label="待审核" name="pending" />
       <!-- 待归档页签已移除（S12，2026-09-23）：审核通过即自动归档，不再单独一步 -->
       <el-tab-pane label="待派发" name="toAssign" />
-      <el-tab-pane label="我审核的" name="checked" />
-      <el-tab-pane label="我派发的" name="assigned" />
+      <!-- 「我审核的」页签已移除（2026-09-23）：审核员无需回看自己审过的；往来记录只保留「已派发」 -->
+      <el-tab-pane label="已派发" name="assigned" />
     </el-tabs>
 
     <el-table v-loading="loading" :data="list" size="small" border>
@@ -43,7 +43,7 @@
       <el-table-column label="项目名称" prop="projectName" min-width="110" show-overflow-tooltip>
         <template slot-scope="scope">{{ scope.row.projectName || '--' }}</template>
       </el-table-column>
-      <el-table-column label="状态" width="100" align="center">
+      <el-table-column v-if="activeTab !== 'assigned'" label="状态" width="100" align="center">
         <template slot-scope="scope">
           <dict-tag :options="dict.type.req_status" :value="rowStatus(scope.row)" />
         </template>
@@ -349,7 +349,7 @@ export default {
   created() {
     // 支持从首页快捷入口带 tab 参数直达对应分池（如 tab=toArchive）
     const q = this.$route.query || {}
-    const valid = ['pending', 'toAssign', 'checked', 'assigned']
+    const valid = ['pending', 'toAssign', 'assigned']
     if (q.tab && valid.indexOf(q.tab) !== -1) {
       this.activeTab = q.tab
     }
@@ -464,7 +464,7 @@ export default {
       q.auditTab = this.activeTab
       listAuditCenter(q).then(res => {
         this.list = res.rows || []
-        this.total = res.total || 0
+        this.total = Number(res.total) || 0
       }).catch(() => {
         this.list = []
         this.total = 0
@@ -924,8 +924,33 @@ export default {
           operator: l.operUserNickName || l.operUserName || ''
         })
       })
+      /*
+       * 2026-09-23（甲方案）：派发节点（审核 → 组）。
+       * 去向不在 sys_file_oper_log 里（该表无目标组字段），
+       * 由后端从 sys_file_assign 单独下发，且只含第 1 层（group）。
+       */
+      const assigns = data.assigns || []
+      assigns.forEach(a => {
+        items.push({
+          time: a.assignTime ? this.parseTime(a.assignTime, '{y}-{m}-{d} {h}:{i}') : '',
+          sortKey: a.assignTime ? new Date(a.assignTime).getTime() : 0,
+          type: 'info',
+          title: '派发到' + this.groupLabel(a.groupCode),
+          detail: a.assignRemark || '',
+          operator: a.assignByName || a.assignBy || ''
+        })
+      })
       items.sort((a, b) => b.sortKey - a.sortKey)
       return items
+    },
+    /**
+     * 组编码 → 中文名。
+     * 与 devassign / mytask 两页的 GROUP_LABELS 同一口径
+     * （那两处是页面局部常量、未导出，所以这里内联一份）。
+     */
+    groupLabel(code) {
+      const map = { data: '数据组', develop: '开发组', system: '系统组', industrial: '工业化组' }
+      return map[code] || code || ''
     }
   }
 }

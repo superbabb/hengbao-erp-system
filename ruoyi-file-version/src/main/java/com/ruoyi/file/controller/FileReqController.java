@@ -26,6 +26,7 @@ import com.ruoyi.common.utils.ServletUtils;
 import com.ruoyi.common.utils.StringUtils;
 import com.ruoyi.common.utils.file.FileUtils;
 import com.ruoyi.common.utils.ip.IpUtils;
+import com.ruoyi.file.domain.FileAssign;
 import com.ruoyi.file.domain.FileManage;
 import com.ruoyi.file.domain.FileOperLog;
 import com.ruoyi.file.domain.FileVersion;
@@ -74,6 +75,9 @@ public class FileReqController extends BaseController
 
     @Autowired
     private IFileReqArchiveService fileReqArchiveService;
+
+    @Autowired
+    private IFileAssignService fileAssignService;
 
 
 
@@ -267,7 +271,11 @@ public class FileReqController extends BaseController
      */
     @PreAuthorize("@ss.hasPermi('system:file:list')")
     @GetMapping("/req/timeline/{fileId}")
-    public AjaxResult timeline(@PathVariable("fileId") String fileId) {
+    public AjaxResult timeline(@PathVariable("fileId") String fileId,
+                               @org.springframework.web.bind.annotation.RequestParam(value = "scope", required = false) String scope) {
+        // 2026-09-23：scope=public 时只下发公共可见的日志 ——
+        // 项目下载页面向**所有登录用户**，不能把派发/返工/完成这些内部动作暴露出去。
+        boolean publicScope = "public".equals(scope);
         Map<String, Object> data = new LinkedHashMap<>();
         try {
             data.put("checks", fileCheckService.listByFileId(fileId));
@@ -296,10 +304,66 @@ public class FileReqController extends BaseController
                     logs.add(item);
                 }
             }
-            data.put("logs", logs);
+            /*
+             * 2026-09-23：按 scope 决定日志可见范围。
+             *
+             * 公共（项目下载页）—— 只留 upload / archive。
+             *   下载、标签、移动、删除、作废、取消作废、返工、派发、完成统统不下发，
+             *   避免暴露给无关用户。
+             * 审核中心（不传 scope）—— 再加派发/返工/完成三类内部记录。
+             *
+             * 审核通过/驳回的 oper_log 在上面的循环里已经被剔除了（改由 sys_file_check
+             * 提供，信息更全），所以白名单里不需要它们。
+             */
+            java.util.Set<String> allow = new java.util.HashSet<>();
+            allow.add("upload");
+            allow.add(ReqActionEnum.ARCHIVE.getOperType());
+            if (!publicScope)
+            {
+                // 派发**不在此放开**：sys_file_assign 的 assigns 才是权威来源
+                //（oper_log 没有目标组字段，只有文件路径）。
+                // 两处都下发会出现「派发」与「派发到X组」两个节点 ——
+                // 与审核通过/驳回同一类重复问题，处理方式也一致：只留信息更全的那个。
+                allow.add(ReqActionEnum.REWORK.getOperType());
+                allow.add(ReqActionEnum.FINISH.getOperType());
+            }
+            java.util.List<FileOperLog> filtered = new java.util.ArrayList<>();
+            for (FileOperLog item : logs)
+            {
+                if (item.getOperType() != null && allow.contains(item.getOperType()))
+                {
+                    filtered.add(item);
+                }
+            }
+            data.put("logs", filtered);
         } catch (Exception e) {
             log.error("查询操作日志失败：fileId={}", fileId, e);
             data.put("logs", new ArrayList<>());
+        }
+        /*
+         * 2026-09-23（甲方案）：派发的第 1 层 —— 审核 → 组（assign_level='group'）。
+         *
+         * 派发去向**不在** sys_file_oper_log 里（该表没有目标组字段，remark 只有文件路径），
+         * 只能从 sys_file_assign 取；第 2 层（staff，组长 → 个人）是组内分工，不下发。
+         * 公开范围（项目下载页，scope=public）完全不返回 —— 那里只该看到
+         * 上传/审核/归档，派发属于内部动作。
+         */
+        if (!publicScope) {
+            try {
+                List<FileAssign> assigns = new ArrayList<>();
+                List<FileAssign> all = fileAssignService.listByFileId(fileId);
+                if (all != null) {
+                    for (FileAssign item : all) {
+                        if ("group".equals(item.getAssignLevel())) {
+                            assigns.add(item);
+                        }
+                    }
+                }
+                data.put("assigns", assigns);
+            } catch (Exception e) {
+                log.error("查询派发记录失败：fileId={}", fileId, e);
+                data.put("assigns", new ArrayList<>());
+            }
         }
         return AjaxResult.success(data);
     }

@@ -59,6 +59,9 @@ public class FileManageServiceImpl implements IFileManageService {
     @Autowired
     private com.ruoyi.file.mapper.SysDevTaskMapper sysDevTaskMapper;
 
+    @Autowired
+    private com.ruoyi.file.mapper.FileAssignMapper fileAssignMapper;
+
     // 定义时间戳格式（yyyyMMddHHmmss：年-月-日-时-分-秒，比如20260106134906）
     private static final SimpleDateFormat TIMESTAMP_FORMAT = new SimpleDateFormat("yyyyMMddHHmmss");
 
@@ -817,6 +820,14 @@ public class FileManageServiceImpl implements IFileManageService {
             else if ("devLeader".equals(id))
             {
                 one.put("toVerify", listSize(sysDevTaskMapper.selectPendingUpperVerifyTasks()));
+                // 2026-09-23：开发组派发组长的首页原来只有「待我验收」一张卡，
+                // 补上两张 —— 落地页都是「我的任务」的对应页签：
+                //   toAssign → tab=devAssign（开发组派发）：本组(develop)已收到、
+                //              还没往下派到系统/工业化子组的需求。
+                //   toClose  → tab=closing（待结单）：口径与 dispatchSystem /
+                //              dispatchIndustrial 完全一致，不另立标准。
+                one.put("toAssign", listSize(fileAssignMapper.selectGroupPendingList("develop")));
+                one.put("toClose", listSize(sysDevTaskMapper.selectPendingUpperVerifyTasks()));
             }
             else if ("data".equals(id))
             {

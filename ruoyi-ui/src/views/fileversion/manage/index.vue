@@ -180,6 +180,10 @@
                   <button class="action-btn" @click.stop="handleVersion(item)" :disabled="item.deleteFlag === '1'"
                     v-hasPermi="['system:file:version']"><i class="el-icon-copy-document"></i></button>
                 </el-tooltip>
+                <el-tooltip content="时间线" placement="top">
+                  <button class="action-btn" @click.stop="handleOpenTimeline(item)"><i
+                    class="el-icon-time"></i></button>
+                </el-tooltip>
                 <el-dropdown trigger="click" @command="handleFileMore($event, item)"
                   v-hasPermi="['system:file:move', 'system:file:tag']">
                   <button class="action-btn" title="更多操作" @click.stop><i class="el-icon-more"></i></button>
@@ -284,6 +288,8 @@
               <el-button size="mini" type="text" icon="el-icon-download" @click.stop="handleDownload(item)"
                 v-hasPermi="['system:file:download']"
                 :disabled="item.deleteFlag === '1' || item.currentVersionDeleteFlag === '1'">下载
+              </el-button>
+              <el-button size="mini" type="text" icon="el-icon-time" @click.stop="handleOpenTimeline(item)">时间线
               </el-button>
               <el-dropdown trigger="click" @command="handleFileMore($event, item)"
                 v-hasPermi="['system:file:version', 'system:file:move', 'system:file:tag', 'system:file:invalid', 'system:file:restore', 'system:file:remove']">
@@ -628,6 +634,25 @@
         <el-button @click="cancelAudit" icon="el-icon-close">取消</el-button>
       </div>
     </el-dialog>
+
+    <!--
+      需求时间线（项目下载页）。
+      与审核中心的区别：这里传 scope=public，后端只下发上传/归档日志 + 审核记录，
+      派发/返工/完成等内部动作不下发 —— 这是服务端保证，不是前端隐藏。
+    -->
+    <el-dialog title="需求时间线" :visible.sync="timelineVisible" width="720px" append-to-body>
+      <div v-loading="timelineLoading" class="timeline-wrap">
+        <div v-if="!timelineItems.length && !timelineLoading" class="timeline-empty">暂无记录</div>
+        <el-timeline v-else>
+          <el-timeline-item v-for="(item, idx) in timelineItems" :key="idx"
+            :timestamp="item.time" :type="item.type" placement="top">
+            <div class="timeline-title">{{ item.title }}</div>
+            <div v-if="item.detail" class="timeline-detail">{{ item.detail }}</div>
+            <div v-if="item.operator" class="timeline-operator">操作人：{{ item.operator }}</div>
+          </el-timeline-item>
+        </el-timeline>
+      </div>
+    </el-dialog>
   </div>
 </template>
 
@@ -657,6 +682,8 @@ import {
   downloadBatchFiles,
   batchRemoveFile
 } from '@/api/fileversion/file'
+import { operTypeLabel } from '@/utils/fileversion/operType'
+import { getReqTimeline } from '@/api/fileversion/reqcenter'
 import { getToken } from '@/utils/auth'
 import { checkPermi } from '@/utils/permission'
 import { mapGetters } from 'vuex'
@@ -759,7 +786,12 @@ export default {
       batchMode: false,
       batchAction: null, // 'download' | 'remove'
       selectedIds: [],
-      removing: false // 删除进行中：防止用户等待时重复点击删除导致并发死锁
+      removing: false, // 删除进行中：防止用户等待时重复点击删除导致并发死锁
+      // 需求时间线（项目下载页）：
+      // 只展示上传/审核/归档，由后端 scope=public 保证（不是前端过滤）
+      timelineVisible: false,
+      timelineLoading: false,
+      timelineItems: []
     }
   },
   computed: {
@@ -1545,6 +1577,57 @@ export default {
       }).finally(() => {
         this.uploading = false;
       });
+    },
+    /**
+     * 打开需求时间线。
+     * 项目下载页面向所有登录用户，所以传 scope=public —— 后端只下发
+     * 上传/归档日志 + 审核记录，派发/返工/完成等内部动作不下发。
+     */
+    handleOpenTimeline(row) {
+      this.timelineVisible = true
+      this.timelineLoading = true
+      this.timelineItems = []
+      getReqTimeline(row.fileId, 'public').then(res => {
+        this.timelineItems = this.buildTimeline(res.data || {})
+      }).catch(() => {
+        this.timelineItems = []
+      }).finally(() => {
+        this.timelineLoading = false
+      })
+    },
+    /**
+     * 合并两个来源为时间线。
+     * checks 是结构化审核记录（含意见），logs 是通用操作流水。
+     * scope=public 下后端只会给 checks + logs(upload/archive)，
+     * 所以这里不处理派发节点。按时间倒序，与审核中心一致。
+     */
+    buildTimeline(data) {
+      const items = []
+      const checks = data.checks || []
+      const logs = data.logs || []
+      checks.forEach(c => {
+        items.push({
+          time: c.checkTime ? this.parseTime(c.checkTime, '{y}-{m}-{d} {h}:{i}') : '',
+          sortKey: c.checkTime ? new Date(c.checkTime).getTime() : 0,
+          type: c.checkResult === '2' ? 'danger' : 'success',
+          title: c.checkResult === '2' ? '审核驳回' : '审核通过',
+          detail: c.checkRemark || '',
+          operator: c.checkByName || c.checkBy || ''
+        })
+      })
+      logs.forEach(l => {
+        items.push({
+          time: l.operTime ? this.parseTime(l.operTime, '{y}-{m}-{d} {h}:{i}') : '',
+          sortKey: l.operTime ? new Date(l.operTime).getTime() : 0,
+          type: '',
+          // oper_type 是英文标识（如 upload/archive），必须翻成中文再展示
+          title: operTypeLabel(l.operType),
+          detail: l.remark || '',
+          operator: l.operUserNickName || l.operUserName || ''
+        })
+      })
+      items.sort((a, b) => b.sortKey - a.sortKey)
+      return items
     },
     handleDownload(row) {
       const downloadName = row.isFolder === '1' ? (row.fileName + '.zip') : row.fileName;
@@ -3217,4 +3300,37 @@ export default {
   display: flex;
   align-items: center;
 }
+/*
+    需求时间线弹窗（项目下载页）。
+    与审核中心的同名类保持一致的视觉口径，但这里是本页独立的 scoped 作用域。
+  */
+  .timeline-wrap {
+    max-height: 420px;
+    overflow-y: auto;
+  }
+
+  .timeline-empty {
+    padding: 24px 0;
+    color: #8993A4;
+    font-size: 13px;
+    text-align: center;
+  }
+
+  .timeline-title {
+    color: #172B4D;
+    font-weight: 500;
+  }
+
+  /* 备注可能很长，允许断行，否则会撑破弹窗 */
+  .timeline-detail {
+    margin-top: 4px;
+    color: #606266;
+    word-break: break-all;
+  }
+
+  .timeline-operator {
+    margin-top: 4px;
+    color: #8993A4;
+    font-size: 12px;
+  }
 </style>
