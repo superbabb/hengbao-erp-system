@@ -114,12 +114,21 @@ public class FileReqController extends BaseController
          */
         String targetPath = body.get("targetPath") == null ? null : String.valueOf(body.get("targetPath"));
         boolean hasPath = targetPath != null && targetPath.trim().length() > 0;
-        if (result.isSuccess() && IFileCheckService.RESULT_PASS.equals(checkResult) && hasPath)
+        /*
+         * 2026-09-24：审核弹窗现在也能选「并入需求」（与归档弹窗口径一致）。
+         * 只选了并入目标没填路径时同样要归档 —— 目标需求所在目录就是落点，
+         * 所以判定条件从「有路径」放宽为「有路径或有并入目标」。
+         */
+        String mergeIntoFileId = body.get("mergeIntoFileId") == null ? null : String.valueOf(body.get("mergeIntoFileId"));
+        boolean hasMerge = mergeIntoFileId != null && mergeIntoFileId.trim().length() > 0;
+        if (result.isSuccess() && IFileCheckService.RESULT_PASS.equals(checkResult) && (hasPath || hasMerge))
         {
             Object rawTags = body.get("tags");
             ReqArchiveDTO dto = new ReqArchiveDTO();
             dto.setFileId(fileId);
             dto.setTargetPath(targetPath);
+            // 2026-09-24：并入目标一并透传（没选就是 null，归档服务据此判断是新建编号还是并入）
+            dto.setMergeIntoFileId(hasMerge ? mergeIntoFileId : null);
             dto.setProjectName(body.get("projectName") == null ? null : String.valueOf(body.get("projectName")));
             dto.setRemark("审核通过后自动归档");
             if (rawTags instanceof java.util.List)

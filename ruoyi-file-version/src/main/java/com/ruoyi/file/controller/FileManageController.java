@@ -85,7 +85,7 @@ public class FileManageController extends BaseController
     /**
      * 1.批量上传文件
      */
-    @PreAuthorize("@ss.hasPermi('system:file:upload_batch')")
+    @PreAuthorize("@ss.hasPermi('system:file:upload')")
     @PostMapping("/upload/batch")
     @Transactional
     public AjaxResult uploadBatchFiles(MultipartFile[] files, FileManage fileManage, Boolean skipDuplicateCheck,
@@ -383,7 +383,7 @@ public class FileManageController extends BaseController
     /**
      * 4.取消作废文件
      */
-    @PreAuthorize("@ss.hasPermi('system:file:restore')")
+    @PreAuthorize("@ss.hasPermi('system:file:invalid')")
     @Log(title = "文件管理", businessType = BusinessType.UPDATE)
     @PutMapping("/restore/{fileIds}")
     public AjaxResult restore(@PathVariable String[] fileIds) {
@@ -544,7 +544,7 @@ public class FileManageController extends BaseController
     /**
      * 批量删除文件
      */
-    @PreAuthorize("@ss.hasPermi('system:file:batchRemove')")
+    @PreAuthorize("@ss.hasPermi('system:file:remove')")
     @Log(title = "文件管理", businessType = BusinessType.DELETE)
     @PostMapping("/batchRemove")
     public AjaxResult batchRemoveByBody(@RequestBody List<String> fileIds) {
@@ -562,7 +562,7 @@ public class FileManageController extends BaseController
     /**
      * 批量删除文件
      */
-    @PreAuthorize("@ss.hasPermi('system:file:batchRemove')")
+    @PreAuthorize("@ss.hasPermi('system:file:remove')")
     @Log(title = "文件管理", businessType = BusinessType.DELETE)
     @DeleteMapping("/batch/{fileIds}")
     public AjaxResult batchRemove(@PathVariable String[] fileIds) {

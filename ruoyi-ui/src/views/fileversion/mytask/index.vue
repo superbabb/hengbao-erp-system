@@ -917,11 +917,17 @@ export default {
      * 派到组即开工、组内任一人点完成即结束，没有派人、也没有验收环节，
      * 所以只给「待完成 / 已完成」两个页签，且走**工序版**接口。
      */
+    /*
+     * 数据组的两个页签合并为一个权限（2026-09-24，M6）：
+     * 原来「待完成 / 已完成」各挂一个权限（data:todo / data:done），
+     * 实际只有 data 一个角色在用，且业务上两个页签总是成对出现，没必要拆开。
+     * 现在统一判 system:file:data:list（菜单 1165；1166 已停用）。
+     */
     canDataTodo() {
-      return checkPermi(['system:file:data:todo'])
+      return checkPermi(['system:file:data:list'])
     },
     canDataDone() {
-      return checkPermi(['system:file:data:done'])
+      return checkPermi(['system:file:data:list'])
     },
     /** S10：当前是不是数据组的工序版页签 —— 决定表格里藏掉「任务编号/线路/过程」三列 */
     isDataTab() {

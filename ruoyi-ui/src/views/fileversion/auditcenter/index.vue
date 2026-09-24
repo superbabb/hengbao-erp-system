@@ -138,6 +138,46 @@
               </el-popover>
               <div class="tip-text">目录不存在时会自动创建；不支持根目录「/」。</div>
             </el-form-item>
+
+            <!--
+              2026-09-24：S12 把「审核通过」与「归档」并成一步时，漏搬了归档弹窗的「并入需求」。
+              组件与归档弹窗完全共用（同一套 mergeTargets / mergeOptionLabel），
+              只是绑定对象换成 checkForm、可用性判断换成 canMergeTargetCheck。
+            -->
+            <el-form-item label="并入需求">
+              <el-select v-model="checkForm.mergeIntoFileId" filterable clearable
+                :disabled="!canMergeTargetCheck" :loading="mergeLoading"
+                :placeholder="canMergeTargetCheck ? '可选。留空则作为新需求归档' : '请先选择存放路径'"
+                style="width:100%">
+                <el-option v-for="r in mergeTargets" :key="r.fileId"
+                  :label="mergeOptionLabel(r)" :value="r.fileId" />
+              </el-select>
+              <div class="tip-text">
+                选中后文件并入其作为新版本。留空创建新的需求表。
+              </div>
+            </el-form-item>
+
+            <!--
+              前版本信息（2026-09-24）：自动检索到同系列旧文件时，
+              让审核看清楚「接的是哪一份、本次会成为第几版」，不必自己数。
+              没检索到就不显示，不影响正常归档。
+            -->
+            <el-alert v-if="matchInfo && matchInfo.matched" type="info" :closable="false"
+              show-icon style="margin-bottom:16px">
+              <div slot="title">
+                检测到同系列文件：{{ matchInfo.fileName || '--' }}
+              </div>
+              <div>
+                已有最新版本
+                <b>{{ matchInfo.currentVersionNumber ? ('V' + matchInfo.currentVersionNumber) : '未知' }}</b>
+                <template v-if="matchInfo.nextVersionNumber">
+                  ，本次归档将成为 <b>V{{ matchInfo.nextVersionNumber }}</b>
+                </template>
+                <template v-if="matchInfo.reqCode">
+                  ；所属需求编号 {{ matchInfo.reqCode }}
+                </template>
+              </div>
+            </el-alert>
           </template>
           <el-form-item label="审核意见" prop="remark">
           <el-input v-model="checkForm.remark" type="textarea" :rows="4" maxlength="500" show-word-limit
@@ -295,7 +335,14 @@ export default {
       // 审核弹窗
       checkVisible: false,
       checkLoading: false,
-      checkForm: { fileId: null, fileName: '', currentPath: '', checkResult: '1', remark: '', targetPath: '' },
+      checkForm: {
+        fileId: null, fileName: '', currentPath: '', checkResult: '1', remark: '',
+        // S12：审核通过即自动归档，归档信息随审核一起提交
+        targetPath: '',
+        // 2026-09-24：与归档弹窗对齐 —— 目标目录ID（查并入候选用）与并入目标
+        targetDirId: null,
+        mergeIntoFileId: null
+      },
       checkRules: {
         checkResult: [{ required: true, message: '请选择审核结果', trigger: 'change' }],
         remark: [{ required: true, message: '审核意见不能为空', trigger: 'blur' }]
@@ -373,6 +420,14 @@ export default {
      */
     canMergeTarget() {
       const p = (this.archiveForm.targetPath || '').trim()
+      return !!p && p !== '/'
+    },
+    /**
+     * 审核弹窗里「并入需求」的可用性 —— 规则和 canMergeTarget 一样，
+     * 只是判的是 checkForm（两个弹窗各管各的表单，所以分成两个计算属性）。
+     */
+    canMergeTargetCheck() {
+      const p = (this.checkForm.targetPath || '').trim()
       return !!p && p !== '/'
     },
     /**
@@ -526,11 +581,20 @@ export default {
         checkResult: '1',
         remark: '',
         // S12：审核通过即自动归档，归档路径随审核一起提交
-        targetPath: ''
+        targetPath: '',
+        // 2026-09-24：并入目标与目录ID，与归档弹窗口径一致
+        targetDirId: null,
+        mergeIntoFileId: null
       }
+      // 并入候选与匹配结果都是弹窗级状态，打开前先清掉上一次的残留
+      this.mergeTargets = []
+      this.matchInfo = { matched: false, prefix: '', fileName: '', projectName: '', tags: [] }
       // S12：审核弹窗也要选归档路径，先把目录树加载好（与归档弹窗共用同一份数据）
       this.loadDirTree()
       this.checkVisible = true
+      // 2026-09-24：与归档弹窗一致 —— 打开就自动检索同系列旧文件，
+      // 命中则预填路径、预选并入目标，让审核少点几下。
+      this.autoMatchByName(row.fileId, this.checkForm, 'dirTreeCheck')
       this.$nextTick(() => {
         this.$refs.checkForm && this.$refs.checkForm.clearValidate()
       })
@@ -543,7 +607,9 @@ export default {
         // S12（2026-09-23）：审核通过与归档已捆绑为一步（后端一次完成），
         // 所以点「通过」时必须先填好归档信息，否者归档没位置可去。
         const passed = this.checkForm.checkResult === '1'
-        if (passed && !this.checkForm.targetPath)
+        // 2026-09-24：选了并入目标时路径可留空（落到目标需求所在目录），否则必须指定
+        const merging = passed && !!this.checkForm.mergeIntoFileId
+        if (passed && !merging && !this.checkForm.targetPath)
         {
           this.$modal.msgError('请选择归档存放路径')
           this.checkLoading = false
@@ -554,7 +620,9 @@ export default {
           checkResult: this.checkForm.checkResult,
           remark: this.checkForm.remark,
           // 驳回时后端不会用到
-          targetPath: passed ? this.checkForm.targetPath : null
+          targetPath: passed ? this.checkForm.targetPath : null,
+          // 2026-09-24：并入目标随审核一起提交（后端 /check 会透传给归档服务）
+          mergeIntoFileId: merging ? this.checkForm.mergeIntoFileId : null
         }).then(() => {
           this.$modal.msgSuccess('审核完成')
           this.checkVisible = false
@@ -588,19 +656,26 @@ export default {
      * <p>
      * 只是「预填」—— 审核仍可改。查不到不算错，手动选目录即可。
      */
-    autoMatchByName(fileId) {
+    autoMatchByName(fileId, form, treeRefName) {
+      /*
+       * 2026-09-24：改为收参数 —— 与 loadMergeTargets 同理，这方法也被两个弹窗共用了。
+       *   form       ：往哪张表单写（归档传 archiveForm / 审核传 checkForm；不传则维持旧行为）
+       *   treeRefName：高亮哪棵树（归档 dirTree / 审核 dirTreeCheck）
+       */
+      const target = form || this.archiveForm
+      const treeRef = treeRefName || 'dirTree'
       if (!fileId) return
       matchReqByName(fileId).then(res => {
         const info = (res && res.data) || { matched: false }
         this.matchInfo = info
         if (!info.matched || !info.targetPath) return
-        this.archiveForm.targetPath = this.normalizePath(info.targetPath)
+        target.targetPath = this.normalizePath(info.targetPath)
         // 记下这个值：下次打开下拉时不把它当搜索词（理由见 data 里的注释）
-        this.autoFilledPath = this.archiveForm.targetPath
+        this.autoFilledPath = target.targetPath
         // 目录ID直接取匹配结果里的 —— 不必等目录树加载完（那两件事是并行的，
         // 靠 $nextTick 去树里找节点在树数据未到时拿不到）
         if (info.targetDirId) {
-          this.archiveForm.targetDirId = info.targetDirId
+          target.targetDirId = info.targetDirId
         }
         /*
          * 命中同系列文档时，顺手把它设为**并入目标** ——
@@ -608,12 +683,12 @@ export default {
          * ⚠ 只是预选，审核可以清掉；弹窗里保留了「并入需求」下拉并显示选中的是哪一条。
          */
         if (info.fileId) {
-          this.archiveForm.mergeIntoFileId = info.fileId
+          target.mergeIntoFileId = info.fileId
         }
-        this.loadMergeTargets()
+        this.loadMergeTargets(target.targetDirId)
         this.$nextTick(() => {
           // 同步高亮/展开到该节点，免得审核看不出选中的是哪一层
-          const tree = this.$refs.dirTree
+          const tree = this.$refs[treeRef]
           if (!tree) return
           const node = this.findDirNodeByPath(tree.data, info.targetPath)
           if (!node) return
@@ -650,7 +725,10 @@ export default {
      */
     mergeOptionLabel(r) {
       const name = r.currentVersionOriginalName || r.fileName || '(未命名)'
-      return name + '（' + (r.reqCode || '---') + '）'
+      // 2026-09-24：带上「当前最新版本」—— 选中后本次归档就是它的下一个版本，
+      // 审核据此判断会不会把重复版本并进去。
+      const ver = r.currentVersionNumber ? '，当前 V' + r.currentVersionNumber : ''
+      return name + '（' + (r.reqCode || '---') + ver + '）'
     },
     /**
      * 路径统一成「/a/b/」形态。
@@ -752,7 +830,13 @@ export default {
      * 用户仍要点一下才能看到子文件夹（他描述的就是「点了没反应」）。
      */
     expandFilteredNodes() {
-      const tree = this.$refs.dirTree
+      // 2026-09-24：两棵树都要展开 —— 审核弹窗用的是 dirTreeCheck，
+      // 以前只翻 dirTree，于是在审核弹窗里搜索会出现「搜到了却看不到」。
+      this.expandTreeNodes(this.$refs.dirTree)
+      this.expandTreeNodes(this.$refs.dirTreeCheck)
+    },
+    /** 把过滤后仍可见的节点展开（抽出来供两棵树共用） */
+    expandTreeNodes(tree) {
       if (!tree || !tree.store || !tree.store.nodesMap) return
       Object.keys(tree.store.nodesMap).forEach(id => {
         const node = tree.store.nodesMap[id]
@@ -778,7 +862,16 @@ export default {
       const pickedPath = this.normalizePath(node.path)
       if (toCheck)
       {
+        /*
+         * 2026-09-24：补齐审核侧的三件事 —— 此前只写了路径，导致
+         *   ① targetDirId 始终为空 → 「并入需求」候选永远查不出来；
+         *   ② 换了目录后旧的并入目标还挂着 → 会带着失效选择提交。
+         */
         this.checkForm.targetPath = pickedPath
+        this.checkForm.targetDirId = node.id
+        this.autoFilledPath = ''
+        this.checkForm.mergeIntoFileId = null
+        this.loadMergeTargets(node.id)
       }
       else
       {
@@ -804,8 +897,13 @@ export default {
      * （认的是 params.parentPath）再过 minAuditStatus，两处都可能把它卡掉。
      * 专用接口按 parentId 直查、只认 req_code 非空，没有中间环节。
      */
-    loadMergeTargets() {
-      const dirId = this.archiveForm.targetDirId
+    loadMergeTargets(targetDirId) {
+      /*
+       * 2026-09-24：改为收参数 —— 这方法现在被两个弹窗共用（归档 / 审核）。
+       * 以前写死读 archiveForm.targetDirId，审核弹窗一调就会拿错对象；
+       * 不传参时退回归档弹窗的旧行为，确保既有调用点不受影响。
+       */
+      const dirId = targetDirId === undefined ? this.archiveForm.targetDirId : targetDirId
       if (!dirId) {
         this.mergeTargets = []
         return

@@ -57,8 +57,8 @@
           </el-button>
           <el-dropdown-menu slot="dropdown">
             <el-dropdown-item v-hasPermi="['system:file:upload']" command="single" icon="el-icon-upload2">上传文件</el-dropdown-item>
-            <el-dropdown-item v-hasPermi="['system:file:upload_batch']" command="folder" icon="el-icon-folder-opened">上传文件夹</el-dropdown-item>
-            <el-dropdown-item v-hasPermi="['system:file:upload_batch']" command="batch" icon="el-icon-files">批量上传</el-dropdown-item>
+            <el-dropdown-item v-hasPermi="['system:file:upload']" command="folder" icon="el-icon-folder-opened">上传文件夹</el-dropdown-item>
+            <el-dropdown-item v-hasPermi="['system:file:upload']" command="batch" icon="el-icon-files">批量上传</el-dropdown-item>
           </el-dropdown-menu>
         </el-dropdown>
         <el-button type="success" icon="el-icon-folder-add" size="small" @click="openCreateFolder"
@@ -201,7 +201,7 @@
                 </el-tooltip>
                 <el-tooltip v-else content="取消作废" placement="top">
                   <button class="action-btn success" @click.stop="handleRestore(item)"
-                    v-hasPermi="['system:file:restore']"><i class="el-icon-unlock"></i></button>
+                    v-hasPermi="['system:file:invalid']"><i class="el-icon-unlock"></i></button>
                 </el-tooltip>
                 <el-tooltip content="删除" placement="top">
                   <button class="action-btn danger" @click.stop="handleDelete(item)"
@@ -304,7 +304,7 @@
                   <el-dropdown-item v-if="item.deleteFlag !== '1'" command="invalid"
                     :disabled="item.hasPendingAudit === '1'" v-hasPermi="['system:file:invalid']">作废</el-dropdown-item>
                   <el-dropdown-item v-else command="restore"
-                    v-hasPermi="['system:file:restore']">取消作废</el-dropdown-item>
+                    v-hasPermi="['system:file:invalid']">取消作废</el-dropdown-item>
                   <el-dropdown-item command="remove" :disabled="!canRemoveFile(item)" v-hasPermi="['system:file:remove']">删除</el-dropdown-item>
                 </el-dropdown-menu>
               </el-dropdown>
@@ -819,7 +819,7 @@ export default {
       return checkPermi(['system:file:batchDownload']);
     },
     canBatchRemove() {
-      return checkPermi(['system:file:batchRemove']);
+      return checkPermi(['system:file:remove']);
     },
     // 批量选择模式：是否已全选当前目录下的所有文件/文件夹
     isAllSelected() {
