@@ -75,6 +75,14 @@ public class FileManage extends BaseEntity
 
     /** 当前版本的原始文件名（上传时的名字，用于列表展示“最新文件名”；无当前版本时为空） */
     private String currentVersionOriginalName;
+
+    /**
+     * 当前最新版本号（并入需求候选展示用）
+     * <p>
+     * 取自 sys_file_version.version_number —— 归档时按「第几版」排的序号（1、2、3…），
+     * 不是需求名里那个 5.1 / 5.2。只用于让审核看出「并入后会成为第几版」。
+     */
+    private String currentVersionNumber;
     
     /** 是否有待审核的作废申请(0:无 1:有) */
     private String hasPendingAudit;

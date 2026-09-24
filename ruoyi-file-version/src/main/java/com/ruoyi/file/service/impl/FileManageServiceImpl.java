@@ -534,6 +534,33 @@ public class FileManageServiceImpl implements IFileManageService {
         result.put("projectName", hit.getProjectName());
         result.put("reqCode", hit.getReqCode());
         result.put("tags", selectFileTags(hit.getFileId()));
+        /*
+         * 2026-09-24：「本次将归档为第几版」。
+         * 命中同系列时，把命中那条的**当前最新版本号**与**下一版号**一并给出，
+         * 让审核在弹窗里直接看到「当前 V3 → 本次归档为 V4」，不必自己数。
+         * 版本号取自 sys_file_version.version_number（归档时排的 1、2、3… 序号）。
+         * 只是锦上添花 —— 算不出就留空，前端不显示，不影响预填路径。
+         */
+        try
+        {
+            String max = fileVersionMapper.getMaxVersionNumberByFileId(hit.getFileId());
+            if (StringUtils.isNotEmpty(max))
+            {
+                result.put("currentVersionNumber", max.trim());
+                try
+                {
+                    result.put("nextVersionNumber", String.valueOf(Integer.parseInt(max.trim()) + 1));
+                }
+                catch (NumberFormatException nfe)
+                {
+                    // 历史版本号不是纯数字（如 5.1），只给当前值、不给下一版
+                }
+            }
+        }
+        catch (Exception e)
+        {
+            // 版本提示失败不该影响预填路径，静默跳过
+        }
         return result;
     }
 

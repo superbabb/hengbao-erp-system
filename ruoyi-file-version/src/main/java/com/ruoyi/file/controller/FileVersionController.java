@@ -105,7 +105,7 @@ public class FileVersionController extends BaseController
     /**
      * .根据文件ID查询版本列表
      */
-    @PreAuthorize("@ss.hasPermi('system:file:version:list')")
+    @PreAuthorize("@ss.hasPermi('system:file:version')")
     @GetMapping("/version/list/{fileId}")
     public AjaxResult getVersionList(@PathVariable("fileId") String fileId) {
         return AjaxResult.success(fileVersionService.selectFileVersionByFileId(fileId));

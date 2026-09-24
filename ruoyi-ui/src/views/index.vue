@@ -11,6 +11,26 @@
       </div>
     </el-card>
 
+    </el-card>
+
+    <!--
+      流程发起（2026-09-24）：**整行入口**，位于欢迎横幅与快捷入口之间。
+      权限：「我的提交」页那个「流程发起」按钮用的是同一个 perms，
+            没有 req:submit 的角色（审核 / 开发 / 组长 / 数据组）看不到这一条。
+      落点：独立页面 /reqlaunch（组件 views/fileversion/mysubmit/launch.vue）。
+    -->
+    <el-card v-hasPermi="['system:file:req:submit']" class="launch-bar" shadow="hover"
+      @click.native="goLaunch">
+      <div class="launch-bar-inner">
+        <i class="el-icon-upload2 launch-bar-icon"></i>
+        <div class="launch-bar-main">
+          <div class="launch-bar-name">流程发起</div>
+          <div class="launch-bar-desc">提交需求文件，直接进入审核</div>
+        </div>
+        <i class="el-icon-arrow-right launch-bar-arrow"></i>
+      </div>
+    </el-card>
+
     <!--
       快捷入口：按登录角色渲染。
       数量来自 /system/file/home/summary，
@@ -39,6 +59,7 @@
         <el-descriptions-item label="当前身份">{{ roleText }}</el-descriptions-item>
       </el-descriptions>
     </el-card>
+
   </div>
 </template>
 
@@ -108,17 +129,17 @@ export default {
           {
             key: "auditing", name: "审核中", count: this.num(d.auditing),
             desc: "正在审核流程中", icon: "el-icon-time",
-            path: "/fileversion/mysubmit", query: { status: "auditing" }
+            path: "/mysubmit", query: { status: "auditing" }
           },
           {
             key: "rejected", name: "已驳回", count: this.num(d.rejected),
             desc: "需修改后重新提交", icon: "el-icon-warning-outline",
-            path: "/fileversion/mysubmit", query: { status: "20" }
+            path: "/mysubmit", query: { status: "20" }
           },
           {
             key: "archived", name: "已归档", count: this.num(d.archived),
             desc: "审核通过 / 已归档 / 开发中", icon: "el-icon-folder-checked",
-            path: "/fileversion/mysubmit", query: { status: "archived" }
+            path: "/mysubmit", query: { status: "archived" }
           }
         ];
       }
@@ -128,32 +149,12 @@ export default {
           {
             key: "pending", name: "待审核", count: this.num(d.pending),
             desc: "等待审核处理", icon: "el-icon-s-check",
-            path: "/fileversion/auditcenter", query: { tab: "pending" }
+            path: "/auditcenter", query: { tab: "pending" }
           },
-          // 「待归档」入口已移除（S12，2026-09-23）：审核通过即自动归档，不再需要人工二次点击。
           {
             key: "toAssign", name: "待派发", count: this.num(d.toAssign),
             desc: "已归档，待派发开发", icon: "el-icon-s-promotion",
-            path: "/fileversion/auditcenter", query: { tab: "toAssign" }
-          }
-        ];
-      }
-      if (s.role === "developer") {
-        /*
-         * 开发视角的两个入口对应的功能尚未开发：
-         *   待派发 —— 组内派人（T24 已有后端，但「谁是组长」的组别机制未建，先不动）
-         *   待完成 —— 我的任务页（T14）
-         * 这里只渲染占位卡片，不做数量统计、不给跳转，
-         * 路由规划已写入 doc/上传审核与任务流转-实施方案.md 的 T31，避免后续开发不一致。
-         */
-        return [
-          {
-            key: "devAssign", name: "待派发", count: "--", disabled: true,
-            desc: "功能开发中", icon: "el-icon-s-promotion", path: null
-          },
-          {
-            key: "devFinish", name: "待完成", count: "--", disabled: true,
-            desc: "功能开发中", icon: "el-icon-edit-outline", path: null
+            path: "/auditcenter", query: { tab: "toAssign" }
           }
         ];
       }
@@ -250,6 +251,16 @@ export default {
         return;
       }
       this.$router.push({ path: item.path, query: item.query || {} }).catch(() => {});
+    },
+    /**
+     * 流程发起悬浮入口（2026-09-24）。
+     * <p>
+     * 落点是独立页面（views/fileversion/mysubmit/launch.vue），
+     * 路由 /reqlaunch 由 sys_menu 里的隐藏菜单注册 ——
+     * 见 doc/流程发起独立页面-新增菜单.sql。
+     */
+    goLaunch() {
+      this.$router.push("/reqlaunch").catch(() => {});
     }
   }
 };
@@ -355,6 +366,55 @@ export default {
   .info-card {
     border-radius: 10px;
     margin-top: 20px;
+  }
+
+  /* 流程发起：整行入口（欢迎横幅与快捷入口之间） */
+  .launch-bar {
+    border-radius: 10px;
+    margin-bottom: 20px;
+    cursor: pointer;
+    transition: transform 0.2s, box-shadow 0.2s;
+    /* 左侧强调色，和右侧的入口卡片区分开 */
+    border-left: 4px solid #4f6ef7;
+
+    &:hover {
+      transform: translateY(-3px);
+    }
+  }
+
+  .launch-bar-inner {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+  }
+
+  .launch-bar-icon {
+    font-size: 28px;
+    color: #4f6ef7;
+    flex-shrink: 0;
+  }
+
+  .launch-bar-main {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .launch-bar-name {
+    font-size: 15px;
+    font-weight: 600;
+    color: #303133;
+    margin-bottom: 4px;
+  }
+
+  .launch-bar-desc {
+    font-size: 12px;
+    color: #909399;
+  }
+
+  .launch-bar-arrow {
+    font-size: 18px;
+    color: #c0c4cc;
+    flex-shrink: 0;
   }
 }
 </style>
