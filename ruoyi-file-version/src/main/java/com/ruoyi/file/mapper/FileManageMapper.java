@@ -47,7 +47,6 @@ public interface FileManageMapper {
      */
     public List<FileManage> selectAuditCenterList(FileManage fileManage);
 
-    public List<FileManage> selectReqList(FileManage fileManage);
 
     /**
      * 我的提交：查「本人上传」的需求（扁平分页，不含文件夹）

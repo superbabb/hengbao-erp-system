@@ -177,6 +177,20 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         where file_id = #{fileId} and is_current = '1'
     </select>
 
+    <!--
+        2026-09-24：查该需求下是否已有同名版本（忽略大小写），
+        用于归档「并入已有需求」时拦重复上传。
+        注意：**不排除 delete_flag** —— 已作废的版本也要纳入，
+        否则「删掉旧版本再传同一份」就能绕过检查。
+    -->
+    <select id="findDuplicateOriginalName" resultType="java.lang.String">
+        select top 1 original_name
+          from sys_file_version
+         where file_id = #{fileId}
+           and original_name is not null
+           and upper(original_name) = upper(#{originalName})
+    </select>
+
     <!-- T28：待审核版本（已归档需求提交的新版本），按创建时间倒序 -->
     <select id="selectPendingVersionListByFileId" parameterType="String" resultMap="FileVersionResult">
         <include refid="selectFileVersionVo" />

@@ -395,29 +395,6 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     </update>
 
     <!-- 需求中心：扁平需求列表（不含文件夹）。状态集合与数据范围由 Service 按登录角色注入 params -->
-    <select id="selectReqList" parameterType="FileManage" resultMap="FileManageResult">
-        <include refid="selectFileManageVo" />
-        <where>
-            AND sf.is_folder = '0'
-            AND (sf.delete_flag IS NULL OR sf.delete_flag = '0')
-            <if test="params.statusList != null and params.statusList.size > 0">
-                <!-- 过渡期：按**最新版本**状态筛选，不再看文件级 -->
-                AND <include refid="latestVersionStatus"/> IN
-                <foreach collection="params.statusList" item="st" open="(" separator="," close=")">#{st}</foreach>
-            </if>
-            <if test="params.onlyMine != null and params.onlyMine != ''">
-                AND sf.create_by = #{params.onlyMine}
-            </if>
-            <if test="fileName != null and fileName != ''">
-                AND (sf.file_name like concat('%', #{fileName}, '%')
-                     OR fv.original_name like concat('%', #{fileName}, '%'))
-            </if>
-            <if test="projectName != null and projectName != ''">
-                AND sf.project_name like concat('%', #{projectName}, '%')
-            </if>
-        </where>
-        order by sf.create_time desc
-    </select>
 
     <!--
       我的提交：查「本人上传」的需求（扁平，不含文件夹）。

@@ -126,6 +126,15 @@ public interface FileVersionMapper {
     public FileVersion selectCurrentVersionByFileId(String fileId);
 
     /**
+     * 2026-09-24：查该需求下是否已有同名版本（忽略大小写）。
+     * <p>
+     * 归档「并入已有需求」时用它拦重复上传：返回命中的 original_name，无则 null。
+     * 已作废（delete_flag=1）的版本也纳入比对，防止「删了再传」绕过。
+     */
+    public String findDuplicateOriginalName(@Param("fileId") String fileId,
+                                            @Param("originalName") String originalName);
+
+    /**
      * 查询文件**待审核**的版本列表（T28：已归档需求提交的新版本）
      * <p>
      * 同一需求同时最多只有一个待审核版本；返回 List 是为了在 XML 里

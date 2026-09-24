@@ -123,18 +123,6 @@ public interface IFileManageService
     }
 
     /**
-     * 查询需求中心列表（扁平分页，不含文件夹）
-     * <p>
-     * 可见状态由 {@code system:file:req:view:*} 权限决定（不再是按角色硬编码）：
-     * 有哪个状态的查看权限，就能看哪个状态的 Tab。
-     * 管理员不受限。若传入的 auditStatus 不在允许范围内，返回空列表（不做越权窥探）。
-     *
-     * @param fileManage 查询条件（auditStatus 为空表示「全部」，即该用户可见的所有状态）
-     * @return 需求集合
-     */
-    public List<FileManage> selectReqList(FileManage fileManage);
-
-    /**
      * 首页统计：按登录角色返回一组数量，供首页快捷入口展示
      * <p>
      * 只下发该角色需要的那一组，不是把所有口径都返回 ——

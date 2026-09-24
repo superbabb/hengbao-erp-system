@@ -1,14 +1,6 @@
 import request from '@/utils/request'
 
-// 查询需求中心列表（扁平分页，不含文件夹）
-// 可见状态与数据范围由后端按登录角色决定：审核 / 商务 / 技术 / 管理员各不同
-export function listReqCenter(query) {
-  return request({
-    url: '/system/file/req/list',
-    method: 'get',
-    params: query
-  })
-}
+
 
 // 上传审核（通过 / 驳回）
 // checkResult：1 通过 / 2 驳回；remark 审核意见必填

@@ -320,6 +320,19 @@ public class FileReqArchiveServiceImpl implements IFileReqArchiveService
             return AjaxResult.error("待归档的文件没有可用版本");
         }
 
+        // 1.5（2026-09-24）重复版本检查：
+        //     并入已有需求前，比对该需求名下所有版本的 original_name。
+        //     完全相同（忽略大小写）即视为「同一份文件重复归档」，直接拒绝，
+        //     让归档事务回滚 —— 审核会看到提示，再按流程驳回。
+        //     故意不排除已作废版本，防止「删掉旧版再传同一份」绕过。
+        String dupName = fileVersionMapper.findDuplicateOriginalName(
+                targetId, sourceVersion.getOriginalName());
+        if (dupName != null)
+        {
+            return AjaxResult.error("该需求下已存在同名版本「" + dupName
+                    + "」，不能重复上传同一份文件");
+        }
+
         // 2. 重排版本号：目标需求的版本号是独立递增的，
         //    直接沿用源那边的「版本1」会和目标已有的版本号撞车
         String nextNumber = nextVersionNumber(targetId);

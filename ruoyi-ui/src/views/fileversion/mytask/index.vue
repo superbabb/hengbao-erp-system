@@ -941,7 +941,7 @@ export default {
     },
     /** 能否看「待结单」（S4）：开发任务台账的查看权限 */
     canDevTask() {
-      return checkPermi(['system:dev:task:list'])
+      return checkPermi(['system:file:task:list'])
     },
     /**
      * 平铺后的全部标签（2026-09-20）。

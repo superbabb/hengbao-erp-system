@@ -143,7 +143,7 @@ public class FileAssignController extends BaseController
      * 一次提交的几个组在同一个事务里写入；任一条不合法（无权限 / 重复派发）
      * 则整个请求失败，不做“部分成功”。
      */
-    @PreAuthorize("@ss.hasPermi('system:file:assign:group')")
+    @PreAuthorize("@ss.hasPermi('system:file:check:audit')")
     @Log(title = "需求派发", businessType = BusinessType.UPDATE)
     @PostMapping("/req/assignGroup")
     @SuppressWarnings("unchecked")

@@ -82,19 +82,6 @@ public class FileReqController extends BaseController
 
 
     /**
-     * .需求中心列表（扁平分页，不含文件夹）
-     * 按登录角色决定可见状态与数据范围。
-     */
-    @PreAuthorize("@ss.hasPermi('system:file:check:list')")
-    @GetMapping("/req/list")
-    public TableDataInfo reqList(FileManage fileManage) {
-        startPage();
-        List<FileManage> list = fileManageService.selectReqList(fileManage);
-        return getDataTable(list);
-    }
-
-
-    /**
      * .上传审核（通过 / 驳回）
      * 仅「待审核」状态的需求可审；审核意见必填。每次审核追加一行 {@code sys_file_check}，
      */
@@ -166,16 +153,6 @@ public class FileReqController extends BaseController
             result.put("archiveMsg", "已归档到 " + targetPath);
         }
         return result;
-    }
-
-
-    /**
-     * .查询某需求的审核记录（详情页时间线用，按审核时间正序）
-     */
-    @PreAuthorize("@ss.hasPermi('system:file:check:list')")
-    @GetMapping("/check/list/{fileId}")
-    public AjaxResult checkList(@PathVariable("fileId") String fileId) {
-        return AjaxResult.success(fileCheckService.listByFileId(fileId));
     }
 
 
@@ -384,7 +361,7 @@ public class FileReqController extends BaseController
      * 不复用 /list —— 那条路会过 resolveParentId 与 minAuditStatus，
      * 两个前置条件都会让“查不到”变成黑盒。这里按 parentId 直查，只认已归档。
      */
-    @PreAuthorize("@ss.hasPermi('system:file:archive')")
+    @PreAuthorize("@ss.hasPermi('system:file:check:audit')")
     @GetMapping("/req/mergeTargets/{parentId}")
     public AjaxResult mergeTargets(@PathVariable("parentId") String parentId) {
         return AjaxResult.success(fileManageService.listMergeTargets(parentId));
@@ -397,7 +374,7 @@ public class FileReqController extends BaseController
      * 命中时返回那个文件所在目录与归属信息，让审核不必手找；
      * 未命中返回 {@code matched=false}，不是错误。
      */
-    @PreAuthorize("@ss.hasPermi('system:file:archive')")
+    @PreAuthorize("@ss.hasPermi('system:file:check:audit')")
     @GetMapping("/req/matchByName/{fileId}")
     public AjaxResult matchByName(@PathVariable("fileId") String fileId) {
         return AjaxResult.success(fileManageService.matchExistingByName(fileId));
@@ -408,7 +385,7 @@ public class FileReqController extends BaseController
      * .需求归档
      * 项目名称与业务类型继承targetPath目录（2026-09-18）：
      */
-    @PreAuthorize("@ss.hasPermi('system:file:archive')")
+    @PreAuthorize("@ss.hasPermi('system:file:check:audit')")
     @Log(title = "需求归档", businessType = BusinessType.UPDATE)
     @PostMapping("/req/archive")
     public AjaxResult archiveReq(@RequestBody ReqArchiveDTO dto) {

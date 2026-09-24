@@ -81,11 +81,11 @@
           <!-- 仅「审核通过」可归档（30 → 40），归档后生成需求编号并对外可见 -->
           <el-button v-if="rowStatus(scope.row) === '30'" key="btn-archive" size="mini" type="text"
             icon="el-icon-folder-checked"
-            @click="handleArchive(scope.row)" v-hasPermi="['system:file:archive']">归档</el-button>
+            @click="handleArchive(scope.row)" v-hasPermi="['system:file:check:audit']">归档</el-button>
           <!-- 仅「已归档」可派发到组（40 → 50）；派发后文件级转为 50，本按钮随之消失（追加派发走「我派发的」详情） -->
           <el-button v-if="rowStatus(scope.row) === '40'" key="btn-assign" size="mini" type="text"
             icon="el-icon-s-promotion"
-            @click="handleOpenAssign(scope.row)" v-hasPermi="['system:file:assign:group']">派发</el-button>
+            @click="handleOpenAssign(scope.row)" v-hasPermi="['system:file:check:audit']">派发</el-button>
           <!-- 时间线：审核记录 + 操作日志 -->
           <el-button key="btn-timeline" size="mini" type="text" icon="el-icon-time"
             @click="handleOpenTimeline(scope.row)">时间线</el-button>

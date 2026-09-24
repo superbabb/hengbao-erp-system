@@ -54,7 +54,7 @@ public class SysDevTaskController extends BaseController
        ================================================================ */
 
     /** 任务列表（分页；排序口径：期望完成时间升序、空值最后） */
-    @PreAuthorize("@ss.hasPermi('system:dev:task:list')")
+    @PreAuthorize("@ss.hasPermi('system:file:task:list')")
     @GetMapping("/list")
     public TableDataInfo list(SysDevTask query)
     {
@@ -63,7 +63,7 @@ public class SysDevTaskController extends BaseController
     }
 
     /** 任务详情 */
-    @PreAuthorize("@ss.hasPermi('system:dev:task:list')")
+    @PreAuthorize("@ss.hasPermi('system:file:task:list')")
     @GetMapping("/{taskId}")
     public AjaxResult detail(@PathVariable("taskId") Long taskId)
     {
@@ -130,7 +130,7 @@ public class SysDevTaskController extends BaseController
    * 过程附件存的是 {@code /profile/upload/...} 相对路径，
    * 而 {@code FileUtils.writeBytes} 要物理路径。
    */
-  @PreAuthorize("@ss.hasPermi('system:dev:task:list')")
+  @PreAuthorize("@ss.hasPermi('system:file:task:list')")
   @GetMapping("/attach/{taskId}")
   public void downloadAttach(@PathVariable("taskId") Long taskId, HttpServletResponse response)
   {
