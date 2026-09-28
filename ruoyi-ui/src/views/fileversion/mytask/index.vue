@@ -21,6 +21,14 @@
       不是派发人员的用户两个列表都是空的，整块不渲染。
     -->
     <div v-if="activeTab === 'verify'" key="tab-verify" class="verify-section">
+      <!-- 搜索：只查需求名称，只作用于当前 Tab（2026-09-28） -->
+      <el-form :inline="true" size="small" class="tab-search">
+        <el-form-item label="需求名称" label-width="70px">
+          <el-input v-model="curKeyword" placeholder="输入需求名称" clearable style="width: 200px" />
+        </el-form-item>
+      </el-form>
+
+
       <div class="section-title">
         待我验收
         <el-tag v-if="verifyProcesses.length" size="mini" type="warning" effect="plain">
@@ -36,7 +44,7 @@
       </div>
 
       <!-- 一级验收：组派发人员验过程 -->
-      <el-table v-if="verifyProcesses.length" v-loading="verifyLoading" :data="verifyProcesses"
+      <el-table v-if="verifyProcesses.length" v-loading="verifyLoading" :data="flt(verifyProcesses)"
         size="small" border>
         <el-table-column label="需求名称" prop="fileName" min-width="200" show-overflow-tooltip>
           <template slot-scope="scope">{{ scope.row.fileName || '--' }}</template>
@@ -69,7 +77,7 @@
       </el-table>
 
       <!-- 二级验收：开发组派发组长验整线 -->
-      <el-table v-if="verifyLines.length" v-loading="verifyLoading" :data="verifyLines"
+      <el-table v-if="verifyLines.length" v-loading="verifyLoading" :data="flt(verifyLines)"
         size="small" border style="margin-top:10px">
         <el-table-column label="需求名称" prop="fileName" min-width="200" show-overflow-tooltip>
           <template slot-scope="scope">{{ scope.row.fileName || '--' }}</template>
@@ -105,7 +113,7 @@
         一级（工序）已经验完，任务停在 30 待结单，就等组长点头；
         关掉之后后端会判定本线是否该关闭、需求是否该标已完成。
       -->
-      <el-table v-if="upperVerifyTasks.length" v-loading="upperVerifyLoading" :data="upperVerifyTasks"
+      <el-table v-if="upperVerifyTasks.length" v-loading="upperVerifyLoading" :data="flt(upperVerifyTasks)"
         size="small" border style="margin-top:10px">
         <el-table-column label="任务编号" prop="taskNo" width="140" align="center">
           <template slot-scope="scope">{{ scope.row.taskNo || '--' }}</template>
@@ -134,10 +142,59 @@
             {{ parseTime(scope.row.realFinishTime, '{y}-{m}-{d} {h}:{i}') || '--' }}
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="120" align="center" fixed="right">
+        <el-table-column label="操作" width="300" align="center">
           <template slot-scope="scope">
+            <el-button size="mini" type="text" icon="el-icon-download"
+              @click="handleDownloadTaskAttach(scope.row)">打包下载</el-button>
+            <!--
+              关闭任务：只要还有工序没完结就置灰。
+              注意这不影响退回 —— 退回按钮在展开行里，照常可用。
+            -->
             <el-button size="mini" type="warning"
+              :disabled="hasUnfinishedProcess(scope.row)"
               @click="handleCloseTask(scope.row)">关闭任务</el-button>
+          </template>
+        </el-table-column>
+        <!--
+          工序明细的展开入口（2026-09-28）。
+
+          从**第一列**挪到**最后一列**、与「关闭任务」并排：
+          第一列那个默认小三角太不显眼，组长往往找不到该在哪退回工序 ——
+          而这正是他进这个页面要做的事。
+
+          表头写「工序明细」而不是留空，箭头也在样式里放大并着色
+          （见 .el-table__expand-icon）。
+          原来操作列带 fixed="right"，与展开列共存会出问题，所以去掉了固定。
+        -->
+        <el-table-column type="expand" label="工序明细" width="100" align="center">
+          <template slot-scope="scope">
+            <div class="task-process-wrap">
+              <el-table :data="scope.row.processes || []" size="mini" border>
+                <el-table-column label="序号" prop="seqNo" width="70" align="center" />
+                <el-table-column label="工序" prop="processName" min-width="160" show-overflow-tooltip />
+                <el-table-column label="开发人员" width="120" align="center">
+                  <template slot-scope="s">{{ s.row.devUserName || '--' }}</template>
+                </el-table-column>
+                <el-table-column label="状态" width="100" align="center">
+                  <template slot-scope="s">
+                    <el-tag size="mini" :type="statusType(s.row.status)">{{ statusLabel(s.row.status) }}</el-tag>
+                  </template>
+                </el-table-column>
+                <el-table-column label="操作" width="110" align="center">
+                  <template slot-scope="s">
+                    <!--
+                      退回按钮只在工序「已完成(2)」时出现（2026-09-28 修正）。
+                      组长退的是**他验收通过的活**，所以是 '2' 而不是 '1' ——
+                      '1'（待验收）是一级验收的事，归组派发人员管，组长不该越位。
+                      第一版误写成 '1'，导致按钮永远不出现、整列都是 --。
+                    -->
+                    <el-button v-if="s.row.status === '2'" size="mini"
+                      @click="handleRejectProcess(s.row)">退回</el-button>
+                    <span v-else>--</span>
+                  </template>
+                </el-table-column>
+              </el-table>
+            </div>
           </template>
         </el-table-column>
       </el-table>
@@ -153,7 +210,16 @@
       数据范围由后端按登录用户锁死（dev_user_id），前端无需也无法指定。
     -->
     <div v-else-if="isProcessTab" key="tab-process">
-    <el-table v-loading="loading" :data="list" size="small" border>
+      <!-- 搜索：只查需求名称，只作用于当前 Tab（2026-09-28） -->
+      <el-form :inline="true" size="small" class="tab-search">
+        <el-form-item label="需求名称" label-width="70px">
+          <el-input v-model="curKeyword" placeholder="输入需求名称" clearable style="width: 200px" />
+        </el-form-item>
+      </el-form>
+
+
+    <el-table v-loading="loading" :data="processRows" size="small" border
+      :row-class-name="rowClassName" :cell-class-name="cellClassName">
       <el-table-column label="需求名称" prop="fileName" min-width="220" show-overflow-tooltip>
         <template slot-scope="scope">{{ scope.row.fileName || '--' }}</template>
       </el-table-column>
@@ -170,6 +236,26 @@
           <span>{{ scope.row.seqNo }}. {{ scope.row.processName }}</span>
           <el-tag v-if="scope.row.needAttach === '1'" size="mini" type="warning" effect="plain"
             style="margin-left:6px">需附件</el-tag>
+        </template>
+      </el-table-column>
+      <!--
+        期望完成时间（2026-09-28）：字段在**任务**上，展开过程行时带下来的。
+        数据组没有任务（工序版），不显示。
+      -->
+      <el-table-column v-if="!isDataTab" label="期望完成时间" width="150" align="center">
+        <template slot-scope="scope">
+          {{ parseTime(scope.row.expectFinishTime, '{y}-{m}-{d} {h}:{i}') || '--' }}
+        </template>
+      </el-table-column>
+      <!--
+        实际完成时间（2026-09-28）：取**过程级**的 dev_finish_time ——
+        开发人员点「完成」时就写入（见 markProcessFinished），不等到验收，
+        所以每道工序各有自己的准确时间。
+        「待完成」里全是还没做的，这一列必为空，干脆不显示。
+      -->
+      <el-table-column v-if="!isDataTab && activeTab !== '0'" label="实际完成时间" width="150" align="center">
+        <template slot-scope="scope">
+          {{ parseTime(scope.row.devFinishTime, '{y}-{m}-{d} {h}:{i}') || '--' }}
         </template>
       </el-table-column>
       <el-table-column label="状态" width="100" align="center">
@@ -205,18 +291,14 @@
 
 
     <div v-else-if="activeTab === 'pendingAssign'" key="tab-pending-assign">
-        <el-alert type="info" :closable="false" show-icon class="tab-tip">
-          <template slot="title">
-            已经派到本组、还没建过任务的需求。点「逐工序派人」后，每道工序选一个开发人员
-            —— 每道工序会生成一个任务，直接派到他名下。
-          </template>
-        </el-alert>
-        <!-- S3.5 第 4 项：不是所有活都是别人派过来的 —— 也可以主动挑一个需求来干 -->
-        <div style="margin-bottom:10px">
-          <el-button type="warning" plain size="small" icon="el-icon-plus"
-            @click="handleOpenTempDispatch">临时派单</el-button>
-        </div>
-        <el-table v-loading="dispatchLoading" :data="dispatchList" size="small" border>
+      <!-- 搜索：只查需求名称，只作用于当前 Tab（2026-09-28） -->
+      <el-form :inline="true" size="small" class="tab-search">
+        <el-form-item label="需求名称" label-width="70px">
+          <el-input v-model="curKeyword" placeholder="输入需求名称" clearable style="width: 200px" />
+        </el-form-item>
+      </el-form>
+
+        <el-table v-loading="dispatchLoading" :data="flt(dispatchList)" size="small" border>
           <el-table-column label="需求名称" prop="fileName" min-width="200" show-overflow-tooltip>
             <template slot-scope="scope">{{ scope.row.fileName || '--' }}</template>
           </el-table-column>
@@ -255,7 +337,7 @@
             {{ reassignable.length }} 条
           </el-tag>
         </div>
-        <el-table v-if="reassignable.length" v-loading="dispatcherLoading" :data="reassignable"
+        <el-table v-if="reassignable.length" v-loading="dispatcherLoading" :data="flt(reassignable)"
           size="small" border>
           <el-table-column label="需求名称" prop="fileName" min-width="220" show-overflow-tooltip>
             <template slot-scope="scope">{{ scope.row.fileName || '--' }}</template>
@@ -294,13 +376,21 @@
 
     <!-- ④ 开发组派发：仅开发组派发组长可见（dev_leader / assign:team） -->
     <div v-else-if="activeTab === 'devAssign'" key="tab-dev-assign">
+      <!-- 搜索：只查需求名称，只作用于当前 Tab（2026-09-28） -->
+      <el-form :inline="true" size="small" class="tab-search">
+        <el-form-item label="需求名称" label-width="70px">
+          <el-input v-model="curKeyword" placeholder="输入需求名称" clearable style="width: 200px" />
+        </el-form-item>
+      </el-form>
+
+
         <el-alert type="info" :closable="false" show-icon class="tab-tip">
           <template slot="title">
             审核派到「开发组」的需求在这里往下分派 —— 选系统组或工业化组；
             选完由该组的派发人员派人到具体开发者。
           </template>
         </el-alert>
-        <el-table v-loading="dispatcherLoading" :data="pendingSubAssign" size="small" border>
+        <el-table v-loading="dispatcherLoading" :data="subAssignRows" size="small" border>
           <el-table-column label="需求名称" prop="fileName" min-width="220" show-overflow-tooltip>
             <template slot-scope="scope">{{ scope.row.fileName || '--' }}</template>
           </el-table-column>
@@ -333,12 +423,17 @@
 
     <!-- ⑤ 返工（临时派单，T25）：把已经跑完的线重开一轮 -->
     <div v-else-if="activeTab === 'rework'" key="tab-rework">
-        <el-alert type="info" :closable="false" show-icon class="tab-tip">
-          <template slot="title">
-            下面是已经跑完的线 —— 需要重做时在这里发起临时派单：
-            从「返工点」重走，之前的过程自动继承，主线回到开发中，原记录保留。
-          </template>
-        </el-alert>
+        <!--
+          S3.5 第 4 项：临时派单入口（2026-09-28 从「待派人」页签移到这里）。
+          它本来就是「绕过正常派发链路、主动挑一个需求来干」，
+          与本站签「重开已跑完的线」是同一类操作，放一起更顺。
+          权限也对得上：能进本站签的是 canAssignStaff || canDevAssign，
+          与 T25 「开发组派发组长与两个子组的派发人员都能发起」一致。
+        -->
+        <div style="margin-bottom:10px">
+          <el-button type="warning" plain size="small" icon="el-icon-plus"
+            @click="handleOpenTempDispatch">临时派单</el-button>
+        </div>
         <el-table v-loading="dispatcherLoading" :data="reworkable" size="small" border>
           <el-table-column label="需求名称" prop="fileName" min-width="220" show-overflow-tooltip>
             <template slot-scope="scope">{{ scope.row.fileName || '--' }}</template>
@@ -367,13 +462,14 @@
 
     <!-- ⑥ 待结单（S4 / 2026-09-22）：未结单的任务 —— 进行中(20) + 待结单(30) -->
     <div v-else-if="activeTab === 'closing'" key="tab-closing">
-        <el-alert type="info" :closable="false" show-icon class="tab-tip">
-          <template slot="title">
-            按需求列出尚未结单的任务：进行中（20）与待结单（30）。
-            已超时的任务整行标红；排序口径是期望完成时间升序、未填期望时间的排在最后。
-          </template>
-        </el-alert>
-        <el-table v-loading="closingLoading" :data="closingList" size="small" border
+      <!-- 搜索：只查需求名称，只作用于当前 Tab（2026-09-28） -->
+      <el-form :inline="true" size="small" class="tab-search">
+        <el-form-item label="需求名称" label-width="70px">
+          <el-input v-model="curKeyword" placeholder="输入需求名称" clearable style="width: 200px" />
+        </el-form-item>
+      </el-form>
+
+        <el-table v-loading="closingLoading" :data="flt(closingList)" size="small" border
           :row-class-name="closingRowClass">
           <el-table-column label="任务编号" prop="taskNo" width="140" align="center">
             <template slot-scope="scope">{{ scope.row.taskNo || '--' }}</template>
@@ -404,6 +500,13 @@
               </span>
             </template>
           </el-table-column>
+          <!-- 实际完成时间（2026-09-28）：任务级 real_finish_time，
+               在开发人员提交完成时写入（组长关闭时不再改动）。 -->
+          <el-table-column label="实际完成时间" width="160" align="center">
+            <template slot-scope="scope">
+              {{ parseTime(scope.row.realFinishTime, '{y}-{m}-{d} {h}:{i}') || '--' }}
+            </template>
+          </el-table-column>
           <el-table-column label="状态" width="100" align="center">
             <template slot-scope="scope">
               <el-tag :type="scope.row.taskStatus === '30' ? 'warning' : 'primary'" size="mini">
@@ -424,8 +527,6 @@
     -->
     <el-dialog title="临时派单 · 选需求" :visible.sync="tempDispatchVisible" width="820px" append-to-body
       :close-on-click-modal="false">
-      <el-alert type="info" :closable="false" show-icon style="margin-bottom:12px"
-        title="挑一个已归档的需求来派单。选中后会进入「逐工序派人」，每道工序生成一个任务。" />
       <el-form :inline="true" size="small" style="margin-bottom:6px">
         <el-form-item label="关键词">
           <el-input v-model="tempKeyword" placeholder="需求名 / 项目名 / 需求编号" clearable
@@ -448,7 +549,7 @@
         <el-table-column label="存放路径" prop="currentPath" min-width="150" show-overflow-tooltip />
         <el-table-column label="操作" width="90" align="center" fixed="right">
           <template slot-scope="scope">
-            <el-button size="mini" type="primary" @click="pickTempFile(scope.row)">选它</el-button>
+            <el-button size="mini" type="primary" @click="pickTempFile(scope.row)">选择</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -459,7 +560,6 @@
       逐工序派人（S3.5 / 2026-09-22）。
       一个需求在本组可能有不止一条支线（工业化组就有两条），所以逐支线列出工序，
       每道工序一行：选开发人员 + 期望完成时间。提交时按支线分别调 /dispatch
-      （后端一个请求只处理一条线），每次调用会按工序建任务。
     -->
     <el-dialog title="逐工序派人" :visible.sync="dispatchVisible" width="780px" append-to-body
       :close-on-click-modal="false">
@@ -495,11 +595,6 @@
 
     <!--
       完成弹窗。
-
-      ⚠ 位置很讲究：必须放在**所有 v-if / v-else-if 分支之外**，
-      而且不能插在分支链中间 —— Vue 要求 v-else-if 紧跟在前一个分支之后，
-      中间插一个组件会直接导致模板编译失败（2026-09-20 踩过）。
-      放在全部分支之后也顺带避开了切页签销毁弹窗、留下遮罩吃掉点击的问题。
     -->
     <el-dialog title="提交完成" :visible.sync="completeVisible" width="520px" append-to-body
       :close-on-click-modal="false" :destroy-on-close="true"
@@ -598,8 +693,7 @@
               :value="u.userId" :disabled="u.userId === reassignForm.oldDevUserId" />
           </el-select>
           <div class="tip-text">
-            只改派「未开始」的过程；已提交 / 已完成的过程保留在原人员名下。<br>
-            本次更换会写入需求时间线。
+            已提交/已完成的过程保留在原人员名下。<br>
           </div>
         </el-form-item>
         <div v-if="!devUserLoading && !devUserOptions.length" class="tip-text" style="padding-left:110px">
@@ -763,7 +857,7 @@ import { listMyTasks, completeProcess, myDispatcherTasks, verifyProcess, verifyA
 import { listDevUsers, assignReqStaff, assignReqTeam, listReqProcess } from '@/api/fileversion/reqcenter'
 // S4 待结单页（2026-09-22）：与「开发任务」页共用同一套任务查询
 // S3.5 逐工序派人（2026-09-22）：待派发清单 + 按工序派人 + 工序定义
-import { listDevTask, pendingDispatch, dispatchTasks, processDefs, pendingUpperVerify, closeDevTask, searchFiles, myDevTasks, reassignProcess } from '@/api/fileversion/devtask'
+import { listDevTask, pendingDispatch, dispatchTasks, processDefs, pendingUpperVerify, closeDevTask, searchFiles, myDevTasks, reassignProcess, rejectProcessByLeader, downloadTaskAttachZip } from '@/api/fileversion/devtask'
 import { checkPermi } from '@/utils/permission'
 
 // 线路编码 → 中文名。与后端 DevLineEnum 的 label 保持一致。
@@ -807,6 +901,8 @@ export default {
       list: [],
       // 单层标签的当前项：过程状态（'0'/'1'/'2'/'all'）或功能页（'verify'/'pendingAssign'/'devAssign'）
       activeTab: '0',
+      // 每个 Tab 各持一份搜索关键词（2026-09-28）。key = activeTab。
+      queryMap: {},
       // T27：派发待办（一级验收的过程 / 二级验收的线）
       verifyLoading: false,
       verifyProcesses: [],
@@ -905,24 +1001,8 @@ export default {
   computed: {
     /** 开发人员（有 develop 的公共权限）—— 决定四个过程标签是否出现 */
     canDevFinish() {
-      return checkPermi(['system:file:dev:finish'])
+      return checkPermi(['system:file:dev:process'])
     },
-    /**
-     * S10（2026-09-23）：数据组两个页签的依据。
-     * <p>
-     * 判据用**权限**而不是角色 —— 以后要调整「谁能看数据组待办」，
-     * 只需改角色授权（sys_role_menu），不用动前端代码。
-     * <p>
-     * 数据组是自助式的（DevGroupEnum.DATA：requiresStaff=false）：
-     * 派到组即开工、组内任一人点完成即结束，没有派人、也没有验收环节，
-     * 所以只给「待完成 / 已完成」两个页签，且走**工序版**接口。
-     */
-    /*
-     * 数据组的两个页签合并为一个权限（2026-09-24，M6）：
-     * 原来「待完成 / 已完成」各挂一个权限（data:todo / data:done），
-     * 实际只有 data 一个角色在用，且业务上两个页签总是成对出现，没必要拆开。
-     * 现在统一判 system:file:data:list（菜单 1165；1166 已停用）。
-     */
     canDataTodo() {
       return checkPermi(['system:file:data:list'])
     },
@@ -955,6 +1035,64 @@ export default {
      * 按权限动态组装：普通开发人员只看得到前四个过程标签；
      * 派发人员额外看到与自己有关的那几个，彼此不重合。
      */
+    /**
+     * 当前 Tab 的搜索关键词（2026-09-28）。
+     * 每 Tab 一份，切 Tab 不串味。模板要 v-model 它，所以必须有 setter。
+     */
+    curKeyword: {
+      get() {
+        return this.queryMap[this.activeTab] || ''
+      },
+      set(v) {
+        this.$set(this.queryMap, this.activeTab, v)
+      }
+    },
+    /**
+     * 过程类表格的行（2026-09-28）。
+     * <p>
+     * 在「按需求名称过滤」的基础上，对**待完成**页签再按期望完成时间升序排一次 ——
+     * 这个池子会随时插入加急任务，光按创建时间排看不出谁先到期。
+     * 没设期望时间（空值）的排最后。
+     */
+    processRows() {
+      const rows = (this.flt(this.list) || []).slice()
+      if (String(this.activeTab) !== '0') {
+        return rows
+      }
+      rows.sort((a, b) => {
+        const ta = this.expectTime(a)
+        const tb = this.expectTime(b)
+        if (ta === tb) {
+          return 0
+        }
+        if (ta === null) {
+          return 1
+        }
+        if (tb === null) {
+          return -1
+        }
+        return ta - tb
+      })
+      return rows
+    },
+    /**
+     * 开发组派发表的行（2026-09-28）。
+     * <p>
+     * 在「按需求名称过滤」的基础上再排一次：**已分派完的沉到底部**。
+     * 理由：这个页签的用途是「继续往下分派」，已经派完的留下来只是备查，
+     * 混在待办中间会让人一眼看不出还剩哪些要处理。
+     * <p>
+     * 同组内保持原有顺序（sort 稳定）。
+     */
+    subAssignRows() {
+      const rows = (this.flt(this.pendingSubAssign) || []).slice()
+      rows.sort((a, b) => {
+        const fa = this.isFullyAssigned(a) ? 1 : 0
+        const fb = this.isFullyAssigned(b) ? 1 : 0
+        return fa - fb
+      })
+      return rows
+    },
     allTabs() {
       const tabs = []
       if (this.canDevFinish) {
@@ -975,7 +1113,7 @@ export default {
         tabs.push({ name: 'verify', label: '待我验收' })
       }
       if (this.canAssignStaff) {
-        tabs.push({ name: 'pendingAssign', label: '待派人' })
+        tabs.push({ name: 'pendingAssign', label: '待分派' })
       }
       if (this.canDevAssign) {
         tabs.push({ name: 'devAssign', label: '开发组派发' })
@@ -987,7 +1125,7 @@ export default {
       }
       // T25 临时派单：开发组派发组长与两个子组的派发人员都能发起
       if (this.canAssignStaff || this.canDevAssign) {
-        tabs.push({ name: 'rework', label: '返工（临时派单）' })
+        tabs.push({ name: 'rework', label: '临时派单' })
       }
       return tabs
     },
@@ -1051,6 +1189,62 @@ export default {
     }
   },
   methods: {
+    /*
+     * 下面四个是**方法**，必须放在 methods 里（2026-09-28 修）。
+     * 第一版误把它们放进了 computed —— 那样 expectTime 会变成计算属性，
+     * 模板里 this.expectTime(a) 就成了「调用一个值的返回值」，
+     * 直接报 TypeError: _this.expectTime is not a function。
+     */
+    /** 期望完成时间的时间戳；没设或解析不出时返回 null */
+    expectTime(row) {
+      if (!row || !row.expectFinishTime) {
+        return null
+      }
+      const t = new Date(String(row.expectFinishTime).replace(/-/g, '/').replace('T', ' '))
+      return isNaN(t.getTime()) ? null : t.getTime()
+    },
+    /** 是否已超期：只在「待完成」页签判、且期望时间早于此刻 */
+    isOverdue(row) {
+      if (String(this.activeTab) !== '0') {
+        return false
+      }
+      const t = this.expectTime(row)
+      return t !== null && t < Date.now()
+    },
+    /** 超期行整行标红（2026-09-28） */
+    rowClassName({ row }) {
+      return this.isOverdue(row) ? 'overdue-row' : ''
+    },
+    /**
+     * 超期行的单元格标红 —— **状态列与操作列除外**。
+     * 那两处不该被染红：状态标签本身有配色（「待完成」那个 tag），
+     * 操作列的按钮也要保持原有的可辨识度。
+     */
+    cellClassName({ row, column }) {
+      if (!this.isOverdue(row)) {
+        return ''
+      }
+      const label = column && column.label
+      if (label === '操作' || label === '状态') {
+        return ''
+      }
+      return 'overdue-cell'
+    },
+    /**
+     * 按当前 Tab 的关键词过滤行（2026-09-28）。
+     * 前端过滤：这些 Tab 的数据本来就是全量拉取后在前端分组的，
+     * 没必要为此改后端接口。搜索只在当前 Tab 的数据内生效，不跨状态。
+     */
+    flt(rows) {
+      const k = (this.curKeyword || '').trim().toLowerCase()
+      if (!k || !rows) {
+        return rows || []
+      }
+      return rows.filter(r => {
+        const name = r.fileName || r.projectName || ''
+        return String(name).toLowerCase().indexOf(k) >= 0
+      })
+    },
     /** 查询「我的任务」—— 只在过程标签下有意义 */
     getList() {
       if (!this.isProcessTab) {
@@ -1087,16 +1281,31 @@ export default {
         // S3.5 第 2 项（2026-09-22）：后端给的是**任务**（每个带工序清单），
         // 这里展开成工序行 —— 开发人员按工序干活，展开后每行就是一道工序，
         // 操作（提交完成 / 换人）也落在工序上。
+        //
+        // ⚠ 展开时必须**再按过程自己的状态筛一道**（2026-09-28 修）。
+        // 后端 SQL 用的是 exists(任务下**存在**某状态的过程) —— 那是在**任务级**命中，
+        // 而返回的 processes 是**该任务的全部过程**。
+        // 工业化线一个任务下有多道过程，少了这道筛选就会出现：
+        //   一道过程进入待验收 → 同任务其余过程全部冒到「待验收」列表里
+        //   （状态列显示是对的，只是不该出现在这个池子里）。
+        const st = String(this.activeTab)
+        const filterByProcessStatus = st === '0' || st === '1' || st === '2'
         const tasks = res.data || []
         const rows = []
         tasks.forEach(t => {
           (t.processes || []).forEach(p => {
+            if (filterByProcessStatus && String(p.status) !== st) {
+              return
+            }
             rows.push(Object.assign({}, p, {
               taskId: t.taskId,
               taskNo: t.taskNo,
               taskStatus: t.taskStatus,
               fileName: t.projectName,
-              lineType: p.lineType || t.lineType
+              lineType: p.lineType || t.lineType,
+              // 期望完成时间挂在**任务**上，过程行自己没有这个字段，
+              // 所以展开时得一并带下来（2026-09-28 加列用）。
+              expectFinishTime: t.expectFinishTime
             }))
           })
         })
@@ -1231,6 +1440,53 @@ export default {
         this.upperVerifyTasks = []
         this.upperVerifyLoading = false
       })
+    },
+    /**
+     * 任务下是否还有未完结的工序（2026-09-28）。
+     * 用来决定「关闭任务」是否置灰 —— 有工序没完成就不该关。
+     * 注意：**不影响退回** —— 退回按钮在展开行里，照常可用。
+     */
+    hasUnfinishedProcess(row) {
+      const ps = row && row.processes
+      if (!ps || !ps.length) {
+        return false
+      }
+      return ps.some(p => String(p.status) !== '2')
+    },
+    /**
+     * 组长退回工序（2026-09-28）。一次一道 ——
+     * 实际做法是打包下载逐个看，看到哪道不对退哪道。
+     */
+    handleRejectProcess(p) {
+      this.$prompt('退回意见（可选）', '退回工序「' + (p.processName || '') + '」', {
+        confirmButtonText: '确定退回',
+        cancelButtonText: '取消',
+        inputType: 'textarea',
+        inputPlaceholder: '选填，说明哪里不对'
+      }).then(({ value }) => {
+        return rejectProcessByLeader({ processId: p.processId, remark: value || '' })
+      }).then(() => {
+        this.$modal.msgSuccess('已退回，该工序回到开发人员的「待完成」')
+        this.getUpperVerifyTasks()
+      }).catch(() => {})
+    },
+    /** 打包下载该任务的全部工序附件（2026-09-28） */
+    handleDownloadTaskAttach(row) {
+      downloadTaskAttachZip(row.taskId).then(res => {
+        const blob = res instanceof Blob ? res : new Blob([res])
+        if (!blob || blob.size === 0) {
+          this.$message.error('没有可下载的附件')
+          return
+        }
+        const url = window.URL.createObjectURL(blob)
+        const link = document.createElement('a')
+        link.href = url
+        link.download = '任务附件-' + row.taskId + '.zip'
+        document.body.appendChild(link)
+        link.click()
+        document.body.removeChild(link)
+        window.URL.revokeObjectURL(url)
+      }).catch(() => {})
     },
     /**
      * 组长关闭任务（二级验收，S3.5）。
@@ -1976,5 +2232,39 @@ export default {
 
 .my-task .report-line {
   margin-bottom: 16px;
+}
+/* 搜索栏（2026-09-28） */
+.tab-search {
+  margin: 4px 0 8px 0;
+}
+
+/* 超期行标红（2026-09-28）：期望完成时间早于当前时间的「待完成」行，
+   单元格文字染红，一眼看出该先干哪个。
+   状态列与操作列不加 overdue-cell（见 cellClassName），保持原配色。 */
+.my-task .el-table .overdue-row {
+  background-color: #fef0f0;
+}
+.my-task .el-table .overdue-cell {
+  color: #F56C6C;
+}
+.my-task .el-table .overdue-row:hover > td {
+  background-color: #fde2e2 !important;
+}
+/* 任务展开行：工序明细（2026-09-28）。
+   浅底 + 缩进，让嵌套表与主行区分开，一眼看出是「展开的明细」而不是同级数据。 */
+.my-task .task-process-wrap {
+  padding: 8px 16px;
+  background: #fafafa;
+}
+
+/* 展开箭头放大、着色（2026-09-28）。
+   Element 默认那个小三角太不显眼 —— 组长进这个页面要做的事
+   就是展开找工序、逐个退回，入口必须一眼能看到。 */
+.my-task .el-table__expand-icon {
+  font-size: 18px;
+  color: #409EFF;
+}
+.my-task .el-table__expand-icon:hover {
+  color: #66b1ff;
 }
 </style>

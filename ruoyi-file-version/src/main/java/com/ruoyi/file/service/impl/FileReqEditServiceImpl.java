@@ -82,6 +82,23 @@ public class FileReqEditServiceImpl implements IFileReqEditService
             return AjaxResult.error("该需求已被驳回，请重新选择文件并上传替换后再提交");
         }
 
+        /*
+         * 同系列版本查重（2026-09-28）：与「流程发起」走**同一个方法**。
+         *
+         * 重新提交是最容易把同一个版本再塞一遍的入口 —— 被驳回后重传、
+         * 或者别人已经传过同名的同一版本。两个入口各写一份判定的话，
+         * 迟早变成「发起时拦得住、重新提交时拦不住」。
+         *
+         * 第二个参数传 **fileId 自己**：重新提交时文件名根本不会变，
+         * 不排除自己就会命中自身，一提交就被拒。
+         * 放在替换附件**之前**：被拦时一行数据都不用动。
+         */
+        AjaxResult duplicated = fileManageService.checkSeriesDuplicate(fileManage.getFileName(), fileId);
+        if (duplicated != null)
+        {
+            return duplicated;
+        }
+
         // 1. 标签（null 表示本次不改；空列表表示清空）
         if (tags != null)
         {
@@ -104,6 +121,7 @@ public class FileReqEditServiceImpl implements IFileReqEditService
         // 3. 已驳回：流转回待审核；待审核提交后状态不变，继续等待审核
         if (needResubmit)
         {
+            // changeStatus 内部会把 remark 写进 sys_file_oper_log（writeFlowLog）
             AjaxResult flowResult = fileReqFlowService.changeStatus(fileId, ReqActionEnum.RESUBMIT, remark);
             if (!isSuccess(flowResult))
             {
@@ -111,6 +129,21 @@ public class FileReqEditServiceImpl implements IFileReqEditService
             }
             return AjaxResult.success("已提交，需求回到「待审核」状态");
         }
+
+        /*
+         * 待审核态的修改（2026-09-28 补）：
+         * 这条路径没有状态流转，也就不会经过 changeStatus ——
+         * 于是 remark 原本会在这里被**静默丢弃**（前端填了、后端收下了、然后没人用）。
+         * 补一条操作日志：修改备注与「换了附件」这件事都留在时间线上，
+         * 审核处理时能看到提交人这次到底改了什么。
+         *
+         * oper_type 用 edit_req（非状态机动作，所以不用 ReqActionEnum）；
+         * 时间线已把它纳入非公共范围的白名单。
+         */
+        fileOperLogService.insertFileOperLog(fileManage, "edit_req", null, null,
+                StringUtils.isNotEmpty(remark) ? remark : (hasFile ? "替换附件" : "修改需求"),
+                null, null);
+
         return AjaxResult.success("修改已提交，继续等待审核");
     }
 

@@ -2331,9 +2331,9 @@ export default {
    1. CSS 变量
    ========================================= */
 .file-management {
-  --primary: #4F6EF7;
+  --primary: #004DA3;
   --primary-light: #7B93FA;
-  --primary-bg: rgba(79, 110, 247, 0.08);
+  --primary-bg: rgba(0, 77, 163, 0.08);
   --success: #36B37E;
   --warning: #FFAB00;
   --danger: #FF5630;

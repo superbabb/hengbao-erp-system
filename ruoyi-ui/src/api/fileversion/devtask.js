@@ -215,6 +215,29 @@ export function processDefs(lineType) {
   })
 }
 
+// 组长退回工序（2026-09-28）：一次一道，退回到开发人员的「待完成」。
+// data: { processId, remark }
+// 权限由后端按角色判（开发组派发组长 / 管理员），前端不做拦截。
+export function rejectProcessByLeader(data) {
+  return request({
+    url: '/system/file/req/process/reject',
+    method: 'post',
+    data: data
+  })
+}
+
+// 打包下载某**任务**全部工序的附件（2026-09-28），直接返回 zip 二进制流。
+// 与 downloadDevTaskAttach 的区别：那个下**单个**附件，这个打**整包** ——
+// 组长验收的用法是下载回来逐个看，看到哪道不对再退回。
+export function downloadTaskAttachZip(taskId) {
+  console.log('[API] → GET /system/file/req/task/attachZip/' + taskId)
+  return request({
+    url: '/system/file/req/task/attachZip/' + taskId,
+    method: 'get',
+    responseType: 'blob'
+  })
+}
+
 // 下载任务的成果附件（二进制流）
 export function downloadDevTaskAttach(taskId) {
   console.log('[API] → GET /system/file/devtask/attach/' + taskId)

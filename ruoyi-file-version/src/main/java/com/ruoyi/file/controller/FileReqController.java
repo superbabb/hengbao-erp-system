@@ -175,6 +175,23 @@ public class FileReqController extends BaseController
         return fileManageService.submitNewRequirement(file, fileName, remark);
     }
 
+    /**
+     * 流程发起页预检（2026-09-28）。
+     * <p>
+     * 前端在用户填完文件名后调它，拿到两样东西：
+     * 「本人以前上传过的同系列文件」清单，以及「这个版本是否已经存在」的判定。
+     * <p>
+     * 判重口径与 {@code submitNewReq} 里的硬校验<b>共用同一个方法</b>，
+     * 所以这里说没问题、提交就不会被拒；这里说有重复，提交也一定过不去。
+     * <p>
+     * 权限与提交入口一致：能提交的人才有必要预检。
+     */
+    @PreAuthorize("@ss.hasPermi('system:file:req:submit')")
+    @GetMapping("/req/seriesCheck")
+    public AjaxResult checkReqSeries(String fileName) {
+        return fileManageService.checkReqSeries(fileName);
+    }
+
 
     /**
      * .替换需求附件（仅 10 待审核 / 20 已驳回 状态）
@@ -312,6 +329,11 @@ public class FileReqController extends BaseController
                 // 与审核通过/驳回同一类重复问题，处理方式也一致：只留信息更全的那个。
                 allow.add(ReqActionEnum.REWORK.getOperType());
                 allow.add(ReqActionEnum.FINISH.getOperType());
+                // 2026-09-28：待审核态的「修改需求」备注（不是状态机动作，所以直接写字符串）
+                allow.add("edit_req");
+                // 2026-09-28：组长退回工序。放非公共范围 ——
+                // 项目下载页面所有登录用户，内部验收动作不该暴露在那里。
+                allow.add("verify_reject");
             }
             java.util.List<FileOperLog> filtered = new java.util.ArrayList<>();
             for (FileOperLog item : logs)
@@ -319,6 +341,54 @@ public class FileReqController extends BaseController
                 if (item.getOperType() != null && allow.contains(item.getOperType()))
                 {
                     filtered.add(item);
+                }
+            }
+
+            /*
+             * 合成一条「上传」记录（2026-09-28）。
+             *
+             * 时间线早就把 upload 列进了白名单（见上面 allow.add("upload")），
+             * 但这个类型**从来没有被写入过** —— 上传入口不写 sys_file_oper_log，
+             * 于是那行白名单一直在空转，时间线上永远看不到
+             * 「谁、什么时候、带着什么备注传的这份文件」。
+             *
+             * 没有去补写日志，而是直接用 sys_file 上的落库信息合成：
+             *   1. **历史数据也能立刻显示** —— 补写日志救不了已经存在的文件；
+             *   2. 不动上传链路，少一处可能出错的地方。
+             * 仅在没有真实 upload 日志时合成，将来若真写了日志，这里会自动让位。
+             */
+            boolean hasRealUpload = false;
+            for (FileOperLog item : filtered)
+            {
+                if ("upload".equals(item.getOperType()))
+                {
+                    hasRealUpload = true;
+                    break;
+                }
+            }
+            if (!hasRealUpload)
+            {
+                try
+                {
+                    FileManage fm = fileManageService.selectFileManageById(fileId);
+                    if (fm != null && fm.getCreateTime() != null)
+                    {
+                        FileOperLog up = new FileOperLog();
+                        up.setFileId(fileId);
+                        up.setOperType("upload");
+                        up.setOperTime(fm.getCreateTime());
+                        up.setOperUserName(fm.getCreateBy());
+                        up.setFileName(fm.getFileName());
+                        up.setProjectName(fm.getProjectName());
+                        // 提交时填的备注，就是这条的「上传备注」
+                        up.setRemark(fm.getRemark());
+                        filtered.add(up);
+                    }
+                }
+                catch (Exception e)
+                {
+                    // 合成失败不该让整条时间线挂掉 —— 少了上传节点而已
+                    log.warn("合成上传记录失败：fileId={}", fileId, e);
                 }
             }
             data.put("logs", filtered);

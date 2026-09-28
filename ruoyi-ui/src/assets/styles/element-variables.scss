@@ -4,7 +4,12 @@
 **/
 
 /* theme color */
-$--color-primary: #1890ff;
+//
+// 2026-09-28：主色按新视觉规范改为深蓝 #004DA3（原来 #1890ff）。
+// Element 的 light-1..light-9、dark-2 都由它**派生**（mix 白/黑计算），
+// 所以只需改这一行，按钮、链接、标签、选中态、表格 hover 全站跟随。
+// 语义色（success / warning / danger）保持不动 —— 它们是功能性的，不是装饰。
+$--color-primary: #004DA3;
 $--color-success: #13ce66;
 $--color-warning: #ffba00;
 $--color-danger: #ff4949;

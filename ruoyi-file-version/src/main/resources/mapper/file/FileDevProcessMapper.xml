@@ -220,6 +220,21 @@
     </update>
 
     <!--
+        组长退回工序（2026-09-28）：待验收(1) → 未开始(0)。
+        where 带 status='1' 作 CAS：并发下只有一方能退成功。
+        dev_finish_time 置空 —— 退回即重做，旧完成时间不该再留在行上。
+        退回意见写 verify_remark，复用现有列。
+    -->
+    <update id="markProcessRejectedByLeader">
+        update sys_file_dev_process
+        set status = '0',
+            verify_remark = #{remark},
+            dev_finish_time = null
+        where process_id = #{processId}
+          and status = '1'
+    </update>
+
+    <!--
         自助式组（数据组）的直接完成（2026-09-20）：
         status '0' 直接置 '2'，不经过「待验收」。
         同时把 dev_user_id 写成认领人 —— 原记录是未指定人的。

@@ -10,7 +10,14 @@ body {
   -moz-osx-font-smoothing: grayscale;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
-  font-family: Helvetica Neue, Helvetica, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Arial, sans-serif;
+  /*
+   * 2026-09-28：字体栈与基准字号按新视觉规范。
+   * 思源黑体优先（规范里用的就是它），依次退到系统字体；
+   * 中文环境下 PingFang SC（macOS）/ Microsoft YaHei（Windows）兜底。
+   */
+  font-family: "Source Han Sans SC VF", "Source Han Sans CN", "PingFang SC", "Microsoft YaHei", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  font-size: 14px;
+  color: #111111;
 }
 
 label {

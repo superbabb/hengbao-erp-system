@@ -205,7 +205,9 @@ export default {
         { k: "toVerify", n: "待验收", d: "我提交后等待验收", i: "el-icon-time", q: { tab: "1" } }
       ];
       const dispatchCards = [
-        { k: "toAssign", n: "待派人", d: "已派到本组、还没派人", i: "el-icon-s-promotion", q: { tab: "pendingAssign" } },
+        // 待验收（2026-09-28 新增）：派发人员最常用的入口，放最前面
+        { k: "toVerify", n: "待我验收", d: "组内提交、还没验收的工序", i: "el-icon-s-check", q: { tab: "verify" } },
+        { k: "toAssign", n: "待分派", d: "已派到本组、还没派发", i: "el-icon-s-promotion", q: { tab: "pendingAssign" } },
         { k: "toClose", n: "待结单", d: "工序已验完，等组长关闭", i: "el-icon-s-claim", q: { tab: "closing" } }
       ];
       const defs = {
@@ -283,7 +285,7 @@ export default {
   }
 
   .welcome-avatar {
-    background: #4f6ef7;
+    background: #004DA3;
     font-size: 26px;
     flex-shrink: 0;
   }
@@ -336,7 +338,7 @@ export default {
 
   .entry-icon {
     font-size: 30px;
-    color: #4f6ef7;
+    color: #004DA3;
     display: block;
     margin-bottom: 8px;
   }
@@ -353,7 +355,7 @@ export default {
     font-size: 30px;
     font-weight: 700;
     line-height: 1.2;
-    color: #4f6ef7;
+    color: #004DA3;
     margin-bottom: 4px;
   }
 
@@ -375,7 +377,7 @@ export default {
     cursor: pointer;
     transition: transform 0.2s, box-shadow 0.2s;
     /* 左侧强调色，和右侧的入口卡片区分开 */
-    border-left: 4px solid #4f6ef7;
+    border-left: 4px solid #004DA3;
 
     &:hover {
       transform: translateY(-3px);
@@ -390,7 +392,7 @@ export default {
 
   .launch-bar-icon {
     font-size: 28px;
-    color: #4f6ef7;
+    color: #004DA3;
     flex-shrink: 0;
   }
 

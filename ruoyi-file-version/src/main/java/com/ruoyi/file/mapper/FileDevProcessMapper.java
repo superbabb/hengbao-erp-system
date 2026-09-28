@@ -132,6 +132,24 @@ public interface FileDevProcessMapper
                             @Param("devRemark") String devRemark);
 
     /**
+     * 组长退回工序（2026-09-28）：待验收(1) → 未开始(0)。
+     * <p>
+     * 与 {@link #markProcessFinished} 反向。退回后开发人员会重新在「待完成」里看到它，
+     * 提交后可再次进入待验收 —— 这是**组长级**的动作，与组派发人员的退回
+     * （走 verifyProcess）分开，因为两者权限角色不同。
+     * <p>
+     * {@code dev_finish_time} 清空：那记的是「开发人员什么时候交的」，
+     * 退回后这活要重做，留着旧时间会让时间线与实际对不上。
+     * 退回意见写进 {@code verify_remark}（复用现有列，不新增字段）。
+     *
+     * @param processId 工序ID
+     * @param remark    退回意见（可选）
+     * @return 影响行数（where 带 status='1'，并发下为 0 说明状态已被改）
+     */
+    int markProcessRejectedByLeader(@Param("processId") String processId,
+                                    @Param("remark") String remark);
+
+    /**
      * **自助式组**（数据组）的直接完成：{@code status '0'} 直接置 {@code '2'}。
      * <p>
      * 与 {@link #markProcessFinished} 的区别：不经过「待验收」(1) ——

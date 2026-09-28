@@ -37,6 +37,21 @@ export function submitNewRequirement(formData) {
   })
 }
 
+// 流程发起页预检（2026-09-28）：按文件名圈出「同系列」，返回
+//   1) series         —— **本人**上传过的同系列文件（展示「以前上传过的相关文件」）
+//   2) duplicated     —— 这个版本是否已存在（判重，范围含**所有人**，
+//                        因为即使别人传过同一个版本，自己再传照样冲突）
+//   3) duplicatedWith —— 命中的那条（含版本号、状态、时间）
+// 判重口径与后端提交时的硬校验共用同一个方法，所以这里的结果可以直接信：
+// 预检说没问题，提交就不会被拒；预检说有重复，提交也一定过不去。
+export function checkReqSeries(fileName) {
+  return request({
+    url: '/system/file/req/seriesCheck',
+    method: 'get',
+    params: { fileName: fileName }
+  })
+}
+
 // 提交需求修改（标签 + 附件，一次性生效）
 // 仅 10 待审核 / 20 已驳回 状态可调。二次确认后由前端调用本接口，
 // 在此之前不对数据库与物理文件做任何变动。

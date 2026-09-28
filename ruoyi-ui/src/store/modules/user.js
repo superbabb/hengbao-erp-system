@@ -1,5 +1,5 @@
 import router from '@/router'
-import { MessageBox, } from 'element-ui'
+import { Notification } from 'element-ui'
 import { login, logout, getInfo } from '@/api/login'
 import { getToken, setToken, removeToken } from '@/utils/auth'
 import { isHttp, isEmpty } from "@/utils/validate"
@@ -78,17 +78,37 @@ const user = {
           commit('SET_NAME', user.userName)
           commit('SET_NICK_NAME', user.nickName)
           commit('SET_AVATAR', avatar)
-          /* 初始密码提示 */
+          /*
+           * 初始密码提示（2026-09-28 改）。
+           *
+           * 原来是 MessageBox.confirm —— 那是个**模态框**，不点确定/取消就永远挡在界面上，
+           * 每登录一次挡一次，很烦。改成 Notification：非模态、几秒自动消失、不挡任何操作；
+           * 同时保留「点它去改密」的入口（点一下跳个人中心的修改密码页）。
+           */
           if(res.isDefaultModifyPwd) {
-            MessageBox.confirm('您的密码还是初始密码，请修改密码！',  '安全提示', {  confirmButtonText: '确定',  cancelButtonText: '取消',  type: 'warning' }).then(() => {
-              router.push({ name: 'Profile', params: { activeTab: 'resetPwd' } })
-            }).catch(() => {})
+            const notice = Notification({
+              title: '安全提示',
+              message: '您的密码还是初始密码，点击此处去修改',
+              type: 'warning',
+              duration: 6000,
+              onClick: () => {
+                notice.close()
+                router.push({ name: 'Profile', params: { activeTab: 'resetPwd' } })
+              }
+            })
           }
-          /* 过期密码提示 */
+          /* 过期密码提示：同理 —— 提醒但不挡路 */
           if(!res.isDefaultModifyPwd && res.isPasswordExpired) {
-            MessageBox.confirm('您的密码已过期，请尽快修改密码！',  '安全提示', {  confirmButtonText: '确定',  cancelButtonText: '取消',  type: 'warning' }).then(() => {
-              router.push({ name: 'Profile', params: { activeTab: 'resetPwd' } })
-            }).catch(() => {})
+            const notice = Notification({
+              title: '安全提示',
+              message: '您的密码已过期，点击此处去修改',
+              type: 'warning',
+              duration: 6000,
+              onClick: () => {
+                notice.close()
+                router.push({ name: 'Profile', params: { activeTab: 'resetPwd' } })
+              }
+            })
           }
           resolve(res)
         }).catch(error => {

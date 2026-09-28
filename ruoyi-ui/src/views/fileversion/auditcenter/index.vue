@@ -1,7 +1,24 @@
 <template>
   <div class="app-container audit-center">
-    <!-- 查询区 -->
-    <el-form :model="curQuery" ref="queryForm" size="small" :inline="true" v-show="showSearch" label-width="80px">
+    <!--
+      分池 Tab：前三个与首页快捷入口一一对应（待审核 / 待归档 / 待派发），
+      后两个是审核的往来记录（我审核过的 / 我派发的）。
+    -->
+    <el-tabs v-model="activeTab" @tab-click="handleTabChange">
+      <el-tab-pane label="待审核" name="pending" />
+      <!-- 待归档页签已移除（S12，2026-09-23）：审核通过即自动归档，不再单独一步 -->
+      <el-tab-pane label="待派发" name="toAssign" />
+      <!-- 「我审核的」页签已移除（2026-09-23）：审核员无需回看自己审过的；往来记录只保留「已派发」 -->
+      <el-tab-pane label="已派发" name="assigned" />
+    </el-tabs>
+
+    <!--
+      查询区（S5 查询下沉；2026-09-28 从 Tag 上方移到这里）。
+      表单绑的是**当前分池自己的**条件对象，切 Tab 不会带上一条查询，
+      放 Tab 之下、表格之上后，搜索框在视觉上就归于当前那个 Tag。
+    -->
+    <el-form :model="curQuery" ref="queryForm" size="small" :inline="true" v-show="showSearch"
+      label-width="80px" style="margin-top: 4px">
       <el-form-item label="需求名称" prop="fileName">
         <el-input v-model="curQuery.fileName" placeholder="输入需求名称" clearable style="width: 200px"
           @keyup.enter.native="handleQuery" />
@@ -15,18 +32,6 @@
         <el-button icon="el-icon-refresh" size="mini" @click="resetQuery">重置</el-button>
       </el-form-item>
     </el-form>
-
-    <!--
-      分池 Tab：前三个与首页快捷入口一一对应（待审核 / 待归档 / 待派发），
-      后两个是审核的往来记录（我审核过的 / 我派发的）。
-    -->
-    <el-tabs v-model="activeTab" @tab-click="handleTabChange">
-      <el-tab-pane label="待审核" name="pending" />
-      <!-- 待归档页签已移除（S12，2026-09-23）：审核通过即自动归档，不再单独一步 -->
-      <el-tab-pane label="待派发" name="toAssign" />
-      <!-- 「我审核的」页签已移除（2026-09-23）：审核员无需回看自己审过的；往来记录只保留「已派发」 -->
-      <el-tab-pane label="已派发" name="assigned" />
-    </el-tabs>
 
     <el-table v-loading="loading" :data="list" size="small" border>
       <el-table-column label="需求编号" prop="reqCode" width="150" align="center">

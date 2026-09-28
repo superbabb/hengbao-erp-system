@@ -1,71 +1,79 @@
 <template>
-  <div class="login">
+  <!--
+    左右分栏（2026-09-28 改）。
 
-    <!-- 账号密码登录 -->
-    <el-form  ref="loginForm" :model="loginForm" :rules="loginRules" class="login-form">
-      <h3 class="title">{{  title }}</h3>
-      <el-form-item prop="username">
-        <el-input
-          v-model="loginForm.username"
-          type="text"
-          auto-complete="off"
-          placeholder="账号"
-        >
-          <svg-icon slot="prefix" icon-class="user" class="el-input__icon input-icon" />
-        </el-input>
-      </el-form-item>
-      <el-form-item prop="password">
-        <el-input
-          v-model="loginForm.password"
-          type="password"
-          auto-complete="off"
-          placeholder="密码"
-          @keyup.enter.native="handleLogin"
-        >
-          <svg-icon slot="prefix" icon-class="password" class="el-input__icon input-icon" />
-        </el-input>
-      </el-form-item>
-      <el-form-item prop="code" v-if="false">
-        <div class="captcha-row">
+    原来是「整页背景图 + 居中卡片」，现按 doc/临时文件夹/ui_clean.txt 的布局
+    改成左图右表：左栏铺满背景图并放 logo，右栏放登录表单。
+    背景图**沿用原来那张** login-background.jpg，只是从「整页平铺」改成「左栏铺满」。
+  -->
+  <div class="login">
+    <div class="login-left">
+      <img class="login-left-logo" :src="logoImg" alt="logo" />
+    </div>
+
+    <div class="login-right">
+      <!-- 账号密码登录 -->
+      <el-form ref="loginForm" :model="loginForm" :rules="loginRules" class="login-form">
+        <h3 class="title">{{ title }}</h3>
+        <el-form-item prop="username">
           <el-input
-            v-model="loginForm.code"
+            v-model="loginForm.username"
+            type="text"
             auto-complete="off"
-            placeholder="验证码"
+            placeholder="账号"
+          >
+            <svg-icon slot="prefix" icon-class="user" class="el-input__icon input-icon" />
+          </el-input>
+        </el-form-item>
+        <el-form-item prop="password">
+          <el-input
+            v-model="loginForm.password"
+            type="password"
+            auto-complete="off"
+            placeholder="密码"
             @keyup.enter.native="handleLogin"
           >
-            <svg-icon slot="prefix" icon-class="validCode" class="el-input__icon input-icon" />
+            <svg-icon slot="prefix" icon-class="password" class="el-input__icon input-icon" />
           </el-input>
-          <!-- <div class="login-code">
-            <img :src="codeUrl" @click="getCode" class="login-code-img"/>
-          </div> -->
-        </div>
-      </el-form-item>
-      <el-checkbox v-if="!currentRole" v-model="loginForm.rememberMe" style="margin:0px 0px 25px 0px;">记住密码</el-checkbox>
+        </el-form-item>
+        <el-form-item prop="code" v-if="false">
+          <div class="captcha-row">
+            <el-input
+              v-model="loginForm.code"
+              auto-complete="off"
+              placeholder="验证码"
+              @keyup.enter.native="handleLogin"
+            >
+              <svg-icon slot="prefix" icon-class="validCode" class="el-input__icon input-icon" />
+            </el-input>
+          </div>
+        </el-form-item>
+        <el-checkbox v-if="!currentRole" v-model="loginForm.rememberMe" style="margin:0px 0px 25px 0px;">记住密码</el-checkbox>
 
-      <el-form-item style="width:100%;">
-        <el-button
-          :loading="loading"
-          size="medium"
-          type="primary"
-          style="width:100%;"
-          @click.native.prevent="handleLogin"
-        >
-          <span v-if="!loading">登 录</span>
-          <span v-else>登 录 中...</span>
-        </el-button>
-        <div style="float: right;" v-if="register && !currentRole">
-          <router-link class="link-type" :to="'/register'">立即注册</router-link>
+        <el-form-item style="width:100%;">
+          <el-button
+            :loading="loading"
+            size="medium"
+            type="primary"
+            style="width:100%;"
+            @click.native.prevent="handleLogin"
+          >
+            <span v-if="!loading">登 录</span>
+            <span v-else>登 录 中...</span>
+          </el-button>
+          <div style="float: right;" v-if="register && !currentRole">
+            <router-link class="link-type" :to="'/register'">立即注册</router-link>
+          </div>
+        </el-form-item>
+        <div class="switch-login">
+          <a @click="handleRoleClick()">游客登录</a>
         </div>
-      </el-form-item>
-            <div class = "switch-login">
-        <a @click = handleRoleClick()>
-          游客登录
-        </a>
+      </el-form>
+
+      <!--  底部  -->
+      <div class="el-login-footer">
+        <span>{{ footerContent }}</span>
       </div>
-    </el-form>
-    <!--  底部  -->
-    <div class="el-login-footer">
-      <span>{{ footerContent }}</span>
     </div>
   </div>
 </template>
@@ -76,6 +84,8 @@ import { setToken } from "@/utils/auth"
 import Cookies from "js-cookie"
 import { encrypt, decrypt } from '@/utils/jsencrypt'
 import defaultSettings from '@/settings'
+// 左栏 logo（2026-09-28 左右分栏后移到这里展示）
+import logoImg from '@/assets/logo/logo.png'
 
 export default {
   name: "Login",
@@ -83,6 +93,8 @@ export default {
     return {
       title: process.env.VUE_APP_TITLE,
       footerContent: defaultSettings.footerContent,
+      // 左栏 logo（模板里 :src="logoImg"）
+      logoImg,
       codeUrl: "",
       // 当前选中的身份（空 = 管理员账号登录；非空 = 该身份的专属登录页）
       currentRole: null,
@@ -229,11 +241,66 @@ export default {
 <style rel="stylesheet/scss" lang="scss" scoped>
 .login {
   display: flex;
+  height: 100%;
+}
+
+/*
+  左栏：背景图铺满 + logo 左上角（2026-09-28）。
+  背景图沿用原来那张 login-background.jpg。
+
+  background-size: contain —— 等比缩放并**完整显示**整张图，不裁切；
+    （用 cover 会为了铺满而割掉两边，看不到全图）
+  background-position: center —— 在**左栏自身**的范围内居中，
+    与整个页面无关（左栏是 flex:1 的独立区域）。
+  留白处用深底色撑住，避免 contain 留出刺眼的白边。
+*/
+.login-left {
+  flex: 1;
+  min-width: 0;
+  position: relative;
+  background-color: #0b1b33;
+  background-image: url("../assets/images/login-background.jpg");
+  background-size: contain;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+
+/*
+  logo：固定左上角，长边 4cm（用户指定）。
+  用 absolute 而不是 flex 居中 —— 脱离流布局，不受父容器的对齐影响。
+  用 cm 单位是刻意的：要求就是按物理尺寸，浏览器会按 DPI 换算。
+*/
+.login-left-logo {
+  position: absolute;
+  top: 24px;
+  left: 32px;
+  /* 原 4cm（≈151px）在左上角显得太大，缩到 2cm（≈76px）——
+     登录页 logo 的常见量级，不抢背景图的视觉重心 */
+  width: 2cm;
+  height: auto;
+  /* 压在照片上，加阴影避免 logo 糊在背景里 */
+  filter: drop-shadow(0 2px 10px rgba(0, 0, 0, .35));
+}
+
+/* 右栏：登录表单 */
+.login-right {
+  width: 460px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
   justify-content: center;
   align-items: center;
-  height: 100%;
-  background-image: url("../assets/images/login-background.jpg");
-  background-size: cover;
+  background: #ffffff;
+}
+
+/* 窄屏：左栏收起，只留表单 */
+@media screen and (max-width: 900px) {
+  .login-left {
+    display: none;
+  }
+  .login-right {
+    width: 100%;
+  }
 }
 .title {
   margin: 0px auto 30px auto;
@@ -242,11 +309,9 @@ export default {
 }
 
 .login-form {
-  border-radius: 6px;
-  background: #ffffff;
+  /* 左右分栏后表单已在白色右栏内，不再需要卡片背景与圆角 */
   width: 400px;
-  padding: 25px 25px 5px 25px;
-  z-index: 1;
+  padding: 0 25px;
   .el-input {
     height: 38px;
     input {

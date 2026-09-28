@@ -51,6 +51,9 @@ export default {
   width: 100%;
   position: relative;
   overflow: hidden;
+  /* 2026-09-28：内容区背景。按视觉规范用 #F5F5F5，
+     铺在内容区（.app-main）而不是 body —— 登录页不受影响。 */
+  background-color: #F5F5F5;
 }
 
 .fixed-header + .app-main {

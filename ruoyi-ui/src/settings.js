@@ -6,8 +6,12 @@ module.exports = {
 
   /**
    * 侧边栏主题 深色主题theme-dark，浅色主题theme-light
+   *
+   * 2026-09-28：改为浅色 —— 配合新的视觉规范（主色 #004DA3 / 背景 #F5F5F5，浅色系）。
+   * 浅色栏的配色由 variables.scss 里的 $base-menu-light-* 一组变量控制，
+   * 不在这里写死颜色。
    */
-  sideTheme: 'theme-dark',
+  sideTheme: 'theme-light',
 
   /**
    * 系统布局配置

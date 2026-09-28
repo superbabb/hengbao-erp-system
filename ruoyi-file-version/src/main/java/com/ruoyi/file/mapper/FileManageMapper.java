@@ -121,6 +121,25 @@ public interface FileManageMapper {
                                                        @Param("excludeFileId") String excludeFileId);
 
     /**
+     * 按「原始文件名前缀」查同系列文件 —— 流程发起页的「以前上传过的相关文件」与版本查重用。
+     * <p>
+     * 与 {@link #selectByOriginalNamePrefix} 的三点差别（那个是归档填路径专用，不动它）：
+     * <ul>
+     *   <li><b>不限制 audit_status</b>：那边只认已归档（大于等于 40），
+     *       于是「正在审核中」的同系列版本反而看不见 —— 而那恰恰是最该提醒用户的情况；</li>
+     *   <li>加了 {@code createBy} 过滤：传 null / 空串时不限人（用于查重），
+     *       传登录名时只返回本人的（用于展示）；</li>
+     *   <li>按创建时间倒序返回，不排除任何文件。</li>
+     * </ul>
+     *
+     * @param prefix   文件名前缀（不含版本号部分，由 extractNamePrefix 截出）
+     * @param createBy 上传人（null / 空 = 不限）
+     * @return 同系列文件（含 current_version_original_name，供解析版本号用）
+     */
+    public List<FileManage> selectSeriesByOriginalNamePrefix(@Param("prefix") String prefix,
+                                                             @Param("createBy") String createBy);
+
+    /**
      * 列出某个目录下的文件 —— 归档时选「并入需求」的候选。
      * <p>
      * 不复用 {@code selectFileManageList}：那条路会先过 {@code resolveParentId}

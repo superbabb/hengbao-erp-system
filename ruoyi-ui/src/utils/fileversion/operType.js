@@ -35,6 +35,8 @@ export const OPER_TYPE_LABELS = {
   // —— 文件与版本操作 ——
   upload: '上传',
   upload_version: '上传新版本',
+  edit_req: '修改需求',
+  verify_reject: '验收退回',
   replace_file: '替换附件',
   set_tag: '设置标签',
   move: '修改路径',

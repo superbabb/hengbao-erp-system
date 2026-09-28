@@ -172,6 +172,34 @@ public interface IFileAssignService
     AjaxResult verifyProcess(String processId, boolean pass, String remark);
 
     /**
+     * 组长退回工序（2026-09-28）。
+     * <p>
+     * 与 {@link #verifyProcess} 分开，因为**权限角色不同**：
+     * 那个校验「该支线所属组的派发人员」，这个校验「开发组派发组长」。
+     * 两者混用会把一级验收的权限边界改完。
+     * <p>
+     * 一次只退一道工序 —— 组长的实际做法是打包下载逐个看，
+     * 看到哪道不对退哪道，不需要批量。
+     *
+     * @param processId 工序ID
+     * @param remark    退回意见（可选）
+     * @return 结果
+     */
+    AjaxResult rejectProcessByLeader(String processId, String remark);
+
+    /**
+     * 某任务下的全部工序（2026-09-28）。
+     * <p>
+     * 给「组长打包下载该任务附件」用 —— 与 {@code listProcesses(fileId)}
+     * 的区别是按**任务**而不是按需求：一个需求可能同时派给多条线，
+     * 组长只该拿到自己这条任务的附件。
+     *
+     * @param taskId 任务ID
+     * @return 工序列表（无工序时返回空表，不返回 null）
+     */
+    java.util.List<com.ruoyi.file.domain.FileDevProcess> listProcessesByTask(Long taskId);
+
+    /**
      * **上级验收**：开发组派发组长验收整条线（T27）。
      * <p>
      * 验收是两级：

@@ -931,6 +931,99 @@ public class FileAssignServiceImpl implements IFileAssignService
        派发人员：验收过程（T27，2026-09-20 本次实现）
        ================================================================ */
 
+    /**
+     * 某任务下的全部工序（2026-09-28）。
+     * <p>
+     * 直接复用 fileDevProcessMapper.selectByTaskId —— 与「我的任务」展开工序
+     * 用的是同一个查询，不另立一套口径。
+     */
+    @Override
+    public java.util.List<FileDevProcess> listProcessesByTask(Long taskId)
+    {
+        if (taskId == null)
+        {
+            return new java.util.ArrayList<>();
+        }
+        java.util.List<FileDevProcess> rows = fileDevProcessMapper.selectByTaskId(taskId);
+        return rows == null ? new java.util.ArrayList<>() : rows;
+    }
+
+    /**
+     * 组长退回工序（2026-09-28）。
+     * <p>
+     * 退回后工序回到「未开始」，开发人员会重新在自己的「待完成」里看到它。
+     * 不动任务级状态（task_status 保持 30）—— 于是任务仍留在组长的待验收列表里，
+     * 他可以接着退回别的工序；全部工序都退回后它才自然消失。
+     */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public AjaxResult rejectProcessByLeader(String processId, String remark)
+    {
+        log.info("[AssignSvc] rejectProcessByLeader 入参 processId={} remark={} 用户={}",
+                processId, remark, curUserBrief());
+        if (StringUtils.isEmpty(processId))
+        {
+            return AjaxResult.error("过程ID不能为空");
+        }
+
+        // 权限：开发组派发组长（或管理员）—— 与 listPendingUpperVerify 同一套判法
+        boolean admin = SecurityUtils.isAdmin();
+        boolean leader = SecurityUtils.hasRole(DevGroupEnum.DEVELOP.getDispatcherRole());
+        if (!admin && !leader)
+        {
+            return AjaxResult.error("只有开发组派发组长可以退回工序");
+        }
+
+        FileDevProcess process = fileDevProcessMapper.selectByProcessId(processId);
+        if (process == null)
+        {
+            return AjaxResult.error("过程不存在");
+        }
+        /*
+         * 前置：工序必须是「已完成(2)」。
+         *
+         * 2026-09-28 修正：第一版写的是 PROCESS_PENDING_VERIFY（待验收 "1"），
+         * 那是**一级验收**的入口状态（组派发人员退给开发人员），
+         * 组长这里是**二级验收** —— 他退的是**自己验收通过的活**，也就是 "2"。
+         * 写错会导致：前端按钮不出现、就算出现也被这里拒掉，功能等于没有。
+         */
+        if (!PROCESS_FINISHED.equals(process.getStatus()))
+        {
+            return AjaxResult.error("该工序尚未完成，无需组长退回");
+        }
+
+        int rows = fileDevProcessMapper.markProcessRejectedByLeader(processId, remark);
+        if (rows == 0)
+        {
+            return AjaxResult.error("退回失败，该工序状态已变化，请刷新后重试");
+        }
+
+        /*
+         * 写业务日志（2026-09-28 用户拍板：退回要记、下载不记）。
+         * 退回会改变别人的待办，必须留痕 —— 否则时间线上只有派发和返工，
+         * 验收/退回这一段是空白的。
+         */
+        try
+        {
+            FileManage fileManage = fileManageMapper.selectFileManageById(process.getFileId());
+            if (fileManage != null)
+            {
+                fileOperLogService.insertFileOperLog(fileManage, "verify_reject",
+                        null, null,
+                        StringUtils.isNotEmpty(remark) ? remark
+                                : "组长退回工序：" + process.getProcessName(),
+                        null, null);
+            }
+        }
+        catch (Exception e)
+        {
+            // 日志失败不该影响退回本身
+            log.error("写退回日志失败：processId={}", processId, e);
+        }
+
+        return AjaxResult.success("已退回，该工序回到开发人员的「待完成」");
+    }
+
     @Override
     @Transactional(rollbackFor = Exception.class)
     public AjaxResult verifyProcess(String processId, boolean pass, String remark)
@@ -1673,13 +1766,26 @@ public class FileAssignServiceImpl implements IFileAssignService
      * 某个**组级派发**是否已完成。
      * <p>
      * 中间组（开发组）递归看子组；叶子组看名下的 staff 线。
-     * 未派发的子组不构成待办（只派了系统组就只看系统组）。
+     * <p>
+     * ⚠ 2026-09-28 修：中间组分支原来会「已派到组、但一个子组都没派」也算完成，
+     * 导致「审核同时派了数据组 + 开发组，开发组还未往下派」时，
+     * 数据组一点完成就把整个需求推到 60，开发组组长随即看不到它。
+     * 现与叶子组同口径 —— 派到了组却还没派下去，活还没开工，不算完成。
      */
     private boolean isGroupDone(String fileId, FileAssign groupAssign)
     {
         List<DevGroupEnum> subs = DevGroupEnum.subGroupsOf(groupAssign.getGroupCode());
         if (!subs.isEmpty())
         {
+            /*
+             * 中间组（开发组）：递归看子组。
+             *
+             * 「未派发的子组不单独构成待办」（只派了系统组就只看系统组）—— 这条依然成立。
+             * 但「**一个子组都没派**」是另一回事：那说明这单活还没分下去。
+             * 刚派到开发组就是这个形态，不能算完成 ——
+             * 与下面叶子组的「派到了组却还没派人」完全同构，两处必须同一口径。
+             */
+            int assignedSubCount = 0;
             for (DevGroupEnum sub : subs)
             {
                 FileAssign subAssign = findGroupAssign(fileId, groupAssign.getVersionId(), sub.getCode());
@@ -1687,12 +1793,13 @@ public class FileAssignServiceImpl implements IFileAssignService
                 {
                     continue;
                 }
+                assignedSubCount++;
                 if (!isGroupDone(fileId, subAssign))
                 {
                     return false;
                 }
             }
-            return true;
+            return assignedSubCount > 0;
         }
 
         List<FileAssign> staffs = findStaffAssigns(fileId, groupAssign.getAssignId());

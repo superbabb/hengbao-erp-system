@@ -491,9 +491,9 @@ export default {
    1. CSS 变量
    ========================================= */
 .file-oper-log {
-  --primary: #4F6EF7;
+  --primary: #004DA3;
   --primary-light: #7B93FA;
-  --primary-bg: rgba(79, 110, 247, 0.08);
+  --primary-bg: rgba(0, 77, 163, 0.08);
   --success: #36B37E;
   --success-bg: rgba(54, 179, 126, 0.08);
   --warning: #FFAB00;
@@ -676,7 +676,7 @@ export default {
   border-bottom: 1px solid var(--border);
 }
 .modern-table >>> .el-table__body tr:hover > td {
-  background-color: rgba(79, 110, 247, 0.04);
+  background-color: rgba(0, 77, 163, 0.04);
 }
 .modern-table >>> .el-table__body tr.current-row > td {
   background-color: var(--primary-bg);
@@ -757,7 +757,7 @@ export default {
   background: linear-gradient(135deg, #36B37E, #57D9A3);
 }
 .log-type-badge.download {
-  background: linear-gradient(135deg, #4F6EF7, #7B93FA);
+  background: linear-gradient(135deg, #004DA3, #7B93FA);
 }
 .log-card-title {
   flex: 1;
@@ -857,7 +857,7 @@ export default {
   background: linear-gradient(135deg, #36B37E, #57D9A3);
 }
 .detail-type-banner.download {
-  background: linear-gradient(135deg, #4F6EF7, #7B93FA);
+  background: linear-gradient(135deg, #004DA3, #7B93FA);
 }
 .detail-type-banner.delete,
 .detail-type-banner.delete_version,
@@ -876,7 +876,7 @@ export default {
   background: linear-gradient(135deg, #36B37E, #57D9A3);
 }
 .detail-type-banner.download_version {
-  background: linear-gradient(135deg, #4F6EF7, #7B93FA);
+  background: linear-gradient(135deg, #004DA3, #7B93FA);
 }
 .detail-type-banner i {
   font-size: 28px;

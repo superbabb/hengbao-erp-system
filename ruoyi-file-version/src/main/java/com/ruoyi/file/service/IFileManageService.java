@@ -123,6 +123,91 @@ public interface IFileManageService
     }
 
     /**
+     * 从文件名里取出「版本标签」，用于判断同系列里是否已经有同一版本。
+     * <p>
+     * 与 {@link #extractNamePrefix(String)} <b>共用同一套定位规则</b> —— 直接拿它截出的
+     * 前缀反推版本号位置，而不是再写一遍循环。两处各写一遍的话，日后改了一处忘了另一处，
+     * 就会出现「前缀算得出同系列、版本却算不到」的自相矛盾。
+     * <p>
+     * 例：{@code 商务需求确认表V1.3.docx} → {@code 1.3}；
+     * {@code 需求V2-修订.docx} → {@code 2}（只取紧跟在 V 后面的「数字 + 点」）；
+     * 没有版本号、或 V 在首位 → {@code null}。
+     * <p>
+     * <b>只做大小写归一，不做数值等价</b>：{@code V1.3} 与 {@code v1.3} 视为同一版本，
+     * 但 {@code V1.30} 与 {@code V1.3} 视为不同 —— 简单、可预期，不会误拦。
+     *
+     * @param fileName 展示文件名（可带扩展名）
+     * @return 版本标签；取不到时返回 {@code null}
+     */
+    public static String extractVersionLabel(String fileName)
+    {
+        if (StringUtils.isEmpty(fileName))
+        {
+            return null;
+        }
+        // 去扩展名，与 extractNamePrefix 同规则
+        int dot = fileName.lastIndexOf('.');
+        String base = dot > 0 ? fileName.substring(0, dot) : fileName;
+
+        String prefix = extractNamePrefix(fileName);
+        // 没找到版本号时 prefix == base；V 在首位时 cut <= 0，同样 prefix == base
+        if (prefix.length() >= base.length())
+        {
+            return null;
+        }
+        // prefix 是「V 之前的部分」，所以 base 在 prefix.length() 处就应该是 V/v
+        int i = prefix.length();
+        if (base.charAt(i) != 'V' && base.charAt(i) != 'v')
+        {
+            return null;
+        }
+        int end = i + 1;
+        while (end < base.length()
+                && (Character.isDigit(base.charAt(end)) || base.charAt(end) == '.'))
+        {
+            end++;
+        }
+        String label = base.substring(i + 1, end);
+        // 去掉尾部多余的点（如 V1. → 1）
+        while (label.endsWith("."))
+        {
+            label = label.substring(0, label.length() - 1);
+        }
+        return label.isEmpty() ? null : label;
+    }
+
+    /**
+     * 流程发起页预检（2026-09-28）。
+     * <p>
+     * 按文件名解析出「同系列」，返回两件事：
+     * <ul>
+     *   <li>本人上传过的同系列文件清单（展示用）；</li>
+     *   <li>这个版本是否已经存在（判重用）—— 判重范围是<b>所有人</b>，
+     *       因为即使别人传过同一个版本，自己再传照样会产生同名冲突。</li>
+     * </ul>
+     * 判定口径与 {@code submitNewRequirement} 里的硬校验<b>共用同一个方法</b>，
+     * 免得前端预检说没问题、后端却拒绝（或反之）。
+     *
+     * @param fileName 用户在流程发起页填的文件名
+     * @return 含 prefix / versionLabel / series / duplicated / duplicatedWith 的结果
+     */
+    public AjaxResult checkReqSeries(String fileName);
+
+    /**
+     * 同系列版本查重（2026-09-28）——「流程发起」与「重新提交」共用同一套判定。
+     * <p>
+     * 两个入口各写一份的话，迟早会出现「发起时拦得住、重新提交时拦不住」的不一致，
+     * 而重新提交恰恰是最容易把同一个版本再塞一遍的入口。
+     *
+     * @param displayName   展示文件名（用于解析前缀与版本号）
+     * @param excludeFileId 要排除的文件 —— 重新提交时传**自己那份**的 fileId；
+     *                      新建提交传 {@code null}。
+     *                      不排除的话，改一次就报「你已上传过这个版本」（命中自己）。
+     * @return 命中重复时返回错误结果；无重复返回 {@code null}（调用方继续走）
+     */
+    public AjaxResult checkSeriesDuplicate(String displayName, String excludeFileId);
+
+    /**
      * 首页统计：按登录角色返回一组数量，供首页快捷入口展示
      * <p>
      * 只下发该角色需要的那一组，不是把所有口径都返回 ——

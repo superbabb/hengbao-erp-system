@@ -172,9 +172,24 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         order by version_number desc, create_time desc
     </select>
 
+    <!--
+        查当前版本。
+
+        ⚠ 必须限制行数（2026-09-28 修）。
+        历史数据里出现过同一个 file_id 有**两条** is_current='1' 的情况，
+        而这里原来是裸的 selectOne，于是直接抛 TooManyResultsException，
+        把「修改 / 重新提交」页面整个打不开 ——
+        一个数据层面的脏记录，不该让功能不可用。
+
+        取 create_time 最新那条，与 selectSeriesByOriginalNamePrefix、
+        selectArchivedFilesByParentId 取「最新版本」的口径保持一致。
+        （SQL Server 2012+ 支持 OFFSET/FETCH）
+    -->
     <select id="selectCurrentVersionByFileId" parameterType="String" resultMap="FileVersionResult">
         <include refid="selectFileVersionVo" />
         where file_id = #{fileId} and is_current = '1'
+        order by create_time desc
+        offset 0 rows fetch next 1 rows only
     </select>
 
     <!--

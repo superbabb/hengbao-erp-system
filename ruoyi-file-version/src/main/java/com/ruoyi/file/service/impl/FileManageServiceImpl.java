@@ -62,6 +62,9 @@ public class FileManageServiceImpl implements IFileManageService {
     @Autowired
     private com.ruoyi.file.mapper.FileAssignMapper fileAssignMapper;
 
+    @Autowired
+    private com.ruoyi.file.mapper.FileDevProcessMapper fileDevProcessMapper;
+
     // 定义时间戳格式（yyyyMMddHHmmss：年-月-日-时-分-秒，比如20260106134906）
     private static final SimpleDateFormat TIMESTAMP_FORMAT = new SimpleDateFormat("yyyyMMddHHmmss");
 
@@ -807,6 +810,21 @@ public class FileManageServiceImpl implements IFileManageService {
                 String group = "dispatchSystem".equals(id) ? "system" : "industrial";
                 one.put("toAssign", listSize(sysDevTaskMapper.selectPendingDispatchFiles(group, 1)));
                 one.put("toClose", listSize(sysDevTaskMapper.selectPendingUpperVerifyTasks()));
+                /*
+                 * 待我验收（2026-09-28）。
+                 *
+                 * 口径**刻意**与「我的任务」的 verify 页签同源 —— 那边就是
+                 *     fileDevProcessMapper.selectPendingVerifyProcesses(
+                 *         DevGroupEnum.lineCodesOf(group))，
+                 * 这里照抄同一句：首页显示 3、点进去就该是 3 条，不会对不上。
+                 * lineCodesOf 由组反查支线编码（system 组 → ["system"]），
+                 * 不要自己拼字符串，免得日后加线时两边漂移。
+                 *
+                 * 注意与上面 devSystem / devIndustrial 的 toVerify 区分：
+                 * 那个是「**我提交的**、等别人验收」，这个是「**派到本组**、等我验收」。
+                 */
+                one.put("toVerify", listSize(fileDevProcessMapper.selectPendingVerifyProcesses(
+                        com.ruoyi.file.domain.enums.DevGroupEnum.lineCodesOf(group))));
             }
             else if ("devLeader".equals(id))
             {
@@ -1228,6 +1246,193 @@ public class FileManageServiceImpl implements IFileManageService {
     }
 
     /**
+     * 同系列版本查重（2026-09-28）—— 流程发起用。
+     * <p>
+     * 与 {@link #findExistingFile} 的区别：那个比的是**完整文件名**且只在 {@code current_path = '/'}
+     * 范围内找，于是「V1.2」与「V1.3」永远不互相命中、已归档的文件也早就搬出 {@code /} 查不到。
+     * 这里改成：按**文件名前缀**（V 之前的部分）圈出同系列，再比**版本号**。
+     * <p>
+     * 判重范围是**所有人**（createBy 传 null）：即使别人传过同一个版本，
+     * 自己再传照样会产生同名冲突，只拦自己没意义。
+     * <p>
+     * 「已驳回(20)」<b>不拦</b>：被驳回本就意味着这版有问题、要重传，
+     * 拦掉会让人没法干活。它仍会出现在预检列表里（带状态标注）。
+     *
+     * @param prefix       文件名前缀，由 extractNamePrefix 截出
+     * @param versionLabel 版本标签，由 extractVersionLabel 解析（如 1.3）
+     * @return 命中的重复记录；无重复时返回 null
+     */
+    private FileManage findVersionDuplicate(String prefix, String versionLabel, String excludeFileId)
+    {
+        if (StringUtils.isEmpty(prefix) || StringUtils.isEmpty(versionLabel))
+        {
+            // 没有版本号 → 不做版本判重。退化成「只有精确同名才算重复」，
+            // 那条路由 findExistingFile 负责，这里不越界。
+            return null;
+        }
+        List<FileManage> series = fileManageMapper.selectSeriesByOriginalNamePrefix(prefix, null);
+        if (series == null || series.isEmpty())
+        {
+            return null;
+        }
+        for (FileManage f : series)
+        {
+            /*
+             * 重新提交（submitChange）时文件名往往根本没改，
+             * 不把自己排除掉就会命中自己 —— 一改就报「你已上传过这个版本」。
+             */
+            if (!StringUtils.isEmpty(excludeFileId) && excludeFileId.equals(f.getFileId()))
+            {
+                continue;
+            }
+            String other = IFileManageService.extractVersionLabel(f.getCurrentVersionOriginalName());
+            if (!versionLabel.equals(other))
+            {
+                continue;
+            }
+            if (ReqStatusEnum.REJECTED.getCode().equals(f.getAuditStatus()))
+            {
+                continue;
+            }
+            return f;
+        }
+        return null;
+    }
+
+    /**
+     * 查重并组装拒绝提示 —— 供提交流程直接 return。
+     *
+     * @param displayName   展示文件名
+     * @param excludeFileId 要排除的文件（重新提交时传自己那份；新建提交传 null）
+     * @return 命中重复时返回错误结果；无重复返回 null（调用方继续走）
+     */
+    @Override
+    public AjaxResult checkSeriesDuplicate(String displayName, String excludeFileId)
+    {
+        String prefix = IFileManageService.extractNamePrefix(displayName);
+        String versionLabel = IFileManageService.extractVersionLabel(displayName);
+        FileManage dup = findVersionDuplicate(prefix, versionLabel, excludeFileId);
+        if (dup == null)
+        {
+            return null;
+        }
+        return AjaxResult.error("您已上传过该文件的 V" + versionLabel + " 版本（「"
+                + dup.getCurrentVersionOriginalName() + "」，当前状态："
+                + ReqStatusEnum.labelOf(displayStatus(dup.getAuditStatus())) + "），请确认版本号后再提交");
+    }
+
+    /**
+     * 对提交方展示的状态码（2026-09-28）。
+     * <p>
+     * 「已归档(40) / 开发中(50) / 已完成(60)」对提需求的人没有区别 ——
+     * 都是「我这文件已经进系统了」，而「开发中」这种说法他既看不懂也管不着。
+     * 所以 40 及以上统一归成「已归档」；30 及以下（待审核 / 已驳回 / 审核通过）保持原样，
+     * 因为那些他确实需要区分（比如已驳回代表要重传）。
+     *
+     * @param code 原始状态码
+     * @return 用于展示的状态码
+     */
+    private String displayStatus(String code)
+    {
+        return ReqStatusEnum.isArchivedOrAbove(code)
+                ? ReqStatusEnum.ARCHIVED.getCode()
+                : code;
+    }
+
+    /**
+     * 流程发起页预检（2026-09-28）。
+     * <p>
+     * 一次返回两件事：本人上传过的同系列文件清单（展示）+ 这个版本是否已存在（判重）。
+     * 判重走的是 {@link #findVersionDuplicate}，与提交时的硬校验**同一个方法** ——
+     * 免得前端预检说没问题、提交却被后端拒绝（或反之）。
+     * <p>
+     * 上传人一律从登录态取，不接受前端传参，防止越权看到别人的文件。
+     */
+    @Override
+    public AjaxResult checkReqSeries(String fileName)
+    {
+        String prefix = IFileManageService.extractNamePrefix(fileName);
+        String versionLabel = IFileManageService.extractVersionLabel(fileName);
+        String loginName = SecurityUtils.getUsername();
+
+        /*
+         * 返回结构：数据必须包在 AjaxResult 的 `data` 里（2026-09-28 修）。
+         *
+         * 第一版是直接把 series / duplicated 放在 AjaxResult **顶层**，
+         * 而前端按 RuoYi 惯例读 res.data —— 于是后端明明查到了数据，
+         * 页面却永远是空的（且不报错）。现在统一走 AjaxResult.success(dataMap)。
+         */
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("prefix", prefix);
+        data.put("versionLabel", versionLabel);
+
+        /*
+         * 展示范围：**所有人**（2026-09-28 改）。
+         *
+         * 原本只查本人（createBy = 登录名），把范围分成了两套：判重看所有人、展示只看本人。
+         * 这个组合立即暴露一个自相矛盾的体验：
+         *   提示「您已上传过 V1.0」→ 可列表里一条都看不到 → 用户不知道该拿什么去比对。
+         * 另外只要 create_by 存的值与登录名对不上（历史数据、代传、大小写敏感的排序规则），
+         * 本人范围的查询就会一个字都查不出来，而判重那边却是好的 —— 排查起来很费劲。
+         * 现在一律列全，并带出上传人，本人传的排前面。
+         */
+        List<FileManage> all = StringUtils.isEmpty(prefix)
+                ? new ArrayList<FileManage>()
+                : fileManageMapper.selectSeriesByOriginalNamePrefix(prefix, null);
+        // 本人传的排前面（SQL 已按时间倒序；稳定排序 + 返回 0 可保留同类的时间序）
+        if (all != null && !StringUtils.isEmpty(loginName))
+        {
+            all.sort((a, b) -> {
+                boolean aMine = loginName.equals(a.getCreateBy());
+                boolean bMine = loginName.equals(b.getCreateBy());
+                if (aMine == bMine)
+                {
+                    return 0;
+                }
+                return aMine ? -1 : 1;
+            });
+        }
+        List<Map<String, Object>> series = new ArrayList<>();
+        if (all != null)
+        {
+            for (FileManage f : all)
+            {
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("fileId", f.getFileId());
+                row.put("originalName", f.getCurrentVersionOriginalName());
+                row.put("versionLabel",
+                        IFileManageService.extractVersionLabel(f.getCurrentVersionOriginalName()));
+                row.put("auditStatus", displayStatus(f.getAuditStatus()));
+                row.put("auditStatusLabel", ReqStatusEnum.labelOf(displayStatus(f.getAuditStatus())));
+                row.put("reqCode", f.getReqCode());
+                row.put("projectName", f.getProjectName());
+                row.put("createTime", f.getCreateTime());
+                row.put("createBy", f.getCreateBy());
+                row.put("mine", !StringUtils.isEmpty(loginName)
+                        && loginName.equals(f.getCreateBy()));
+                series.add(row);
+            }
+        }
+        data.put("series", series);
+
+        // 判重：所有人范围
+        FileManage dup = findVersionDuplicate(prefix, versionLabel, null);
+        data.put("duplicated", dup != null);
+        if (dup != null)
+        {
+            Map<String, Object> d = new LinkedHashMap<>();
+            d.put("versionLabel", versionLabel);
+            d.put("originalName", dup.getCurrentVersionOriginalName());
+            d.put("auditStatus", displayStatus(dup.getAuditStatus()));
+            d.put("auditStatusLabel", ReqStatusEnum.labelOf(displayStatus(dup.getAuditStatus())));
+            d.put("createTime", dup.getCreateTime());
+            data.put("duplicatedWith", d);
+        }
+
+        return AjaxResult.success(data);
+    }
+
+    /**
      * 是否为“请求级失败后前端自动重试”的批次（前端重试时带 retryUpload=true）。
      * 重试时“文件已存在且内容相同”说明上一次请求其实已经成功，应视为跳过而不是失败。
      */
@@ -1535,6 +1740,20 @@ public class FileManageServiceImpl implements IFileManageService {
         String displayName = (submittedHasExt || StringUtils.isEmpty(originalExt))
                 ? safeName
                 : safeName + "." + originalExt;
+
+        /*
+         * 同系列版本查重（2026-09-28）。
+         * 这条路原本**没有任何查重** —— 两个同名校验调用点都在别的上传入口
+         * （uploadFile / uploadFileInDirectory），于是「同一个版本被提两遍」
+         * 能一路走到归档才被发现，甚至发现不了。
+         * 前端预检可以被绕过（改请求 / 并发 / 页面缓存），所以这一道必须落在后端：
+         * 「错误的文件绝不进服务器和数据库」这个保证要由机制承担，不靠调用方守规矩。
+         */
+        AjaxResult duplicated = checkSeriesDuplicate(displayName, null);
+        if (duplicated != null)
+        {
+            return duplicated;
+        }
 
         // 单文件、无目录：挂在 root 下，由审核在归档时分配正式路径（本次需求已确认）。
         fileInfo.setProcessedRelativePath("");

@@ -1,25 +1,9 @@
 <template>
   <div class="app-container my-submit">
-    <!-- 查询区（S5 查询下沉 2026-09-22）：表单绑的是**当前 Tab 自己的**条件对象，
-         切 Tab 不会把上一条查询带过去，也不会把页码重置掉 -->
-    <el-form :model="curQuery" ref="queryForm" size="small" :inline="true" v-show="showSearch" label-width="80px">
-      <el-form-item label="需求名称" prop="fileName">
-        <el-input v-model="curQuery.fileName" placeholder="输入需求名称" clearable style="width: 200px"
-          @keyup.enter.native="handleQuery" />
-      </el-form-item>
-      <el-form-item label="项目名称" prop="projectName">
-        <el-input v-model="curQuery.projectName" placeholder="输入项目名称" clearable style="width: 200px"
-          @keyup.enter.native="handleQuery" />
-      </el-form-item>
-      <el-form-item>
-        <el-button type="primary" icon="el-icon-search" size="mini" @click="handleQuery">搜索</el-button>
-        <el-button icon="el-icon-refresh" size="mini" @click="resetQuery">重置</el-button>
-      </el-form-item>
-    </el-form>
-
     <!--
       流程发起（S6 / 2026-09-22）。
-      位置：搜索栏与 Tag 之间、**靠左**（原来是塞在查询表单里的「上传」按钮）。
+      位置：页面顶部、Tag 之上（原来是塞在查询表单里的「上传」按钮；
+      2026-09-28 查询区下沉到 Tab 之后，它就成了最上面那一行）。
       改名理由：它发起的是「提交→审核→归档」整条流程，不只是传一个文件。
     -->
     <div class="flow-launch-bar">
@@ -37,6 +21,28 @@
     <el-tabs v-model="activeStatus" @tab-click="handleStatusChange">
       <el-tab-pane v-for="t in statusTabs" :key="t.value" :label="t.label" :name="t.value" />
     </el-tabs>
+
+    <!--
+      查询区（S5 查询下沉 2026-09-22；2026-09-28 从 Tag 上方移到这里）。
+      表单绑的是**当前 Tab 自己的**条件对象，切 Tab 不会把上一条查询带过去、
+      也不会把页码重置掉。位置改到 Tab 之下、表格之上后，
+      搜索框在视觉上就归于当前那个 Tab 了。
+    -->
+    <el-form :model="curQuery" ref="queryForm" size="small" :inline="true" v-show="showSearch"
+      label-width="80px" style="margin-top: 4px">
+      <el-form-item label="需求名称" prop="fileName">
+        <el-input v-model="curQuery.fileName" placeholder="输入需求名称" clearable style="width: 200px"
+          @keyup.enter.native="handleQuery" />
+      </el-form-item>
+      <el-form-item label="项目名称" prop="projectName">
+        <el-input v-model="curQuery.projectName" placeholder="输入项目名称" clearable style="width: 200px"
+          @keyup.enter.native="handleQuery" />
+      </el-form-item>
+      <el-form-item>
+        <el-button type="primary" icon="el-icon-search" size="mini" @click="handleQuery">搜索</el-button>
+        <el-button icon="el-icon-refresh" size="mini" @click="resetQuery">重置</el-button>
+      </el-form-item>
+    </el-form>
 
     <el-table v-loading="loading" :data="list" size="small" border>
       <el-table-column label="需求编号" prop="reqCode" width="150" align="center">
@@ -101,65 +107,10 @@
     <pagination v-show="total > 0" :total="total" :page.sync="curQuery.pageNum"
       :limit.sync="curQuery.pageSize" @pagination="getList" />
 
-    <!-- 修改 / 重新提交弹窗 -->
-    <el-dialog :title="editForm.auditStatus === '20' ? '重新提交审核' : '修改需求'" :visible.sync="editVisible"
-      width="580px" append-to-body :close-on-click-modal="false">
-      <el-form label-width="90px">
-        <el-form-item label="需求名称">
-          <span class="check-file-name">{{ editForm.fileName }}</span>
-        </el-form-item>
-        <el-form-item label="当前状态">
-          <dict-tag :options="dict.type.req_status" :value="editForm.auditStatus" />
-        </el-form-item>
-        <el-form-item label="标签">
-          <el-select v-model="editForm.tags" multiple filterable clearable placeholder="选择业务类型"
-            style="width: 100%">
-            <el-option v-for="d in (dict.type.sys_business_type || [])" :key="d.value" :label="d.label"
-              :value="d.value" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="替换附件">
-          <el-upload ref="editUpload" action="#" :auto-upload="false" :limit="1" :file-list="editFileList"
-            :on-change="onEditFileChange" :on-remove="onEditFileRemove" :on-exceed="onEditFileExceed">
-            <el-button size="mini" icon="el-icon-upload2">选择文件</el-button>
-          </el-upload>
-          <div class="edit-tip">{{ editTip }}</div>
-        </el-form-item>
-      </el-form>
-      <div slot="footer">
-        <el-button type="primary" :loading="editSubmitting" @click="submitEditChange">
-          {{ editForm.auditStatus === '20' ? '重新提交审核' : '确定提交修改' }}
-        </el-button>
-        <!-- 区块 3：归档信息（S7 / 2026-09-22，按需求文档 §五 规则） -->
-        <div class="form-section">
-          <div class="form-section-title">归档信息</div>
-          <el-form label-width="100px" size="small">
-            <el-form-item label="预提交版本">
-              <span class="readonly-text">{{ archiveInfo.preSubmitLabel || '--' }}</span>
-            </el-form-item>
-            <el-form-item label="归档版本">
-              <span class="readonly-text">
-                {{ archiveInfo.archivedVersion ? ('版本 ' + archiveInfo.archivedVersion) : '--' }}
-              </span>
-            </el-form-item>
-            <el-form-item label="归档版本路径">
-              <span class="readonly-text">{{ archiveInfo.currentPath || '--' }}</span>
-            </el-form-item>
-            <el-form-item label="归档时间">
-              <span class="readonly-text">{{ archiveInfo.archiveTime || '--' }}</span>
-            </el-form-item>
-            <el-form-item label="提交人员">
-              <span class="readonly-text">{{ archiveInfo.submitterName || archiveInfo.createBy || '--' }}</span>
-            </el-form-item>
-            <el-form-item label="提交时间">
-              <span class="readonly-text">{{ archiveInfo.createTime || '--' }}</span>
-            </el-form-item>
-          </el-form>
-        </div>
-
-<el-button @click="editVisible = false">关闭</el-button>
-      </div>
-    </el-dialog>
+    <!--
+      修改 / 重新提交弹窗已移除（2026-09-28）：改为跳转独立页面 reqedit.vue。
+      页面路由 /reqedit，带 fileId 与几个基础字段，见 handleOpenEdit。
+    -->
 
     <!--
       流程发起弹窗已移除（2026-09-24）：改为跳转独立页面。
@@ -224,7 +175,7 @@
 <script>
 import { listMySubmit } from '@/api/fileversion/mysubmit'
 import { downloadFile, downloadVersionFile, getFileVersionList } from '@/api/fileversion/file'
-import { submitReqChange, getReqTimeline, getArchiveInfo } from '@/api/fileversion/reqcenter'
+import { getReqTimeline } from '@/api/fileversion/reqcenter'
 import { operTypeLabel } from '@/utils/fileversion/operType'
 
 export default {
@@ -251,14 +202,6 @@ export default {
       // key = statusTabs 的 value；由 ensureQuery() 懒创建。
       // 免得切 Tab 时把上一个池的搜索词带过去、还把页码冲成 1。
       queryMap: {},
-      // 修改 / 重新提交
-      editVisible: false,
-      editSubmitting: false,
-      editFile: null,
-      editFileList: [],
-      editForm: { fileId: null, fileName: '', auditStatus: '', tags: [] },
-      // S7 归档信息区块（2026-09-22）
-      archiveInfo: {},
       // 版本记录
       versionsVisible: false,
       versionsLoading: false,
@@ -268,17 +211,6 @@ export default {
       timelineVisible: false,
       timelineLoading: false,
       timelineItems: []
-    }
-  },
-  watch: {
-    /**
-     * 打开「修改 / 重新提交」弹窗时拉一次归档信息（S7 / 2026-09-22）。
-     * 流程发起没有需求，也就没有归档信息，不查。
-     */
-    editVisible(v) {
-      if (v && this.editForm.fileId) {
-        this.loadArchiveInfo(this.editForm.fileId)
-      }
     }
   },
   computed: {
@@ -291,12 +223,6 @@ export default {
      */
     curQuery() {
       return this.queryMap[this.activeStatus] || { pageNum: 1, pageSize: 10, fileName: null, projectName: null }
-    },
-    /** 替换附件的提示语：驳回态必须换附件，待审核态可选 */
-    editTip() {
-      return this.editForm.auditStatus === '20'
-        ? '该需求已被驳回，附件已删除，请重新选择文件并上传替换。'
-        : '可选。不选则保留现有附件；选择则提交后替换。'
     }
   },
   created() {
@@ -315,21 +241,6 @@ export default {
      * tags 里存的是业务类型字典（sys_business_type）的键（如 001），
      * 直接渲染会显示成键而不是分类名；映射不到时原样返回，避免把数据「吞掉」。
      */
-        /**
-     * S7 归档信息区块（2026-09-22）。
-     * <p>
-     * 六项里「预提交版本」是后端算好的**预测值**：显示成「文件名（版本 x+1）」，
-     * x 是该需求目前已归档的最新版本号 —— 即「若这次通过审核并归档，会变成第几版」。
-     * 其余五项对未归档的需求会是空的，这是正常的。
-     */
-    loadArchiveInfo(fileId) {
-      this.archiveInfo = {}
-      getArchiveInfo(fileId).then(res => {
-        this.archiveInfo = res.data || {}
-      }).catch((err) => {
-        console.warn('[MySubmit] 取归档信息失败：', err)
-      })
-    },
     getTagLabels(tags) {
       if (!tags || !tags.length) return []
       const map = {}
@@ -416,78 +327,26 @@ export default {
         window.URL.revokeObjectURL(url)
       }).catch(() => {})
     },
-    /** 打开修改 / 重新提交弹窗 */
-    handleOpenEdit(row) {
-      this.editForm = {
-        fileId: row.fileId,
-        fileName: row.currentVersionOriginalName || row.fileName,
-        // 过渡期：状态以最新版本为准
-        auditStatus: row.latestVersionAuditStatus,
-        tags: (row.tags || []).slice()
-      }
-      this.editFile = null
-      this.editFileList = []
-      this.editVisible = true
-      this.$nextTick(() => {
-        this.$refs.editUpload && this.$refs.editUpload.clearFiles()
-      })
-    },
-    onEditFileChange(file, fileList) {
-      this.editFile = file.raw
-      // limit=1 时 on-change 可能回传多个，只保留最后一个
-      this.editFileList = fileList.slice(-1)
-    },
-    onEditFileRemove() {
-      this.editFile = null
-      this.editFileList = []
-    },
-    onEditFileExceed(files) {
-      this.editFile = files[0]
-      this.editFileList = [{ name: files[0].name }]
-    },
     /**
-     * 提交修改（标签 + 附件一次性生效）。
-     * 二次确认之前不动数据库与物理文件；已驳回状态必须已选附件
-     * （驳回时物理文件已被删除，不换附件会得到「可下载但文件不存在」的记录）。
-     */
-    submitEditChange() {
-      const isRejected = this.editForm.auditStatus === '20'
-      if (isRejected && !this.editFile) {
-        this.$message.warning('请先选择要替换的附件')
-        return
-      }
-      const tip = isRejected
-        ? '确认重新提交审核？提交后该需求将回到「待审核」状态。'
-        : '确认提交修改？'
-      this.$modal.confirm(tip).then(() => {
-        const formData = new FormData()
-        formData.append('fileId', this.editForm.fileId)
-        // 标签总是提交当前值（空串 = 清空）
-        formData.append('tags', (this.editForm.tags || []).join(','))
-        if (this.editFile) {
-          formData.append('file', this.editFile)
-        }
-        this.editSubmitting = true
-        return submitReqChange(formData)
-      }).then(() => {
-        this.$modal.msgSuccess(isRejected ? '已重新提交，等待审核' : '修改已提交')
-        this.editVisible = false
-        this.getList()
-      }).catch(() => {}).finally(() => {
-        this.editSubmitting = false
-      })
-    },
-    /**
-     * 流程发起（2026-09-24 改造）：不再开弹窗，直接跳到独立页面。
+     * 打开修改 / 重新提交**独立页面**（2026-09-28 从弹窗改成页面）。
      * <p>
-     * 表单与提交逻辑都在那边（views/fileversion/mysubmit/launch.vue），
-     * 路由 /reqlaunch 由 sys_menu 里一条隐藏菜单注册 —— 见
-     * doc/流程发起独立页面-新增菜单.sql。
+     * 带 fileId 与几个基础字段过去；**提交时后端仍按 fileId 查真实记录**，
+     * 所以 query 里的值即便被改动也不影响写入结果。
+     * 没另开一个「查单条」接口，是因为只为填两个只读字段不值得。
      */
-    goLaunch() {
-      this.$router.push('/reqlaunch')
+    handleOpenEdit(row) {
+      this.$router.push({
+        path: '/reqedit',
+        query: {
+          fileId: row.fileId,
+          fileName: row.currentVersionOriginalName || row.fileName || '',
+          status: row.latestVersionAuditStatus || '',
+          tags: (row.tags || []).join(',')
+        }
+      })
     },
-    /** 打开版本记录弹窗 */
+    /**
+     * 打开版本记录弹窗 */
     handleOpenVersions(row) {
       this.versionFileLabel = row.currentVersionOriginalName || row.fileName
       this.versionList = []

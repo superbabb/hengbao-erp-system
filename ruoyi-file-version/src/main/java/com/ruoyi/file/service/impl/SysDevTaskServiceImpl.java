@@ -809,7 +809,22 @@ public java.util.List<com.ruoyi.file.domain.vo.DevAssignVo> searchDispatchableFi
       {
           return new java.util.ArrayList<>();
       }
-      return sysDevTaskMapper.selectPendingUpperVerifyTasks();
+      java.util.List<SysDevTask> tasks = sysDevTaskMapper.selectPendingUpperVerifyTasks();
+      /*
+       * 带上工序明细（2026-09-28）。
+       *
+       * 组长的退回是**工序级**的 —— 他得能展开任务看到每一道工序，
+       * 逐个决定退哪道、留哪道。前端还靠这份明细判断「是否还有未完结的工序」
+       * 来决定「关闭任务」按钮是否置灰。
+       *
+       * 一个任务通常只有几道工序，一次查完比让前端按行懒加载省事。
+       * 写法与 listMyDevTasks 的装配保持一致。
+       */
+      for (SysDevTask t : tasks)
+      {
+          t.setProcesses(fileDevProcessMapper.selectByTaskId(t.getTaskId()));
+      }
+      return tasks;
   }
 
   @Override

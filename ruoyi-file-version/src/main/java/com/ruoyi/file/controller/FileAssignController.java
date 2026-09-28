@@ -490,6 +490,86 @@ public class FileAssignController extends BaseController
         }
     }
 
+    /**
+     * .打包下载某**任务**全部工序的附件（2026-09-28）
+     * <p>
+     * 组长验收用：打包下载回来逐个看，看到不对的那道就在页面上退回。
+     * 与 {@link #downloadReqReport} 的区别是**按任务**而非按需求 ——
+     * 一个需求可能同时派给多条线，组长只该拿到自己这条任务的附件。
+     * <p>
+     * 条目名：{@code 工序名-开发人员-原文件名}（用户 2026-09-28 确认）。
+     * 没有附件的工序**跳过**，不放占位文件；物理文件缺失的也跳过并告警。
+     */
+    @PreAuthorize("@ss.hasPermi('system:file:list')")
+    @GetMapping("/req/task/attachZip/{taskId}")
+    public void downloadTaskAttachZip(@PathVariable("taskId") Long taskId,
+                                      HttpServletResponse response) {
+        log.info("[AssignAPI] >>> GET /req/task/attachZip/{} 当前用户：{}", taskId, curUser());
+        List<FileDevProcess> processes = fileAssignService.listProcessesByTask(taskId);
+        if (processes.isEmpty()) {
+            writeJsonError(response, "该任务没有工序");
+            return;
+        }
+        String zipName = "任务附件-" + taskId + ".zip";
+        Set<String> used = new HashSet<>();
+        int written = 0;
+        try {
+            response.setContentType("application/zip");
+            response.setCharacterEncoding("utf-8");
+            FileUtils.setAttachmentResponseHeader(response, zipName);
+            try (ZipOutputStream zos = new ZipOutputStream(response.getOutputStream())) {
+                for (FileDevProcess p : processes) {
+                    if (StringUtils.isEmpty(p.getAttachPath())) {
+                        continue;
+                    }
+                    String physical = toPhysicalPath(p.getAttachPath());
+                    File f = new File(physical);
+                    if (!f.exists() || !f.isFile()) {
+                        log.warn("[AssignAPI]     跳过缺失附件：processId={} path={}",
+                                p.getProcessId(), physical);
+                        continue;
+                    }
+                    String original = StringUtils.isNotEmpty(p.getAttachName())
+                            ? p.getAttachName() : f.getName();
+                    zos.putNextEntry(new ZipEntry(uniqueTaskEntryName(p, original, used)));
+                    try (FileInputStream in = new FileInputStream(f)) {
+                        byte[] buf = new byte[8192];
+                        int n;
+                        while ((n = in.read(buf)) != -1) {
+                            zos.write(buf, 0, n);
+                        }
+                    }
+                    zos.closeEntry();
+                    written++;
+                }
+                zos.finish();
+            }
+            log.info("[AssignAPI]     任务打包完成：{} 个附件 → {}", written, zipName);
+        } catch (Exception e) {
+            log.error("[AssignAPI] 任务打包下载失败：{}", taskId, e);
+        }
+    }
+
+    /** zip 内条目名（任务级）：工序名-开发人员-原名；重名时补 (1)(2)… */
+    private String uniqueTaskEntryName(FileDevProcess p, String original, Set<String> used) {
+        StringBuilder sb = new StringBuilder();
+        if (StringUtils.isNotEmpty(p.getProcessName())) {
+            sb.append(p.getProcessName()).append("-");
+        }
+        if (StringUtils.isNotEmpty(p.getDevUserName())) {
+            sb.append(p.getDevUserName()).append("-");
+        }
+        sb.append(original);
+        String name = sb.toString();
+        int i = 1;
+        while (used.contains(name)) {
+            name = sb.toString() + "(" + i + ")";
+            i++;
+        }
+        used.add(name);
+        return name;
+    }
+
     /** zip 内条目名：序号.过程名-原名；重名时补 (1)(2)… */
     private String uniqueEntryName(FileDevProcess p, String original, Set<String> used) {
         String base = (p.getSeqNo() == null ? "" : p.getSeqNo() + ".")
@@ -647,6 +727,29 @@ public class FileAssignController extends BaseController
      * 只有该支线所属组的派发人员（或管理员）能验收。
      * 全部已派支线的过程都通过后，主线由 50 流转到 60。
      */
+    /**
+     * 组长退回工序（2026-09-28）。
+     * <p>
+     * 权限在 service 里按角色判（开发组派发组长 / 管理员），
+     * 与 listPendingUpperVerify 同一套 —— 不另加 @PreAuthorize，
+     * 免得又出现「注解上写的权限点与实际校验的角色不一致」。
+     * <p>
+     * body: { processId, remark }
+     */
+    @Log(title = "开发任务", businessType = BusinessType.UPDATE)
+    @PostMapping("/req/process/reject")
+    public AjaxResult rejectProcessByLeader(@RequestBody Map<String, Object> body) {
+        String processId = body == null || body.get("processId") == null
+                ? null : String.valueOf(body.get("processId"));
+        String remark = body == null || body.get("remark") == null
+                ? null : String.valueOf(body.get("remark"));
+        log.info("[AssignAPI] >>> POST /req/process/reject（组长退回工序）processId={} remark={}",
+                processId, remark);
+        AjaxResult result = fileAssignService.rejectProcessByLeader(processId, remark);
+        log.info("[AssignAPI] <<< /req/process/reject  {}", result);
+        return result;
+    }
+
     @PreAuthorize("@ss.hasPermi('system:file:dev:verify')")
     @Log(title = "开发任务", businessType = BusinessType.UPDATE)
     @PostMapping("/req/process/verify")
