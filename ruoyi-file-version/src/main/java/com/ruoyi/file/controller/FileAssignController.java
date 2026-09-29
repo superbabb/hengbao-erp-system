@@ -48,13 +48,15 @@ import org.springframework.web.multipart.MultipartFile;
 /**
  * FileAssign 控制器
  *
- * <h3>三层派发（V1.6）</h3>
+ * <h3>两层派发（2026-09-29，去掉开发组层）</h3>
  *
  * <pre>
- *   /req/assignGroup  第 1 层  审核 → 数据组 / 开发组              assign:group
- *   /req/assignTeam   第 2 层  开发组派发组长 → 系统组 / 工业化组    assign:team
- *   /req/assignStaff  第 3 层  各组派发人员 → 具体开发者            assign:staff
+ *   /req/assignGroup  第 1 层  审核 → 数据组 / 系统组 / 工业化组    assign:group
+ *   /req/assignStaff  第 2 层  各组派发人员 → 具体开发者            assign:staff
  * </pre>
+ *
+ * <p>原先的第 2 层 {@code /req/assignTeam}（开发组派发组长 → 系统组 / 工业化组）
+ * 已随开发组层一并删除。
  *
  * @author ruoyi
  */
@@ -132,13 +134,13 @@ public class FileAssignController extends BaseController
      * <pre>
      * {
      *   "fileId":     "...",
-     *   "groupCodes": ["data", "develop"],
+     *   "groupCodes": ["data", "system", "industrial"],
      *   "remark":     "可选"
      * }
      * </pre>
-     * <b>V1.6</b>：去向限**顶层两个组** —— {@code data} 数据组 / {@code develop} 开发组。
-     * 审核不再直接派到系统组 / 工业化组，那一层由开发组派发组长决定
-     * （见 {@code /req/assignTeam}）。
+     * <b>2026-09-29</b>：去向是三个**平级**组 —— {@code data} 数据组 /
+     * {@code system} 系统组 / {@code industrial} 工业化组。
+     * 原先只能派到「数据组 / 开发组」，再由开发组派发组长往下分派的那一层已经去掉。
      * <p>
      * 一次提交的几个组在同一个事务里写入；任一条不合法（无权限 / 重复派发）
      * 则整个请求失败，不做“部分成功”。
@@ -161,62 +163,7 @@ public class FileAssignController extends BaseController
     }
 
     /* ================================================================
-       第 2 层：开发组派发组长分派到下辖组
-       ================================================================ */
-
-    /**
-     * .开发组内分派（第 2 层，V1.6 新增）
-     * <p>
-     * 请求体：
-     * <pre>
-     * {
-     *   "fileId":     "...",
-     *   "groupCodes": ["system", "industrial"],
-     *   "remark":     "可选"
-     * }
-     * </pre>
-     * 前提：该需求已由审核派发到「开发组」，且主线为 50 开发中。
-     * 去向限开发组的下辖组：{@code system} 系统组 / {@code industrial} 工业化组。
-     */
-    @PreAuthorize("@ss.hasPermi('system:file:assign:team')")
-    @Log(title = "需求派发", businessType = BusinessType.UPDATE)
-    @PostMapping("/req/assignTeam")
-    @SuppressWarnings("unchecked")
-    public AjaxResult assignTeam(@RequestBody Map<String, Object> body) {
-        log.info("[AssignAPI] >>> POST /req/assignTeam（第2层：开发组→系统组/工业化组）原始体={}", body);
-        log.info("[AssignAPI]     当前用户：{}", curUser());
-        String fileId = body == null || body.get("fileId") == null ? null : String.valueOf(body.get("fileId"));
-        String remark = body == null || body.get("remark") == null ? null : String.valueOf(body.get("remark"));
-        Object raw = body == null ? null : body.get("groupCodes");
-        List<String> groupCodes = raw instanceof List ? (List<String>) raw : new ArrayList<>();
-        AjaxResult result = fileAssignService.assignToSubGroups(fileId, groupCodes, remark);
-        log.info("[AssignAPI]     解析后：fileId={} groupCodes={} remark={}", fileId, groupCodes, remark);
-        logOut("/req/assignTeam", result);
-        return result;
-    }
-
-    /**
-     * .「开发组派发」页的待办清单（第 2 层）
-     * <p>
-     * 列出已派到该组、主线仍在 50 开发中的需求，
-     * 行内带 {@code assignedGroups}（已往下派到哪些子组），页面据此置灰与防重。
-     * <p>
-     * 只有**有下辖组**的组才有清单 —— 数据组直接派人，没有这一层。
-     */
-    @PreAuthorize("@ss.hasPermi('system:file:assign:team')")
-    @GetMapping("/req/assign/pending/{groupCode}")
-    public AjaxResult pendingSubAssigns(@PathVariable("groupCode") String groupCode) {
-        log.info("[AssignAPI] >>> GET /req/assign/pending/{}（第2层待分派清单）", groupCode);
-        log.info("[AssignAPI]     当前用户：{}", curUser());
-        List<com.ruoyi.file.domain.vo.DevAssignVo> rows = fileAssignService.listPendingSubAssigns(groupCode);
-        log.info("[AssignAPI]     待分派行数={} 行内容={}", rows == null ? 0 : rows.size(), rows);
-        AjaxResult result = AjaxResult.success(rows);
-        logOut("/req/assign/pending/{groupCode}", result);
-        return result;
-    }
-
-    /* ================================================================
-       第 3 层：组派发人员派人到具体开发者
+       第 2 层：组派发人员派人到具体开发者
        ================================================================ */
 
     /**
@@ -727,29 +674,6 @@ public class FileAssignController extends BaseController
      * 只有该支线所属组的派发人员（或管理员）能验收。
      * 全部已派支线的过程都通过后，主线由 50 流转到 60。
      */
-    /**
-     * 组长退回工序（2026-09-28）。
-     * <p>
-     * 权限在 service 里按角色判（开发组派发组长 / 管理员），
-     * 与 listPendingUpperVerify 同一套 —— 不另加 @PreAuthorize，
-     * 免得又出现「注解上写的权限点与实际校验的角色不一致」。
-     * <p>
-     * body: { processId, remark }
-     */
-    @Log(title = "开发任务", businessType = BusinessType.UPDATE)
-    @PostMapping("/req/process/reject")
-    public AjaxResult rejectProcessByLeader(@RequestBody Map<String, Object> body) {
-        String processId = body == null || body.get("processId") == null
-                ? null : String.valueOf(body.get("processId"));
-        String remark = body == null || body.get("remark") == null
-                ? null : String.valueOf(body.get("remark"));
-        log.info("[AssignAPI] >>> POST /req/process/reject（组长退回工序）processId={} remark={}",
-                processId, remark);
-        AjaxResult result = fileAssignService.rejectProcessByLeader(processId, remark);
-        log.info("[AssignAPI] <<< /req/process/reject  {}", result);
-        return result;
-    }
-
     @PreAuthorize("@ss.hasPermi('system:file:dev:verify')")
     @Log(title = "开发任务", businessType = BusinessType.UPDATE)
     @PostMapping("/req/process/verify")
@@ -764,39 +688,6 @@ public class FileAssignController extends BaseController
         log.info("[AssignAPI]     当前用户：{}", curUser());
         AjaxResult result = fileAssignService.verifyProcess(processId, pass, remark);
         logOut("/req/process/verify", result);
-        return result;
-    }
-
-    /**
-     * .上级验收整条线（T27，2026-09-20 新增）
-     * <p>
-     * 请求体：
-     * <pre>
-     * {
-     *   "assignId": "...",       // 人员级派发记录ID（一条线）
-     *   "pass":     true,
-     *   "remark":   "验收意见（可选）"
-     * }
-     * </pre>
-     * 只有**开发组派发组长**（或管理员）能调；且该条线的过程必须已被
-     * 组派发人员全部验收完。验收通过后若所有已派组均已做完，需求自动 50 → 60。
-     * <p>
-     * 权限标识与过程验收共用 {@code dev:verify}。
-     */
-    @PreAuthorize("@ss.hasPermi('system:file:dev:verify')")
-    @Log(title = "开发任务", businessType = BusinessType.UPDATE)
-    @PostMapping("/req/assign/verify")
-    public AjaxResult verifyAssign(@RequestBody Map<String, Object> body) {
-        String assignId = body == null || body.get("assignId") == null
-                ? null : String.valueOf(body.get("assignId"));
-        String remark = body == null || body.get("remark") == null
-                ? null : String.valueOf(body.get("remark"));
-        Object rawPass = body == null ? null : body.get("pass");
-        boolean pass = rawPass != null && Boolean.parseBoolean(String.valueOf(rawPass));
-        log.info("[AssignAPI] >>> POST /req/assign/verify（二级验收·整条线）assignId={} pass={} remark={}", assignId, pass, remark);
-        log.info("[AssignAPI]     当前用户：{}", curUser());
-        AjaxResult result = fileAssignService.verifyAssign(assignId, pass, remark);
-        logOut("/req/assign/verify", result);
         return result;
     }
 

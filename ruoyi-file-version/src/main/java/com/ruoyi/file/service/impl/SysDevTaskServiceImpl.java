@@ -73,6 +73,17 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
   @Autowired
   private com.ruoyi.file.mapper.FileDevProcessMapper fileDevProcessMapper;
 
+  /**
+   * 需求收口（2026-09-29）：任务关闭后不再自己判定「任务是否全部结单」，
+   * 改为调 {@code IFileAssignService#tryFinish} —— 收口走**唯一**一套口径。
+   */
+  @Autowired
+  private com.ruoyi.file.service.IFileAssignService fileAssignService;
+
+  /** 需求级操作日志（强行关闭时留痕） */
+  @Autowired
+  private com.ruoyi.file.service.IFileOperLogService fileOperLogService;
+
   /** 派发级记录（查组级那条，作为 source_assign_id） */
   private static final String LEVEL_GROUP = "group";
 
@@ -469,7 +480,7 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public AjaxResult closeTask(Long taskId, String remark)
+    public AjaxResult closeTask(Long taskId, String remark, boolean force)
     {
         SysDevTask exist = sysDevTaskMapper.selectSysDevTaskById(taskId);
         if (exist == null)
@@ -480,11 +491,34 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
         {
             return AjaxResult.error("该任务已结单");
         }
-        if (!TASK_TO_CLOSE.equals(exist.getTaskStatus()))
+
+        String st = exist.getTaskStatus();
+        int voided = 0;
+        if (force)
+        {
+            /*
+             * 强行关闭（2026-09-29）：不要求工序全部验收完。
+             *
+             * 未完结（0/1）的工序一并置为「已作废」(9)，让这条线在
+             * 「线是否完成」的判定里能收口；已完成的（2）不动。
+             * 时间线上会记一条需求级操作，说明这是强行终止 ——
+             * **不伪造验收记录**。
+             */
+            if (TASK_PENDING.equals(st))
+            {
+                return AjaxResult.error("任务尚未派发，无法关闭");
+            }
+            voided = fileDevProcessMapper.markProcessesVoidByTaskId(taskId,
+                    "任务被强行关闭，该工序终止");
+            log.warn("[DevTask] 强行关闭 taskId={} 作废工序数={} 用户={}",
+                    taskId, voided, SecurityUtils.getUsername());
+        }
+        else if (!TASK_TO_CLOSE.equals(st))
         {
             return AjaxResult.error("只有「待结单」的任务才能确认关闭（当前："
-                    + statusLabel(exist.getTaskStatus()) + "）");
+                    + statusLabel(st) + "）");
         }
+
         SysDevTask update = new SysDevTask();
         update.setTaskId(taskId);
         update.setTaskStatus(TASK_CLOSED);
@@ -496,55 +530,57 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
         }
         update.setUpdateBy(SecurityUtils.getUsername());
         sysDevTaskMapper.updateSysDevTask(update);
-        log.info("[DevTask] 组长确认关闭 taskId={} 完成时间={} 关闭时间={}",
-                taskId, exist.getRealFinishTime(), update.getCloseTime());
+        log.info("[DevTask] 任务关闭 taskId={} force={} 完成时间={} 关闭时间={}",
+                taskId, force, exist.getRealFinishTime(), update.getCloseTime());
 
-        // S3.5：任务关闭后，判断该需求能不能收口（所有任务都结单 → 50 → 60）
-        AjaxResult finishResult = tryFinishFile(exist.getSourceFileId());
+        if (voided > 0)
+        {
+            writeForceCloseLog(exist, voided, remark);
+        }
+
+        /*
+         * 需求收口 —— 走**唯一**一套口径（{@code IFileAssignService.tryFinish}，
+         * 判据是「所有已派的组都完成」）。
+         *
+         * 2026-09-29 之前这里调的是本类的 tryFinishFile（判据是「任务全部结单」），
+         * 与派发侧那套在「强行关闭」等场景下会给出不同答案，已废掉。
+         */
+        AjaxResult finishResult = fileAssignService.tryFinish(exist.getSourceFileId(),
+                "开发任务已结单，自动标记需求已完成");
         if (finishResult != null)
         {
             return finishResult;
         }
-        return AjaxResult.success("已结单");
+        return AjaxResult.success(voided > 0
+                ? "已强行关闭（" + voided + " 道未完成工序已作废）"
+                : "已结单");
     }
 
     /**
-     * S3.5：任务侧的「整单完成」判定。
+     * 强行关闭时写一条需求级操作记录（2026-09-29）。
      * <p>
-     * 判据：该需求名下的任务**全部已结单**，且至少存在一条任务 → 50(开发中) → 60(已完成)。
-     * 一条任务都没有时返回 null（避免"没开工就被判完成"）。
-     * <p>
-     * 数据组不建任务，它那条线由第一阶段的自助式流程负责收口，这里不参与。
-     * <p>
-     * 甲乙两方案共用这一个收口动作，差别只在**谁触发**：
-     * 乙（当前）＝组长 {@link #closeTask} 触发；若将来切甲，改由工序全完成时自动触发。
+     * 只记「因强行关闭而终止」，**不记「验收通过」** —— 那是没发生过的事。
+     * 日志失败不影响关闭本身。
      */
-    private AjaxResult tryFinishFile(String fileId)
+    private void writeForceCloseLog(SysDevTask task, int voided, String remark)
     {
-        if (StringUtils.isEmpty(fileId))
+        try
         {
-            return null;
-        }
-        SysDevTask probe = new SysDevTask();
-        probe.setSourceFileId(fileId);
-        java.util.List<SysDevTask> all = sysDevTaskMapper.selectSysDevTaskList(probe);
-        if (all == null || all.isEmpty())
-        {
-            log.info("[DevTask] 需求 {} 尚无任务，不收口", fileId);
-            return null;
-        }
-        for (SysDevTask t : all)
-        {
-            if (!TASK_CLOSED.equals(t.getTaskStatus()))
+            FileManage fileManage = fileManageMapper.selectFileManageById(task.getSourceFileId());
+            if (fileManage != null)
             {
-                log.info("[DevTask] 需求 {} 还有未结单任务（{}），暂不收口", fileId, t.getTaskNo());
-                return null;
+                fileOperLogService.insertFileOperLog(fileManage, "force_close",
+                        null, null,
+                        "任务「" + task.getTaskNo() + "」被强行关闭，" + voided
+                                + " 道未完成工序终止"
+                                + (StringUtils.isNotEmpty(remark) ? "：" + remark : ""),
+                        null, null);
             }
         }
-        log.info("[DevTask] 需求 {} 的任务已全部结单，尝试收口", fileId);
-        return fileReqFlowService.changeStatus(fileId,
-                com.ruoyi.file.domain.enums.ReqActionEnum.FINISH,
-                "开发任务全部结单，自动标记需求已完成");
+        catch (Exception e)
+        {
+            log.error("写强行关闭日志失败：taskId={}", task.getTaskId(), e);
+        }
     }
 
     /* ================================================================
@@ -802,23 +838,35 @@ public java.util.List<com.ruoyi.file.domain.vo.DevAssignVo> searchDispatchableFi
     @Override
     public java.util.List<SysDevTask> listPendingUpperVerify()
   {
-      // 只有开发组派发组长（或管理员）需要这一列
+      /*
+       * 2026-09-29：原先是「只有开发组派发组长（或管理员）能看」。
+       * 去掉开发组层后，改为「各组派发人员看**本组**的待验收任务」——
+       * 系统组派发人员看系统线的，工业化组看工业化线的，互相不串。
+       */
       boolean admin = SecurityUtils.isAdmin();
-      boolean leader = SecurityUtils.hasRole(DevGroupEnum.DEVELOP.getDispatcherRole());
-      if (!admin && !leader)
+      java.util.List<String> myGroups = new java.util.ArrayList<>();
+      for (DevGroupEnum group : DevGroupEnum.values())
+      {
+          if (!group.requiresStaff())
+          {
+              continue;   // 数据组自助式，没有「待验收」这回事
+          }
+          if (admin || SecurityUtils.hasRole(group.getDispatcherRole()))
+          {
+              myGroups.add(group.getCode());
+          }
+      }
+      if (myGroups.isEmpty())
       {
           return new java.util.ArrayList<>();
       }
-      java.util.List<SysDevTask> tasks = sysDevTaskMapper.selectPendingUpperVerifyTasks();
+      java.util.List<SysDevTask> tasks = sysDevTaskMapper.selectPendingUpperVerifyTasks(myGroups);
       /*
        * 带上工序明细（2026-09-28）。
        *
-       * 组长的退回是**工序级**的 —— 他得能展开任务看到每一道工序，
-       * 逐个决定退哪道、留哪道。前端还靠这份明细判断「是否还有未完结的工序」
-       * 来决定「关闭任务」按钮是否置灰。
-       *
-       * 一个任务通常只有几道工序，一次查完比让前端按行懒加载省事。
-       * 写法与 listMyDevTasks 的装配保持一致。
+       * 派发人员要能展开任务看到每一道工序：下载附件逐个比对，以及
+       * 决定哪些工序该作废（强行关闭时）。一个任务通常只有几道工序，
+       * 一次查完比让前端按行懒加载省事。写法与 listMyDevTasks 的装配保持一致。
        */
       for (SysDevTask t : tasks)
       {

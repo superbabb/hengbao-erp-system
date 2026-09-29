@@ -138,8 +138,8 @@ public interface SysDevTaskMapper
             @Param("processStatus") String processStatus,
             @Param("statusIn") String statusIn);
 
-  /** S3.5：**待二级验收**的任务 —— 状态 30 且名下工序全部已完成（组长的「待我验收」） */
-  java.util.List<SysDevTask> selectPendingUpperVerifyTasks();
+  /** S3.5：**待验收**的任务 —— 状态 30 且名下至少有一道工序已验收（各组派发人员的「待我验收」） */
+  java.util.List<SysDevTask> selectPendingUpperVerifyTasks(@Param("groupCodes") java.util.List<String> groupCodes);
 
   /** S3.5：某来源派发记录名下**还没完成**的任务数（线关闭判定） */
   int countUnfinishedBySourceAssign(@Param("sourceAssignId") String sourceAssignId);

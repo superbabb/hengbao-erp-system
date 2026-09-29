@@ -15,10 +15,12 @@
 
     <!-- ② 待我验收：派发人员 -->
     <!--
-      T27 派发待办：验收是两级的 ——
-        一级  组派发人员（system_leader / industrial_leader / data_leader）验收**过程**；
-        二级  开发组派发组长（dev_leader）验收**整条线**。
-      不是派发人员的用户两个列表都是空的，整块不渲染。
+      派发待办：验收只有**一级** ——
+      组派发人员（system_leader / industrial_leader / data_leader）验收**工序**，
+      并在工序全部验完后确认关闭任务（含强行关闭）。
+      <p>
+      2026-09-29：原二级（开发组派发组长验整线）已随开发组层删除。
+      不是派发人员的用户列表是空的，整块不渲染。
     -->
     <div v-if="activeTab === 'verify'" key="tab-verify" class="verify-section">
       <!-- 搜索：只查需求名称，只作用于当前 Tab（2026-09-28） -->
@@ -34,10 +36,7 @@
         <el-tag v-if="verifyProcesses.length" size="mini" type="warning" effect="plain">
           {{ verifyProcesses.length }} 个过程
         </el-tag>
-        <el-tag v-if="verifyLines.length" size="mini" type="primary" effect="plain">
-          {{ verifyLines.length }} 条线
-        </el-tag>
-        <!-- S3.5（2026-09-22）：二级验收的落点从「整条线」改为「任务」 -->
+        <!-- 2026-09-29：原「N 条线」（二级验收整线）已随开发组层删除 -->
         <el-tag v-if="upperVerifyTasks.length" size="mini" type="success" effect="plain">
           {{ upperVerifyTasks.length }} 个任务
         </el-tag>
@@ -76,42 +75,11 @@
         </el-table-column>
       </el-table>
 
-      <!-- 二级验收：开发组派发组长验整线 -->
-      <el-table v-if="verifyLines.length" v-loading="verifyLoading" :data="flt(verifyLines)"
-        size="small" border style="margin-top:10px">
-        <el-table-column label="需求名称" prop="fileName" min-width="200" show-overflow-tooltip>
-          <template slot-scope="scope">{{ scope.row.fileName || '--' }}</template>
-        </el-table-column>
-        <el-table-column label="需求编号" width="150" align="center">
-          <template slot-scope="scope">{{ scope.row.reqCode || '---' }}</template>
-        </el-table-column>
-        <el-table-column label="支线" width="130" align="center">
-          <template slot-scope="scope">
-            <el-tag size="mini" type="success" effect="plain">{{ lineLabel(scope.row.lineType) }}</el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column label="开发人员" width="110" align="center">
-          <template slot-scope="scope">{{ scope.row.devUserNickName || '--' }}</template>
-        </el-table-column>
-        <el-table-column label="过程数" width="80" align="center">
-          <template slot-scope="scope">{{ scope.row.processCount || 0 }}</template>
-        </el-table-column>
-        <el-table-column label="说明" min-width="160">
-          <template slot-scope="scope">该线过程已全部验收完毕，待你验收整条线</template>
-        </el-table-column>
-        <el-table-column label="操作" width="160" align="center" fixed="right">
-          <template slot-scope="scope">
-            <el-button size="mini" type="primary"
-              @click="handleVerifyLine(scope.row)">验收</el-button>
-            <el-button size="mini" type="text" @click="handleOpenReport(scope.row)">汇总</el-button>
-          </template>
-        </el-table-column>
-      </el-table>
-
       <!--
-        S3.5 二级验收（2026-09-22）：组长关闭**任务**。
-        一级（工序）已经验完，任务停在 30 待结单，就等组长点头；
-        关掉之后后端会判定本线是否该关闭、需求是否该标已完成。
+        S3.5（2026-09-22，2026-09-29 调整）：关闭**任务**。
+        一级（工序）已经验完，任务停在 30 待结单，等派发人员点头；
+        关掉之后后端会收口：所有已派的组都完成 → 需求 50 → 60。
+        还有未完结工序时可以「强行关闭」（把它们一并作废），见 handleCloseTask。
       -->
       <el-table v-if="upperVerifyTasks.length" v-loading="upperVerifyLoading" :data="flt(upperVerifyTasks)"
         size="small" border style="margin-top:10px">
@@ -147,12 +115,20 @@
             <el-button size="mini" type="text" icon="el-icon-download"
               @click="handleDownloadTaskAttach(scope.row)">打包下载</el-button>
             <!--
-              关闭任务：只要还有工序没完结就置灰。
-              注意这不影响退回 —— 退回按钮在展开行里，照常可用。
+              关闭任务 / 强行关闭（2026-09-29 改）。
+
+              原先「还有工序没完结就置灰」—— 那时有开发组派发组长做二级验收，
+              退回按钮能兜住「工序不对」的情况。现在退回能力归一级验收
+              （组派发人员在工序列表里退「待验收」的工序），
+              这条线的收尾只剩「关掉它」一个出口 ——
+              所以不再置灰，改为**工序未完结时点「强行关闭」+ 二次确认**，
+              由后端把未完结工序一并作废（不伪造验收记录）。
             -->
-            <el-button size="mini" type="warning"
-              :disabled="hasUnfinishedProcess(scope.row)"
-              @click="handleCloseTask(scope.row)">关闭任务</el-button>
+            <el-button size="mini"
+              :type="hasUnfinishedProcess(scope.row) ? 'danger' : 'warning'"
+              @click="handleCloseTask(scope.row)">
+              {{ hasUnfinishedProcess(scope.row) ? '强行关闭' : '关闭任务' }}
+            </el-button>
           </template>
         </el-table-column>
         <!--
@@ -180,19 +156,12 @@
                     <el-tag size="mini" :type="statusType(s.row.status)">{{ statusLabel(s.row.status) }}</el-tag>
                   </template>
                 </el-table-column>
-                <el-table-column label="操作" width="110" align="center">
-                  <template slot-scope="s">
-                    <!--
-                      退回按钮只在工序「已完成(2)」时出现（2026-09-28 修正）。
-                      组长退的是**他验收通过的活**，所以是 '2' 而不是 '1' ——
-                      '1'（待验收）是一级验收的事，归组派发人员管，组长不该越位。
-                      第一版误写成 '1'，导致按钮永远不出现、整列都是 --。
-                    -->
-                    <el-button v-if="s.row.status === '2'" size="mini"
-                      @click="handleRejectProcess(s.row)">退回</el-button>
-                    <span v-else>--</span>
-                  </template>
-                </el-table-column>
+                <!--
+                  2026-09-29：这里原有一列「退回」（组长退**已完成**的工序）。
+                  开发组层去掉后，退回统一由一级验收负责 ——
+                  组派发人员在下方工序列表里退「待验收」(1) 的工序。
+                  「退已完成」这个能力不再保留（需要重做就走临时派单/返工）。
+                -->
               </el-table>
             </div>
           </template>
@@ -374,61 +343,14 @@
         </div>
     </div>
 
-    <!-- ④ 开发组派发：仅开发组派发组长可见（dev_leader / assign:team） -->
-    <div v-else-if="activeTab === 'devAssign'" key="tab-dev-assign">
-      <!-- 搜索：只查需求名称，只作用于当前 Tab（2026-09-28） -->
-      <el-form :inline="true" size="small" class="tab-search">
-        <el-form-item label="需求名称" label-width="70px">
-          <el-input v-model="curKeyword" placeholder="输入需求名称" clearable style="width: 200px" />
-        </el-form-item>
-      </el-form>
-
-
-        <el-alert type="info" :closable="false" show-icon class="tab-tip">
-          <template slot="title">
-            审核派到「开发组」的需求在这里往下分派 —— 选系统组或工业化组；
-            选完由该组的派发人员派人到具体开发者。
-          </template>
-        </el-alert>
-        <el-table v-loading="dispatcherLoading" :data="subAssignRows" size="small" border>
-          <el-table-column label="需求名称" prop="fileName" min-width="220" show-overflow-tooltip>
-            <template slot-scope="scope">{{ scope.row.fileName || '--' }}</template>
-          </el-table-column>
-          <el-table-column label="需求编号" width="160" align="center">
-            <template slot-scope="scope">{{ scope.row.reqCode || '---' }}</template>
-          </el-table-column>
-          <el-table-column label="存放路径" prop="currentPath" min-width="180" show-overflow-tooltip>
-            <template slot-scope="scope">{{ scope.row.currentPath || '--' }}</template>
-          </el-table-column>
-          <el-table-column label="审核派发人" width="120" align="center">
-            <template slot-scope="scope">{{ scope.row.assignByName || '--' }}</template>
-          </el-table-column>
-          <el-table-column label="已派往" width="170" align="center">
-            <template slot-scope="scope">
-              <span v-if="!scope.row.assignedGroups" class="none-text">尚未分派</span>
-              <el-tag v-for="g in splitGroups(scope.row.assignedGroups)" :key="g" size="mini"
-                effect="plain" style="margin-right:4px">{{ groupLabel(g) }}</el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column label="操作" width="110" align="center" fixed="right">
-            <template slot-scope="scope">
-              <el-button v-if="!isFullyAssigned(scope.row)" key="btn-do-assign" size="mini" type="primary"
-                @click="handleOpenTeamAssign(scope.row)">分派</el-button>
-              <span v-else key="txt-assigned" class="done-text">已分派完</span>
-            </template>
-          </el-table-column>
-        </el-table>
-
-    </div>
-
     <!-- ⑤ 返工（临时派单，T25）：把已经跑完的线重开一轮 -->
     <div v-else-if="activeTab === 'rework'" key="tab-rework">
         <!--
           S3.5 第 4 项：临时派单入口（2026-09-28 从「待派人」页签移到这里）。
           它本来就是「绕过正常派发链路、主动挑一个需求来干」，
           与本站签「重开已跑完的线」是同一类操作，放一起更顺。
-          权限也对得上：能进本站签的是 canAssignStaff || canDevAssign，
-          与 T25 「开发组派发组长与两个子组的派发人员都能发起」一致。
+          权限（2026-09-29）：能进本站签的是 canAssignStaff ——
+          临时派单已下放给各组派发人员（原先开发组派发组长也有一份，已随该层删除）。
         -->
         <div style="margin-bottom:10px">
           <el-button type="warning" plain size="small" icon="el-icon-plus"
@@ -816,48 +738,16 @@
       </div>
     </el-dialog>
 
-    <!-- 分派弹窗（第 2 层，从开发组派发页搬来） -->
-    <el-dialog title="分派到开发组" :visible.sync="teamAssignVisible" width="480px" append-to-body
-      :close-on-click-modal="false" :destroy-on-close="true"
-      @open="onDialogOpen('分派弹窗')" @opened="onDialogOpened('分派弹窗')"
-      @close="onDialogClose('分派弹窗')" @closed="onDialogClosed('分派弹窗')">
-      <el-form label-width="90px">
-        <el-form-item label="需求名称">
-          <span class="check-file-name">{{ teamAssignForm.fileName || '--' }}</span>
-        </el-form-item>
-        <el-form-item label="派往">
-          <el-checkbox-group v-model="teamAssignForm.groupCodes">
-            <el-checkbox v-for="g in subGroupOptions" :key="g.code" :label="g.code"
-              :disabled="isAssignedGroup(g.code)">
-              {{ g.label }}
-              <span v-if="isAssignedGroup(g.code)" class="assigned-hint">（已派发）</span>
-            </el-checkbox>
-          </el-checkbox-group>
-          <div class="tip-text">
-            可多选；已派发的组置灰，不可重复派。<br>
-            派完后由该组的派发人员派人到具体开发者。
-          </div>
-        </el-form-item>
-        <el-form-item label="派发说明">
-          <el-input v-model="teamAssignForm.remark" type="textarea" :rows="3" maxlength="500"
-            show-word-limit placeholder="可选" />
-        </el-form-item>
-      </el-form>
-      <div slot="footer">
-        <el-button type="primary" :loading="teamAssignSubmitting" @click="submitTeamAssign">确定</el-button>
-        <el-button @click="teamAssignVisible = false">取消</el-button>
-      </div>
-    </el-dialog>
   </div>
 </template>
 
 <script>
-import { listMyTasks, completeProcess, myDispatcherTasks, verifyProcess, verifyAssign, reassignReqStaff, reworkReqLine,
+import { listMyTasks, completeProcess, myDispatcherTasks, verifyProcess, reassignReqStaff, reworkReqLine,
   getReqReport, downloadReqReportBlob, downloadProcessAttachBlob } from '@/api/fileversion/mytask'
-import { listDevUsers, assignReqStaff, assignReqTeam, listReqProcess } from '@/api/fileversion/reqcenter'
+import { listDevUsers, assignReqStaff, listReqProcess } from '@/api/fileversion/reqcenter'
 // S4 待结单页（2026-09-22）：与「开发任务」页共用同一套任务查询
 // S3.5 逐工序派人（2026-09-22）：待派发清单 + 按工序派人 + 工序定义
-import { listDevTask, pendingDispatch, dispatchTasks, processDefs, pendingUpperVerify, closeDevTask, searchFiles, myDevTasks, reassignProcess, rejectProcessByLeader, downloadTaskAttachZip } from '@/api/fileversion/devtask'
+import { listDevTask, pendingDispatch, dispatchTasks, processDefs, pendingUpperVerify, closeDevTask, searchFiles, myDevTasks, reassignProcess, downloadTaskAttachZip } from '@/api/fileversion/devtask'
 import { checkPermi } from '@/utils/permission'
 
 // 线路编码 → 中文名。与后端 DevLineEnum 的 label 保持一致。
@@ -1013,17 +903,19 @@ export default {
     isDataTab() {
       return this.activeTab === 'dataTodo' || this.activeTab === 'dataDone'
     },
-    /** 派发人员：验收（一级验过程 / 二级验整线） */
+    /**
+     * 派发人员：验收（验收工序 + 关闭任务）。
+     * <p>
+     * 2026-09-29：原先还测 {@code assign:team}（开发组派发组长）——
+     * 那个权限点已随开发组层删除。现在「待我验收」与「关闭任务」都归各组派发人员：
+     * 验收挂 {@code dev:verify}，关闭任务挂 {@code assign:staff}（见后端 close 接口）。
+     */
     canVerify() {
-      return checkPermi(['system:file:dev:verify']) || checkPermi(['system:file:assign:team'])  // 组长也要用这个 tag 关任务（2026-09-22）
+      return checkPermi(['system:file:dev:verify']) || checkPermi(['system:file:assign:staff'])
     },
-    /** 叶子组派发人员：派人 */
+    /** 各组派发人员：派人 */
     canAssignStaff() {
       return checkPermi(['system:file:assign:staff'])
-    },
-    /** 开发组派发组长：分派到子组 */
-    canDevAssign() {
-      return checkPermi(['system:file:assign:team'])
     },
     /** 能否看「待结单」（S4）：开发任务台账的查看权限 */
     canDevTask() {
@@ -1075,24 +967,6 @@ export default {
       })
       return rows
     },
-    /**
-     * 开发组派发表的行（2026-09-28）。
-     * <p>
-     * 在「按需求名称过滤」的基础上再排一次：**已分派完的沉到底部**。
-     * 理由：这个页签的用途是「继续往下分派」，已经派完的留下来只是备查，
-     * 混在待办中间会让人一眼看不出还剩哪些要处理。
-     * <p>
-     * 同组内保持原有顺序（sort 稳定）。
-     */
-    subAssignRows() {
-      const rows = (this.flt(this.pendingSubAssign) || []).slice()
-      rows.sort((a, b) => {
-        const fa = this.isFullyAssigned(a) ? 1 : 0
-        const fb = this.isFullyAssigned(b) ? 1 : 0
-        return fa - fb
-      })
-      return rows
-    },
     allTabs() {
       const tabs = []
       if (this.canDevFinish) {
@@ -1115,16 +989,14 @@ export default {
       if (this.canAssignStaff) {
         tabs.push({ name: 'pendingAssign', label: '待分派' })
       }
-      if (this.canDevAssign) {
-        tabs.push({ name: 'devAssign', label: '开发组派发' })
-      }
       // S4 待结单（2026-09-22）：未结单任务的集中视图。
       // 与「开发任务」页共用同一套查询与排序口径（期望完成时间升序、空值最后）。
       if (this.canDevTask) {
         tabs.push({ name: 'closing', label: '待结单' })
       }
-      // T25 临时派单：开发组派发组长与两个子组的派发人员都能发起
-      if (this.canAssignStaff || this.canDevAssign) {
+      // T25 临时派单（2026-09-29）：下放给各组派发人员
+      // （原先还有开发组派发组长，已随开发组层删除）
+      if (this.canAssignStaff) {
         tabs.push({ name: 'rework', label: '临时派单' })
       }
       return tabs
@@ -1144,7 +1016,7 @@ export default {
     this.getList()
     // 派发待办只有派发人员需要。普通开发人员调 /req/dispatcher/tasks 会被 403，
     // 页面右上角弹「当前操作没有权限」—— 虽然不影响使用，但很吓人（2026-09-22 修）
-    if (this.canVerify || this.canAssignStaff || this.canDevAssign) {
+    if (this.canVerify || this.canAssignStaff) {
       this.getDispatcherTasks()
     }
     // S4 待结单：只有任务查看权限的用户，第一个标签可能就落在「待结单」
@@ -1443,32 +1315,17 @@ export default {
     },
     /**
      * 任务下是否还有未完结的工序（2026-09-28）。
-     * 用来决定「关闭任务」是否置灰 —— 有工序没完成就不该关。
-     * 注意：**不影响退回** —— 退回按钮在展开行里，照常可用。
+     * <p>
+     * 2026-09-29 起它不再用来「置灰关闭按钮」，而是决定按钮的**性质**：
+     * 有未完结工序 → 显示「强行关闭」（红色）+ 二次确认；
+     * 否则就是普通的「关闭任务」。
      */
     hasUnfinishedProcess(row) {
       const ps = row && row.processes
       if (!ps || !ps.length) {
         return false
       }
-      return ps.some(p => String(p.status) !== '2')
-    },
-    /**
-     * 组长退回工序（2026-09-28）。一次一道 ——
-     * 实际做法是打包下载逐个看，看到哪道不对退哪道。
-     */
-    handleRejectProcess(p) {
-      this.$prompt('退回意见（可选）', '退回工序「' + (p.processName || '') + '」', {
-        confirmButtonText: '确定退回',
-        cancelButtonText: '取消',
-        inputType: 'textarea',
-        inputPlaceholder: '选填，说明哪里不对'
-      }).then(({ value }) => {
-        return rejectProcessByLeader({ processId: p.processId, remark: value || '' })
-      }).then(() => {
-        this.$modal.msgSuccess('已退回，该工序回到开发人员的「待完成」')
-        this.getUpperVerifyTasks()
-      }).catch(() => {})
+      return ps.some(p => String(p.status) !== '2' && String(p.status) !== '9')
     },
     /** 打包下载该任务的全部工序附件（2026-09-28） */
     handleDownloadTaskAttach(row) {
@@ -1489,16 +1346,27 @@ export default {
       }).catch(() => {})
     },
     /**
-     * 组长关闭任务（二级验收，S3.5）。
+     * 关闭任务 / 强行关闭（2026-09-29 改）。
      * <p>
-     * 关闭后后端会判定：该需求名下任务是否都已结单 —— 是则本线关闭，
-     * 已派的组都结束则需求 50 → 60。
+     * 工序已全部验收完 → 普通关闭（force=false，后端仍要求任务处于 30 待结单）。
+     * 还有未完结工序 → **强行关闭**（force=true）：后端把那些工序一并置为
+     * 「已作废」，时间线记「因强行关闭而终止」，不伪造验收记录。
+     * <p>
+     * 关闭后后端会走统一收口：所有已派的组都完成 → 需求 50 → 60。
      */
     handleCloseTask(row) {
-      this.$modal.confirm('确认关闭任务「' + (row.taskNo || '') + '」？该任务工序已全部验收通过。')
-        .then(() => closeDevTask({ taskId: row.taskId }))
+      const unfinished = this.hasUnfinishedProcess(row)
+      const title = unfinished ? '强行关闭任务' : '关闭任务'
+      const msg = unfinished
+        ? '任务「' + (row.taskNo || '') + '」还有未完成的工序。强行关闭会把它们一并作废（不记为已完成），确认继续？'
+        : '确认关闭任务「' + (row.taskNo || '') + '」？该任务工序已全部验收通过。'
+      this.$modal.confirm(msg, title, {
+        type: unfinished ? 'warning' : 'info',
+        confirmButtonText: unfinished ? '强行关闭' : '确定'
+      })
+        .then(() => closeDevTask({ taskId: row.taskId, force: unfinished }))
         .then(() => {
-          this.$modal.msgSuccess('任务已结单')
+          this.$modal.msgSuccess(unfinished ? '已强行关闭' : '任务已结单')
           this.getUpperVerifyTasks()
           this.getDispatcherTasks()
         })
@@ -1932,57 +1800,10 @@ export default {
       })
     },
 
-    /* ---------- 分派（开发组派发组长，第 2 层） ---------- */
+    /* ---------- 组名标签（模板多处在用） ---------- */
 
-    handleOpenTeamAssign(row) {
-      this.teamAssignRow = row
-      this.teamAssignForm = {
-        fileId: row.fileId,
-        fileName: row.fileName,
-        groupCodes: [],
-        remark: ''
-      }
-      this.teamAssignVisible = true
-      this.dumpOverlay('open-team-dialog')
-    },
-    /** assignedGroups 是逗号分隔的组编码串（后端聚合），空串表示一个都没派 */
-    splitGroups(assignedGroups) {
-      if (!assignedGroups) {
-        return []
-      }
-      return String(assignedGroups).split(',').filter(Boolean)
-    },
     groupLabel(code) {
       return GROUP_LABELS[code] || code || '--'
-    },
-    isAssignedGroup(code) {
-      const row = this.teamAssignRow
-      return row ? this.splitGroups(row.assignedGroups).indexOf(code) >= 0 : false
-    },
-    isFullyAssigned(row) {
-      const assigned = this.splitGroups(row.assignedGroups)
-      return SUB_GROUPS.every(g => assigned.indexOf(g.code) >= 0)
-    },
-    submitTeamAssign() {
-      if (!this.teamAssignForm.groupCodes || !this.teamAssignForm.groupCodes.length) {
-        this.$message.warning('请至少选择一个组（系统组 / 工业化组）')
-        return
-      }
-      const dup = this.teamAssignForm.groupCodes.find(c => this.isAssignedGroup(c))
-      if (dup) {
-        this.$message.warning('「' + this.groupLabel(dup) + '」已经派发过，请勿重复派发')
-        return
-      }
-      this.teamAssignSubmitting = true
-      assignReqTeam(this.teamAssignForm.fileId, this.teamAssignForm.groupCodes, this.teamAssignForm.remark)
-        .then((res) => {
-          this.$modal.msgSuccess('分派成功')
-          this.teamAssignVisible = false
-          this.getDispatcherTasks()
-        }).catch((err) => {
-        }).finally(() => {
-          this.teamAssignSubmitting = false
-        })
     },
     /** 一级验收：组派发人员验收过程 */
     handleVerifyProcess(row, pass) {
@@ -1996,17 +1817,6 @@ export default {
         this.getDispatcherTasks()
         this.getList()
       }).catch(() => {})
-    },
-    /** 二级验收：开发组派发组长验收整条线 */
-    handleVerifyLine(row) {
-      this.$modal.confirm('确认验收通过「' + this.lineLabel(row.lineType) + '」整条线？')
-        .then(() => {
-          return verifyAssign(row.assignId, true, null)
-        }).then(res => {
-          this.$message.success((res && res.msg) || '已验收')
-          this.getDispatcherTasks()
-          this.getList()
-        }).catch(() => {})
     },
     /* ---------- 调试辅助（2026-09-20，排查完可整块删除） ---------- */
 

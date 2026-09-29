@@ -193,6 +193,19 @@ public interface FileDevProcessMapper
                             @Param("verifyRemark") String verifyRemark);
 
     /**
+     * 强行关闭任务时，把该任务下**未完结**（'0' / '1'）的工序一并置为「已作废」(9)。
+     * <p>
+     * '2'（已完成）的不动 —— 真验收过的活保持原样。'9' 是终态：
+     * 判定「线是否完成」时会被排除（见 {@code countUnfinishedByAssignId}）。
+     *
+     * @param taskId 任务ID
+     * @param remark 作废原因（写进 verify_remark）
+     * @return 影响行数
+     */
+    int markProcessesVoidByTaskId(@Param("taskId") Long taskId,
+                                  @Param("remark") String remark);
+
+    /**
      * T13「更换开发人员」（2026-09-21 新增）：把某条线下**尚未开始**的过程改派给新的人。
      * <p>
      * {@code where} 带 {@code status = '0'}：已提交（1）与已完成（2）的过程**保持原样** ——

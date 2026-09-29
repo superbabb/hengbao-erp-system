@@ -18,22 +18,25 @@ import java.util.Map;
  * 承载**三层派发**（V1.6）：
  *
  * <pre>
- *   第 1 层  审核 → 数据组 / 开发组              {@link #assignToGroups}
- *   第 2 层  开发组派发组长 → 系统组 / 工业化组     {@link #assignToSubGroups}
- *   第 3 层  各组派发人员 → 具体开发者            {@link #assignToStaff}
+ *   第 1 层  审核 → 数据组 / 系统组 / 工业化组     {@link #assignToGroups}
+ *   第 2 层  各组派发人员 → 具体开发者            {@link #assignToStaff}
  * </pre>
+ *
+ * <p><b>2026-09-29</b>：原先第 1 层由审核派到「数据组 / 开发组」，再由开发组派发组长
+ * 分派到系统组 / 工业化组（第 2 层），最后才派人（第 3 层）。现在<b>去掉开发组层</b>，
+ * 审核直接派向三个平级组 —— 层数从 3 降到 2。
  *
  * <p>流程原文（{@code doc/新建 文本文档.txt}）：审核（E2）派向
  * {@code F1 数据组用户} 或 {@code G1 开发组用户}；开发组（G2）再派向
  * {@code H1 系统组} 或 {@code I1 工业化组}；最后各组派发人员派人到具体开发者。
+ * 本次变更等于去掉 G1/G2 那一层。
  *
  * <p>主线状态变化：40 已归档 → 50 开发中，经
  * {@code IFileReqFlowService.changeStatus} 完成，自动写流转日志。
- * 该流转只由第 1 层触发，第 2、3 层要求已是 50。
+ * 该流转只由第 1 层触发，第 2 层要求已是 50。
  *
  * <p>权限：第 1 层 {@code system:file:assign:group}（审核）、
- * 第 2 层 {@code system:file:assign:team}（{@code dev_leader}）、
- * 第 3 层 {@code system:file:assign:staff}（各子组派发人员）。
+ * 第 2 层 {@code system:file:assign:staff}（各组派发人员）。
  *
  * @author ruoyi
  */
@@ -42,50 +45,18 @@ public interface IFileAssignService
     /**
      * **第 1 层**：审核派发到组（40 已归档 → 50 开发中）——可一次多选。
      * <p>
-     * V1.6：去向限**顶层两个组** —— {@code data}（数据组）/ {@code develop}（开发组）。
-     * 审核不再直接派到系统组 / 工业化组，那一层由开发组派发组长决定
-     * （见 {@link #assignToSubGroups}）。
+     * <b>2026-09-29</b>：去向是三个**平级**组 —— {@code data}（数据组）/
+     * {@code system}（系统组）/ {@code industrial}（工业化组）。
+     * 原先审核只能派到「数据组 / 开发组」，再往下分派的那一层已经去掉。
      * <p>
      * 同一需求的**同一个组、同一个版本**不允许重复派发。
      *
      * @param fileId     需求ID
-     * @param groupCodes 组编码列表：{@code data} / {@code develop}
+     * @param groupCodes 组编码列表：{@code data} / {@code system} / {@code industrial}
      * @param remark     派发说明（可选）
      * @return 结果
      */
     AjaxResult assignToGroups(String fileId, List<String> groupCodes, String remark);
-
-    /**
-     * **第 2 层**：开发组派发组长分派到**下辖组**（{@code dev_leader}）。
-     * <p>
-     * 前提：该需求已由审核派发到「开发组」，且主线状态为 50 开发中。
-     * 去向限开发组的下辖组：{@code system}（系统组）/ {@code industrial}（工业化组）。
-     * <p>
-     * ⚠ 这一层是 V1.6 恢复的 —— 它对应流程原文的 {@code G1 开发组用户 → G2 → H1/I1}。
-     * V1.4 曾把它略去，于是审核直接打到了系统组 / 工业化组。
-     * <p>
-     * 同一需求的**同一个组、同一个版本**不允许重复派发。
-     *
-     * @param fileId     需求ID
-     * @param groupCodes 子组编码列表：{@code system} / {@code industrial}
-     * @param remark     派发说明（可选）
-     * @return 结果
-     */
-    AjaxResult assignToSubGroups(String fileId, List<String> groupCodes, String remark);
-
-    /**
-     * 「开发组派发」页：列出已派到某组、主线仍在开发中的待办。
-     * <p>
-     * 返回行里带 {@code assignedGroups}（已往下派到哪些子组），
-     * 页面靠它把已派完的行置灰、避免重复派发。
-     * <p>
-     * 只有**有下辖组**的组才有这个清单（即开发组）；数据组直接派人，没有这一层。
-     * 无权限（非本组派发人员且非管理员）或组不合法时返回空集合。
-     *
-     * @param groupCode 组编码（第 2 层传 {@code develop}）
-     * @return 待分派列表
-     */
-    List<DevAssignVo> listPendingSubAssigns(String groupCode);
 
     /**
      * 组派发人员派人（写人员级派发 + 生成该支线全部过程记录）
@@ -172,20 +143,19 @@ public interface IFileAssignService
     AjaxResult verifyProcess(String processId, boolean pass, String remark);
 
     /**
-     * 组长退回工序（2026-09-28）。
+     * **需求收口**：所有已派的组都完成 → 需求 50 → 60。
      * <p>
-     * 与 {@link #verifyProcess} 分开，因为**权限角色不同**：
-     * 那个校验「该支线所属组的派发人员」，这个校验「开发组派发组长」。
-     * 两者混用会把一级验收的权限边界改完。
+     * 这是需求收口的**唯一入口**（2026-09-29 统一）：
+     * 原先任务侧另有一套判据（「该需求的开发任务是否全部结单」），
+     * 两套口径在「强行关闭」等场景下会给出不同答案，现已废掉那套。
      * <p>
-     * 一次只退一道工序 —— 组长的实际做法是打包下载逐个看，
-     * 看到哪道不对退哪道，不需要批量。
+     * 判定前先锁需求行，把并发的收口请求串行化。
      *
-     * @param processId 工序ID
-     * @param remark    退回意见（可选）
-     * @return 结果
+     * @param fileId 需求ID
+     * @param remark 流转说明（写进时间线）
+     * @return 已收口返回成功结果；未满足完成条件返回 {@code null}
      */
-    AjaxResult rejectProcessByLeader(String processId, String remark);
+    AjaxResult tryFinish(String fileId, String remark);
 
     /**
      * 某任务下的全部工序（2026-09-28）。
@@ -200,38 +170,17 @@ public interface IFileAssignService
     java.util.List<com.ruoyi.file.domain.FileDevProcess> listProcessesByTask(Long taskId);
 
     /**
-     * **上级验收**：开发组派发组长验收整条线（T27）。
-     * <p>
-     * 验收是两级：
-     * <ol>
-     *     <li>组派发人员验收**过程**（{@link #verifyProcess}）；</li>
-     *     <li>该线过程全部验收完毕后，到**开发组派发组长**这里验收**整条线**（本方法）。</li>
-     * </ol>
-     * 之后若所有已派的组都已做完，需求自动 50 → 60。
-     * <p>
-     * ⚠ 只有**子组**（系统组 / 工业化组）的线需要上级验收；
-     * 数据组是顶层组、没有上级，过程验收完即这条线完成。
-     *
-     * @param assignId 人员级派发记录ID（一条线）
-     * @param pass     是否通过（当前仅支持通过；线级驳回属于返工 T25）
-     * @param remark   验收意见（可选）
-     * @return 结果
-     */
-    AjaxResult verifyAssign(String assignId, boolean pass, String remark);
-
-    /**
      * 「我的任务」页的**派发人员待办**（T27，2026-09-20 扩充）。
      * <p>
-     * 按当前登录用户实际持有的派发人员角色，返回四类东西：
+     * 按当前登录用户实际持有的派发人员角色，返回两类东西：
      * <ul>
-     *     <li>{@code pendingAssign} —— 叶子组派发人员：**待派人**
-     *         （本组已派到、还没派人）；</li>
-     *     <li>{@code processes} —— 叶子组派发人员：待验收的**过程**；</li>
-     *     <li>{@code pendingSubAssign} —— 开发组派发组长：**待分派**
-     *         （审核已派到开发组、未分到子组）；</li>
-     *     <li>{@code lines} —— 开发组派发组长：待验收的**整条线**。</li>
+     *     <li>{@code pendingAssign} —— **待派人**（本组已派到、还没派人）；</li>
+     *     <li>{@code processes} —— 待验收的**过程**。</li>
      * </ul>
      * 派发人员的全部操作因此都在「我的任务」页完成，不必再进需求中心。
+     * <p>
+     * 2026-09-29：去掉开发组层后，{@code pendingSubAssign} / {@code lines}
+     * 恒为空集合（key 保留，前端取值结构不变）。
      *
      * @return {@code {pendingAssign: [], pendingSubAssign: [], processes: [], lines: []}}
      */

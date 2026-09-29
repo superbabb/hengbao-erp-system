@@ -459,16 +459,24 @@ public class SysDevTaskController extends BaseController
         return sysDevTaskService.deleteAndRedispatch(fileId, lineType);
     }
 
-    /** 组长确认关闭（30 待结单 → 40 已结单） */
-    @PreAuthorize("@ss.hasPermi('system:file:assign:team')")   // 2026-09-22：原来挂 dev:task:close，组长根本没有，点关闭必然 403
+    /**
+     * 确认关闭（30 待结单 → 40 已结单）。
+     * <p>
+     * 2026-09-29：执行人由各组派发人员接手（权限点随之改）；
+     * body 里带 {@code force=true} 是**强行关闭** —— 不要求工序全部验收完，
+     * 未完结的工序一并作废（前端会做二次确认）。
+     */
+    @PreAuthorize("@ss.hasPermi('system:file:assign:staff')")
     @Log(title = "开发任务", businessType = BusinessType.UPDATE)
     @PostMapping("/close")
     public AjaxResult close(@RequestBody Map<String, Object> body)
     {
-        log.info("[DevTaskAPI] >>> 组长确认关闭：{}", body);
         Long taskId = toLong(body.get("taskId"));
         String remark = body.get("remark") == null ? null : String.valueOf(body.get("remark"));
-        return sysDevTaskService.closeTask(taskId, remark);
+        Object rawForce = body.get("force");
+        boolean force = rawForce != null && Boolean.parseBoolean(String.valueOf(rawForce));
+        log.info("[DevTaskAPI] >>> 确认关闭 taskId={} force={}", taskId, force);
+        return sysDevTaskService.closeTask(taskId, remark, force);
     }
 
     /* ================================================================

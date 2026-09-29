@@ -247,6 +247,10 @@ export default {
       ;(this.dict.type.sys_business_type || []).forEach(d => { map[d.value] = d.label })
       return tags.map(t => map[t] || t)
     },
+         
+    goLaunch() {
+      this.$router.push("/reqlaunch").catch(() => {});
+    },
     /** 查询列表 */
     getList() {
       const q = this.ensureQuery(this.activeStatus)

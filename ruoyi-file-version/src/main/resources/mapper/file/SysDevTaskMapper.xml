@@ -346,7 +346,8 @@
  <select id="countUnfinishedByTaskId" resultType="int">
      select count(1) from sys_file_dev_process
       where task_id = #{taskId}
-        and (status is null or status &lt;&gt; '2')
+        <!-- 2026-09-29：'9'（已作废）是终态，不算未完成，见 FileDevProcessMapper 的同名注释 -->
+        and (status is null or status not in ('2', '9'))
  </select>
 
  <!--
@@ -418,11 +419,19 @@
        and process_code is not null
  </select>
 
- <!-- 待二级验收：状态 30 且名下工序全部已完成（组长的「待我验收」） -->
+ <!-- 待验收：状态 30 且名下至少有一道工序已验收（各组派发人员的「待我验收」） -->
  <select id="selectPendingUpperVerifyTasks" resultMap="SysDevTaskResult">
      <include refid="selectSysDevTaskVo"/>
      where task_status = '30'
        and (del_flag is null or del_flag = '0')
+      <!--
+        2026-09-29：加按组过滤。原先只有「开发组派发组长」一个人看这张列表，
+        所以不分组；现在系统组 / 工业化组的派发人员各看各的，必须分组。
+      -->
+      <if test="groupCodes != null and groupCodes.size() > 0">
+        and group_code in
+        <foreach collection="groupCodes" item="gc" open="(" separator="," close=")">#{gc}</foreach>
+      </if>
       /*
         2026-09-28 改。
         原来这里是 not exists(状态不为 2) —— 要求**全部**工序都已完成。

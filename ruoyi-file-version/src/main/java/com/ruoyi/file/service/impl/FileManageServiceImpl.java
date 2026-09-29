@@ -769,8 +769,7 @@ public class FileManageServiceImpl implements IFileManageService {
                 { "industrial", "devIndustrial" },
                 { "data", "data" },
                 { "system_leader", "dispatchSystem" },
-                { "industrial_leader", "dispatchIndustrial" },
-                { "dev_leader", "devLeader" }
+                { "industrial_leader", "dispatchIndustrial" }
         };
         for (String[] pair : dict)
         {
@@ -809,7 +808,9 @@ public class FileManageServiceImpl implements IFileManageService {
             {
                 String group = "dispatchSystem".equals(id) ? "system" : "industrial";
                 one.put("toAssign", listSize(sysDevTaskMapper.selectPendingDispatchFiles(group, 1)));
-                one.put("toClose", listSize(sysDevTaskMapper.selectPendingUpperVerifyTasks()));
+                // 2026-09-29：待验收任务改成按组过滤（原先只有组长一人看，不分组）
+                one.put("toClose", listSize(sysDevTaskMapper.selectPendingUpperVerifyTasks(
+                        java.util.Collections.singletonList(group))));
                 /*
                  * 待我验收（2026-09-28）。
                  *
@@ -825,18 +826,6 @@ public class FileManageServiceImpl implements IFileManageService {
                  */
                 one.put("toVerify", listSize(fileDevProcessMapper.selectPendingVerifyProcesses(
                         com.ruoyi.file.domain.enums.DevGroupEnum.lineCodesOf(group))));
-            }
-            else if ("devLeader".equals(id))
-            {
-                one.put("toVerify", listSize(sysDevTaskMapper.selectPendingUpperVerifyTasks()));
-                // 2026-09-23：开发组派发组长的首页原来只有「待我验收」一张卡，
-                // 补上两张 —— 落地页都是「我的任务」的对应页签：
-                //   toAssign → tab=devAssign（开发组派发）：本组(develop)已收到、
-                //              还没往下派到系统/工业化子组的需求。
-                //   toClose  → tab=closing（待结单）：口径与 dispatchSystem /
-                //              dispatchIndustrial 完全一致，不另立标准。
-                one.put("toAssign", listSize(fileAssignMapper.selectGroupPendingList("develop")));
-                one.put("toClose", listSize(sysDevTaskMapper.selectPendingUpperVerifyTasks()));
             }
             else if ("data".equals(id))
             {

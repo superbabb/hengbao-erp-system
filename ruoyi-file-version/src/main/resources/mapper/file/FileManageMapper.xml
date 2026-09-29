@@ -338,6 +338,20 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         where sf.file_id = #{fileId}
     </select>
 
+    <!--
+        2026-09-29：收口前的行锁（UPDLOCK + ROWLOCK）。
+
+        自动收口是「先判定、再推进」—— 两个组同时关线时，
+        A 读到「B 还没关」、B 读到「A 还没关」，两边都不推进，需求就卡住了。
+        收口前先取这把锁，让并发的两个请求排队。
+
+        只锁行不取数据；必须在事务内调用。
+    -->
+    <select id="lockRowByFileId" resultType="int">
+        select count(1) from sys_file with (updlock, rowlock)
+         where file_id = #{fileId}
+    </select>
+
     <select id="selectFileManageList" parameterType="FileManage" resultMap="FileManageResult">
         <include refid="selectFileManageVo" />
         <where>

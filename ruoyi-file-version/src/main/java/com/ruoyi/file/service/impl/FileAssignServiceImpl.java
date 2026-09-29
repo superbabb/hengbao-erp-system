@@ -120,44 +120,27 @@ public class FileAssignServiceImpl implements IFileAssignService
     @Transactional(rollbackFor = Exception.class)
     public AjaxResult assignToGroups(String fileId, List<String> groupCodes, String remark)
     {
-        return assignToGroupInternal(fileId, groupCodes, remark, true);
-    }
-
-    /* ================================================================
-       第 2 层：开发组派发组长分派到下辖组
-       ================================================================ */
-
-    @Override
-    @Transactional(rollbackFor = Exception.class)
-    public AjaxResult assignToSubGroups(String fileId, List<String> groupCodes, String remark)
-    {
-        return assignToGroupInternal(fileId, groupCodes, remark, false);
+        return assignToGroupInternal(fileId, groupCodes, remark);
     }
 
     /**
-     * 「派发到组」的共用实现 —— 第 1 层与第 2 层只差三件事：
-     * <ol>
-     *   <li>可选去向不同：第 1 层是顶层组，第 2 层是开发组的下辖组；</li>
-     *   <li>第 2 层要求「已派到开发组」作为前提；</li>
-     *   <li>第 1 层可能触发 40 → 50 的流转，第 2 层要求已经是 50。</li>
-     * </ol>
-     *
-     * @param topLevel true = 第 1 层（审核），false = 第 2 层（开发组派发组长）
+     * 「派发到组」的实现。
+     * <p>
+     * <b>2026-09-29</b>：原先第 1 层（审核 → 数据组 / 开发组）与第 2 层
+     * （开发组派发组长 → 系统组 / 工业化组）共用这个方法，靠 {@code topLevel} 区分。
+     * 去掉开发组层之后只剩第 1 层，参数随之去掉 —— 去向变为三个平级组。
      */
-    private AjaxResult assignToGroupInternal(String fileId, List<String> groupCodes,
-                                             String remark, boolean topLevel)
+    private AjaxResult assignToGroupInternal(String fileId, List<String> groupCodes, String remark)
     {
-        log.info("[AssignSvc] assignToGroupInternal 入口 topLevel={} fileId={} groupCodes={} remark={} 用户={}",
-                topLevel, fileId, groupCodes, remark, curUserBrief());
+        log.info("[AssignSvc] assignToGroupInternal 入口 fileId={} groupCodes={} remark={} 用户={}",
+                fileId, groupCodes, remark, curUserBrief());
         if (StringUtils.isEmpty(fileId))
         {
             return AjaxResult.error("需求ID不能为空");
         }
         if (groupCodes == null || groupCodes.isEmpty())
         {
-            return AjaxResult.error(topLevel
-                    ? "请至少选择一个派发去向（数据组 / 开发组）"
-                    : "请至少选择一个组（系统组 / 工业化组）");
+            return AjaxResult.error("请至少选择一个派发去向（数据组 / 系统组 / 工业化组）");
         }
 
         // 1. 去重（前端多选框理论上不会重复，但接口不应依赖调用方守规矩）
@@ -174,11 +157,10 @@ public class FileAssignServiceImpl implements IFileAssignService
             {
                 return AjaxResult.error("无效的开发组：" + groupCode);
             }
-            if (topLevel != group.isTop())
+            if (!group.isTop())
             {
-                return AjaxResult.error(topLevel
-                        ? "「" + group.getLabel() + "」不是顶层派发去向，审核只能派到数据组 / 开发组"
-                        : "「" + group.getLabel() + "」不是开发组的下辖组，该层只能派到系统组 / 工业化组");
+                return AjaxResult.error("「" + group.getLabel() + "」不是可派发的去向，"
+                        + "审核只能派到数据组 / 系统组 / 工业化组");
             }
             groups.add(group);
         }
@@ -196,25 +178,7 @@ public class FileAssignServiceImpl implements IFileAssignService
 
         String versionId = currentVersionId(fileId);
 
-        // 4. 第 2 层的前提与权限：必须已派到开发组，且操作者是开发组的派发人员
-        FileAssign parentAssign = null;
-        if (!topLevel)
-        {
-            AjaxResult permCheck = checkDispatcherPermission(DevGroupEnum.DEVELOP);
-            if (permCheck != null)
-            {
-                return permCheck;
-            }
-            parentAssign = findGroupAssign(fileId, versionId, DevGroupEnum.DEVELOP.getCode());
-            log.info("[AssignSvc] 第2层：开发组父派发记录={} versionId={}",
-                    parentAssign == null ? "无" : parentAssign.getAssignId(), versionId);
-            if (parentAssign == null)
-            {
-                return AjaxResult.error("该需求尚未派发到「开发组」，请先由审核派发到开发组");
-            }
-        }
-
-        // 5. 同一组不可重复派发（返工走临时派单，不占用本条判定）。
+        // 4. 同一组不可重复派发（返工走临时派单，不占用本条判定）。
         //    判重带版本：需求按版本跟踪，同需求 V2 派发时不能拿 V1 的记录挡。
         for (DevGroupEnum group : groups)
         {
@@ -224,42 +188,29 @@ public class FileAssignServiceImpl implements IFileAssignService
             }
         }
 
-        // 6. 状态处理
+        // 5. 状态处理：40 已归档 → 50 开发中；已是 50（还有别的线在跑）则不再流转。
+        // 60 已完成说明所有线都结束了，此时要新开线路应先走「临时派单」（T25），
+        // 否则主线得从 60 退回 50，那是一个独立的动作，不该藏在派发里。
         String currentStatus = fileReqFlowService.getStatus(fileId);
-        if (topLevel)
+        if (ReqStatusEnum.FINISHED.getCode().equals(currentStatus))
         {
-            // 40 已归档 → 50 开发中；已是 50（还有别的线在跑）则不再流转。
-            // 60 已完成说明所有线都结束了，此时要新开线路应先走「临时派单」（T25），
-            // 否则主线得从 60 退回 50，那是一个独立的动作，不该藏在派发里。
-            if (ReqStatusEnum.FINISHED.getCode().equals(currentStatus))
+            return AjaxResult.error("该需求开发已全部完成，如需重新开启线路请走「临时派单」");
+        }
+        if (ReqStatusEnum.ARCHIVED.getCode().equals(currentStatus))
+        {
+            AjaxResult flowResult = fileReqFlowService.changeStatus(fileId, ReqActionEnum.ASSIGN, remark);
+            if (!isSuccess(flowResult))
             {
-                return AjaxResult.error("该需求开发已全部完成，如需重新开启线路请走「临时派单」");
-            }
-            if (ReqStatusEnum.ARCHIVED.getCode().equals(currentStatus))
-            {
-                AjaxResult flowResult = fileReqFlowService.changeStatus(fileId, ReqActionEnum.ASSIGN, remark);
-                if (!isSuccess(flowResult))
-                {
-                    return flowResult;
-                }
-            }
-            else if (!ReqStatusEnum.DEVELOPING.getCode().equals(currentStatus))
-            {
-                return AjaxResult.error("当前状态为「" + ReqStatusEnum.labelOf(currentStatus)
-                        + "」，不可派发（仅「已归档」或「开发中」可派发）");
+                return flowResult;
             }
         }
-        else
+        else if (!ReqStatusEnum.DEVELOPING.getCode().equals(currentStatus))
         {
-            // 第 2 层不再触发流转，只要求主线已在开发中
-            if (!ReqStatusEnum.DEVELOPING.getCode().equals(currentStatus))
-            {
-                return AjaxResult.error("当前状态为「" + ReqStatusEnum.labelOf(currentStatus)
-                        + "」，仅「开发中」可分派到系统组 / 工业化组");
-            }
+            return AjaxResult.error("当前状态为「" + ReqStatusEnum.labelOf(currentStatus)
+                    + "」，不可派发（仅「已归档」或「开发中」可派发）");
         }
 
-        // 7. 逐条写入组级派发记录
+        // 6. 逐条写入组级派发记录
         List<String> assignedLabels = new ArrayList<>();
         for (DevGroupEnum group : groups)
         {
@@ -272,7 +223,8 @@ public class FileAssignServiceImpl implements IFileAssignService
             assign.setGroupCode(group.getCode());
             assign.setVersionId(versionId);
             assign.setAssignLevel(LEVEL_GROUP);
-            assign.setParentAssignId(parentAssign == null ? null : parentAssign.getAssignId());
+            // 2026-09-29：组级派发不再有上级（开发组层已去掉）
+            assign.setParentAssignId(null);
             assign.setAssignBy(SecurityUtils.getUsername());
             assign.setAssignByName(currentNickName());
             assign.setAssignTime(DateUtils.getNowDate());
@@ -568,32 +520,6 @@ public class FileAssignServiceImpl implements IFileAssignService
        ================================================================ */
 
     @Override
-    public List<DevAssignVo> listPendingSubAssigns(String groupCode)
-    {
-        log.info("[AssignSvc] listPendingSubAssigns 入参 groupCode={} 用户={}", groupCode, curUserBrief());
-        DevGroupEnum group = DevGroupEnum.of(groupCode);
-        // 只有「有下辖组」的组才有待分派清单 —— 数据组直接派人，没有这一层
-        if (group == null || group.subGroups().isEmpty())
-        {
-            log.warn("[AssignSvc] listPendingSubAssigns 「{}」无下辖组或无此组，返回空", groupCode);
-            return new ArrayList<>();
-        }
-        // 权限：该组的**派发人员**（方案 A：独立角色，不是成员角色）
-        boolean isAdmin = SecurityUtils.isAdmin();
-        boolean hasRole = SecurityUtils.hasRole(group.getDispatcherRole());
-        log.info("[AssignSvc] listPendingSubAssigns 权限：isAdmin={} hasRole({})={}",
-                isAdmin, group.getDispatcherRole(), hasRole);
-        if (!isAdmin && !hasRole)
-        {
-            log.warn("[AssignSvc] listPendingSubAssigns 无「{}」派发人员权限，返回空", group.getLabel());
-            return new ArrayList<>();
-        }
-        List<DevAssignVo> rows = fileAssignMapper.selectGroupPendingList(groupCode);
-        log.info("[AssignSvc] listPendingSubAssigns 查到 {} 条待分派", rows == null ? 0 : rows.size());
-        return rows;
-    }
-
-    @Override
     public List<SysUser> listDevUsers(String groupCode)
     {
         log.info("[AssignSvc] listDevUsers 入参 groupCode={} 用户={}", groupCode, curUserBrief());
@@ -675,12 +601,10 @@ public class FileAssignServiceImpl implements IFileAssignService
      *   叶子组派发人员（system_leader / industrial_leader / data_leader）
      *     pendingAssign     —— 待派人（本组已派到、还没派人）
      *     processes         —— 待验收的过程
-     *   开发组派发组长（dev_leader）
-     *     pendingSubAssign  —— 待分派（审核已派到开发组、未分到子组）
-     *     lines             —— 待验收的整条线
      * </pre>
      *
-     * <p>不是派发人员的用户四者皆空，页面相应 Tab 不渲染。
+     * <p>2026-09-29：去掉开发组层后，返回的 {@code pendingSubAssign} / {@code lines}
+     * 恒为空集合（key 保留，是为了前端取值结构不变 —— 读到空集合而不是 undefined）。
      */
     @Override
     public Map<String, Object> listMyDispatcherTasks()
@@ -754,24 +678,14 @@ public class FileAssignServiceImpl implements IFileAssignService
             }
             else
             {
-                // 中间组（开发组）：待分派 + 待上级验收的线
-                List<DevAssignVo> rows = fileAssignMapper.selectGroupPendingList(group.getCode());
-                    log.info("[AssignSvc]     {} 是中间组 → 待分派 {} 条：{}",
-                        group.getCode(), rows == null ? 0 : rows.size(), rows);
-                pendingSubAssign.addAll(rows);
-                List<LineVerifyVo> lRows = fileAssignMapper.selectPendingUpperVerifyLines();
-                    log.info("[AssignSvc]     {} 待上级验收的线 {} 条：{}",
-                        group.getCode(), lRows == null ? 0 : lRows.size(), lRows);
-                lines.addAll(lRows);
-
-                // T25：开发组派发组长也能发起返工 —— 它管的是下辖两个子组的线
-                for (DevGroupEnum sub : group.subGroups())
-                {
-                    List<DevAssignVo> reworkRows = fileAssignMapper.selectReworkableLines(sub.getCode());
-                    log.info("[AssignSvc]     {}（下辖）可返工（临时派单）的线 {} 条：{}",
-                            sub.getCode(), reworkRows == null ? 0 : reworkRows.size(), reworkRows);
-                    reworkable.addAll(reworkRows);
-                }
+                /*
+                 * 2026-09-29：这一段原先给「开发组派发组长」用
+                 * （待分派 + 待上级验收的线 + 下辖两个子组的返工）。
+                 * 去掉开发组层之后 subGroups() 恒为空，本分支不会再进入。
+                 * 外壳与 pendingSubAssign / lines 两个返回值保留，
+                 * 是为了让前端的取值结构不变（读到的是空集合，不是 undefined）。
+                 */
+                log.warn("[AssignSvc] 组 {} 竟有子组 —— 去掉开发组层后不应发生", group.getCode());
             }
         }
 
@@ -948,82 +862,6 @@ public class FileAssignServiceImpl implements IFileAssignService
         return rows == null ? new java.util.ArrayList<>() : rows;
     }
 
-    /**
-     * 组长退回工序（2026-09-28）。
-     * <p>
-     * 退回后工序回到「未开始」，开发人员会重新在自己的「待完成」里看到它。
-     * 不动任务级状态（task_status 保持 30）—— 于是任务仍留在组长的待验收列表里，
-     * 他可以接着退回别的工序；全部工序都退回后它才自然消失。
-     */
-    @Override
-    @Transactional(rollbackFor = Exception.class)
-    public AjaxResult rejectProcessByLeader(String processId, String remark)
-    {
-        log.info("[AssignSvc] rejectProcessByLeader 入参 processId={} remark={} 用户={}",
-                processId, remark, curUserBrief());
-        if (StringUtils.isEmpty(processId))
-        {
-            return AjaxResult.error("过程ID不能为空");
-        }
-
-        // 权限：开发组派发组长（或管理员）—— 与 listPendingUpperVerify 同一套判法
-        boolean admin = SecurityUtils.isAdmin();
-        boolean leader = SecurityUtils.hasRole(DevGroupEnum.DEVELOP.getDispatcherRole());
-        if (!admin && !leader)
-        {
-            return AjaxResult.error("只有开发组派发组长可以退回工序");
-        }
-
-        FileDevProcess process = fileDevProcessMapper.selectByProcessId(processId);
-        if (process == null)
-        {
-            return AjaxResult.error("过程不存在");
-        }
-        /*
-         * 前置：工序必须是「已完成(2)」。
-         *
-         * 2026-09-28 修正：第一版写的是 PROCESS_PENDING_VERIFY（待验收 "1"），
-         * 那是**一级验收**的入口状态（组派发人员退给开发人员），
-         * 组长这里是**二级验收** —— 他退的是**自己验收通过的活**，也就是 "2"。
-         * 写错会导致：前端按钮不出现、就算出现也被这里拒掉，功能等于没有。
-         */
-        if (!PROCESS_FINISHED.equals(process.getStatus()))
-        {
-            return AjaxResult.error("该工序尚未完成，无需组长退回");
-        }
-
-        int rows = fileDevProcessMapper.markProcessRejectedByLeader(processId, remark);
-        if (rows == 0)
-        {
-            return AjaxResult.error("退回失败，该工序状态已变化，请刷新后重试");
-        }
-
-        /*
-         * 写业务日志（2026-09-28 用户拍板：退回要记、下载不记）。
-         * 退回会改变别人的待办，必须留痕 —— 否则时间线上只有派发和返工，
-         * 验收/退回这一段是空白的。
-         */
-        try
-        {
-            FileManage fileManage = fileManageMapper.selectFileManageById(process.getFileId());
-            if (fileManage != null)
-            {
-                fileOperLogService.insertFileOperLog(fileManage, "verify_reject",
-                        null, null,
-                        StringUtils.isNotEmpty(remark) ? remark
-                                : "组长退回工序：" + process.getProcessName(),
-                        null, null);
-            }
-        }
-        catch (Exception e)
-        {
-            // 日志失败不该影响退回本身
-            log.error("写退回日志失败：processId={}", processId, e);
-        }
-
-        return AjaxResult.success("已退回，该工序回到开发人员的「待完成」");
-    }
-
     @Override
     @Transactional(rollbackFor = Exception.class)
     public AjaxResult verifyProcess(String processId, boolean pass, String remark)
@@ -1128,83 +966,6 @@ public class FileAssignServiceImpl implements IFileAssignService
         }
         int rows = sysDevTaskMapper.markTaskToClose(taskId, SecurityUtils.getUsername());
         log.info("[AssignSvc] 任务 {} 工序已全部验收完毕 → 待结单（影响行数={}）", taskId, rows);
-    }
-
-    /* ================================================================
-       上级（开发组派发组长）验收整条线（T27，2026-09-20）
-       ================================================================ */
-
-    @Override
-    @Transactional(rollbackFor = Exception.class)
-    public AjaxResult verifyAssign(String assignId, boolean pass, String remark)
-    {
-        log.info("[AssignSvc] verifyAssign 入参 assignId={} pass={} remark={} 用户={}",
-                assignId, pass, remark, curUserBrief());
-        if (StringUtils.isEmpty(assignId))
-        {
-            return AjaxResult.error("派发记录ID不能为空");
-        }
-        FileAssign assign = fileAssignMapper.selectFileAssignById(assignId);
-        if (assign == null)
-        {
-            return AjaxResult.error("派发记录不存在");
-        }
-        if (!LEVEL_STAFF.equals(assign.getAssignLevel()))
-        {
-            return AjaxResult.error("只有人员级派发记录（一条线）才能做上级验收");
-        }
-
-        DevGroupEnum group = DevGroupEnum.of(assign.getGroupCode());
-        if (group == null)
-        {
-            return AjaxResult.error("该派发记录的组无效：" + assign.getGroupCode());
-        }
-        // 数据组是顶层组、没有上级，过程验收完即这条线完成 —— 不走这里
-        if (group.getParentCode() == null)
-        {
-            return AjaxResult.error("「" + group.getLabel() + "」是顶层组，它的线不需要上级验收");
-        }
-
-        // 权限：上级组的派发人员（即开发组派发组长）
-        AjaxResult permCheck = checkDispatcherPermission(DevGroupEnum.of(group.getParentCode()));
-        if (permCheck != null)
-        {
-            return permCheck;
-        }
-
-        if (assign.getUpperVerifyTime() != null)
-        {
-            return AjaxResult.error("该条线已由「" + assign.getUpperVerifyName() + "」验收过");
-        }
-
-        // 前置：这条线的过程必须已被组派发人员全部验收完
-        int unfinished = fileDevProcessMapper.countUnfinishedByAssignId(assignId);
-        if (unfinished > 0)
-        {
-            return AjaxResult.error("该条线还有 " + unfinished + " 个过程未验收完毕，暂不能验收");
-        }
-
-        if (!pass)
-        {
-            // 线级驳回要把整条线退回重做，语义上属于返工（T25），不在本次范围
-            return AjaxResult.error("线级验收暂不支持驳回；如需返工请走临时派单");
-        }
-
-        int rows = fileAssignMapper.updateUpperVerify(assignId,
-                SecurityUtils.getUsername(), currentNickName(), remark);
-        if (rows == 0)
-        {
-            // where 带 upper_verify_time is null，走到这里说明并发下已被验收
-            return AjaxResult.error("验收失败，该条线状态已变化，请刷新后重试");
-        }
-
-        // 整单完成 → 50 → 60
-        AjaxResult finishResult = tryFinish(assign.getFileId(), remark);
-        if (finishResult != null)
-        {
-            return finishResult;
-        }
-        return AjaxResult.success("已验收通过「" + DevLineEnum.labelOf(assign.getLineType()) + "」");
     }
 
     /* ================================================================
@@ -1713,19 +1474,32 @@ public class FileAssignServiceImpl implements IFileAssignService
      ================================================================ */
 
     /**
-     * 尝试把需求置为「已完成」（50 → 60）。
+     * 尝试把需求置为「已完成」（50 → 60）—— **需求收口的唯一入口**。
      * <p>
      * <b>判据</b>：所有**已派到组**的组都已做完 ——
-     * 叶子组（系统组 / 工业化组 / 数据组）名下的每条线都完成；
-     * 中间组（开发组）则看它名下**已派**的子组。
+     * 每个组名下的每条线都完成（线完成 = 该线的过程全部验收完）。
      * <p>
-     * 「线完成」的含义：该线的过程全部被组派发人员验收完，
-     * <b>并且</b>（若它是子组的线）已被开发组派发组长验收。
+     * <b>2026-09-29 两处改动</b>：
+     * <ol>
+     *   <li><b>先加行锁</b>：判定与推进之间不能被另一个收口请求插进来，
+     *       否则两组同时关线会「谁都不推进」（见 {@code lockRowByFileId}）。</li>
+     *   <li><b>并发下已收口 = 成功</b>：{@code changeStatus} 的 CAS 失败时，
+     *       若需求其实已经是 60，说明另一次收口已经把它推上去了 ——
+     *       对收口而言这就是成功，不该把「状态已被他人变更」抛给用户。</li>
+     * </ol>
+     * <p>
+     * 任务侧原先另有一套收口（{@code tryFinishFile}，判据是「任务全部已结单」）——
+     * 那套已废掉，需求收口只走这里，避免两套口径给出不同答案。
      *
      * @return 已流转则返回结果；未满足完成条件返回 {@code null}
      */
-    private AjaxResult tryFinish(String fileId, String remark)
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public AjaxResult tryFinish(String fileId, String remark)
     {
+        // 先锁需求行 —— 让并发的收口请求串行化（必须在事务内，调用方已保证）
+        fileManageMapper.lockRowByFileId(fileId);
+
         if (!canFinish(fileId))
         {
             return null;
@@ -1733,6 +1507,13 @@ public class FileAssignServiceImpl implements IFileAssignService
         AjaxResult flowResult = fileReqFlowService.changeStatus(fileId, ReqActionEnum.FINISH, remark);
         if (!isSuccess(flowResult))
         {
+            // 并发下已被另一次收口推成 60 —— 对收口而言这就是成功
+            String now = fileReqFlowService.getStatus(fileId);
+            if (ReqStatusEnum.FINISHED.getCode().equals(now))
+            {
+                log.info("[AssignSvc] 收口时状态已被他人改为 60，按成功处理：fileId={}", fileId);
+                return AjaxResult.success("—— 该需求所有已派支线均已完成，需求已标记为「已完成」");
+            }
             return flowResult;
         }
         return AjaxResult.success("—— 该需求所有已派支线均已完成，需求已标记为「已完成」");
@@ -1861,8 +1642,8 @@ public class FileAssignServiceImpl implements IFileAssignService
      * 而销级派发是**审核**的职责 —— 于是审核要派发就得挂着业务组的角色，
      * 语义错位，实际效果是把审核直接拦住。
      *
-     * <p>现在四个组各有**独立的派发人员角色**
-     * （{@code dev_leader} / {@code system_leader} / {@code industrial_leader} / {@code data_leader}），
+     * <p>现在三个组各有**独立的派发人员角色**
+     * （{@code system_leader} / {@code industrial_leader} / {@code data_leader}），
      * 与「开发人员池」的角色（{@code system} / {@code industrial} / {@code data}）分开。
      * 第 1 层由 Controller 的 {@code assign:group} 把关；这里管第 2 层。
      *

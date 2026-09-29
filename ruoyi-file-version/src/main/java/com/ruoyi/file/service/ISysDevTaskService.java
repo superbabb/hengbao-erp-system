@@ -74,8 +74,16 @@ public interface ISysDevTaskService
      */
     AjaxResult finishTask(Long taskId, String attachPath, String attachName, String submitRemark);
 
-    /** 组长确认关闭（30 待结单 → 40 已结单），记 close_by / close_time */
-    AjaxResult closeTask(Long taskId, String remark);
+    /**
+     * 确认关闭（30 待结单 → 40 已结单），记 close_by / close_time。
+     * <p>
+     * 2026-09-29：去掉开发组层后，这一步的执行人由各组派发人员接手。
+     * <p>
+     * {@code force = true} 时是**强行关闭**：不要求工序全部验收完，
+     * 未完结的工序一并置为「已作废」(9)；'2'（已完成）的不动。
+     * {@code force = false} 时仍要求任务处于 30 待结单。
+     */
+    AjaxResult closeTask(Long taskId, String remark, boolean force);
 
     /**
      * 一级验收（底层派发人员）：只记验收人与时间，**不单独占状态**。

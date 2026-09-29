@@ -70,19 +70,18 @@ export function submitReqChange(formData) {
 
 // ── 三层派发（V1.6，2026-09-20）─────────────────────────────
 //
-//   第 1 层  assignReqGroup   审核 → 数据组 / 开发组
-//   第 2 层  assignReqTeam    开发组派发组长 → 系统组 / 工业化组
-//   第 3 层  assignReqStaff   各组派发人员 → 具体开发者
+//   第 1 层  assignReqGroup   审核 → 数据组 / 系统组 / 工业化组
+//   第 2 层  assignReqStaff   各组派发人员 → 具体开发者
 //
 // 流程原文（doc/新建 文本文档.txt）：审核（E2）派向 F1 数据组用户 或
 // G1 开发组用户；开发组（G2）再派向 H1 系统组 或 I1 工业化组。
 // V1.4 曾漏掉开发组这一层，V1.6 恢复。
 
 // 【第 1 层】审核派发到组（40 已归档 → 50 开发中）——可一次多选
-// groupCodes：**顶层两个组**的编码数组
-//   data      数据组
-//   develop   开发组
-// 注：审核不再直接派到系统组 / 工业化组，那一层由开发组派发组长决定（assignReqTeam）。
+// groupCodes：三个**平级**组的编码数组
+//   data        数据组（派到即开工，组内任一人完成即结束）
+//   system      系统组
+//   industrial  工业化组
 //     同一个组、同一个版本不可重复派发。
 //     “已全部完成后再开新线要走临时派单”属于 T25 的范围。
 export function assignReqGroup(fileId, groupCodes, remark) {
@@ -93,37 +92,7 @@ export function assignReqGroup(fileId, groupCodes, remark) {
   })
 }
 
-// 【第 2 层】开发组内分派（V1.6 新增）
-// 前提：该需求已由审核派发到「开发组」，且主线为 50 开发中。
-// groupCodes：开发组的下辖组 —— system 系统组 / industrial 工业化组
-// 权限：assign:team（dev_leader 角色）
-export function assignReqTeam(fileId, groupCodes, remark) {
-  console.log('[API] → POST /system/file/req/assignTeam  fileId=' + fileId
-    + ' groupCodes=' + JSON.stringify(groupCodes) + ' remark=' + remark)
-  return request({
-    url: '/system/file/req/assignTeam',
-    method: 'post',
-    data: { fileId: fileId, groupCodes: groupCodes, remark: remark }
-  }).then(res => {
-    console.log('[API] ← /system/file/req/assignTeam', res)
-    return res
-  }, err => {
-    console.warn('[API] ✗ /system/file/req/assignTeam', err)
-    throw err
-  })
-}
-
-// 【第 2 层】开发组派发页的待办清单
-// 返回行带 assignedGroups（已往下派到哪些子组，逗号分隔），页面据此置灰与防重
-// 权限：assign:team
-export function listPendingSubAssigns(groupCode) {
-  return request({
-    url: '/system/file/req/assign/pending/' + groupCode,
-    method: 'get'
-  })
-}
-
-// 【第 3 层】组内派人（写人员级派发 + 按支线模板生成全部过程记录）
+// 【第 2 层】组内派人（写人员级派发 + 按支线模板生成全部过程记录）
 // 前提：该支线所属的组已派发，且主线为 50 开发中
 // lineTypes / devUserIds **按下标一一对应**，长度必须一致：
 // 工业化组因此可以一次把「开发」「测试」两条支线派给不同的人。

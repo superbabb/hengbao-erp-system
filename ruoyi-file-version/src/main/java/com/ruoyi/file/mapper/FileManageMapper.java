@@ -19,6 +19,20 @@ public interface FileManageMapper {
     public FileManage selectFileManageById(String fileId);
 
     /**
+     * 把需求行**锁住**（SQL Server 的 UPDLOCK）。
+     * <p>
+     * 2026-09-29 加：自动收口是「先判定、再推进」，两个组的派发人员同时关线时，
+     * 双方都可能读到对方还没关，于是**谁都不推进**，需求卡在 50。
+     * 收口前先取这把行锁，把并发的两个请求串行化。
+     * <p>
+     * ⚠ 必须在事务里调用（调用方都带 {@code @Transactional}），否则锁立即释放。
+     *
+     * @param fileId 文件管理ID
+     * @return 主键行数（0 表示需求不存在）
+     */
+    public int lockRowByFileId(@Param("fileId") String fileId);
+
+    /**
      * 查询文件管理列表
      * 
      * @param fileManage 文件管理

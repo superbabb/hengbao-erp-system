@@ -176,17 +176,4 @@ export function reassignReqStaff(assignId, newDevUserId, remark) {
   })
 }
 
-export function verifyAssign(assignId, pass, remark) {
-  console.log('[API] → POST /system/file/req/assign/verify  assignId=' + assignId + ' pass=' + pass)
-  return request({
-    url: '/system/file/req/assign/verify',
-    method: 'post',
-    data: { assignId: assignId, pass: pass, remark: remark }
-  }).then(res => {
-    console.log('[API] ← /system/file/req/assign/verify', res)
-    return res
-  }, err => {
-    console.warn('[API] ✗ /system/file/req/assign/verify', err)
-    throw err
-  })
-}
+

@@ -281,14 +281,16 @@
           <span class="check-file-name">{{ assignForm.fileName }}</span>
         </el-form-item>
         <el-form-item label="派发去向">
-          <!-- V1.6：审核只派向**顶层两个组**；系统组 / 工业化组由开发组派发组长再分 -->
+          <!-- 2026-09-29：三个**平级**组，审核直接派到具体组（开发组那一层已去掉） -->
           <el-checkbox-group v-model="assignForm.groupCodes">
             <el-checkbox label="data">数据组</el-checkbox>
-            <el-checkbox label="develop">开发组</el-checkbox>
+            <el-checkbox label="system">系统组</el-checkbox>
+            <el-checkbox label="industrial">工业化组</el-checkbox>
           </el-checkbox-group>
           <div class="tip-text">
             可多选；同一个组、同一个版本不可重复派发。<br>
-            审核只派到组 —— 系统组 / 工业化组由开发组派发组长再往下分。
+            数据组：派到即开工，组内任一人完成即结束。<br>
+            系统组 / 工业化组：由该组的派发人员派人到具体开发者。
           </div>
         </el-form-item>
         <el-form-item label="派发说明">
@@ -1048,8 +1050,8 @@ export default {
     },
     /**
      * 组编码 → 中文名。
-     * 与 devassign / mytask 两页的 GROUP_LABELS 同一口径
-     * （那两处是页面局部常量、未导出，所以这里内联一份）。
+     * 与 mytask 页的 GROUP_LABELS 同一口径（那处是页面局部常量、未导出，所以这里内联一份）。
+     * 保留 develop 一项是为了历史数据仍能显示中文名。
      */
     groupLabel(code) {
       const map = { data: '数据组', develop: '开发组', system: '系统组', industrial: '工业化组' }
