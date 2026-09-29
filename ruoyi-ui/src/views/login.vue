@@ -14,7 +14,15 @@
     <div class="login-right">
       <!-- 账号密码登录 -->
       <el-form ref="loginForm" :model="loginForm" :rules="loginRules" class="login-form">
-        <h3 class="title">{{ title }}</h3>
+        <!--
+          表单头部（2026-09-29，按 doc/临时文件夹/ui_clean.txt 的结构重排）：
+            systemName —— 系统名（原来就是这行，字体样式重排）
+            title      —— 「登录中心」（本次新增）
+        -->
+        <div class="form-head">
+          <div class="system-name">{{ title }}</div>
+          <div class="form-title">登录中心</div>
+        </div>
         <el-form-item prop="username">
           <el-input
             v-model="loginForm.username"
@@ -48,14 +56,14 @@
             </el-input>
           </div>
         </el-form-item>
-        <el-checkbox v-if="!currentRole" v-model="loginForm.rememberMe" style="margin:0px 0px 25px 0px;">记住密码</el-checkbox>
+        <el-checkbox v-if="!currentRole" v-model="loginForm.rememberMe" style="margin:0px 0px 24px 0px;">记住密码</el-checkbox>
 
         <el-form-item style="width:100%;">
           <el-button
             :loading="loading"
             size="medium"
             type="primary"
-            style="width:100%;"
+            class="login-submit"
             @click.native.prevent="handleLogin"
           >
             <span v-if="!loading">登 录</span>
@@ -282,9 +290,9 @@ export default {
   filter: drop-shadow(0 2px 10px rgba(0, 0, 0, .35));
 }
 
-/* 右栏：登录表单 */
+/* 右栏：登录表单（宽 520 = 参考里 formPart 的 460 + 两侧留白） */
 .login-right {
-  width: 460px;
+  width: 520px;
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
@@ -302,26 +310,77 @@ export default {
     width: 100%;
   }
 }
-.title {
-  margin: 0px auto 30px auto;
+/*
+  表单头部（2026-09-29，尺寸取自 doc/临时文件夹/新建 文本文档.txt）：
+    .systemName —— 64px / 700 / 主色 / Arial / 居中 / margin-bottom 24px
+    .title      —— 24px / 700 / 下边框 4px 主色，左对齐
+*/
+.form-head {
+  margin-bottom: 0;
+}
+.system-name {
+  /*
+    参考是 64px，但那里的系统名是「Anubis」（6 个字母），
+    我们的是「生产规范管理系统」8 个汉字 —— 汉字宽约等于字号，
+    64px 下要 512px，超出表单的 460px 会折行。收到 48px（约 384px）刚好一行。
+  */
+  font-size: 48px;
+  font-weight: 700;
+  line-height: 1.3;
+  font-family: Arial, "Source Han Sans SC VF", "Source Han Sans CN", "PingFang SC", "Microsoft YaHei", sans-serif;
   text-align: center;
-  color: #707070;
+  color: #004DA3;
+  margin-bottom: 24px;
+}
+.form-title {
+  margin-top: 25px;
+  font-weight: 700;
+  font-size: 24px;
+  line-height: 35px;
+  color: #3D3D3D;
+  /* 下划线只跟文字一样宽，像个小标签 */
+  width: fit-content;
+  border-bottom: 4px solid #004DA3;
+  padding-bottom: 12px;
+  margin-bottom: 45px;
 }
 
 .login-form {
-  /* 左右分栏后表单已在白色右栏内，不再需要卡片背景与圆角 */
-  width: 400px;
-  padding: 0 25px;
-  .el-input {
-    height: 38px;
-    input {
-      height: 38px;
-    }
+  /* 宽 460 直接取参考里的 formPart 宽度 */
+  width: 460px;
+  padding: 0;
+  /*
+    表单项间距 24px —— 参考文件里没导出 ant-form-item 的 margin，
+    那是 Ant Design 的默认值（24px），这里与它对齐。
+  */
+  .el-form-item {
+    margin-bottom: 24px;
   }
+  /*
+    文本框（参考 .input___Z_q2G）：高 56px / 字号 18px / 圆角 2px / 边框 #E9E9E9
+  */
+  .el-input__inner {
+    height: 56px;
+    line-height: 56px;
+    font-size: 18px;
+    border-radius: 2px;
+    border-color: #E9E9E9;
+  }
+  /* 前缀图标：参考里 18×18、与输入内容间距 12px */
+  .el-input__icon,
   .input-icon {
-    height: 39px;
-    width: 14px;
-    margin-left: 2px;
+    height: 56px;
+    width: 18px;
+    line-height: 56px;
+    margin-right: 12px;
+  }
+  /* 登录按钮：参考 .loginBtn 高 56px / 字号 20px / 加粗 / 上边距 12px */
+  .login-submit {
+    width: 100%;
+    height: 56px;
+    font-size: 20px;
+    font-weight: 700;
+    margin-top: 12px;
   }
 }
 .role-select {
@@ -348,9 +407,11 @@ export default {
   text-align: center;
   font-size: 13px;
   a {
-    color: #409eff;
+    /* 2026-09-29：原本是 Element 默认蓝 #409eff，改成参考里的链接色（与全站主色一致） */
+    color: #004DA3;
     cursor: pointer;
     &:hover {
+      color: #3C81BD;
       text-decoration: underline;
     }
   }

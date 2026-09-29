@@ -197,8 +197,6 @@ export default {
       const ids = s.identities || [];
       const c = s.counts || {};
       // 1137「我的任务」当前是**一级菜单**（parent_id=0，path=mytask）→ 路由就是 /mytask。
-      // ⚠ 若将来按 S9「首页 / 项目下载 / 审核中心」重排菜单，或把它挂到「项目管理」下，
-      //   这个常量要跟着改（后端若能把路径一并下发，就不用改了）。
       const M = "/mytask";
       const devCards = [
         { k: "todo", n: "待完成", d: "派给我、还没提交的工序", i: "el-icon-edit-outline", q: { tab: "0" } },
@@ -208,22 +206,17 @@ export default {
         // 待验收（2026-09-28 新增）：派发人员最常用的入口，放最前面
         { k: "toVerify", n: "待我验收", d: "组内提交、还没验收的工序", i: "el-icon-s-check", q: { tab: "verify" } },
         { k: "toAssign", n: "待分派", d: "已派到本组、还没派发", i: "el-icon-s-promotion", q: { tab: "pendingAssign" } },
-        // 2026-09-29：文案里的「组长」去掉 —— 现在是派发人员自己确认关闭
-        // 2026-09-29：「待结单」页签暂时隐藏，这张卡也一并去掉
-        // （留着的话点进去会落到第一个页签，等于点错地方）
-        // { k: "toClose", n: "待结单", d: "工序已验完，待确认关闭", i: "el-icon-s-claim", q: { tab: "closing" } }
       ];
       const defs = {
         devSystem: devCards,
         devIndustrial: devCards,
         dispatchSystem: dispatchCards,
         dispatchIndustrial: dispatchCards,
-        // 2026-09-29：devLeader 那组卡已随开发组层删除
-        // （后端 resolveIdentities 不再产出该身份，这里留着也走不到）
-        // 数据组：S10 未完成，先只报数字、不给跳转（go() 会提示“尚未开放”）
+        // 数据组（2026-09-29 接上真实数字）：跳转目标改成数据组自己的两个页签 ——
+        // 数据组走的是「工序版」的 dataTodo / dataDone，而不是开发人员的 '0' / '2'。
         data: [
-          { k: "toReceive", n: "待完成", d: "派到数据组、还没收取", i: "el-icon-download", p: "/mytask", q: { tab: "0" } },
-          { k: "received", n: "已完成", d: "数据组已处理完的", i: "el-icon-folder-checked", p: "/mytask", q: { tab: "2" } }
+          { k: "toReceive", n: "待完成", d: "派到数据组、还没做完的工序", i: "el-icon-download", p: "/mytask", q: { tab: "dataTodo" } },
+          { k: "received", n: "已完成", d: "数据组已做完的工序", i: "el-icon-folder-checked", p: "/mytask", q: { tab: "dataDone" } }
         ]
       };
       const out = [];
@@ -252,10 +245,6 @@ export default {
     },
     /**
      * 流程发起悬浮入口（2026-09-24）。
-     * <p>
-     * 落点是独立页面（views/fileversion/mysubmit/launch.vue），
-     * 路由 /reqlaunch 由 sys_menu 里的隐藏菜单注册 ——
-     * 见 doc/流程发起独立页面-新增菜单.sql。
      */
     goLaunch() {
       this.$router.push("/reqlaunch").catch(() => {});

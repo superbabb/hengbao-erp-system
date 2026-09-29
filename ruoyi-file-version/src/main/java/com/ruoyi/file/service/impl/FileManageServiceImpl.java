@@ -18,6 +18,7 @@ import com.ruoyi.file.domain.FileManage;
 import com.ruoyi.file.domain.FileVersion;
 import com.ruoyi.file.domain.FileDict;
 import com.ruoyi.file.domain.enums.ReqStatusEnum;
+import com.ruoyi.file.mapper.FileDevProcessMapper;
 import com.ruoyi.file.mapper.FileDictMapper;
 import com.ruoyi.file.mapper.FileManageMapper;
 import com.ruoyi.file.mapper.FileVersionMapper;
@@ -458,7 +459,7 @@ public class FileManageServiceImpl implements IFileManageService {
     public List<FileManage> selectFileManageList(FileManage fileManage, Integer pageNum, Integer pageSize) {
         // 解析父目录ID（parentPath → parentId）
         if (!resolveParentId(fileManage)) {
-            return java.util.Collections.emptyList();
+            return Collections.emptyList();
         }
         // 搜索态：递归命中子孙，但按“逐层浏览”返回当前目录直属的命中项 + 含命中文件夹（剪枝后数量才确定，忽略分页）
         if (isSearchMode(fileManage)) {
@@ -479,14 +480,14 @@ public class FileManageServiceImpl implements IFileManageService {
     @Override
     public List<FileManage> listMergeTargets(String parentId) {
         if (StringUtils.isEmpty(parentId)) {
-            return java.util.Collections.emptyList();
+            return Collections.emptyList();
         }
         return fileManageMapper.selectArchivedFilesByParentId(parentId);
     }
 
     @Override
-    public java.util.Map<String, Object> matchExistingByName(String fileId) {
-        java.util.Map<String, Object> result = new java.util.HashMap<>();
+    public Map<String, Object> matchExistingByName(String fileId) {
+        Map<String, Object> result = new HashMap<>();
         result.put("matched", false);
 
         if (StringUtils.isEmpty(fileId)) {
@@ -515,7 +516,7 @@ public class FileManageServiceImpl implements IFileManageService {
         }
 
         // 取最近更新的一条 —— 同系列里最新传的那个，它的目录最可能是当前该用的
-        java.util.List<FileManage> usable = new java.util.ArrayList<>();
+        List<FileManage> usable = new ArrayList<>();
         for (FileManage h : hits) {
             String p = h.getCurrentPath();
             if (StringUtils.isEmpty(p) || "/".equals(p.trim())) {
@@ -638,7 +639,7 @@ public class FileManageServiceImpl implements IFileManageService {
     public List<FileManage> selectFileManageList(FileManage fileManage) {
         // 不带分页：解析父目录ID后直接查询
         if (!resolveParentId(fileManage)) {
-            return java.util.Collections.emptyList();
+            return Collections.emptyList();
         }
         PageHelper.clearPage();
         // 搜索态：递归命中子孙，但按“逐层浏览”返回当前目录直属的命中项 + 含命中文件夹
@@ -654,10 +655,10 @@ public class FileManageServiceImpl implements IFileManageService {
     @Override
     public List<FileManage> selectAuditCenterList(FileManage fileManage)
     {
-        java.util.Map<String, Object> params = fileManage.getParams();
+        Map<String, Object> params = fileManage.getParams();
         if (params == null)
         {
-            params = new java.util.HashMap<>();
+            params = new HashMap<>();
             fileManage.setParams(params);
         }
         // 审核中心的数据范围围绕「当前登录的审核人员」展开
@@ -677,9 +678,9 @@ public class FileManageServiceImpl implements IFileManageService {
      */
     @Override
     public List<FileManage> selectMySubmitList(FileManage fileManage) {
-        java.util.Map<String, Object> params = fileManage.getParams();
+        Map<String, Object> params = fileManage.getParams();
         if (params == null) {
-            params = new java.util.HashMap<>();
+            params = new HashMap<>();
             fileManage.setParams(params);
         }
         // 状态筛选：不传（或传空）即不过滤，返回全部状态。
@@ -693,12 +694,12 @@ public class FileManageServiceImpl implements IFileManageService {
         if ("auditing".equals(selected)) {
             params.put("auditingScope", "1");
         } else if ("archived".equals(selected)) {
-            params.put("statusList", java.util.Arrays.asList(
+            params.put("statusList", Arrays.asList(
                     ReqStatusEnum.PASSED.getCode(),
                     ReqStatusEnum.ARCHIVED.getCode(),
                     ReqStatusEnum.DEVELOPING.getCode()));
         } else if (StringUtils.isNotEmpty(selected)) {
-            params.put("statusList", java.util.Collections.singletonList(selected));
+            params.put("statusList", Collections.singletonList(selected));
         }
         // 数据范围：非管理员只能看本人上传的；管理员不受限（与需求中心口径一致）
         if (!SecurityUtils.isAdmin()) {
@@ -718,34 +719,28 @@ public class FileManageServiceImpl implements IFileManageService {
     private static final String HOME_ROLE_NONE = "none";
 
     /** 开发类角色：T23 把开发拆成了多条线，V1.4 又加了数据组，首页一律归入「开发」视角 */
-    private static final java.util.List<String> HOME_DEV_ROLES =
-            java.util.Arrays.asList("develop", "system", "industrial", "data");
+    private static final List<String> HOME_DEV_ROLES =
+            Arrays.asList("develop", "system", "industrial", "data");
 
     /** 提交方角色：商务与技术 */
-    private static final java.util.List<String> HOME_SUBMIT_ROLES =
-            java.util.Arrays.asList("bussiness", "tech");
+    private static final List<String> HOME_SUBMIT_ROLES =
+            Arrays.asList("bussiness", "tech");
 
     @Override
-    public java.util.Map<String, Object> homeSummary() {
-        java.util.Map<String, Object> result = new java.util.LinkedHashMap<>();
+    public Map<String, Object> homeSummary() {
+        Map<String, Object> result = new LinkedHashMap<>();
         String role = resolveHomeRole();
         result.put("role", role);
         if (HOME_ROLE_SUBMITTER.equals(role)) {
             // 提交方只看自己的：数据范围在 SQL 层用 create_by 锁死
             FileManage query = new FileManage();
-            java.util.Map<String, Object> params = new java.util.HashMap<>();
+            Map<String, Object> params = new HashMap<>();
             params.put("onlyMine", SecurityUtils.getUsername());
             query.setParams(params);
             result.put("submitter", fileManageMapper.countSubmitterSummary(query));
         } else if (HOME_ROLE_AUDITOR.equals(role)) {
             result.put("auditor", fileManageMapper.countAuditorSummary());
         }
-        // developer：T14/T15/T27 未开发，暂无数据可查，
-        // 前端仅渲染占位卡片；跳转路由规划见实施方案 T31
-        //
-        // S9-a（2026-09-22）：新增「身份数组 + 各自计数」。
-        // 原有 role / submitter / auditor 一律**保留、语义不变**，只并列新增，
-        // 避免动到已验收的提交方 / 审核方首页。
         result.put("identities", resolveIdentities());
         result.put("counts", buildIdentityCounts());
         return result;
@@ -761,9 +756,9 @@ public class FileManageServiceImpl implements IFileManageService {
      * 只看角色，不看有没有数据：数字统一由 counts 给，
      * 前端按 identities 决定渲染哪几张卡（数字 0 也照样显示）。
      */
-    private java.util.List<String> resolveIdentities()
+    private List<String> resolveIdentities()
     {
-        java.util.List<String> ids = new java.util.ArrayList<>();
+        List<String> ids = new ArrayList<>();
         String[][] dict = {
                 { "system", "devSystem" },
                 { "industrial", "devIndustrial" },
@@ -783,20 +778,13 @@ public class FileManageServiceImpl implements IFileManageService {
 
     /**
      * S9-a：各身份的待办计数。
-     * <p>
-     * 数据源全部复用任务体系**已有的查询**（不新写 SQL）——
-     * 首页是低频页面、数据量很小，直接用列表长度即可，
-     * 不必为它再养一套 count 查询（两套口径反而容易走偏）。
-     * <p>
-     * 数据组那两张卡依赖 S10（待收取 / 已收取的接口还没做），先给 0，
-     * 等 S10 口径定下来再接。
      */
-    private java.util.Map<String, Object> buildIdentityCounts()
+    private Map<String, Object> buildIdentityCounts()
     {
-        java.util.Map<String, Object> all = new java.util.LinkedHashMap<>();
+        Map<String, Object> all = new LinkedHashMap<>();
         for (String id : resolveIdentities())
         {
-            java.util.Map<String, Object> one = new java.util.LinkedHashMap<>();
+            Map<String, Object> one = new LinkedHashMap<>();
             if ("devSystem".equals(id) || "devIndustrial".equals(id))
             {
                 Long uid = SecurityUtils.getUserId();
@@ -810,28 +798,28 @@ public class FileManageServiceImpl implements IFileManageService {
                 one.put("toAssign", listSize(sysDevTaskMapper.selectPendingDispatchFiles(group, 1)));
                 // 2026-09-29：待验收任务改成按组过滤（原先只有组长一人看，不分组）
                 one.put("toClose", listSize(sysDevTaskMapper.selectPendingUpperVerifyTasks(
-                        java.util.Collections.singletonList(group))));
+                        Collections.singletonList(group))));
                 /*
                  * 待我验收（2026-09-28）。
-                 *
-                 * 口径**刻意**与「我的任务」的 verify 页签同源 —— 那边就是
-                 *     fileDevProcessMapper.selectPendingVerifyProcesses(
-                 *         DevGroupEnum.lineCodesOf(group))，
-                 * 这里照抄同一句：首页显示 3、点进去就该是 3 条，不会对不上。
-                 * lineCodesOf 由组反查支线编码（system 组 → ["system"]），
-                 * 不要自己拼字符串，免得日后加线时两边漂移。
-                 *
-                 * 注意与上面 devSystem / devIndustrial 的 toVerify 区分：
-                 * 那个是「**我提交的**、等别人验收」，这个是「**派到本组**、等我验收」。
                  */
                 one.put("toVerify", listSize(fileDevProcessMapper.selectPendingVerifyProcesses(
                         com.ruoyi.file.domain.enums.DevGroupEnum.lineCodesOf(group))));
             }
             else if ("data".equals(id))
             {
-                // S10 就位后接上真实数字
-                one.put("toReceive", 0);
-                one.put("received", 0);
+                /*
+                 * 数据组（2026-09-29 接上真实数字，原先写死 0）。
+                 *
+                 * 数据组是**自助式**：审核派到组即开工，工序不指定人（dev_user_id 为空）、
+                 * 组内任一人可完成 —— 所以这里是**全组共有的待办池**，
+                 * 不按当前用户过滤：谁看都是同一组数字。
+                 *
+                 *   toReceive —— 还没做完的工序数（含已提交待验收的）
+                 *   received  —— 已经做完的工序数
+                 */
+                String dataLine = com.ruoyi.file.domain.enums.DevLineEnum.DATA.getCode();
+                one.put("toReceive", fileDevProcessMapper.countUnfinishedByLineType(dataLine));
+                one.put("received", fileDevProcessMapper.countFinishedByLineType(dataLine));
             }
             all.put(id, one);
         }
@@ -839,7 +827,7 @@ public class FileManageServiceImpl implements IFileManageService {
     }
 
     /** 列表长度（null 安全） */
-    private int listSize(java.util.List<?> list)
+    private int listSize(List<?> list)
     {
         return list == null ? 0 : list.size();
     }
@@ -897,7 +885,7 @@ public class FileManageServiceImpl implements IFileManageService {
     private List<FileManage> searchFileList(FileManage query) {
         List<FileManage> all = fileManageMapper.selectFileManageDescendants(query);
         if (all == null || all.isEmpty()) {
-            return java.util.Collections.emptyList();
+            return Collections.emptyList();
         }
         // 标签筛选依赖 tags，必须在 matches() 之前按批回填（否则筛选结果为空）
         fillEffectiveTags(all);
@@ -2429,9 +2417,9 @@ public class FileManageServiceImpl implements IFileManageService {
      * x 是该需求目前已归档的最新版本号 —— 它是个预测值，
      * 表示「若这次提交通过审核并归档，会变成第几版」。
      */
-    public java.util.Map<String, Object> getArchiveInfo(String fileId)
+    public Map<String, Object> getArchiveInfo(String fileId)
     {
-        java.util.Map<String, Object> info = fileManageMapper.selectArchiveInfo(fileId);
+        Map<String, Object> info = fileManageMapper.selectArchiveInfo(fileId);
         if (info == null)
         {
             return null;

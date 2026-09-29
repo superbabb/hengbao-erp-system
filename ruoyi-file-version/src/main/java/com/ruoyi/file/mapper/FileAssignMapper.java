@@ -7,6 +7,7 @@ import com.ruoyi.file.domain.vo.LineVerifyVo;
 import org.apache.ibatis.annotations.Param;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * 派发记录 Mapper
@@ -118,7 +119,7 @@ public interface FileAssignMapper
      * @param groupCode 叶子组编码（system / industrial）
      * @return 可更换人员的线
      */
-    List<DevAssignVo> selectReassignableStaffLines(@Param("lineTypes") java.util.List<String> lineTypes);
+    List<DevAssignVo> selectReassignableStaffLines(@Param("lineTypes") List<String> lineTypes);
 
     /**
      * T13：把某条人员级派发的执行人换成另一个。
@@ -180,5 +181,5 @@ public interface FileAssignMapper
      *
      * @param done '1' 只看已收取；'0' 只看待收取
      */
-    java.util.List<java.util.Map<String, Object>> selectDataGroupLines(@Param("done") String done);
+    List<Map<String, Object>> selectDataGroupLines(@Param("done") String done);
 }

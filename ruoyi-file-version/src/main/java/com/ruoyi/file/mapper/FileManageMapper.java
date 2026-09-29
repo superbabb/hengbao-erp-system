@@ -3,6 +3,7 @@ package com.ruoyi.file.mapper;
 import com.ruoyi.file.domain.FileManage;
 import org.apache.ibatis.annotations.Param;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 文件管理Mapper接口
@@ -95,7 +96,7 @@ public interface FileManageMapper {
      * @param fileManage 查询条件（需设 params.onlyMine）
      * @return 统计结果（auditing / rejected / archived / finished）
      */
-    public java.util.Map<String, Object> countSubmitterSummary(FileManage fileManage);
+    public Map<String, Object> countSubmitterSummary(FileManage fileManage);
 
     /**
      * 首页统计：审核方视角（全局待办池，不限本人）
@@ -109,7 +110,7 @@ public interface FileManageMapper {
      *
      * @return 统计结果
      */
-    public java.util.Map<String, Object> countAuditorSummary();
+    public Map<String, Object> countAuditorSummary();
 
     /**
      * 查询当天已生成的最大需求编号（用于归档时递增序号）

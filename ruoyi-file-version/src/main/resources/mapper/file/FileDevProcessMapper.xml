@@ -109,6 +109,26 @@
         where assign_id = #{assignId} and status not in ('2', '9')
     </select>
 
+    <!--
+        2026-09-29：数据组首页卡片用。
+
+        数据组是**自助式** —— 工序不指定人（dev_user_id 为空）、组内任一人可完成，
+        所以这里是**全组共有的待办池**，不按人过滤：谁看都一样。
+
+        '9'（已作废）不算未完成 —— 它是终态，与其它统计同一口径。
+    -->
+    <select id="countUnfinishedByLineType" resultType="int">
+        select count(1) from sys_file_dev_process
+        where line_type = #{lineType}
+          and status not in ('2', '9')
+    </select>
+
+    <select id="countFinishedByLineType" resultType="int">
+        select count(1) from sys_file_dev_process
+        where line_type = #{lineType}
+          and status = '2'
+    </select>
+
     <select id="countByFileIdAndLine" resultType="int">
         select count(1) from sys_file_dev_process
         where file_id = #{fileId} and line_type = #{lineType}

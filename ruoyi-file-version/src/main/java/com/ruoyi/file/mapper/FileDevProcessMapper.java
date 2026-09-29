@@ -82,13 +82,26 @@ public interface FileDevProcessMapper
     int countUnfinishedByAssignId(@Param("assignId") String assignId);
 
     /**
-     * T27：某组下**待验收**的过程（status='1'）—— 组派发人员的待办。
+     * 某支线下**未完成**的工序数（数据组首页卡片，2026-09-29）。
      * <p>
-     * 用成员角色对应的组编码过滤（`system` / `industrial` / `data`），
-     * 因为过程挂在人员级派发记录上，而那条记录带着 group_code。
+     * 数据组是自助式：工序不指定人、组内任一人可完成 ——
+     * 所以统计是**全组共有**的口径，不按 dev_user_id 过滤。
      *
-     * @param groupCode 组编码
-     * @return 待验收过程（含需求展示信息）
+     * @param lineType 支线编码（数据组为 {@code data}）
+     * @return 未完成工序数（状态 '0' / '1'；'9' 已作废不算）
+     */
+    int countUnfinishedByLineType(@Param("lineType") String lineType);
+
+    /**
+     * 某支线下**已完成**的工序数（数据组首页卡片，2026-09-29）。
+     *
+     * @param lineType 支线编码（数据组为 {@code data}）
+     * @return 已完成（status='2'）的工序数
+     */
+    int countFinishedByLineType(@Param("lineType") String lineType);
+
+    /**
+     * T27：某组下**待验收**的过程（status='1'）—— 组派发人员的待办。
      */
     List<MyTaskVo> selectPendingVerifyProcesses(@Param("lineTypes") List<String> lineTypes);
 
@@ -151,11 +164,7 @@ public interface FileDevProcessMapper
 
     /**
      * **自助式组**（数据组）的直接完成：{@code status '0'} 直接置 {@code '2'}。
-     * <p>
-     * 与 {@link #markProcessFinished} 的区别：不经过「待验收」(1) ——
-     * 用户 2026-09-20 确认：数据组线不需要验收，
      * 组内任一人点完成，这条线直接算结束。
-     * <p>
      * 同时把 {@code dev_user_id} 写成**认领人** —— 原记录是未指定人的。
      *
      * @param processId   过程ID
