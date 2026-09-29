@@ -323,16 +323,19 @@ public class FileAssignController extends BaseController
       ================================================================ */
 
     /**
-     * .某需求的全部过程与附件汇总（T26）
+     * 报告汇总（T26）。
      * <p>
-     * 把三条线（数据组 / 系统组 / 工业化线）以及返工线的过程与附件
-     * 汇总成一个视图，验收人员一次看完 —— 原先得逐个过程点开。
+     * <b>2026-09-29 改</b>：带 {@code taskId} 时**只汇总这一个任务** ——
+     * 这是「我的任务」里点工序行的「汇总」走的路（系统组 / 工业化组）。
+     * 不带 taskId 时才是整个需求（数据组自助式线、以及打包下载那条路在用）。
      */
     @PreAuthorize("@ss.hasPermi('system:file:list')")
     @GetMapping("/req/report/{fileId}")
-    public AjaxResult reqReport(@PathVariable("fileId") String fileId) {
-        log.info("[AssignAPI] >>> GET /req/report/{}（T26 报告汇总）当前用户：{}", fileId, curUser());
-        ReqReportVo report = fileAssignService.getReqReport(fileId);
+    public AjaxResult reqReport(@PathVariable("fileId") String fileId,
+                                @RequestParam(value = "taskId", required = false) String taskId) {
+        log.info("[AssignAPI] >>> GET /req/report/{}?taskId={}（T26 报告汇总）当前用户：{}",
+                fileId, taskId, curUser());
+        ReqReportVo report = fileAssignService.getReqReport(fileId, taskId);
         if (report == null) {
             return AjaxResult.error("需求不存在");
         }
@@ -389,7 +392,8 @@ public class FileAssignController extends BaseController
     public void downloadReqReport(@PathVariable("fileId") String fileId,
                                   HttpServletResponse response) {
         log.info("[AssignAPI] >>> GET /req/report/download/{}（打包下载）当前用户：{}", fileId, curUser());
-        ReqReportVo report = fileAssignService.getReqReport(fileId);
+        // 打包下载仍是**整个需求**的（按任务的打包走 /req/task/attachZip/{taskId}）
+        ReqReportVo report = fileAssignService.getReqReport(fileId, null);
         if (report == null) {
             writeJsonError(response, "需求不存在");
             return;

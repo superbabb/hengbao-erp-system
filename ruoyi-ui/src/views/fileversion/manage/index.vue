@@ -178,7 +178,7 @@
                 </el-tooltip>
                 <el-tooltip content="版本" placement="top">
                   <button class="action-btn" @click.stop="handleVersion(item)" :disabled="item.deleteFlag === '1'"
-                    v-hasPermi="['system:file:version']"><i class="el-icon-copy-document"></i></button>
+                    v-hasPermi="['system:file:version:list']"><i class="el-icon-copy-document"></i></button>
                 </el-tooltip>
                 <el-tooltip content="时间线" placement="top">
                   <button class="action-btn" @click.stop="handleOpenTimeline(item)"><i
@@ -296,7 +296,7 @@
                 <el-button size="mini" type="text" icon="el-icon-more" @click.stop>更多</el-button>
                 <el-dropdown-menu slot="dropdown">
                   <el-dropdown-item command="version" :disabled="item.deleteFlag === '1'"
-                    v-hasPermi="['system:file:version']">版本</el-dropdown-item>
+                    v-hasPermi="['system:file:version:list']">版本</el-dropdown-item>
                   <el-dropdown-item command="move" :disabled="item.deleteFlag === '1'"
                     v-hasPermi="['system:file:move']">修改路径</el-dropdown-item>
                   <el-dropdown-item command="tag" :disabled="item.deleteFlag === '1'"

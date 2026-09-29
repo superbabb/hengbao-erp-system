@@ -209,7 +209,9 @@ export default {
         { k: "toVerify", n: "待我验收", d: "组内提交、还没验收的工序", i: "el-icon-s-check", q: { tab: "verify" } },
         { k: "toAssign", n: "待分派", d: "已派到本组、还没派发", i: "el-icon-s-promotion", q: { tab: "pendingAssign" } },
         // 2026-09-29：文案里的「组长」去掉 —— 现在是派发人员自己确认关闭
-        { k: "toClose", n: "待结单", d: "工序已验完，待确认关闭", i: "el-icon-s-claim", q: { tab: "closing" } }
+        // 2026-09-29：「待结单」页签暂时隐藏，这张卡也一并去掉
+        // （留着的话点进去会落到第一个页签，等于点错地方）
+        // { k: "toClose", n: "待结单", d: "工序已验完，待确认关闭", i: "el-icon-s-claim", q: { tab: "closing" } }
       ];
       const defs = {
         devSystem: devCards,

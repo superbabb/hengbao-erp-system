@@ -275,11 +275,32 @@
     </update>
 
     <!--
-        2026-09-29：强行关闭任务时，把该任务下**未完结**的工序一并置为「已作废」(9)。
+        2026-09-29：派发人员点「完成」时，把该任务下**未完结**（'0' / '1'）的工序一并置为「已完成」(2)。
+
+        与「关闭任务」（强行关闭）相对：
+          · 「完成」  = 活算干完了，一并落账（未完工的也计为已完成）；
+          · 「关闭」  = 活没干完但要收口，未完工的**保持原样**（不改这里）。
+
+        记操作人与时间，便于回溯；备注写明是随任务完成批量标记的。
+    -->
+    <update id="markProcessesFinishedByTaskId">
+        update sys_file_dev_process
+        set status = '2',
+            verify_by = #{verifyBy},
+            verify_name = #{verifyName},
+            verify_time = GETDATE(),
+            verify_remark = #{remark}
+        where task_id = #{taskId}
+          and status in ('0', '1')
+    </update>
+
+    <!--
+        2026-09-29：强行关闭任务时，把该任务下**未完结**（'0' / '1'）的工序一并置为「已作废」(9)。
 
         '2'（已完成）的**不动** —— 真验收过的活保持原样，不伪造记录。
-        作废原因写进 verify_remark（复用备注字段，不新增列）；
-        时间线上另有一条需求级操作记录说明「因强行关闭而终止」。
+        操作痕迹：作废原因写进 verify_remark；需求级时间线上另有一条 force_close 记录，
+        写明「任务被强行关闭，N 道未完成工序终止」。
+        统计里的 `not in ('2','9')` 与之配套 —— '9' 是终态，不算「没做完」。
     -->
     <update id="markProcessesVoidByTaskId">
         update sys_file_dev_process

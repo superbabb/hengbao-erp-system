@@ -15,7 +15,8 @@ $base-menu-background:#304156;
 $base-logo-title-color: #ffffff;
 
 $base-menu-light-color:rgba(0,0,0,.70);
-$base-menu-light-background:#ffffff;
+// 侧边栏浅色底：2026-09-29 从纯白 (#ffffff) 改为与内容区背景（#F5F5F5）相近的灰
+$base-menu-light-background:#F0F0F0;
 $base-logo-light-title-color: #001529;
 
 $base-sub-menu-background:#1f2d3d;

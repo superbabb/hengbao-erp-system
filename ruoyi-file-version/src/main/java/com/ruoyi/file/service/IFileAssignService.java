@@ -250,7 +250,17 @@ public interface IFileAssignService
      * @param fileId 需求ID
      * @return 汇总视图；需求不存在时返回 null
      */
-    ReqReportVo getReqReport(String fileId);
+    /**
+     * 报告汇总（T26）。
+     * <p>
+     * {@code taskId} 为空 → 汇总**整个需求**的全部线；
+     * 非空 → **只汇总该任务**（「我的任务」里点工序行的「汇总」走这条）。
+     *
+     * @param fileId 需求ID
+     * @param taskId 任务ID；为空表示按需求汇总
+     * @return 汇总结果；需求不存在时返回 null
+     */
+    ReqReportVo getReqReport(String fileId, String taskId);
 
     /**
      * T26：按过程ID取一条过程记录（下载该过程附件时要用）。

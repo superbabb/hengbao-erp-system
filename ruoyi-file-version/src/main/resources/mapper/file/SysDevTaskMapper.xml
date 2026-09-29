@@ -410,6 +410,27 @@
         and task_status = '20'
  </update>
 
+ <!--
+     2026-09-29：工序全部验收完毕 → 任务**直接结单**（40）。
+
+     原先只推到 30（待结单），等派发人员再点一次「关闭任务」；
+     现在「一切正常」的情况自动收尾 —— 最后一道工序验收通过时就把任务关掉，
+     派发人员不必为「没出问题」多做一步。
+     （需要人工介入的场景仍有「完成」与「关闭任务」两个按钮。）
+
+     where 只放行 20：已经是 30 / 40 的不动，避免重复改写结单时间。
+ -->
+ <update id="markTaskClosed">
+     update sys_dev_task
+        set task_status = '40',
+            close_by = #{closeBy},
+            close_time = GETDATE(),
+            update_by = #{closeBy},
+            update_time = GETDATE()
+      where task_id = #{taskId}
+        and task_status = '20'
+ </update>
+
  <!-- 某需求 + 某支线下已建过任务的工序编码 -->
  <select id="selectDispatchedProcessCodes" resultType="String">
      select distinct process_code
@@ -419,33 +440,28 @@
        and process_code is not null
  </select>
 
- <!-- 待验收：状态 30 且名下至少有一道工序已验收（各组派发人员的「待我验收」） -->
+ <!--
+   待验收 / 待处理任务（各组派发人员的「待我验收」）。
+
+   2026-09-29 改：**不再要求「工序已完成」**。
+   原先条件是 `task_status = '30'`（工序全部验完才会到的状态）+「至少一道工序已完成」，
+   于是只有全做完的任务才出现，派发人员想在中途看进度、提前接手都做不到。
+   现在：**只要任务已派人、且还没结单，就出现在这里**
+   （'20' 进行中 / '30' 待结单；排除 '10' 待派发与 '40' 已结单），
+   打包下载、关闭任务（含强行关闭）都能做。
+ -->
  <select id="selectPendingUpperVerifyTasks" resultMap="SysDevTaskResult">
      <include refid="selectSysDevTaskVo"/>
-     where task_status = '30'
+     where task_status in ('20', '30')
        and (del_flag is null or del_flag = '0')
       <!--
-        2026-09-29：加按组过滤。原先只有「开发组派发组长」一个人看这张列表，
+        2026-09-29：按组过滤。原先只有「开发组派发组长」一个人看这张列表，
         所以不分组；现在系统组 / 工业化组的派发人员各看各的，必须分组。
       -->
       <if test="groupCodes != null and groupCodes.size() > 0">
         and group_code in
         <foreach collection="groupCodes" item="gc" open="(" separator="," close=")">#{gc}</foreach>
       </if>
-      /*
-        2026-09-28 改。
-        原来这里是 not exists(状态不为 2) —— 要求**全部**工序都已完成。
-        但组长的退回是**工序级**的：退回一道后这个条件立刻不成立，
-        整个任务从列表消失，于是「接着退回其他工序」根本无从下手。
-
-        改成：只要**至少有一道工序已完成过**，就算进过验收环节，留在待办里。
-        逐个退回时任务不会中途消失；全部工序都退回（或都没干过）才不再出现 ——
-        那时它本来就不属于组长该管的东西。
-
-        配套：前端拿「是否存在状态不为 2 的工序」决定「关闭任务」是否置灰。
-      */
-      and exists (select 1 from sys_file_dev_process p
-                   where p.task_id = sys_dev_task.task_id and p.status = '2')
      order by case when expect_finish_time is null then 1 else 0 end, expect_finish_time asc
  </select>
 

@@ -33,47 +33,20 @@
 
       <div class="section-title">
         待我验收
-        <el-tag v-if="verifyProcesses.length" size="mini" type="warning" effect="plain">
-          {{ verifyProcesses.length }} 个过程
-        </el-tag>
-        <!-- 2026-09-29：原「N 条线」（二级验收整线）已随开发组层删除 -->
+        <!--
+          2026-09-29：原先还有一个「N 个过程」标签 —— 那块「一级验收工序表」
+          已并入任务行的展开明细，工序不再单独成表。
+        -->
         <el-tag v-if="upperVerifyTasks.length" size="mini" type="success" effect="plain">
           {{ upperVerifyTasks.length }} 个任务
         </el-tag>
       </div>
 
-      <!-- 一级验收：组派发人员验过程 -->
-      <el-table v-if="verifyProcesses.length" v-loading="verifyLoading" :data="flt(verifyProcesses)"
-        size="small" border>
-        <el-table-column label="需求名称" prop="fileName" min-width="200" show-overflow-tooltip>
-          <template slot-scope="scope">{{ scope.row.fileName || '--' }}</template>
-        </el-table-column>
-        <el-table-column label="需求编号" width="150" align="center">
-          <template slot-scope="scope">{{ scope.row.reqCode || '---' }}</template>
-        </el-table-column>
-        <el-table-column label="支线" width="120" align="center">
-          <template slot-scope="scope">
-            <el-tag size="mini" effect="plain">{{ lineLabel(scope.row.lineType) }}</el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column label="过程" min-width="160">
-          <template slot-scope="scope">{{ scope.row.seqNo }}. {{ scope.row.processName }}</template>
-        </el-table-column>
-        <el-table-column label="提交人" width="110" align="center">
-          <template slot-scope="scope">{{ scope.row.devUserName || '--' }}</template>
-        </el-table-column>
-        <el-table-column label="开发说明" min-width="140" show-overflow-tooltip>
-          <template slot-scope="scope">{{ scope.row.devRemark || '--' }}</template>
-        </el-table-column>
-        <el-table-column label="操作" width="200" align="center" fixed="right">
-          <template slot-scope="scope">
-            <el-button size="mini" type="primary"
-              @click="handleVerifyProcess(scope.row, true)">通过</el-button>
-            <el-button size="mini" @click="handleVerifyProcess(scope.row, false)">退回</el-button>
-            <el-button size="mini" type="text" @click="handleOpenReport(scope.row)">汇总</el-button>
-          </template>
-        </el-table-column>
-      </el-table>
+      <!--
+        一级验收（组派发人员验工序）：2026-09-29 已**并入任务行的展开明细**。
+        原来这里是独立的工序表，现在验收操作在「工序明细」下拉里做 ——
+        一个任务一行、展开就是它的工序，不用在两个表之间对来对去。
+      -->
 
       <!--
         S3.5（2026-09-22，2026-09-29 调整）：关闭**任务**。
@@ -112,23 +85,31 @@
         </el-table-column>
         <el-table-column label="操作" width="300" align="center">
           <template slot-scope="scope">
-            <el-button size="mini" type="text" icon="el-icon-download"
-              @click="handleDownloadTaskAttach(scope.row)">打包下载</el-button>
             <!--
-              关闭任务 / 强行关闭（2026-09-29 改）。
-
-              原先「还有工序没完结就置灰」—— 那时有开发组派发组长做二级验收，
-              退回按钮能兜住「工序不对」的情况。现在退回能力归一级验收
-              （组派发人员在工序列表里退「待验收」的工序），
-              这条线的收尾只剩「关掉它」一个出口 ——
-              所以不再置灰，改为**工序未完结时点「强行关闭」+ 二次确认**，
-              由后端把未完结工序一并作废（不伪造验收记录）。
+              汇总（2026-09-29）：原先这里是个「打包下载」按钮，而工序行里另有个「汇总」。
+              点汇总本来就会列出整条任务的工序与附件（含逐附件下载 + 打包下载），
+              两个入口功能重叠，干脆并成一个：按钮挪到这里，工序行那个去掉。
+              汇总弹窗里的功能与按钮**一个都没少**。
             -->
+            <el-button size="mini" type="text" icon="el-icon-document"
+              @click="handleOpenReport(scope.row)">汇总</el-button>
+            <!--
+              完成 / 关闭任务（2026-09-29）。
+
+              两个按钮分工不同：
+                · **完成** —— 活算干完了：未完结的工序一并标记为「已完成」，再关任务。
+                  中间态的任务也能点（不必等工序全部验收完）。
+                · **关闭任务** —— 活没干完但要收口（需求本身或已完成的部分出了问题）：
+                  未完结的工序一并置为**「已作废」**，让这条线的判定能收口，
+                  同时时间线记一条「强行关闭」的痕迹。
+
+              原先「还有工序没完结就置灰」的做法已取消 —— 那样就没法在出问题时收口。
+            -->
+            <el-button size="mini" type="success"
+              @click="handleFinishTask(scope.row)">完成</el-button>
             <el-button size="mini"
               :type="hasUnfinishedProcess(scope.row) ? 'danger' : 'warning'"
-              @click="handleCloseTask(scope.row)">
-              {{ hasUnfinishedProcess(scope.row) ? '强行关闭' : '关闭任务' }}
-            </el-button>
+              @click="handleCloseTask(scope.row)">关闭任务</el-button>
           </template>
         </el-table-column>
         <!--
@@ -145,32 +126,61 @@
         <el-table-column type="expand" label="工序明细" width="100" align="center">
           <template slot-scope="scope">
             <div class="task-process-wrap">
+              <!--
+                2026-09-29：列与操作对齐原先那张独立的「一级验收」工序表
+                （支线 / 提交人 / 开发说明 / 状态 / 通过·退回·汇总）。
+
+                两点与那种表的差异：
+                  · 不放「需求名称 / 需求编号」—— 任务行上已经写了，展开里再放一遍是噪音；
+                  · 通过/退回只对「待验收」(1) 的工序开放。已完成的（2）不再退回，
+                    要重做走临时派单/返工；已作废的（9）是终态。
+              -->
               <el-table :data="scope.row.processes || []" size="mini" border>
-                <el-table-column label="序号" prop="seqNo" width="70" align="center" />
-                <el-table-column label="工序" prop="processName" min-width="160" show-overflow-tooltip />
-                <el-table-column label="开发人员" width="120" align="center">
+                <el-table-column label="过程" min-width="180">
+                  <template slot-scope="s">{{ s.row.seqNo }}. {{ s.row.processName }}</template>
+                </el-table-column>
+                <el-table-column label="支线" width="130" align="center">
+                  <template slot-scope="s">
+                    <el-tag v-if="s.row.lineType" size="mini" effect="plain">
+                      {{ lineLabel(s.row.lineType) }}
+                    </el-tag>
+                    <span v-else>--</span>
+                  </template>
+                </el-table-column>
+                <el-table-column label="提交人" width="110" align="center">
                   <template slot-scope="s">{{ s.row.devUserName || '--' }}</template>
+                </el-table-column>
+                <el-table-column label="开发说明" min-width="160" show-overflow-tooltip>
+                  <template slot-scope="s">{{ s.row.devRemark || '--' }}</template>
                 </el-table-column>
                 <el-table-column label="状态" width="100" align="center">
                   <template slot-scope="s">
                     <el-tag size="mini" :type="statusType(s.row.status)">{{ statusLabel(s.row.status) }}</el-tag>
                   </template>
                 </el-table-column>
-                <!--
-                  2026-09-29：这里原有一列「退回」（组长退**已完成**的工序）。
-                  开发组层去掉后，退回统一由一级验收负责 ——
-                  组派发人员在下方工序列表里退「待验收」(1) 的工序。
-                  「退已完成」这个能力不再保留（需要重做就走临时派单/返工）。
-                -->
+                <el-table-column label="操作" width="170" align="center">
+                  <template slot-scope="s">
+                    <!--
+                      2026-09-29：原本这里还有个「汇总」。它与任务行的汇总功能重叠
+                      （点进去看到的都是整条任务的全部工序与附件），已移到任务行。
+                      现在工序行只管自己那一道的通过与退回。
+                    -->
+                    <template v-if="s.row.status === '1'">
+                      <el-button size="mini" type="primary"
+                        @click="handleVerifyProcess(s.row, true)">通过</el-button>
+                      <el-button size="mini" @click="handleVerifyProcess(s.row, false)">退回</el-button>
+                    </template>
+                    <span v-else>--</span>
+                  </template>
+                </el-table-column>
               </el-table>
             </div>
           </template>
         </el-table-column>
       </el-table>
 
-      <div v-if="!verifyLoading && !upperVerifyLoading && !verifyProcesses.length
-        && !verifyLines.length && !upperVerifyTasks.length" class="empty-tip">
-        当前没有待验收的内容
+      <div v-if="!verifyLoading && !upperVerifyLoading && !upperVerifyTasks.length" class="empty-tip">
+        当前没有待处理的任务
       </div>
     </div>
 
@@ -989,11 +999,17 @@ export default {
       if (this.canAssignStaff) {
         tabs.push({ name: 'pendingAssign', label: '待分派' })
       }
-      // S4 待结单（2026-09-22）：未结单任务的集中视图。
-      // 与「开发任务」页共用同一套查询与排序口径（期望完成时间升序、空值最后）。
-      if (this.canDevTask) {
-        tabs.push({ name: 'closing', label: '待结单' })
-      }
+      /*
+       * S4 待结单（2026-09-22）：未结单任务的集中视图。
+       *
+       * 2026-09-29：**暂时隐藏**（用户要求）。
+       * 这个页签原本是给「开发组派发组长」看的，那一层已经去掉；
+       * 任务收尾现在在「待我验收」里做（完成 / 关闭任务），集中视图暂时用不上。
+       * 代码全部保留（模板、查询、超时飘红都在），要恢复把下面三行放开即可。
+       */
+      // if (this.canDevTask) {
+      //   tabs.push({ name: 'closing', label: '待结单' })
+      // }
       // T25 临时派单（2026-09-29）：下放给各组派发人员
       // （原先还有开发组派发组长，已随开发组层删除）
       if (this.canAssignStaff) {
@@ -1346,27 +1362,49 @@ export default {
       }).catch(() => {})
     },
     /**
-     * 关闭任务 / 强行关闭（2026-09-29 改）。
+     * 完成（2026-09-29）。
      * <p>
-     * 工序已全部验收完 → 普通关闭（force=false，后端仍要求任务处于 30 待结单）。
-     * 还有未完结工序 → **强行关闭**（force=true）：后端把那些工序一并置为
-     * 「已作废」，时间线记「因强行关闭而终止」，不伪造验收记录。
+     * 任务下还有未完结的工序 → 后端把它们一并置为「已完成」，再把任务关掉；
+     * 工序都已验收完 → 等价于普通关闭（这时任务已自动结单，一般不会出现在列表里）。
+     * 与「关闭任务」的区别：这个是**活算干完了**，那个是**没干完但要收口**。
+     */
+    handleFinishTask(row) {
+      const unfinished = this.hasUnfinishedProcess(row)
+      const msg = unfinished
+        ? '任务「' + (row.taskNo || '') + '」还有未完成的工序。\n确认把未完成的工序一并标记为「已完成」，并关闭任务？'
+        : '确认完成并关闭任务「' + (row.taskNo || '') + '」？'
+      this.$modal.confirm(msg, '完成', {
+        type: 'info',
+        confirmButtonText: '确定完成'
+      })
+        .then(() => closeDevTask({ taskId: row.taskId, finishAll: true }))
+        .then(() => {
+          this.$modal.msgSuccess('任务已完成')
+          this.getUpperVerifyTasks()
+          this.getDispatcherTasks()
+        })
+        .catch(() => {})
+    },
+    /**
+     * 关闭任务（2026-09-29）。
      * <p>
-     * 关闭后后端会走统一收口：所有已派的组都完成 → 需求 50 → 60。
+     * **未完工的工序一并置为「已作废」**（后端做），并写一条需求级日志说明是强行关闭。
+     * 工序已全部验收完时就是普通关闭（这时任务通常已自动结单，不会出现在列表里）。
+     * <p>
+     * 关闭后后端走统一收口：所有已派的组都完成 → 需求 50 → 60。
      */
     handleCloseTask(row) {
       const unfinished = this.hasUnfinishedProcess(row)
-      const title = unfinished ? '强行关闭任务' : '关闭任务'
       const msg = unfinished
-        ? '任务「' + (row.taskNo || '') + '」还有未完成的工序。强行关闭会把它们一并作废（不记为已完成），确认继续？'
+        ? '任务「' + (row.taskNo || '') + '」还有未完成的工序。\n关闭任务会把它们一并置为「已作废」（不记为已完成），并记入时间线。确认继续？'
         : '确认关闭任务「' + (row.taskNo || '') + '」？该任务工序已全部验收通过。'
-      this.$modal.confirm(msg, title, {
-        type: unfinished ? 'warning' : 'info',
-        confirmButtonText: unfinished ? '强行关闭' : '确定'
+      this.$modal.confirm(msg, '关闭任务', {
+        type: 'warning',
+        confirmButtonText: '确定关闭'
       })
         .then(() => closeDevTask({ taskId: row.taskId, force: unfinished }))
         .then(() => {
-          this.$modal.msgSuccess(unfinished ? '已强行关闭' : '任务已结单')
+          this.$modal.msgSuccess(unfinished ? '已关闭，未完成工序已作废' : '任务已结单')
           this.getUpperVerifyTasks()
           this.getDispatcherTasks()
         })
@@ -1657,17 +1695,23 @@ export default {
     /* ---------- 报告汇总（T26，2026-09-21） ---------- */
 
     /**
-     * 打开报告汇总：把一个需求下所有线的过程与附件一次拉出来。
+     * 打开报告汇总。
      * <p>
-     * 「待我验收」的两个表格（过程 / 线）都有入口 —— 验收前要看附件时用。
+     * 入参可能是**工序行**（{@code FileDevProcess}：带 fileId + taskId），
+     * 也可能是**任务行**（{@code SysDevTask}：带 sourceFileId + taskId）——
+     * 2026-09-29 汇总按钮从工序行移到任务行，两种都兼容。
+     * <p>
+     * 带上 taskId → 后端只汇总当前这个任务（见后端 getReqReport）。
      */
     handleOpenReport(row) {
-      if (!row.fileId) {
+      const fileId = row.fileId || row.sourceFileId
+      if (!fileId) {
         return
       }
       this.report = {
-        fileId: row.fileId,
-        fileName: row.fileName || '',
+        fileId: fileId,
+        taskId: row.taskId || null,
+        fileName: row.fileName || row.projectName || '',
         reqCode: row.reqCode || '',
         processCount: 0,
         attachCount: 0,
@@ -1676,7 +1720,7 @@ export default {
       this.reportVisible = true
       this.dumpOverlay('open-report-dialog')
       this.reportLoading = true
-      getReqReport(row.fileId).then(res => {
+      getReqReport(fileId, row.taskId).then(res => {
         this.report = res.data || this.report
       }).catch(err => {
       }).finally(() => {
@@ -1691,13 +1735,21 @@ export default {
         this.$modal.msgError('附件下载失败')
       })
     },
-    /** 打包下载该需求的全部附件 */
+    /**
+     * 打包下载附件。
+     * <p>
+     * 2026-09-29：汇总只显示一个任务，下载范围也要跟上 ——
+     * 有 taskId 就按任务打包（与任务卡片上的「打包下载」同一个接口），
+     * 否则仍是整个需求（历史调用）。
+     */
     handleDownloadReport() {
       const f = this.report
       this.reportDownloading = true
-      downloadReqReportBlob(f.fileId).then(blob => {
+      const save = (blob) => {
         this.saveBlob(blob, (f.reqCode || '需求') + '-' + (f.fileName || f.fileId) + '.zip')
-      }).catch(err => {
+      }
+      const pending = f.taskId ? downloadTaskAttachZip(f.taskId) : downloadReqReportBlob(f.fileId)
+      pending.then(save).catch(err => {
         this.$modal.msgError('打包下载失败')
       }).finally(() => {
         this.reportDownloading = false

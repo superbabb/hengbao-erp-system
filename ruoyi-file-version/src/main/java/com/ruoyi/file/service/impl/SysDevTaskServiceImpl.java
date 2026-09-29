@@ -480,7 +480,7 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public AjaxResult closeTask(Long taskId, String remark, boolean force)
+    public AjaxResult closeTask(Long taskId, String remark, boolean force, boolean finishAll)
     {
         SysDevTask exist = sysDevTaskMapper.selectSysDevTaskById(taskId);
         if (exist == null)
@@ -493,8 +493,26 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
         }
 
         String st = exist.getTaskStatus();
-        int voided = 0;
-        if (force)
+        int affected = 0;
+        if (finishAll)
+        {
+            /*
+             * 「完成」（2026-09-29）：把未完结的工序一并**落成已完成**，再关掉任务。
+             *
+             * 与「关闭任务」（强行关闭）相对 —— 那个把未完结的置为「已作废」。
+             * 这里是「活算干完了，一并落账」：status 置 '2'，
+             * 并记下操作人与时间，便于回溯是谁批量标记的。
+             */
+            if (TASK_PENDING.equals(st))
+            {
+                return AjaxResult.error("任务尚未派发，无法完成");
+            }
+            affected = fileDevProcessMapper.markProcessesFinishedByTaskId(taskId,
+                    SecurityUtils.getUsername(), nick(), "随任务完成一并标记完成");
+            log.warn("[DevTask] 完成任务 taskId={} 一并标记完成的工序数={} 用户={}",
+                    taskId, affected, SecurityUtils.getUsername());
+        }
+        else if (force)
         {
             /*
              * 强行关闭（2026-09-29）：不要求工序全部验收完。
@@ -508,10 +526,10 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
             {
                 return AjaxResult.error("任务尚未派发，无法关闭");
             }
-            voided = fileDevProcessMapper.markProcessesVoidByTaskId(taskId,
+            affected = fileDevProcessMapper.markProcessesVoidByTaskId(taskId,
                     "任务被强行关闭，该工序终止");
             log.warn("[DevTask] 强行关闭 taskId={} 作废工序数={} 用户={}",
-                    taskId, voided, SecurityUtils.getUsername());
+                    taskId, affected, SecurityUtils.getUsername());
         }
         else if (!TASK_TO_CLOSE.equals(st))
         {
@@ -530,12 +548,12 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
         }
         update.setUpdateBy(SecurityUtils.getUsername());
         sysDevTaskMapper.updateSysDevTask(update);
-        log.info("[DevTask] 任务关闭 taskId={} force={} 完成时间={} 关闭时间={}",
-                taskId, force, exist.getRealFinishTime(), update.getCloseTime());
+        log.info("[DevTask] 任务关闭 taskId={} force={} finishAll={} 完成时间={} 关闭时间={}",
+                taskId, force, finishAll, exist.getRealFinishTime(), update.getCloseTime());
 
-        if (voided > 0)
+        if (affected > 0)
         {
-            writeForceCloseLog(exist, voided, remark);
+            writeCloseLog(exist, affected, remark, finishAll);
         }
 
         /*
@@ -551,37 +569,50 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
         {
             return finishResult;
         }
-        return AjaxResult.success(voided > 0
-                ? "已强行关闭（" + voided + " 道未完成工序已作废）"
-                : "已结单");
+        if (affected > 0)
+        {
+            return AjaxResult.success(finishAll
+                    ? "已完成（" + affected + " 道工序一并标记为已完成）"
+                    : "已强行关闭（" + affected + " 道未完成工序已作废）");
+        }
+        return AjaxResult.success("已结单");
     }
 
     /**
-     * 强行关闭时写一条需求级操作记录（2026-09-29）。
+     * 关闭任务时写一条需求级操作记录（2026-09-29）。
      * <p>
-     * 只记「因强行关闭而终止」，**不记「验收通过」** —— 那是没发生过的事。
+     * 两种情形各记各的，谁都不要冒充对方：
+     * <ul>
+     *   <li>{@code finishAll} —— 「任务已完成，N 道工序一并标记完成」；</li>
+     *   <li>强行关闭 —— 「被强行关闭，N 道未完成工序终止」（**不记「验收通过」**，那是没发生过的事）。</li>
+     * </ul>
      * 日志失败不影响关闭本身。
      */
-    private void writeForceCloseLog(SysDevTask task, int voided, String remark)
+    private void writeCloseLog(SysDevTask task, int affected, String remark, boolean finishAll)
     {
         try
         {
             FileManage fileManage = fileManageMapper.selectFileManageById(task.getSourceFileId());
             if (fileManage != null)
             {
-                fileOperLogService.insertFileOperLog(fileManage, "force_close",
-                        null, null,
-                        "任务「" + task.getTaskNo() + "」被强行关闭，" + voided
-                                + " 道未完成工序终止"
-                                + (StringUtils.isNotEmpty(remark) ? "：" + remark : ""),
-                        null, null);
+                String text = finishAll
+                        ? "任务「" + task.getTaskNo() + "」已完成，" + affected + " 道工序一并标记完成"
+                        : "任务「" + task.getTaskNo() + "」被强行关闭，" + affected + " 道未完成工序终止";
+                if (StringUtils.isNotEmpty(remark))
+                {
+                    text = text + "：" + remark;
+                }
+                fileOperLogService.insertFileOperLog(fileManage,
+                        finishAll ? "finish" : "force_close",
+                        null, null, text, null, null);
             }
         }
         catch (Exception e)
         {
-            log.error("写强行关闭日志失败：taskId={}", task.getTaskId(), e);
+            log.error("写任务关闭日志失败：taskId={}", task.getTaskId(), e);
         }
     }
+
 
     /* ================================================================
        辅助

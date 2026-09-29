@@ -115,6 +115,14 @@ public interface SysDevTaskMapper
     int markTaskToClose(@Param("taskId") Long taskId, @Param("updateBy") String updateBy);
 
     /**
+     * 工序全部验收完毕 → 任务**直接结单**（40，2026-09-29）。
+     * <p>
+     * 与 {@link #markTaskToClose}（只推到 30 待结单）的区别：这个是自动收尾，
+     * 最后一道工序验收通过时调，派发人员不必再点一次关闭。
+     */
+    int markTaskClosed(@Param("taskId") Long taskId, @Param("closeBy") String closeBy);
+
+    /**
      * 任务级「一次性提交完成」：把该任务下还没开始的工序都置为「待验收」(1)。
      * <p>
      * 只动 {@code status='0'} 的，所以重复点不会把已验收的工序拉回来。

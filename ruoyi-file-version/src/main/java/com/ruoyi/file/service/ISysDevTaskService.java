@@ -75,15 +75,17 @@ public interface ISysDevTaskService
     AjaxResult finishTask(Long taskId, String attachPath, String attachName, String submitRemark);
 
     /**
-     * 确认关闭（30 待结单 → 40 已结单），记 close_by / close_time。
+     * 关闭 / 完成任务（→ 40 已结单），记 close_by / close_time。
      * <p>
-     * 2026-09-29：去掉开发组层后，这一步的执行人由各组派发人员接手。
-     * <p>
-     * {@code force = true} 时是**强行关闭**：不要求工序全部验收完，
-     * 未完结的工序一并置为「已作废」(9)；'2'（已完成）的不动。
-     * {@code force = false} 时仍要求任务处于 30 待结单。
+     * 2026-09-29：去掉开发组层后，执行人由各组派发人员接手。三种模式：
+     * <ul>
+     *   <li>{@code finishAll = true} —— **完成**：未完结的工序一并置为「已完成」(2)，再关任务；</li>
+     *   <li>{@code force = true} —— **强行关闭**：未完结的工序一并置为「已作废」(9)，再关任务；</li>
+     *   <li>两者都不传 —— 普通关闭，仍要求任务处于 30 待结单（工序已全部验收完）。</li>
+     * </ul>
+     * 两种强制模式都会在需求时间线上留一条记录，说明哪些工序被一并处理了。
      */
-    AjaxResult closeTask(Long taskId, String remark, boolean force);
+    AjaxResult closeTask(Long taskId, String remark, boolean force, boolean finishAll);
 
     /**
      * 一级验收（底层派发人员）：只记验收人与时间，**不单独占状态**。

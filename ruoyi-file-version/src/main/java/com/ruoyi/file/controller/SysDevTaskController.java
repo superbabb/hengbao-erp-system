@@ -460,11 +460,14 @@ public class SysDevTaskController extends BaseController
     }
 
     /**
-     * 确认关闭（30 待结单 → 40 已结单）。
+     * 关闭 / 完成任务（→ 40 已结单）。
      * <p>
-     * 2026-09-29：执行人由各组派发人员接手（权限点随之改）；
-     * body 里带 {@code force=true} 是**强行关闭** —— 不要求工序全部验收完，
-     * 未完结的工序一并作废（前端会做二次确认）。
+     * 2026-09-29：执行人由各组派发人员接手（权限点随之改）。body 里两个开关：
+     * <ul>
+     *   <li>{@code finishAll=true} —— **完成**：未完结的工序一并标记为已完成；</li>
+     *   <li>{@code force=true} —— **强行关闭**：未完结的工序一并置为已作废。</li>
+     * </ul>
+     * 两者都不传就是普通关闭（要求工序已全部验收完）。前端会做二次确认。
      */
     @PreAuthorize("@ss.hasPermi('system:file:assign:staff')")
     @Log(title = "开发任务", businessType = BusinessType.UPDATE)
@@ -475,8 +478,11 @@ public class SysDevTaskController extends BaseController
         String remark = body.get("remark") == null ? null : String.valueOf(body.get("remark"));
         Object rawForce = body.get("force");
         boolean force = rawForce != null && Boolean.parseBoolean(String.valueOf(rawForce));
-        log.info("[DevTaskAPI] >>> 确认关闭 taskId={} force={}", taskId, force);
-        return sysDevTaskService.closeTask(taskId, remark, force);
+        Object rawFinishAll = body.get("finishAll");
+        boolean finishAll = rawFinishAll != null && Boolean.parseBoolean(String.valueOf(rawFinishAll));
+        log.info("[DevTaskAPI] >>> 关闭/完成任务 taskId={} force={} finishAll={}",
+                taskId, force, finishAll);
+        return sysDevTaskService.closeTask(taskId, remark, force, finishAll);
     }
 
     /* ================================================================

@@ -193,13 +193,29 @@ public interface FileDevProcessMapper
                             @Param("verifyRemark") String verifyRemark);
 
     /**
+     * 派发人员点「完成」时，把该任务下**未完结**（'0' / '1'）的工序一并置为「已完成」(2)。
+     * <p>
+     * 与「关闭任务」（强行关闭，不动工序）相对。记操作人与时间，便于回溯。
+     *
+     * @param taskId     任务ID
+     * @param verifyBy   操作人账号
+     * @param verifyName 操作人昵称
+     * @param remark     备注（写明是随任务完成批量标记的）
+     * @return 影响行数
+     */
+    int markProcessesFinishedByTaskId(@Param("taskId") Long taskId,
+                                      @Param("verifyBy") String verifyBy,
+                                      @Param("verifyName") String verifyName,
+                                      @Param("remark") String remark);
+
+    /**
      * 强行关闭任务时，把该任务下**未完结**（'0' / '1'）的工序一并置为「已作废」(9)。
      * <p>
      * '2'（已完成）的不动 —— 真验收过的活保持原样。'9' 是终态：
-     * 判定「线是否完成」时会被排除（见 {@code countUnfinishedByAssignId}）。
+     * 判定「线是否完成」时会被排除（见 {@code countUnfinishedByTaskId}）。
      *
      * @param taskId 任务ID
-     * @param remark 作废原因（写进 verify_remark）
+     * @param remark 作废原因（写进 verify_remark，留痕）
      * @return 影响行数
      */
     int markProcessesVoidByTaskId(@Param("taskId") Long taskId,

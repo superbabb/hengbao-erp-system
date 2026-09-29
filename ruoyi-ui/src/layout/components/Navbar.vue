@@ -127,7 +127,8 @@ export default {
   height: 50px;
   overflow: hidden;
   position: relative;
-  background: #fff;
+  // 2026-09-29：从纯白改为与内容区背景（#F5F5F5）相近的灰
+  background: #F0F0F0;
   box-shadow: 0 1px 4px rgba(0,21,41,.08);
   display: flex;
   align-items: center;

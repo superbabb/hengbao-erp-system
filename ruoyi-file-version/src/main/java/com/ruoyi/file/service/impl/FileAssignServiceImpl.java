@@ -87,6 +87,9 @@ public class FileAssignServiceImpl implements IFileAssignService
     /** 过程状态：已完成（派发人员验收通过） */
     private static final String PROCESS_FINISHED = "2";
 
+    /** 任务已结单（sys_dev_task.task_status，与 SysDevTaskServiceImpl.TASK_CLOSED 同一口径） */
+    private static final String TASK_CLOSED = "40";
+
     @Autowired
     private FileManageMapper fileManageMapper;
 
@@ -944,10 +947,10 @@ public class FileAssignServiceImpl implements IFileAssignService
     /**
      * 工序验收通过后推进所属任务（S3.5 第 2 项 / 2026-09-22）。
      * <p>
-     * 任务下的工序全部 '2' → 任务 20 → 30（待结单），组长才能关掉它。
+     * 任务下的工序全部 '2' → 任务 **20 → 40 直接结单**（2026-09-29 改；原先只推到 30）。
      * <p>
      * 为何需要这一步：以前 {@code finishTask} 只改任务、压根不碰工序，
-     * 而两级验收都盯工序（一级看 status='1'、二级要求全部 '2'）——
+     * 而验收盯的是工序（status='1' 待验收、全部 '2' 才算完）——
      * 两边各说各话，任务就卡在中间。现在统一到「逐工序提交 → 逐工序验收」这一条口径上。
      */
     private void advanceTaskIfProcessesDone(FileDevProcess process)
@@ -964,8 +967,13 @@ public class FileAssignServiceImpl implements IFileAssignService
             log.info("[AssignSvc] 任务 {} 尚有 {} 道工序未验收完，暂不推进", taskId, unfinished);
             return;
         }
-        int rows = sysDevTaskMapper.markTaskToClose(taskId, SecurityUtils.getUsername());
-        log.info("[AssignSvc] 任务 {} 工序已全部验收完毕 → 待结单（影响行数={}）", taskId, rows);
+        /*
+         * 2026-09-29：工序全部验收完毕 → 任务**直接结单**（40），不再停在 30 等人点。
+         * 「一切正常」的情况自动收尾；要人工介入仍有「完成」与「关闭任务」两条路。
+         * 收口由调用方接着走（tryFinish）。
+         */
+        int rows = sysDevTaskMapper.markTaskClosed(taskId, SecurityUtils.getUsername());
+        log.info("[AssignSvc] 任务 {} 工序已全部验收完毕 → 自动结单（影响行数={}）", taskId, rows);
     }
 
     /* ================================================================
@@ -1360,7 +1368,7 @@ public class FileAssignServiceImpl implements IFileAssignService
    * 派发记录用 {@code selectFileAssignList} 一次捞出，在内存里按 assignId 归位。
    */
   @Override
-  public ReqReportVo getReqReport(String fileId)
+  public ReqReportVo getReqReport(String fileId, String taskId)
   {
       log.info("[AssignSvc] getReqReport fileId={} 用户={}", fileId, curUserBrief());
       if (StringUtils.isEmpty(fileId))
@@ -1382,14 +1390,57 @@ public class FileAssignServiceImpl implements IFileAssignService
       vo.setCurrentPath(fm.getCurrentPath());
       vo.setAuditStatus(fm.getAuditStatus());
 
-      // 过程：一次查出，按 assignId 归位
+      /*
+       * 带 taskId → **只汇总这一个任务**（2026-09-29）。
+       *
+       * 「我的任务」里点某道工序的「汇总」走这条：用户要看的是**这条线这一段活**。
+       * 原先无论从哪个任务点进去，都把整个需求的所有线拼在一起 ——
+       * 而系统线 / 工业化线根本没有 staff 派发记录，列出来只剩数据组那一条，
+       * 于是「系统组点汇总，看到的却是数据组的过程」。
+       */
+      if (StringUtils.isNotEmpty(taskId))
+      {
+          return buildTaskReport(vo, taskId);
+      }
+
+      /*
+       * 过程：一次查出。归位**优先按任务**（2026-09-29 修）。
+       *
+       * 新体系的工序只挂 task_id、**不写 assign_id**（见 SysDevTaskServiceImpl.dispatchTasks），
+       * 所以按 assign_id 归位的话，系统线 / 工业化线的过程全落到 null 分组里 ——
+       * 表现为「无论看哪条支线，汇总里只有数据组那一个过程，附件也下不了」。
+       * 数据组的线（autoOpenLine 建的）带 assign_id，所以只有它显示得出来。
+       *
+       * 现在：有 task_id 的按任务归位，没有的（数据组 / 过渡期老数据）按派发记录归位。
+       */
       List<FileDevProcess> processes = fileDevProcessMapper.selectByFileId(fileId);
+      Map<Long, List<FileDevProcess>> byTask = new HashMap<>();
       Map<String, List<FileDevProcess>> byAssign = new HashMap<>();
       if (processes != null)
       {
           for (FileDevProcess p : processes)
           {
-              byAssign.computeIfAbsent(p.getAssignId(), k -> new ArrayList<>()).add(p);
+              if (p.getTaskId() != null)
+              {
+                  byTask.computeIfAbsent(p.getTaskId(), k -> new ArrayList<>()).add(p);
+              }
+              else if (p.getAssignId() != null)
+              {
+                  byAssign.computeIfAbsent(p.getAssignId(), k -> new ArrayList<>()).add(p);
+              }
+          }
+      }
+
+      // 任务 → 线：一条 staff 派发记录可能对应多个任务（工业化线的开发 / 测试各一个）
+      com.ruoyi.file.domain.SysDevTask taskQuery = new com.ruoyi.file.domain.SysDevTask();
+      taskQuery.setSourceFileId(fileId);
+      List<com.ruoyi.file.domain.SysDevTask> allTasks = sysDevTaskMapper.selectSysDevTaskList(taskQuery);
+      Map<String, List<com.ruoyi.file.domain.SysDevTask>> tasksByAssign = new HashMap<>();
+      if (allTasks != null)
+      {
+          for (com.ruoyi.file.domain.SysDevTask t : allTasks)
+          {
+              tasksByAssign.computeIfAbsent(t.getSourceAssignId(), k -> new ArrayList<>()).add(t);
           }
       }
 
@@ -1417,8 +1468,29 @@ public class FileAssignServiceImpl implements IFileAssignService
           line.setUpperVerifyName(a.getUpperVerifyName());
           line.setDone(isLineDone(a));
 
-          List<FileDevProcess> ps = byAssign.get(a.getAssignId());
-          if (ps != null)
+          // 先按**任务**取（新体系），取不到再回退按派发记录取（数据组 / 老数据）
+          List<FileDevProcess> ps = new ArrayList<>();
+          List<com.ruoyi.file.domain.SysDevTask> myTasks = tasksByAssign.get(a.getAssignId());
+          if (myTasks != null)
+          {
+              for (com.ruoyi.file.domain.SysDevTask t : myTasks)
+              {
+                  List<FileDevProcess> tp = byTask.get(t.getTaskId());
+                  if (tp != null)
+                  {
+                      ps.addAll(tp);
+                  }
+              }
+          }
+          if (ps.isEmpty())
+          {
+              List<FileDevProcess> ap = byAssign.get(a.getAssignId());
+              if (ap != null)
+              {
+                  ps = ap;
+              }
+          }
+          if (!ps.isEmpty())
           {
               for (FileDevProcess p : ps)
               {
@@ -1456,6 +1528,79 @@ public class FileAssignServiceImpl implements IFileAssignService
       vo.setAttachCount(attachCount);
       log.info("[AssignSvc] getReqReport 汇总：线={} 过程={} 附件={}",
               vo.getLines().size(), processCount, attachCount);
+      return vo;
+  }
+
+  /**
+   * 只汇总**一个任务**的过程与附件（2026-09-29）。
+   * <p>
+   * 「我的任务」里点某道工序的「汇总」走这条 —— 用户要看的就是**这条线这一段活**，
+   * 不是整个需求里所有线的拼盘（那样系统组点进去会看到数据组的过程）。
+   * 返回结构沿用 {@link ReqReportVo}：只装一条“线”，就是当前任务。
+   */
+  private ReqReportVo buildTaskReport(ReqReportVo vo, String taskId)
+  {
+      Long tid;
+      try
+      {
+          tid = Long.valueOf(taskId);
+      }
+      catch (NumberFormatException e)
+      {
+          log.warn("[AssignSvc] getReqReport taskId 非法：{}", taskId);
+          return vo;
+      }
+      com.ruoyi.file.domain.SysDevTask task = sysDevTaskMapper.selectSysDevTaskById(tid);
+      if (task == null)
+      {
+          log.warn("[AssignSvc] getReqReport 任务不存在：{}", taskId);
+          return vo;
+      }
+
+      ReqReportVo.Line line = new ReqReportVo.Line();
+      line.setAssignId(task.getSourceAssignId());
+      line.setLineType(task.getLineType());
+      line.setGroupCode(task.getGroupCode());
+      line.setAssignLevel(LEVEL_STAFF);
+      line.setDevUserName(task.getDevelopUserName());
+      line.setDevUserNickName(task.getDevelopUserNickName());
+      line.setAssignTime(task.getOrderTime());
+      // 任务已结单（40）即这一段活做完了
+      line.setDone(TASK_CLOSED.equals(task.getTaskStatus()));
+
+      List<FileDevProcess> ps = fileDevProcessMapper.selectByTaskId(tid);
+      int attachCount = 0;
+      if (ps != null)
+      {
+          for (FileDevProcess p : ps)
+          {
+              ReqReportVo.Process pv = new ReqReportVo.Process();
+              pv.setProcessId(p.getProcessId());
+              pv.setSeqNo(p.getSeqNo());
+              pv.setProcessName(p.getProcessName());
+              pv.setStatus(p.getStatus());
+              pv.setNeedAttach(p.getNeedAttach());
+              pv.setAttachName(p.getAttachName());
+              pv.setHasAttach(!StringUtils.isEmpty(p.getAttachPath()));
+              pv.setDevRemark(p.getDevRemark());
+              pv.setVerifyRemark(p.getVerifyRemark());
+              pv.setDevUserName(p.getDevUserName());
+              pv.setDevFinishTime(p.getDevFinishTime());
+              if (!StringUtils.isEmpty(p.getAttachPath()))
+              {
+                  attachCount++;
+              }
+              line.getProcesses().add(pv);
+          }
+          line.getProcesses().sort((x, y) -> Integer.compare(
+                  x.getSeqNo() == null ? 0 : x.getSeqNo(),
+                  y.getSeqNo() == null ? 0 : y.getSeqNo()));
+      }
+      vo.getLines().add(line);
+      vo.setProcessCount(line.getProcesses().size());
+      vo.setAttachCount(attachCount);
+      log.info("[AssignSvc] getReqReport（按任务）taskId={} 过程={} 附件={}",
+              taskId, line.getProcesses().size(), attachCount);
       return vo;
   }
 
@@ -1546,57 +1691,56 @@ public class FileAssignServiceImpl implements IFileAssignService
     /**
      * 某个**组级派发**是否已完成。
      * <p>
-     * 中间组（开发组）递归看子组；叶子组看名下的 staff 线。
-     * <p>
-     * ⚠ 2026-09-28 修：中间组分支原来会「已派到组、但一个子组都没派」也算完成，
+     * 两条口径：
+     * <ol>
+     *   <li>组名下有 <b>staff 派发记录</b>（数据组自助式线）→ 逐条看线是否完成；</li>
+     *   <li>组名下有 <b>开发任务</b>（系统组 / 工业化组）→ 任务全部已结单才算完成。</li>
+     * </ol>
+     * ⚠ 2026-09-28 修：原来「已派到组、但一个子组都没派」也算完成，
      * 导致「审核同时派了数据组 + 开发组，开发组还未往下派」时，
-     * 数据组一点完成就把整个需求推到 60，开发组组长随即看不到它。
-     * 现与叶子组同口径 —— 派到了组却还没派下去，活还没开工，不算完成。
+     * 数据组一点完成就把整个需求推到 60。现与「派到了组却还没派人」同口径 ——
+     * 活还没开工，不算完成。
+     * <p>
+     * 2026-09-29：中间组（开发组）分支已随该层删除；
+     * 并补上任务口径（否则系统组 / 工业化组永远算未完成）—— 详见方法体内注释。
      */
     private boolean isGroupDone(String fileId, FileAssign groupAssign)
     {
-        List<DevGroupEnum> subs = DevGroupEnum.subGroupsOf(groupAssign.getGroupCode());
-        if (!subs.isEmpty())
+        /*
+         * ① 该组名下的 staff 派发记录 —— **数据组的自助式线**走这条
+         *    （数据组由 autoOpenLine 建线，工序带 assign_id）。
+         */
+        List<FileAssign> staffs = findStaffAssigns(fileId, groupAssign.getAssignId());
+        if (!staffs.isEmpty())
         {
-            /*
-             * 中间组（开发组）：递归看子组。
-             *
-             * 「未派发的子组不单独构成待办」（只派了系统组就只看系统组）—— 这条依然成立。
-             * 但「**一个子组都没派**」是另一回事：那说明这单活还没分下去。
-             * 刚派到开发组就是这个形态，不能算完成 ——
-             * 与下面叶子组的「派到了组却还没派人」完全同构，两处必须同一口径。
-             */
-            int assignedSubCount = 0;
-            for (DevGroupEnum sub : subs)
+            for (FileAssign staffAssign : staffs)
             {
-                FileAssign subAssign = findGroupAssign(fileId, groupAssign.getVersionId(), sub.getCode());
-                if (subAssign == null)
-                {
-                    continue;
-                }
-                assignedSubCount++;
-                if (!isGroupDone(fileId, subAssign))
+                if (!isLineDone(staffAssign))
                 {
                     return false;
                 }
             }
-            return assignedSubCount > 0;
+            return true;
         }
 
-        List<FileAssign> staffs = findStaffAssigns(fileId, groupAssign.getAssignId());
-        // 派到了组却还没派人 —— 这单活还没开工，不能算完成
-        if (staffs.isEmpty())
+        /*
+         * ② 该组名下的**开发任务** —— 系统组 / 工业化组走这条。
+         *
+         * 2026-09-29 修（重要）：新体系的「派人」只建任务（sys_dev_task）与工序，
+         * **不建 staff 级 sys_file_assign 记录**，且工序挂 task_id、**不写 assign_id**。
+         * 所以①对这两组恒为空 —— 若在①之后直接 return false，
+         * 这两组永远算「未完成」，需求永远收不了口。
+         *
+         * 判据：该组级记录下有任务，且任务**全部已结单**（40）。
+         * 一条任务都没有 = 派到了组却还没往下派，活还没开工 —— 不算完成
+         * （与数据组那条「派到组却还没派人」同一口径）。
+         */
+        int total = sysDevTaskMapper.countBySourceAssignId(groupAssign.getAssignId());
+        if (total <= 0)
         {
             return false;
         }
-        for (FileAssign staffAssign : staffs)
-        {
-            if (!isLineDone(staffAssign))
-            {
-                return false;
-            }
-        }
-        return true;
+        return sysDevTaskMapper.countUnfinishedBySourceAssign(groupAssign.getAssignId()) == 0;
     }
 
     /** 某个组级记录名下的全部人员级派发（每条对应一条支线） */

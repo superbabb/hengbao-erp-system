@@ -122,15 +122,19 @@ export function reworkReqLine(assignId, fromProcessId, newDevUserId, remark) {
 
 // ── T26 报告汇总视图（2026-09-21）────────────────────────────
 //
-// 把一个需求下**所有线**的过程与附件汇总起来，验收时一次看完 ——
-// 原先 attachments 分散在各条线的过程记录里，得逐个点开。
+// 报告汇总（2026-09-29 改）。
+//
+// 传 taskId → **只汇总这一个任务**（「我的任务」里点工序行的「汇总」走这条：
+//   系统组点进去就该只看到「系统开发」那道工序，而不是整个需求里所有线的拼盘）。
+// 不传 → 整个需求（历史调用，打包下载那条路在用）。
 
 // 汇总数据：{ fileId, fileName, reqCode, processCount, attachCount, lines:[{ ..., processes:[] }] }
-export function getReqReport(fileId) {
-  console.log('[API] → GET /system/file/req/report/' + fileId)
+export function getReqReport(fileId, taskId) {
+  console.log('[API] → GET /system/file/req/report/' + fileId + '?taskId=' + (taskId || ''))
   return request({
     url: '/system/file/req/report/' + fileId,
-    method: 'get'
+    method: 'get',
+    params: { taskId: taskId }
   }).then(res => {
     console.log('[API] ← /system/file/req/report/' + fileId, res)
     return res

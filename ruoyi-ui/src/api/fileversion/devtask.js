@@ -116,9 +116,10 @@ export function verifyDevTask(data) {
   })
 }
 
-// 确认关闭任务（30 → 40）。
-// 2026-09-29：执行人由各组派发人员接手；data 里带 force=true 是**强行关闭**
-// （未完结的工序由后端一并作废），前端会做二次确认。
+// 关闭 / 完成任务（→ 40 已结单）。
+// 2026-09-29：执行人由各组派发人员接手。data 里两个开关（前端会做二次确认）：
+//   finishAll=true —— 完成：未完结的工序一并标记为已完成；
+//   force=true     —— 关闭：未完结的工序一并置为已作废。
 export function closeDevTask(data) {
   return request({
     url: '/system/file/devtask/close',
