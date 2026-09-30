@@ -48,10 +48,11 @@ public interface ISysDevTaskService
      * <p>
      * 纯预演：**不占用号**。真正取号在新增时，撞号由唯一索引兜底并自动重试。
      *
-     * @param category 分类编码（COMM / SOCIAL / FINANCE / BOXLABEL / OTHER）
+     * @param category 分类编码（COMM / SOCIAL / FINANCE / BOXLABEL / OTHER）；可空
+     * @param lineType 支线编码；工业化线一律 {@code IN} 前缀，其余按分类 {@code QS} / {@code DS}
      * @return 形如 {@code DS260922-01}
      */
-    String previewNextTaskNo(String category);
+    String previewNextTaskNo(String category, String lineType);
 
     /**
      * 派发：把任务指派给开发人员（10 待派发 → 20 进行中）。
@@ -127,15 +128,61 @@ public interface ISysDevTaskService
    * 一道工序只能派一次：已建过任务的工序会被挡下（靠
    * {@code selectDispatchedProcessCodes} 判定）。
    *
-   * @param fileId   需求ID
-   * @param assignId 来源派发记录（组级那条，用作 {@code source_assign_id} 幂等判据）
-   * @param lineType 支线（system / industrial_dev / industrial_test）
-   * @param items    每项 {@code {processCode, devUserId, expectFinishTime}}
-   * @param remark   派发说明（可选）
+   * @param fileId      需求ID
+   * @param assignId    来源派发记录（组级那条，用作 {@code source_assign_id} 幂等判据）
+   * @param lineType    支线（system / industrial_dev / industrial_test）
+   * @param projectType 项目类型 A/B/C/D（2026-09-30；**系统线必填**，工业化线不填）
+   * @param category    分类 COMM/SOCIAL/FINANCE/BOXLABEL/OTHER（2026-09-30；系统线必填，
+   *                    并决定任务编号前缀：箱盒贴 QS、其余 DS）
+   * @param orderNo     施工单号（2026-09-30；**可选**，手工录入，目前不做校验，原样存进 order_no）
+   * @param items       每项 {@code {processCode, devUserId, expectFinishTime}}
+   * @param remark      派发说明（可选）
    * @return 结果
    */
   AjaxResult dispatchTasks(String fileId, String assignId, String lineType,
+                           String projectType, String category, String orderNo,
                            java.util.List<java.util.Map<String, Object>> items, String remark);
+
+  /**
+   * 某支线的**工序定义清单**（带「已派 / 可派」标记，2026-09-30）。
+   * <p>
+   * 弹窗据此只显示「现在能派的那一道」—— 工序是串行的，
+   * 前序没完成就派不了下一道。传入 {@code fileId} 才能算；为空时两个标记全 false。
+   *
+   * @param fileId   需求ID（可空）
+   * @param lineType 支线编码
+   * @return 每项 {@code {processCode, processName, needAttach, dispatched, finished, dispatchable}}
+   *         （{@code finished} 是 2026-09-30 加的：已完结的工序前端显示「已完成」而非「已派」）
+   */
+  java.util.List<java.util.Map<String, Object>> listProcessDefs(String fileId, String lineType);
+
+  /**
+   * **管理员专用**：全部任务 + 每个任务的工序 + 全部数据组工序（2026-09-30）。
+   * <p>
+   * ⚠ 按用户要求这条**不建权限标识**（不占 sys_menu 的 perms），
+   * 所以卡口在实现里 —— 非管理员返回 {@code null}，由 Controller 报错。
+   *
+   * @return {@code {tasks: [...], dataProcesses: [...]}}；非管理员返回 null
+   */
+  java.util.Map<String, Object> listAllForAdmin();
+
+  /**
+   * **本组不再派发**（2026-09-30）：把该组还没派过的支线一次性收口。
+   * <p>
+   * 场景：有些需求走到「工业化开发」就结束了，不需要 PPT 测试。
+   * 那条支线永远不派，而「待分派」的判据是「本组支线是否都派完」——
+   * 于是需求永远赖在待分派里。
+   * <p>
+   * 做法：给还没派过的支线各建一个**已结单的空任务**（不派人、不建工序），
+   * 支线数补齐后它就从待分派里消失，组完成判定也自然满足。
+   * 要回来继续做（比如后来又要 PPT 测试）走「临时派单」或对该任务「返工」。
+   *
+   * @param fileId    需求ID
+   * @param groupCode 组编码
+   * @param remark    收口说明（可选）
+   * @return 结果
+   */
+  AjaxResult closeGroupLines(String fileId, String groupCode, String remark);
 
   /**
    * **待派发**列表：已派到本组、但还没建过任何任务的需求。

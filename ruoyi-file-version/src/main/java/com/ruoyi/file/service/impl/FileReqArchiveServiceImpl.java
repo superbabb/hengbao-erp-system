@@ -140,10 +140,21 @@ public class FileReqArchiveServiceImpl implements IFileReqArchiveService
          * 目录用 resolveOrCreateDirectoryPath 解析 —— 它在同一事务里，
          * 若此处拦下并返回错误，连它可能创建的目录也一并回滚，不留痕迹。
          */
-       String targetDirId = fileManageService.resolveOrCreateDirectoryPath(dto.getTargetPath());
+       /*
+        2026-09-30 改：路径不存在**直接拒绝**，不再自动建目录。
+
+        原来用 resolveOrCreateDirectoryPath —— 归档常落到没建过的层级，
+        系统就偷偷把它建出来，项目管理页那边看不到是谁建的、为什么建。
+        现在要求审核**先从目录树里选一个已有的路径**；没有就先去项目管理页建。
+
+        拿不到目录必须报错，不能继续走 —— 后面继承归属、移动文件都依赖它。
+      */
+       String targetDirId = fileManageService.resolveDirectoryPath(dto.getTargetPath(),
+               SecurityUtils.getUsername());
        if (StringUtils.isEmpty(targetDirId))
        {
-           return AjaxResult.error("目标路径无效：" + dto.getTargetPath());
+           return AjaxResult.error("存放路径「" + dto.getTargetPath()
+                   + "」不存在。请先到「项目管理」页面新建该文件夹，再回来审核。");
        }
        FileManage conflict = null;
        List<FileManage> sameName = fileManageMapper

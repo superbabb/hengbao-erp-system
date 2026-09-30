@@ -166,9 +166,6 @@ export default {
       this.showRoleSelect = false
       this.loginForm.username = ''
       this.loginForm.password = ''
-      //this.loginForm.code = ''
-      // 身份登录与管理员登录一致，需要验证码
-      // this.getCode()
     },
     // getCode() {
     //   getCodeImg().then(res => {
@@ -319,12 +316,8 @@ export default {
   margin-bottom: 0;
 }
 .system-name {
-  /*
-    参考是 64px，但那里的系统名是「Anubis」（6 个字母），
-    我们的是「生产规范管理系统」8 个汉字 —— 汉字宽约等于字号，
-    64px 下要 512px，超出表单的 460px 会折行。收到 48px（约 384px）刚好一行。
-  */
-  font-size: 48px;
+
+  font-size: 32px;
   font-weight: 700;
   line-height: 1.3;
   font-family: Arial, "Source Han Sans SC VF", "Source Han Sans CN", "PingFang SC", "Microsoft YaHei", sans-serif;
@@ -335,7 +328,7 @@ export default {
 .form-title {
   margin-top: 25px;
   font-weight: 700;
-  font-size: 24px;
+  font-size: 22px;
   line-height: 35px;
   color: #3D3D3D;
   /* 下划线只跟文字一样宽，像个小标签 */
@@ -343,11 +336,13 @@ export default {
   border-bottom: 4px solid #004DA3;
   padding-bottom: 12px;
   margin-bottom: 45px;
+ //对齐
+  margin-left: 0;
 }
 
 .login-form {
   /* 宽 460 直接取参考里的 formPart 宽度 */
-  width: 460px;
+  width: 400px;
   padding: 0;
   /*
     表单项间距 24px —— 参考文件里没导出 ant-form-item 的 margin，
@@ -357,22 +352,29 @@ export default {
     margin-bottom: 24px;
   }
   /*
-    文本框（参考 .input___Z_q2G）：高 56px / 字号 18px / 圆角 2px / 边框 #E9E9E9
+    文本框（参考 .input___Z_q2G）
   */
   .el-input__inner {
-    height: 56px;
-    line-height: 56px;
-    font-size: 18px;
-    border-radius: 2px;
+    height: 70px;
+    line-height: 70px;
+    font-size: 20px;
+    border-radius: 1px;
     border-color: #E9E9E9;
   }
-  /* 前缀图标：参考里 18×18、与输入内容间距 12px */
-  .el-input__icon,
+  /* 前缀图标：居中*/
+  .el-input__icon{
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 100%;
+    top: 0;
+  }
   .input-icon {
-    height: 56px;
-    width: 18px;
-    line-height: 56px;
-    margin-right: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 100%;
+    top: 0;
   }
   /* 登录按钮：参考 .loginBtn 高 56px / 字号 20px / 加粗 / 上边距 12px */
   .login-submit {
@@ -455,4 +457,5 @@ export default {
 .login-code-img {
   height: 38px;
 }
+
 </style>

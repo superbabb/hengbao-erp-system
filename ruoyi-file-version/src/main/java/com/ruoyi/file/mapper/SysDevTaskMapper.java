@@ -75,6 +75,25 @@ public interface SysDevTaskMapper
                                                       @Param("lineType") String lineType);
 
   /**
+   * S3.5：某需求 + 某支线下**已完结**的工序编码（2026-09-30）。
+   * <p>
+   * 用途：工序**串行**派发的判据 —— 「已完结」= {@code status='2'}（验收通过）
+   * 或 {@code '9'}（已作废）；作废是终态，不该把后面的活卡死。
+   * 未派过的工序在表里没有记录，自然不在结果里。
+   */
+  java.util.List<String> selectFinishedProcessCodes(@Param("fileId") String fileId,
+                                                     @Param("lineType") String lineType);
+
+  /**
+   * 某需求 + 某组下**已建过任务**的支线编码（2026-09-30）。
+   * <p>
+   * 用途：派发人员点「本组不再派发」时，算出还没派过的支线，
+   * 给它们各建一个已结单的空任务，把支线数补齐 —— 需求就不再赖在待分派里。
+   */
+  java.util.List<String> selectDispatchedLineTypes(@Param("fileId") String fileId,
+                                                   @Param("groupCode") String groupCode);
+
+  /**
    * S3.5：**待派发**的需求 —— 已派到本组、但还没建过任何任务。
    * 即「派发过来、还没有在本线关联任务的需求表」。
    */
@@ -93,6 +112,16 @@ public interface SysDevTaskMapper
      * 该任务下**还没验收完**的工序数（S3.5 第 2 项）：0 = 工序全部已验收。
      */
     int countUnfinishedByTaskId(@Param("taskId") Long taskId);
+
+    /**
+     * 某任务下**已完结**的工序数（2026-09-30）。
+     * <p>
+     * 与支线定义的总工序数比较，判断任务能不能自动结单 ——
+     * 不能用 {@link #countUnfinishedByTaskId} 反推，因为串行派发时
+     * 未派的工序还没有记录，未完成数会假报 0。
+     * 「完结」= {@code status='2'}（验收通过）或 {@code '9'}（已作废）。
+     */
+    int countFinishedByTaskId(@Param("taskId") Long taskId);
 
     /**
      * S11（2026-09-22）：删除重派时清掉该任务下的全部工序。

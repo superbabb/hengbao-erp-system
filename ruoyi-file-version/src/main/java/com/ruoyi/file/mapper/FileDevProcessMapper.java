@@ -37,6 +37,14 @@ public interface FileDevProcessMapper
     List<FileDevProcess> selectByTaskId(@Param("taskId") Long taskId);
 
     /**
+     * 全部数据组工序（2026-09-30，管理员调试页用）。
+     * <p>
+     * 数据组是自助式：工序不指定人、挂在**派发记录**下（没有任务），
+     * 所以只能按 {@code line_type} 直接捞，不像其它线能顺着任务查。
+     */
+    List<FileDevProcess> selectDataLineProcesses();
+
+    /**
      * 按需求ID查询全部过程（按线路、序号排序）
      *
      * @param fileId 需求ID

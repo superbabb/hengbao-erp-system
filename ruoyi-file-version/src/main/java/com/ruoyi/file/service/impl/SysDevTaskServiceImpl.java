@@ -273,9 +273,9 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
        ================================================================ */
 
     @Override
-    public String previewNextTaskNo(String category)
+    public String previewNextTaskNo(String category, String lineType)
     {
-        return buildNextTaskNo(category, null);
+        return buildNextTaskNo(category, lineType);
     }
 
     /** 是不是工业化线的支线（industrial_dev / industrial_test） */
@@ -283,6 +283,301 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
     {
         return lineType != null && lineType.startsWith("industrial");
     }
+
+    /**
+   * 找某条线（派发记录 + 支线）**已有的任务**（2026-09-30）。
+   * <p>
+   * 一条线只该有一个任务 —— 串行派发会多次调 {@code dispatchTasks}，
+   * 每次都新建就会攒出一堆任务（工业化开发派四道就出四个）。
+   * <p>
+   * 历史遗留可能真有多条，取**任务号最小的**（先建的那个），后续都往它上面挂。
+   */
+  private SysDevTask findTaskByLine(String sourceAssignId, String lineType)
+  {
+      if (StringUtils.isEmpty(sourceAssignId) || StringUtils.isEmpty(lineType))
+      {
+          return null;
+      }
+      SysDevTask q = new SysDevTask();
+      q.setSourceAssignId(sourceAssignId);
+      q.setLineType(lineType);
+      java.util.List<SysDevTask> list = sysDevTaskMapper.selectSysDevTaskList(q);
+      if (list == null || list.isEmpty())
+      {
+          return null;
+      }
+      SysDevTask first = null;
+      for (SysDevTask t : list)
+      {
+          if (first == null)
+          {
+              first = t;
+          }
+          else if (t.getTaskNo() != null && first.getTaskNo() != null
+                  && t.getTaskNo().compareTo(first.getTaskNo()) < 0)
+          {
+              first = t;
+          }
+      }
+      return first;
+  }
+
+  /** 找工序定义在支线清单里的下标（按 seq 顺序）；找不到返回 -1 */
+    private int indexOfProcess(java.util.List<DevLineEnum.ProcessDef> defs, String code)
+    {
+        if (defs == null || code == null)
+        {
+            return -1;
+        }
+        for (int i = 0; i < defs.size(); i++)
+        {
+            if (code.equals(defs.get(i).getCode()))
+            {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+  @Override
+  public java.util.Map<String, Object> listAllForAdmin()
+  {
+      /*
+       * 管理员专用页（2026-09-30）。
+       *
+       * 按用户要求**不建权限标识**（不占 sys_menu 的 perms），
+       * 所以卡口只能在这里 —— 非管理员一律返回 null，由 Controller 报错。
+       * 这是唯一的一道门，别在别处放宽。
+       */
+      if (!SecurityUtils.isAdmin())
+      {
+          log.warn("[DevTask] 非管理员访问全部任务视图，已拒绝：{}", curUser());
+          return null;
+      }
+
+      java.util.Map<String, Object> result = new java.util.LinkedHashMap<>();
+
+      // 全部任务（不过滤组、不过滤状态），每个任务带上它的工序
+      java.util.List<SysDevTask> tasks = sysDevTaskMapper.selectSysDevTaskList(new SysDevTask());
+      if (tasks == null)
+      {
+          tasks = new java.util.ArrayList<>();
+      }
+      for (SysDevTask t : tasks)
+      {
+          t.setProcesses(fileDevProcessMapper.selectByTaskId(t.getTaskId()));
+      }
+      result.put("tasks", tasks);
+
+      // 数据组的工序：没有任务，只能按 line_type 直接捞
+      java.util.List<FileDevProcess> dataPros = fileDevProcessMapper.selectDataLineProcesses();
+      result.put("dataProcesses", dataPros == null ? new java.util.ArrayList<>() : dataPros);
+
+      log.info("[DevTask] 管理员全部任务视图：任务={} 数据组工序={}",
+              tasks.size(), dataPros == null ? 0 : dataPros.size());
+      return result;
+  }
+
+  @Override
+  @Transactional(rollbackFor = Exception.class)
+  public AjaxResult closeGroupLines(String fileId, String groupCode, String remark)
+  {
+      /*
+       * 「本组不再派发」（2026-09-30）。
+       *
+       * 场景：有些需求走到「工业化开发」就结束了，不需要 PPT 测试。
+       * 那条支线永远不派，而「待分派」的判据是「本组支线是否都派完」——
+       * 于是需求永远赖在待分派里。
+       *
+       * 做法：给**还没派过的支线**各建一个**已结单的空任务**（不派人、不建工序），
+       * 支线数补齐后它就从待分派里消失；组完成判定也顺理成章地满足。
+       *
+       * 留痕：任务 remark 写明是主动收口，需求时间线再记一条。
+       * 要回来继续做，走「临时派单」或对该任务「返工」。
+       */
+      if (StringUtils.isEmpty(fileId) || StringUtils.isEmpty(groupCode))
+      {
+          return AjaxResult.error("需求与组不能为空");
+      }
+      DevGroupEnum group = DevGroupEnum.of(groupCode);
+      if (group == null)
+      {
+          return AjaxResult.error("无效的组：" + groupCode);
+      }
+      if (!group.requiresStaff())
+      {
+          return AjaxResult.error("「" + group.getLabel() + "」是自助式线，没有待派发的支线");
+      }
+
+      // 该需求必须已派到本组（拿组级记录作为任务的 source_assign_id）
+      FileAssign gq = new FileAssign();
+      gq.setFileId(fileId);
+      gq.setAssignLevel(LEVEL_GROUP);
+      gq.setGroupCode(groupCode);
+      java.util.List<FileAssign> gs = fileAssignMapper.selectFileAssignList(gq);
+      if (gs == null || gs.isEmpty())
+      {
+          return AjaxResult.error("该需求尚未派发到「" + group.getLabel() + "」");
+      }
+      FileAssign groupAssign = gs.get(0);
+
+      // 权限：本组的派发人员（与派人同一套判法）
+      if (!SecurityUtils.isAdmin()
+              && !SecurityUtils.hasRole(group.getDispatcherRole()))
+      {
+          return AjaxResult.error("无权操作「" + group.getLabel() + "」的需求，仅限该组的派发人员操作");
+      }
+
+      // 算出还没派过的支线
+      java.util.List<String> allLines = DevGroupEnum.lineCodesOf(groupCode);
+      java.util.List<String> doneLines = sysDevTaskMapper.selectDispatchedLineTypes(fileId, groupCode);
+      java.util.Set<String> doneSet = new java.util.HashSet<>(
+              doneLines == null ? java.util.Collections.emptyList() : doneLines);
+      java.util.List<String> todo = new java.util.ArrayList<>();
+      for (String lt : allLines)
+      {
+          if (!doneSet.contains(lt))
+          {
+              todo.add(lt);
+          }
+      }
+      if (todo.isEmpty())
+      {
+          return AjaxResult.error("「" + group.getLabel() + "」没有待派发的支线");
+      }
+
+      // 从同需求的已有任务里抄项目类型 / 分类 / 施工单号，台账保持一致
+      SysDevTask probe = new SysDevTask();
+      probe.setSourceFileId(fileId);
+      java.util.List<SysDevTask> siblings = sysDevTaskMapper.selectSysDevTaskList(probe);
+      String pType = null;
+      String cat = null;
+      String orderNo = null;
+      if (siblings != null)
+      {
+          for (SysDevTask s : siblings)
+          {
+              if (StringUtils.isEmpty(pType))
+              {
+                  pType = s.getProjectType();
+              }
+              if (StringUtils.isEmpty(cat))
+              {
+                  cat = s.getCategory();
+              }
+              if (StringUtils.isEmpty(orderNo))
+              {
+                  orderNo = s.getOrderNo();
+              }
+          }
+      }
+
+      String text = StringUtils.isNotEmpty(remark) ? remark : "本组不再派发，由派发人员主动收口";
+      java.util.List<String> created = new java.util.ArrayList<>();
+      for (String lt : todo)
+      {
+          SysDevTask t = new SysDevTask();
+          t.setTaskId(IdUtil.getSnowflake().nextId());
+          t.setTaskNo(buildNextTaskNo(null, lt));
+          t.setProjectName(projectNameOf(fileId));
+          t.setGroupCode(groupCode);
+          t.setLineType(lt);
+          // 直接就是已结单：这条支线的活不必做
+          t.setTaskStatus(TASK_CLOSED);
+          t.setProjectType(pType);
+          t.setCategory(cat);
+          t.setOrderNo(orderNo);
+          t.setOrderTime(DateUtils.getNowDate());
+          t.setSourceFileId(fileId);
+          t.setSourceAssignId(groupAssign.getAssignId());
+          t.setCloseBy(SecurityUtils.getUsername());
+          t.setCloseTime(DateUtils.getNowDate());
+          t.setRemark(text);
+          t.setCreateBy(SecurityUtils.getUsername());
+          sysDevTaskMapper.insertSysDevTask(t);
+          created.add(DevLineEnum.labelOf(lt));
+      }
+      log.warn("[DevTask] 本组不再派发：fileId={} group={} 收口支线={}",
+              fileId, groupCode, created);
+
+      // 需求时间线留一条
+      try
+      {
+          FileManage fm = fileManageMapper.selectFileManageById(fileId);
+          if (fm != null)
+          {
+              fileOperLogService.insertFileOperLog(fm, "close_lines", null, null,
+                      "「" + group.getLabel() + "」主动收口，以下支线不再派发：" + String.join("、", created),
+                      null, null);
+          }
+      }
+      catch (Exception e)
+      {
+          log.error("写收口日志失败：fileId={}", fileId, e);
+      }
+
+      // 收口：本组补完支线后，需求可能就满足完成条件了
+      AjaxResult finishResult = fileAssignService.tryFinish(fileId,
+              "「" + group.getLabel() + "」已收口，自动标记需求已完成");
+      if (finishResult != null)
+      {
+          return finishResult;
+      }
+      return AjaxResult.success("已收口：" + String.join("、", created));
+  }
+
+  @Override
+  public java.util.List<java.util.Map<String, Object>> listProcessDefs(String fileId, String lineType)
+  {
+      DevLineEnum line = DevLineEnum.of(lineType);
+      if (line == null)
+      {
+          return new java.util.ArrayList<>();
+      }
+      java.util.Set<String> dispatched = new java.util.HashSet<>();
+      java.util.Set<String> finished = new java.util.HashSet<>();
+      if (StringUtils.isNotEmpty(fileId))
+      {
+          java.util.List<String> dc = sysDevTaskMapper.selectDispatchedProcessCodes(fileId, lineType);
+          if (dc != null)
+          {
+              dispatched.addAll(dc);
+          }
+          java.util.List<String> fc = sysDevTaskMapper.selectFinishedProcessCodes(fileId, lineType);
+          if (fc != null)
+          {
+              finished.addAll(fc);
+          }
+      }
+
+      java.util.List<DevLineEnum.ProcessDef> defs = line.getProcesses();
+      java.util.List<java.util.Map<String, Object>> rows = new java.util.ArrayList<>();
+      for (int i = 0; i < defs.size(); i++)
+      {
+          DevLineEnum.ProcessDef def = defs.get(i);
+          boolean isDispatched = dispatched.contains(def.getCode());
+          boolean isFinished = finished.contains(def.getCode());
+          // 可派 = 未派过 且 前面每一道都已完结（'2' 验收通过 / '9' 已作废）
+          boolean dispatchable = !isDispatched;
+          for (int j = 0; dispatchable && j < i; j++)
+          {
+              if (!finished.contains(defs.get(j).getCode()))
+              {
+                  dispatchable = false;
+              }
+          }
+          java.util.Map<String, Object> row = new java.util.LinkedHashMap<>();
+          row.put("processCode", def.getCode());
+          row.put("processName", def.getName());
+          row.put("needAttach", def.isNeedAttach() ? "1" : "0");
+          row.put("dispatched", isDispatched);
+          // 2026-09-30：已完结的工序前端要显示「已完成」而不是「已派」
+          row.put("finished", isFinished);
+          row.put("dispatchable", dispatchable);
+          rows.add(row);
+      }
+      return rows;
+  }
 
     /**
      * 造下一个编号：{@code 前缀 + yyMMdd + "-" + 序号}，序号按天递增。
@@ -641,10 +936,12 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
     // 并发派发会算出同一个编号（编号是「查当天最大号 + 1」算的），被 uk_sys_dev_task_no 挡下 ——
   // 实测报过重复键 DS260922-01（前端一次派两条支线时并发调进来）。派发是低频操作，串行化无碍。
   public synchronized AjaxResult dispatchTasks(String fileId, String assignId, String lineType,
+                                  String projectType, String category, String orderNo,
                                   java.util.List<java.util.Map<String, Object>> items, String remark)
   {
-      log.info("[DevTask] 按工序派人：fileId={} lineType={} 工序数={} 用户={}",
-              fileId, lineType, items == null ? 0 : items.size(), curUser());
+      log.info("[DevTask] 按工序派人：fileId={} lineType={} projectType={} category={} orderNo={} 工序数={} 用户={}",
+              fileId, lineType, projectType, category, orderNo,
+              items == null ? 0 : items.size(), curUser());
       if (StringUtils.isEmpty(fileId) || StringUtils.isEmpty(lineType))
       {
           return AjaxResult.error("需求与支线不能为空");
@@ -670,12 +967,69 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
           return AjaxResult.error("「" + group.getLabel() + "」是自助式线，不需要派人");
       }
 
-      // 需求必须在开发中
+      /*
+       * 项目类型 / 分类（2026-09-30）。
+       *
+       * 计划里这两个字段是必填（ver2-开发方案与计划.md:70-71），
+       * 而且 category 决定任务编号前缀（箱盒贴 QS、其余四种 DS）。
+       *
+       * 只有**系统线**要填 —— 工业化线的编号走 IN 前缀、与分类无关
+       * （同文档 :604），所以对它不强制。
+       */
+      if (!isIndustrialLine(lineType))
+      {
+          if (StringUtils.isEmpty(projectType))
+          {
+              return AjaxResult.error("请选择项目类型（A/B/C/D 类）");
+          }
+          if (StringUtils.isEmpty(category))
+          {
+              return AjaxResult.error("请选择分类（通讯/社保/金融/箱盒贴/其它）");
+          }
+      }
+
       // 已经派过人的工序 —— 真相在**工序表**里：一任务多工序之后，
       // 工序编码不再存在任务表的 process_code 列上（2026-09-22）
       java.util.List<String> dispatchedCodes = sysDevTaskMapper.selectDispatchedProcessCodes(fileId, lineType);
       java.util.Set<String> dispatched = new java.util.HashSet<>(
               dispatchedCodes == null ? java.util.Collections.emptyList() : dispatchedCodes);
+
+      /*
+       * 工序**串行**校验（2026-09-30）。
+       *
+       * 计划口径：同一支线内按 seq_no 顺序推进（上传审核与任务流转-实施方案.md:622 / Q22）。
+       * 用户 2026-09-30 明确为**派发期**串行 —— 「完成并确认前面一个工序，才能派发下一个工序」。
+       *
+       * 判据：本次要派的每一道工序，它在 DevLineEnum 里**前面**的那些工序必须都已完结。
+       * 「已完结」= 工序记录 status='2'（验收通过）或 '9'（已作废）——
+       * 作废是终态，不该把后面的活卡死。
+       * 未派过的工序在表里根本没有记录，自然不算完结 —— 这正是要的效果：
+       * 一次只能派出「前序都做完」的那一道。
+       *
+       * ⚠ 返工（reworkLine）不走这里，不受串行约束。
+       */
+      java.util.List<String> finishedCodes = sysDevTaskMapper.selectFinishedProcessCodes(fileId, lineType);
+      java.util.Set<String> finished = new java.util.HashSet<>(
+              finishedCodes == null ? java.util.Collections.emptyList() : finishedCodes);
+      java.util.List<DevLineEnum.ProcessDef> defs = line.getProcesses();
+      for (java.util.Map<String, Object> item : items)
+      {
+          String code = item.get("processCode") == null ? null : String.valueOf(item.get("processCode"));
+          int idx = indexOfProcess(defs, code);
+          if (idx < 0)
+          {
+              return AjaxResult.error("支线「" + line.getLabel() + "」里没有工序：" + code);
+          }
+          for (int i = 0; i < idx; i++)
+          {
+              DevLineEnum.ProcessDef prev = defs.get(i);
+              if (!finished.contains(prev.getCode()))
+              {
+                  return AjaxResult.error("「" + prev.getName() + "」还没有完成，不能先派「"
+                          + defs.get(idx).getName() + "」—— 这道线要按工序顺序一道一道派");
+              }
+          }
+      }
 
       // 找来源派发记录（组级那条）—— 用作幂等判据
       String sourceAssignId = assignId;
@@ -694,9 +1048,17 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
       log.info("[DevTask]   来源派发记录 sourceAssignId={} 已派工序={}", sourceAssignId, dispatched);
 
       java.util.List<String> done = new java.util.ArrayList<>();
-      // ── S3.5 第 2 项（2026-09-22）：一条线建**一个**任务。
-      //    任务级的东西（编号、ID）在循环外备好，循环里只收集工序。
-      Long taskId = IdUtil.getSnowflake().nextId();
+      /*
+       * 2026-09-30 修：**一条线只有一个任务**（串行派发后必须复用）。
+       *
+       * 原来这里无条件 nextId()、末尾无条件 insert —— 那适合「一次派完整条线」。
+       * 改成串行派发（一次一道）之后，工业化开发支线派四道就会攒出四个任务，
+       * 「待我验收」里一行变四行，工序这个概念也就白设了。
+       *
+       * 现在先找这条线已有的任务：找到就复用（把新工序挂上去），没有才新建。
+       */
+      SysDevTask existTask = findTaskByLine(sourceAssignId, lineType);
+      Long taskId = existTask != null ? existTask.getTaskId() : IdUtil.getSnowflake().nextId();
       java.util.List<FileDevProcess> newProcesses = new java.util.ArrayList<>();
       int processCount = 0;
       Long soleDevUserId = null;
@@ -769,8 +1131,38 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
           done.add(def.getName() + " → " + dev.getNickName());
       }
 
-      // 循环结束：一条线建一个任务，工序批量挂到它下面
-      String taskNo = buildNextTaskNo(null, lineType);   // 前缀按支线走：工业化线 IN，其余 DS
+      if (existTask != null)
+      {
+          /*
+           * 复用已有任务：只更新「期望完成时间」（取更晚的那个，它是整条线交付的最后期限）。
+           * 编号、创建时间、派发人都不动 —— 任务本来就是早先建的。
+           *
+           * 再防一手：万一它已经被结单（历史误判留下的 40），现在又要往它下面挂新工序，
+           * 就把它重新打开。
+           */
+          SysDevTask upd = new SysDevTask();
+          upd.setTaskId(taskId);
+          if (latestExpect != null
+                  && (existTask.getExpectFinishTime() == null
+                      || latestExpect.after(existTask.getExpectFinishTime())))
+          {
+              upd.setExpectFinishTime(latestExpect);
+          }
+          if (TASK_CLOSED.equals(existTask.getTaskStatus()))
+          {
+              upd.setTaskStatus(TASK_DOING);
+              log.warn("[DevTask] 任务 {} 已结单，因追加新工序重新打开", existTask.getTaskNo());
+          }
+          upd.setUpdateBy(SecurityUtils.getUsername());
+          sysDevTaskMapper.updateSysDevTask(upd);
+          fileDevProcessMapper.batchInsertFileDevProcess(newProcesses);
+          log.info("[DevTask]   已派（追加到已有任务 {}）新增 {} 道工序：{}",
+                  existTask.getTaskNo(), newProcesses.size(), String.join("；", done));
+          return AjaxResult.success("已派发：" + String.join("；", done));
+      }
+
+      // 这条线还没有任务 → 新建（原逻辑）
+      String taskNo = buildNextTaskNo(category, lineType);   // 分类→前缀（箱盒贴 QS，其余 DS）；工业化线 IN
       SysDevTask task = new SysDevTask();
       task.setTaskId(taskId);
       task.setTaskNo(taskNo);
@@ -788,6 +1180,11 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
           task.setDevelopUserNickName(soleDevNickName);
       }
       task.setOrderTime(DateUtils.getNowDate());
+      // 项目类型 / 分类（2026-09-30）：项目类型只落库；分类还决定编号前缀（见 buildNextTaskNo）
+      task.setProjectType(projectType);
+      task.setCategory(category);
+      // 施工单号（2026-09-30）：手工录入、**可选**，目前不做任何校验，原样落到 order_no
+      task.setOrderNo(orderNo);
       task.setSourceFileId(fileId);
       task.setSourceAssignId(sourceAssignId);
       task.setRemark(remark);

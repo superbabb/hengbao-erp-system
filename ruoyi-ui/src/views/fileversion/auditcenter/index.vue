@@ -1,7 +1,7 @@
 <template>
   <div class="app-container audit-center">
     <!--
-      分池 Tab：前三个与首页快捷入口一一对应（待审核 / 待归档 / 待派发），
+      分池 Tab：与首页快捷入口一一对应（待审核 / 待派发），
       后两个是审核的往来记录（我审核过的 / 我派发的）。
     -->
     <el-tabs v-model="activeTab" @tab-click="handleTabChange">
@@ -102,16 +102,16 @@
       :limit.sync="curQuery.pageSize" @pagination="getList" />
 
     <!-- 审核弹窗 -->
-    <el-dialog title="上传审核" :visible.sync="checkVisible" width="520px" append-to-body
+    <el-dialog title="上传审核" :visible.sync="checkVisible" width="680px" append-to-body
       :close-on-click-modal="false">
       <el-form ref="checkForm" :model="checkForm" :rules="checkRules" label-width="90px">
         <el-form-item label="需求名称">
           <span class="check-file-name">{{ checkForm.fileName }}</span>
         </el-form-item>
-        <!-- 审核时能看到文件所在目录，便于判断归档位置是否合理 -->
-        <el-form-item label="文件路径">
-          <span class="check-file-path">{{ checkForm.currentPath || '--' }}</span>
-        </el-form-item>
+        <!--
+          2026-09-30：删了「文件路径」与「并入需求」两行（用户要求）。
+          文件路径对审核决策没帮助；并入需求已不在这个流程里用。
+        -->
         <el-form-item label="审核结果" prop="checkResult">
           <el-radio-group v-model="checkForm.checkResult">
             <el-radio label="1">通过</el-radio>
@@ -122,12 +122,14 @@
                归档信息必须在审核弹窗里一次填完（需求文档：项目名称、
                业务类型、存放路径由审核在归档时补齐）。驳回时不需要。 -->
           <template v-if="checkForm.checkResult === '1'">
+            <!--
+              存放路径（2026-09-30 改）：
+                · **禁止手敲** —— 输入框只读，只能点右侧图标从目录树里搜、选中回填；
+                · 删了下面那行小字（它描述的是旧行为「不存在会自动创建」，已废弃）。
+              后端也不再自动建目录：路径不存在直接拒绝，让用户去项目管理页新建文件夹。
+            -->
             <el-form-item label="存放路径" required>
-              <!-- S12（2026-09-23）：复用本页归档弹窗那套目录树 ——
-                   dirTreeData / loadDirTree / buildDirTree / filterDirNode / onDirPick
-                   都已经在本文件里，不需要重写。ref 用独立名（dirTreeCheck），
-                   否则两个弹窗的 el-tree 会同名冲突。 -->
-              <el-popover v-model="dirPopoverVisible" placement="bottom-start" :width="420" trigger="click">
+              <el-popover v-model="dirPopoverVisible" placement="bottom-start" :width="460" trigger="click">
                 <div class="dir-tree-panel">
                   <el-input v-model="dirFilter" size="mini" placeholder="搜索目录" clearable
                     prefix-icon="el-icon-search" />
@@ -136,34 +138,15 @@
                     :expand-on-click-node="false" :default-expand-all="false" highlight-current
                     empty-text="暂无目录" @node-click="onDirPick" />
                 </div>
-                <el-input slot="reference" v-model="checkForm.targetPath"
-                  placeholder="可直接输入路径，或点右侧图标从目录树选择">
+                <el-input slot="reference" v-model="checkForm.targetPath" readonly
+                  placeholder="点右侧图标搜索并选择目录">
                   <i slot="suffix" class="el-input__icon el-icon-folder-opened" />
                 </el-input>
               </el-popover>
-              <div class="tip-text">目录不存在时会自动创建；不支持根目录「/」。</div>
             </el-form-item>
 
             <!--
-              2026-09-24：S12 把「审核通过」与「归档」并成一步时，漏搬了归档弹窗的「并入需求」。
-              组件与归档弹窗完全共用（同一套 mergeTargets / mergeOptionLabel），
-              只是绑定对象换成 checkForm、可用性判断换成 canMergeTargetCheck。
-            -->
-            <el-form-item label="并入需求">
-              <el-select v-model="checkForm.mergeIntoFileId" filterable clearable
-                :disabled="!canMergeTargetCheck" :loading="mergeLoading"
-                :placeholder="canMergeTargetCheck ? '可选。留空则作为新需求归档' : '请先选择存放路径'"
-                style="width:100%">
-                <el-option v-for="r in mergeTargets" :key="r.fileId"
-                  :label="mergeOptionLabel(r)" :value="r.fileId" />
-              </el-select>
-              <div class="tip-text">
-                选中后文件并入其作为新版本。留空创建新的需求表。
-              </div>
-            </el-form-item>
-
-            <!--
-              前版本信息（2026-09-24）：自动检索到同系列旧文件时，
+              版本信息（2026-09-24）：自动检索到同系列旧文件时，
               让审核看清楚「接的是哪一份、本次会成为第几版」，不必自己数。
               没检索到就不显示，不影响正常归档。
             -->
@@ -337,18 +320,17 @@ export default {
       // 当前分池：pending 待我审核 / checked 我审核的 / assigned 我派发的
       activeTab: 'pending',
       // S5 查询下沉（2026-09-22）：五个分池各持一份「条件 + 页码」。
-      // key = 分池名（pending / toArchive / toAssign / checked / assigned），由 ensureQuery() 懒创建。
+      // key = 分池名（pending / toAssign / checked / assigned），由 ensureQuery() 懒创建。
       queryMap: {},
       // 审核弹窗
       checkVisible: false,
       checkLoading: false,
       checkForm: {
-        fileId: null, fileName: '', currentPath: '', checkResult: '1', remark: '',
-        // S12：审核通过即自动归档，归档信息随审核一起提交
+        fileId: null, fileName: '', checkResult: '1', remark: '',
+        // S12：审核通过即自动归档，归档路径随审核一起提交
         targetPath: '',
-        // 2026-09-24：与归档弹窗对齐 —— 目标目录ID（查并入候选用）与并入目标
-        targetDirId: null,
-        mergeIntoFileId: null
+        // 目标目录ID（目录树选中后回填）；2026-09-30 起不再用于查并入候选
+        targetDirId: null
       },
       checkRules: {
         checkResult: [{ required: true, message: '请选择审核结果', trigger: 'change' }],
@@ -401,7 +383,7 @@ export default {
     }
   },
   created() {
-    // 支持从首页快捷入口带 tab 参数直达对应分池（如 tab=toArchive）
+    // 支持从首页快捷入口带 tab 参数直达对应分池（如 tab=toAssign）
     const q = this.$route.query || {}
     const valid = ['pending', 'toAssign', 'assigned']
     if (q.tab && valid.indexOf(q.tab) !== -1) {
@@ -427,14 +409,6 @@ export default {
      */
     canMergeTarget() {
       const p = (this.archiveForm.targetPath || '').trim()
-      return !!p && p !== '/'
-    },
-    /**
-     * 审核弹窗里「并入需求」的可用性 —— 规则和 canMergeTarget 一样，
-     * 只是判的是 checkForm（两个弹窗各管各的表单，所以分成两个计算属性）。
-     */
-    canMergeTargetCheck() {
-      const p = (this.checkForm.targetPath || '').trim()
       return !!p && p !== '/'
     },
     /**
@@ -584,14 +558,12 @@ export default {
       this.checkForm = {
         fileId: row.fileId,
         fileName: row.currentVersionOriginalName || row.fileName,
-        currentPath: row.currentPath || '',
         checkResult: '1',
         remark: '',
         // S12：审核通过即自动归档，归档路径随审核一起提交
         targetPath: '',
-        // 2026-09-24：并入目标与目录ID，与归档弹窗口径一致
-        targetDirId: null,
-        mergeIntoFileId: null
+        // 2026-09-30：「并入需求」已从这个弹窗里删掉，不再有 mergeIntoFileId
+        targetDirId: null
       }
       // 并入候选与匹配结果都是弹窗级状态，打开前先清掉上一次的残留
       this.mergeTargets = []
@@ -612,13 +584,12 @@ export default {
         if (!valid) return
         this.checkLoading = true
         // S12（2026-09-23）：审核通过与归档已捆绑为一步（后端一次完成），
-        // 所以点「通过」时必须先填好归档信息，否者归档没位置可去。
+        // 所以点「通过」时必须先选好存放路径，否则归档没位置可去。
+        // 2026-09-30：存放路径改成只能从目录树选，不再有「可手敲」的余地，
+        // 也没有「并入需求」了（那一行已删）。
         const passed = this.checkForm.checkResult === '1'
-        // 2026-09-24：选了并入目标时路径可留空（落到目标需求所在目录），否则必须指定
-        const merging = passed && !!this.checkForm.mergeIntoFileId
-        if (passed && !merging && !this.checkForm.targetPath)
-        {
-          this.$modal.msgError('请选择归档存放路径')
+        if (passed && !this.checkForm.targetPath) {
+          this.$modal.msgError('请选择存放路径（点右侧图标搜索目录）')
           this.checkLoading = false
           return
         }
@@ -627,9 +598,7 @@ export default {
           checkResult: this.checkForm.checkResult,
           remark: this.checkForm.remark,
           // 驳回时后端不会用到
-          targetPath: passed ? this.checkForm.targetPath : null,
-          // 2026-09-24：并入目标随审核一起提交（后端 /check 会透传给归档服务）
-          mergeIntoFileId: merging ? this.checkForm.mergeIntoFileId : null
+          targetPath: passed ? this.checkForm.targetPath : null
         }).then(() => {
           this.$modal.msgSuccess('审核完成')
           this.checkVisible = false
@@ -877,8 +846,7 @@ export default {
         this.checkForm.targetPath = pickedPath
         this.checkForm.targetDirId = node.id
         this.autoFilledPath = ''
-        this.checkForm.mergeIntoFileId = null
-        this.loadMergeTargets(node.id)
+        // 2026-09-30：审核弹窗不再有「并入需求」，所以既不用查候选、也不用清并入目标
       }
       else
       {

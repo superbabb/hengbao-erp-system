@@ -28,15 +28,27 @@ export function getDevTask(taskId) {
   })
 }
 
-// 预览下一个任务编号（纯预演，不占号）
+// 本组不再派发（2026-09-30）：把本组还没派过的支线一次性收口。
+// 用于「走到工业化开发就结束、不需要 PPT 测试」这类需求 ——
+// 否则那条支线永远不派，需求会一直赖在待分派里。
+// data: { fileId, groupCode, remark }
+export function closeGroupLines(data) {
+  return request({
+    url: '/system/file/devtask/closeLines',
+    method: 'post',
+    data: data
+  })
+}
+
+// 预演下一个任务编号（纯预演，不占号）
 // category：COMM / SOCIAL / FINANCE / BOXLABEL / OTHER
-// 箱盒贴(BOXLABEL) → QS，其余 → DS
-export function nextTaskNo(category) {
-  console.log('[API] → GET /system/file/devtask/nextNo  category=' + category)
+// lineType：支线编码（2026-09-30 加）—— 工业化线固定 IN，其余按分类 QS / DS
+export function nextTaskNo(category, lineType) {
+  console.log('[API] → GET /system/file/devtask/nextNo  category=' + category + ' lineType=' + lineType)
   return request({
     url: '/system/file/devtask/nextNo',
     method: 'get',
-    params: { category: category }
+    params: { category: category, lineType: lineType }
   }).then(res => {
     console.log('[API] ← nextNo =', res.taskNo || (res.data && res.data.taskNo))
     return res
@@ -113,6 +125,15 @@ export function verifyDevTask(data) {
     url: '/system/file/devtask/verify',
     method: 'post',
     data: data
+  })
+}
+
+// 管理员专用：全部任务 + 每个任务的工序 + 数据组工序（2026-09-30）。
+// 后端**不挂权限标识**，靠 SecurityUtils.isAdmin() 卡 —— 非管理员返回错误。
+export function adminAllTasks() {
+  return request({
+    url: '/system/file/devtask/admin/all',
+    method: 'get'
   })
 }
 
@@ -210,11 +231,13 @@ export function deleteAndRedispatch(data) {
 
 // 某条线的**工序定义清单**（S3.5：逐工序派人时要知道这条线有几道工序）
 // 来源是后端的 DevLineEnum，与建任务时用的是同一份定义，不会两边对不上
-export function processDefs(lineType) {
+// 2026-09-30：带 fileId 时每道工序会多出 dispatched / dispatchable 两个标记，
+//   前端据此只让「当前可派」的那一道能选人（工序串行）。
+export function processDefs(lineType, fileId) {
   return request({
     url: '/system/file/devtask/processDefs',
     method: 'get',
-    params: { lineType: lineType }
+    params: { lineType: lineType, fileId: fileId }
   })
 }
 

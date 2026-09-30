@@ -297,10 +297,17 @@
           <el-table-column label="审核派发人" width="110" align="center">
             <template slot-scope="scope">{{ scope.row.assignByName || '--' }}</template>
           </el-table-column>
-          <el-table-column label="操作" width="130" align="center" fixed="right">
+          <el-table-column label="操作" width="230" align="center" fixed="right">
             <template slot-scope="scope">
               <el-button size="mini" type="primary"
                 @click="handleOpenDispatch(scope.row)">逐工序派人</el-button>
+              <!--
+                本组不再派发（2026-09-30）：有些需求走到「工业化开发」就结束了，
+                不需要 PPT 测试；那条支线永远不派，需求会一直赖在待分派里。
+                这个按钮把本组还没派过的支线一次性收口。
+              -->
+              <el-button size="mini" type="warning" plain
+                @click="handleCloseGroupLines(scope.row)">本组不再派发</el-button>
             </template>
           </el-table-column>
         </el-table>
@@ -453,6 +460,122 @@
     </div>
 
     <!--
+      ⑦ 全部任务（2026-09-30）：**管理员专用**。
+
+      没有权限标识 —— 页签靠 isAdmin 显示，后端也只用 isAdmin 卡（不占 sys_menu 的 perms）。
+      用途：一眼看全 —— 所有任务的状态、每个任务下每道工序的状态，
+      以及数据组的工序（数据组是自助式，工序挂在派发记录下、没有任务，单独一块列）。
+    -->
+    <div v-else-if="activeTab === 'adminAll'" key="tab-admin-all">
+      <el-alert type="warning" :closable="false" show-icon style="margin-bottom:12px"
+        title="仅管理员可见" />
+
+      <div class="section-title">
+        任务与工序
+        <el-tag v-if="adminTasks.length" size="mini" type="success" effect="plain">
+          {{ adminTasks.length }} 个任务
+        </el-tag>
+      </div>
+      <el-table v-loading="adminLoading" :data="adminTasks" size="small" border>
+        <el-table-column label="任务编号" prop="taskNo" width="140" align="center">
+          <template slot-scope="scope">{{ scope.row.taskNo || '--' }}</template>
+        </el-table-column>
+        <el-table-column label="需求" prop="projectName" min-width="180" show-overflow-tooltip>
+          <template slot-scope="scope">{{ scope.row.projectName || '--' }}</template>
+        </el-table-column>
+        <el-table-column label="支线" width="130" align="center">
+          <template slot-scope="scope">
+            <el-tag v-if="scope.row.lineType" size="mini" effect="plain">{{ lineLabel(scope.row.lineType) }}</el-tag>
+            <span v-else>--</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="项目类型" width="100" align="center">
+          <template slot-scope="scope">{{ scope.row.projectType || '--' }}</template>
+        </el-table-column>
+        <el-table-column label="分类" width="110" align="center">
+          <template slot-scope="scope">{{ categoryLabel(scope.row.category) }}</template>
+        </el-table-column>
+        <el-table-column label="开发人员" width="120" align="center">
+          <template slot-scope="scope">
+            {{ scope.row.developUserNickName || scope.row.developUserName || '--' }}
+          </template>
+        </el-table-column>
+        <el-table-column label="任务状态" width="100" align="center">
+          <template slot-scope="scope">
+            <el-tag size="mini" :type="taskStatusType(scope.row.taskStatus)">
+              {{ taskStatusLabel(scope.row.taskStatus) }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="期望完成时间" width="150" align="center">
+          <template slot-scope="scope">
+            {{ parseTime(scope.row.expectFinishTime, '{y}-{m}-{d} {h}:{i}') || '--' }}
+          </template>
+        </el-table-column>
+        <el-table-column type="expand" label="工序">
+          <template slot-scope="scope">
+            <div class="task-process-wrap">
+              <el-table :data="scope.row.processes || []" size="mini" border>
+                <el-table-column label="过程" min-width="180">
+                  <template slot-scope="s">{{ s.row.seqNo }}. {{ s.row.processName }}</template>
+                </el-table-column>
+                <el-table-column label="提交人" width="110" align="center">
+                  <template slot-scope="s">{{ s.row.devUserName || '--' }}</template>
+                </el-table-column>
+                <el-table-column label="状态" width="100" align="center">
+                  <template slot-scope="s">
+                    <el-tag size="mini" :type="statusType(s.row.status)">{{ statusLabel(s.row.status) }}</el-tag>
+                  </template>
+                </el-table-column>
+                <el-table-column label="开发完成时间" width="150" align="center">
+                  <template slot-scope="s">
+                    {{ parseTime(s.row.devFinishTime, '{y}-{m}-{d} {h}:{i}') || '--' }}
+                  </template>
+                </el-table-column>
+                <el-table-column label="验收人" width="110" align="center">
+                  <template slot-scope="s">{{ s.row.verifyName || '--' }}</template>
+                </el-table-column>
+                <el-table-column label="说明 / 意见" min-width="160" show-overflow-tooltip>
+                  <template slot-scope="s">{{ s.row.verifyRemark || s.row.devRemark || '--' }}</template>
+                </el-table-column>
+              </el-table>
+            </div>
+          </template>
+        </el-table-column>
+      </el-table>
+      <div v-if="!adminLoading && !adminTasks.length" class="empty-tip">当前没有任何任务</div>
+
+      <div class="section-title" style="margin-top:18px">
+        数据组工序
+        <el-tag v-if="adminDataProcesses.length" size="mini" type="warning" effect="plain">
+          {{ adminDataProcesses.length }} 道
+        </el-tag>
+      </div>
+      <el-table v-if="adminDataProcesses.length" :data="adminDataProcesses" size="small" border>
+        <el-table-column label="需求" prop="fileName" min-width="200" show-overflow-tooltip>
+          <template slot-scope="scope">{{ scope.row.fileName || '--' }}</template>
+        </el-table-column>
+        <el-table-column label="工序" min-width="160">
+          <template slot-scope="scope">{{ scope.row.seqNo }}. {{ scope.row.processName }}</template>
+        </el-table-column>
+        <el-table-column label="状态" width="100" align="center">
+          <template slot-scope="scope">
+            <el-tag size="mini" :type="statusType(scope.row.status)">{{ statusLabel(scope.row.status) }}</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="开发人员" width="110" align="center">
+          <template slot-scope="scope">{{ scope.row.devUserName || '--' }}</template>
+        </el-table-column>
+        <el-table-column label="开发完成时间" width="150" align="center">
+          <template slot-scope="scope">
+            {{ parseTime(scope.row.devFinishTime, '{y}-{m}-{d} {h}:{i}') || '--' }}
+          </template>
+        </el-table-column>
+      </el-table>
+      <div v-else class="empty-tip">当前没有数据组工序</div>
+    </div>
+
+    <!--
       临时派单 · 选需求（S3.5 第 4 项 / 2026-09-22）。
       挑一个已归档的需求 → 进入「逐工序派人」（复用同一个弹窗）。
       临时派单没有组级 assign 记录，assignId 留空 —— 后端自己会去查本组那条。
@@ -496,23 +619,79 @@
     <el-dialog title="逐工序派人" :visible.sync="dispatchVisible" width="780px" append-to-body
       :close-on-click-modal="false">
       <el-alert type="info" :closable="false" show-icon style="margin-bottom:12px"
-        title="每道工序会生成一个任务，直接派给所选开发人员。同一道工序只能派一次。" />
+        title="每道工序会生成一个任务，直接派给所选开发人员。工序是串行的 —— 前一道完成并验收后，才能派下一道。" />
       <el-form :model="dispatchForm" label-width="90px" size="small">
         <el-form-item label="需求">
           <span class="readonly-text">{{ dispatchForm.fileName || '--' }}</span>
           <span v-if="dispatchForm.reqCode" class="readonly-text">（{{ dispatchForm.reqCode }}）</span>
         </el-form-item>
+
+        <!--
+          施工单号（2026-09-30）：从「分类」下面挪到需求行下方。
+          手工录入、**可选**，目前不做任何校验；仍只有系统线要填。
+        -->
+        <el-form-item v-if="isSystemGroup" label="施工单号">
+          <el-input v-model="dispatchForm.orderNo" placeholder="可选，手动填写" maxlength="64"
+            style="width:220px" />
+        </el-form-item>
+
+        <!--
+          任务编号预览（2026-09-30）：这次派下去会拿到什么号，先看一眼。
+          前缀 —— 工业化线固定 IN；系统线按分类，箱盒贴 QS、其余 DS。
+          流水号 —— 当天最大号 + 1，当天没有则 01。
+          规则全在后端（buildNextTaskNo），前端不自己拼，免得两边漂移。
+          两个组都看得到（工业化组固定 IN）。
+        -->
+        <el-form-item label="任务编号">
+          <span class="next-no-preview">{{ nextNoPreview || '--' }}</span>
+          <span class="tip-text" style="margin-left:10px">预览，实际编号以提交结果为准</span>
+        </el-form-item>
+        <!--
+          项目类型 / 分类（2026-09-30）：**只有系统线要填**。
+          分类决定任务编号前缀 —— 箱盒贴 QS，其余四种（通讯/社保/金融/其它）DS。
+          工业化线的编号走 IN 前缀，与分类无关，所以不显示这两项。
+        -->
+        <template v-if="isSystemGroup">
+          <!--
+            项目类型 / 分类（2026-09-30）：单选圆框（原来是下拉对）。
+            一直都是**必填**；提交前会校验，后端也会再挡一道。
+          -->
+          <el-form-item label="项目类型" required>
+            <el-radio-group v-model="dispatchForm.projectType">
+              <el-radio v-for="d in projectTypeOptions" :key="d.value" :label="d.value">
+                {{ d.label }}
+              </el-radio>
+            </el-radio-group>
+          </el-form-item>
+          <el-form-item label="分类" required>
+            <el-radio-group v-model="dispatchForm.category">
+              <el-radio v-for="d in categoryOptions" :key="d.value" :label="d.value">
+                {{ d.label }}
+              </el-radio>
+            </el-radio-group>
+          </el-form-item>
+        </template>
         <el-form-item v-for="line in dispatchForm.lines" :key="line.lineType" :label="line.label">
           <div v-if="!line.processes.length" class="tip-text">这条线没有工序定义</div>
           <div v-for="p in line.processes" :key="p.processCode" class="process-row">
             <span class="process-name">{{ p.processName }}</span>
-            <el-select v-model="p.devUserId" placeholder="选开发人员" size="mini" style="width:170px">
+            <!-- 串行：只有「当前可派」的那一道能选人，其余置灰 -->
+            <el-select v-model="p.devUserId" placeholder="选开发人员" size="mini" style="width:170px"
+              :disabled="!p.dispatchable">
               <el-option v-for="u in devUserOptions" :key="u.userId"
                 :label="u.nickName || u.userName" :value="u.userId" />
             </el-select>
             <el-date-picker v-model="p.expectFinishTime" type="datetime" size="mini"
-              value-format="yyyy-MM-dd HH:mm:ss" placeholder="期望完成时间" style="width:180px" />
+              value-format="yyyy-MM-dd HH:mm:ss" placeholder="期望完成时间" style="width:180px"
+              :disabled="!p.dispatchable" />
             <el-tag v-if="p.needAttach === '1'" size="mini" type="warning" effect="plain">需附件</el-tag>
+            <!--
+              2026-09-30：已完成的工序显示「已完成」，不再笼统地打「已派」——
+              派过但还没做完的才是「已派」。
+            -->
+            <el-tag v-if="p.finished" size="mini" type="success" effect="plain">已完成</el-tag>
+            <el-tag v-else-if="p.dispatched" size="mini" type="warning" effect="plain">已派</el-tag>
+            <el-tag v-else-if="!p.dispatchable" size="mini" type="info" effect="plain">需完成前置流程</el-tag>
           </div>
         </el-form-item>
         <el-form-item label="备注">
@@ -539,21 +718,35 @@
         <el-form-item label="过程">
           <span class="check-file-name">{{ completeForm.processName }}</span>
         </el-form-item>
-        <el-form-item :label="completeForm.needAttach === '1' ? '附件' : '附件（可选）'"
-          :required="completeForm.needAttach === '1'">
-          <el-upload ref="attachUpload" action="#" :auto-upload="false" :limit="1"
-            :file-list="attachFileList" :on-change="onAttachChange" :on-remove="onAttachRemove"
-            :on-exceed="onAttachExceed">
-            <el-button size="mini" icon="el-icon-upload2">选择文件</el-button>
-          </el-upload>
-          <div class="tip-text">
-            {{ completeForm.needAttach === '1' ? '该过程必须上传附件才能提交。' : '可不传。' }}
-          </div>
+        <!--
+          数据组（2026-09-30）：不要附件、不要开发说明。
+
+          数据组是自助式，活就是照着需求表改配置 —— 提交时没什么可交的，
+          反倒需要**能拿到那张表**。所以这里换成「下载需求表」。
+          其它线（系统 / 工业化）保持原样：附件与开发说明都还在。
+        -->
+        <el-form-item v-if="isDataComplete" label="需求表">
+          <el-button size="mini" type="primary" plain icon="el-icon-download"
+            :loading="reqDownloading" @click="downloadReqFile">下载需求表</el-button>
+          <div class="tip-text">下载该需求当前版本的文件</div>
         </el-form-item>
-        <el-form-item label="开发说明">
-          <el-input v-model="completeForm.remark" type="textarea" :rows="3" maxlength="500" show-word-limit
-            placeholder="可选。会记入过程记录" />
-        </el-form-item>
+        <template v-else>
+          <el-form-item :label="completeForm.needAttach === '1' ? '附件' : '附件（可选）'"
+            :required="completeForm.needAttach === '1'">
+            <el-upload ref="attachUpload" action="#" :auto-upload="false" :limit="1"
+              :file-list="attachFileList" :on-change="onAttachChange" :on-remove="onAttachRemove"
+              :on-exceed="onAttachExceed">
+              <el-button size="mini" icon="el-icon-upload2">选择文件</el-button>
+            </el-upload>
+            <div class="tip-text">
+              {{ completeForm.needAttach === '1' ? '该过程必须上传附件才能提交。' : '可不传。' }}
+            </div>
+          </el-form-item>
+          <el-form-item label="开发说明">
+            <el-input v-model="completeForm.remark" type="textarea" :rows="3" maxlength="500" show-word-limit
+              placeholder="可选。会记入过程记录" />
+          </el-form-item>
+        </template>
       </el-form>
       <div slot="footer">
         <el-button type="primary" :loading="submitting" @click="submitComplete">提交</el-button>
@@ -757,7 +950,9 @@ import { listMyTasks, completeProcess, myDispatcherTasks, verifyProcess, reassig
 import { listDevUsers, assignReqStaff, listReqProcess } from '@/api/fileversion/reqcenter'
 // S4 待结单页（2026-09-22）：与「开发任务」页共用同一套任务查询
 // S3.5 逐工序派人（2026-09-22）：待派发清单 + 按工序派人 + 工序定义
-import { listDevTask, pendingDispatch, dispatchTasks, processDefs, pendingUpperVerify, closeDevTask, searchFiles, myDevTasks, reassignProcess, downloadTaskAttachZip } from '@/api/fileversion/devtask'
+import { listDevTask, pendingDispatch, dispatchTasks, processDefs, pendingUpperVerify, closeDevTask, searchFiles, myDevTasks, reassignProcess, downloadTaskAttachZip, adminAllTasks, nextTaskNo, closeGroupLines } from '@/api/fileversion/devtask'
+// 数据组「提交完成」里下载需求表（2026-09-30）
+import { downloadFile } from '@/api/fileversion/file'
 import { checkPermi } from '@/utils/permission'
 
 // 线路编码 → 中文名。与后端 DevLineEnum 的 label 保持一致。
@@ -773,8 +968,8 @@ const LINE_LABELS = {
 const GROUP_LINES = {
   system: [{ lineType: 'system', label: '系统线' }],
   industrial: [
-    { lineType: 'industrial_dev', label: '工业化线·开发' },
-    { lineType: 'industrial_test', label: '工业化线·测试' }
+    { lineType: 'industrial_dev', label: '工业化·开发' },
+    { lineType: 'industrial_test', label: '工业化·测试' }
   ],
   data: [{ lineType: 'data', label: '数据组线' }]
 }
@@ -791,6 +986,29 @@ const GROUP_LABELS = {
 const SUB_GROUPS = [
   { code: 'system', label: '系统组' },
   { code: 'industrial', label: '工业化组' }
+]
+
+/*
+  项目类型 / 分类（2026-09-30）—— **直接写死在前端**。
+
+  分类决定任务编号前缀：BOXLABEL → QS，其余四种 → DS（后端的 buildNextTaskNo）。
+  原先打算走字典 dev_project_type / dev_task_category，但这两个清单很少变，
+  写死省一次请求、也少一层依赖；将来真需要后台可配再换回字典。
+
+  ⚠ value 必须与后端 / 库里已有数据对得上，改这里要连后端一起看。
+*/
+const PROJECT_TYPES = [
+  { value: 'A', label: 'A 类项目' },
+  { value: 'B', label: 'B 类项目' },
+  { value: 'C', label: 'C 类项目' },
+  { value: 'D', label: 'D 类项目' }
+]
+const TASK_CATEGORIES = [
+  { value: 'COMM', label: '通讯项目' },
+  { value: 'SOCIAL', label: '社保项目' },
+  { value: 'FINANCE', label: '金融项目' },
+  { value: 'BOXLABEL', label: '箱盒贴' },
+  { value: 'OTHER', label: '其它' }
 ]
 
 export default {
@@ -818,7 +1036,16 @@ export default {
       // 「逐工序派人」弹窗：每条支线列出该线的工序，逐道工序选人 + 期望完成时间
       dispatchVisible: false,
       dispatchSubmitting: false,
-      dispatchForm: { fileId: '', assignId: '', fileName: '', reqCode: '', groupCode: '', lines: [], remark: '' },
+      dispatchForm: { fileId: '', assignId: '', fileName: '', reqCode: '', groupCode: '', projectType: '', category: '', orderNo: '', lines: [], remark: '' },
+      // 项目类型（A/B/C/D）/ 分类（COMM/SOCIAL/FINANCE/BOXLABEL/OTHER）—— 写死在前端
+      projectTypeOptions: PROJECT_TYPES,
+      categoryOptions: TASK_CATEGORIES,
+      // 任务编号预览（2026-09-30）：打开弹窗时拉一次，改分类时刷新
+      nextNoPreview: '',
+      // 管理员专用视图（2026-09-30）
+      adminLoading: false,
+      adminTasks: [],
+      adminDataProcesses: [],
       // 我管的叶子组（后端 dispatcher/tasks 给的）—— 待派发要按组查
       myGroups: [],
       // S3.5 第 4 项：临时派单（主动挑一个需求来派）
@@ -895,7 +1122,9 @@ export default {
       completeVisible: false,
       submitting: false,
       attachFileList: [],
-      completeForm: { processId: null, fileName: '', processName: '', needAttach: '0', lineType: '', remark: '' }
+      completeForm: { processId: null, fileId: null, fileName: '', processName: '', needAttach: '0', lineType: '', remark: '' },
+      // 数据组下载需求表时的按钮 loading（2026-09-30）
+      reqDownloading: false
     }
   },
   computed: {
@@ -910,6 +1139,15 @@ export default {
       return checkPermi(['system:file:data:list'])
     },
     /** S10：当前是不是数据组的工序版页签 —— 决定表格里藏掉「任务编号/线路/过程」三列 */
+    /**
+     * 数据组的「提交完成」弹窗（2026-09-30）。
+     * <p>
+     * 数据组的活是照需求表改配置，提交时**不需要交东西** ——
+     * 所以那个弹窗里不要附件、不要开发说明，换成「下载需求表」。
+     */
+    isDataComplete() {
+      return this.completeForm.lineType === 'data'
+    },
     isDataTab() {
       return this.activeTab === 'dataTodo' || this.activeTab === 'dataDone'
     },
@@ -922,6 +1160,24 @@ export default {
      */
     canVerify() {
       return checkPermi(['system:file:dev:verify']) || checkPermi(['system:file:assign:staff'])
+    },
+    /**
+     * 是不是管理员（2026-09-30）。
+     * <p>
+     * 「全部任务」页签只给管理员看 —— 该页签**没有权限标识**，
+     * 前端靠这一条显示，后端也只用 {@code SecurityUtils.isAdmin()} 卡。
+     */
+    isAdmin() {
+      return (this.$store.getters.roles || []).indexOf('admin') >= 0
+    },
+    /**
+     * 当前这批派发是不是系统组（决定要不要填项目类型 / 分类）。
+     * <p>
+     * 2026-09-30：只有系统线要填 —— 它的任务编号由分类决定（箱盒贴 QS、其余 DS）；
+     * 工业化线的编号走 IN 前缀，与分类无关，所以不显示这两个下拉。
+     */
+    isSystemGroup() {
+      return (this.dispatchForm.groupCode || 'system') === 'system'
     },
     /** 各组派发人员：派人 */
     canAssignStaff() {
@@ -1015,11 +1271,25 @@ export default {
       if (this.canAssignStaff) {
         tabs.push({ name: 'rework', label: '临时派单' })
       }
+      // 管理员专用：全部任务 / 全部工序 / 数据组工序（2026-09-30；无权限标识）
+      if (this.isAdmin) {
+        tabs.push({ name: 'adminAll', label: '全部任务' })
+      }
       return tabs
     },
     /** 当前标签是不是「过程清单」那四个之一 */
     isProcessTab() {
       return ['0', '1', '2', 'all', 'dataTodo', 'dataDone'].indexOf(this.activeTab) >= 0
+    }
+  },
+  watch: {
+    /**
+     * 分类变了 → 刷新任务编号预览（2026-09-30）。
+     * <p>
+     * 箱盒贴会从 DS 变成 QS —— 用户在点「派发」之前就该看到这个变化。
+     */
+    'dispatchForm.category'() {
+      this.loadNextNoPreview()
     }
   },
   created() {
@@ -1039,10 +1309,14 @@ export default {
     if (this.activeTab === 'closing') {
       this.getClosingTasks()
     }
-    // S3.5 待派发：派发人员一进来可能就落在「待派人」
-    if (this.activeTab === 'pendingAssign') {
-      this.getPendingDispatch()
-    }
+    /*
+     * S3.5 待派发：**不在这里查**（2026-09-30 修）。
+     *
+     * 它依赖 myGroups，而 myGroups 要等 getDispatcherTasks 回来才赋值 ——
+     * 两件事并发发出去时，这里拿到的 myGroups 还是空的，
+     * getPendingDispatch 会直接 return 并把 dispatchList 置空。
+     * 改由 getDispatcherTasks 的回调在拿到 myGroups 之后再触发。
+     */
   },
   mounted() {
     /*
@@ -1216,6 +1490,10 @@ export default {
       if (this.activeTab === 'pendingAssign') {
         this.getPendingDispatch()
       }
+      // 管理员视图：进来才查（2026-09-30）
+      if (this.activeTab === 'adminAll') {
+        this.getAdminAll()
+      }
     },
     /** 打开临时派单选需求弹窗（S3.5 第 4 项） */
     handleOpenTempDispatch() {
@@ -1295,23 +1573,78 @@ export default {
     handleOpenDispatch(row) {
       const groupCode = row.groupCode || 'system'
       const defs = GROUP_LINES[groupCode] || []
-      // S3.5（2026-09-22）：**已派过任务的支线不再出现**。
-      // 工业化组两条支线可以分两次派；派过的那条再点进来就不该还在。
-      // （后端也会拒绝重复派同一道工序，这里只是不给他机会踩）
-      const done = (row.dispatchedLines || '').split(',').map(s => s.trim()).filter(s => s)
-      const todo = defs.filter(l => done.indexOf(l.lineType) < 0)
+      /*
+       * 2026-09-30 改：**不再按「已派过」把整条支线滤掉**。
+       *
+       * 原来派过的支线就整个从弹窗里消失（S3.5 那会儿一条线只需派一次）。
+       * 串行派发之后，已派过的支线还可能有**下一道工序**要派 ——
+       * 滤掉它就等于下一道没地方可派（实测就是这样：工业化开发支线派完第一道后，
+       * 弹窗里再也找不到它）。
+       *
+       * 改成全部支线都列出来，由每道工序的 dispatchable 标记决定能不能选：
+       * 已派过的工序显示「已派」，前序没做完的显示「需前序完成」并置灰。
+       */
       this.dispatchForm = {
         fileId: row.fileId,
         assignId: row.assignId,
         fileName: row.fileName,
         reqCode: row.reqCode,
         groupCode: groupCode,
-        lines: todo.map(l => ({ lineType: l.lineType, label: l.label, processes: [] })),
+        lines: defs.map(l => ({ lineType: l.lineType, label: l.label, processes: [] })),
         remark: ''
       }
       this.dispatchVisible = true
       this.loadDevUsers(groupCode)
-      this.dispatchForm.lines.forEach(line => this.loadProcessDefs(line))
+      this.dispatchForm.lines.forEach(line => this.loadProcessDefs(line, row.fileId))
+      // 编号预览：打开时先拉一次（此时还没选分类 → 默认 DS / 工业化线 IN）
+      this.loadNextNoPreview()
+    },
+    /**
+     * 本组不再派发（2026-09-30）。
+     * <p>
+     * 把本组还没派过的支线一次性收口 —— 有些需求走到「工业化开发」就结束了，
+     * 不需要 PPT 测试；那条支线永远不派，需求就会一直赖在待分派里。
+     * 收口后要回来继续做，走「临时派单」或对该任务「返工」。
+     */
+    handleCloseGroupLines(row) {
+      const groupCode = row.groupCode || (this.myGroups[0] && this.myGroups[0].groupCode) || ''
+      if (!groupCode) {
+        this.$message.warning('拿不到组信息，无法收口')
+        return
+      }
+      this.$modal.confirm(
+        '确认「本组不再派发」？\n\n本组还没派过的支线会被收口（不派人、直接结单）；' +
+        '若其它组也都完成，需求会随即标记为已完成。\n\n' +
+        '日后若要继续做，走「临时派单」或对该任务「返工」。',
+        '本组不再派发', { type: 'warning', confirmButtonText: '确定收口' }
+      ).then(() => closeGroupLines({ fileId: row.fileId, groupCode: groupCode }))
+        .then(res => {
+          this.$modal.msgSuccess((res && res.msg) || '已收口')
+          this.getPendingDispatch()
+          this.getDispatcherTasks()
+        })
+        .catch(() => {})
+    },
+    /**
+     * 预览这次派发会拿到的任务编号（2026-09-30）。
+     * <p>
+     * 规则全在后端（buildNextTaskNo），前端只负责显示 ——
+     * 前缀：工业化线固定 {@code IN}，其余按分类（箱盒贴 {@code QS}、其它 {@code DS}）；
+     * 流水号：当天最大号 + 1，当天没有就是 {@code 01}。
+     * 工业化组有两条支线，取第一条问（两条的前缀都是 IN）。
+     */
+    loadNextNoPreview() {
+      const f = this.dispatchForm
+      const line = (f.lines && f.lines.length) ? f.lines[0].lineType : null
+      if (!line) {
+        this.nextNoPreview = ''
+        return
+      }
+      nextTaskNo(f.category || null, line).then(res => {
+        this.nextNoPreview = (res && res.taskNo) || ''
+      }).catch(() => {
+        this.nextNoPreview = ''
+      })
     },
     /**
      * 待二级验收的任务（S3.5 / 2026-09-22）。
@@ -1410,14 +1743,22 @@ export default {
         })
         .catch(() => {})
     },
-    /** 取某支线的工序定义，铺成「每道工序一行」的待填项 */
-    loadProcessDefs(line) {
-      processDefs(line.lineType).then(res => {
+    /**
+     * 取某支线的工序定义，铺成「每道工序一行」的待填项（2026-09-30 带可派标记）。
+     * <p>
+     * 工序是**串行**的：只有「前面每道都已完结」的那一道能选人，
+     * 其余置灰。判定由后端给（与派发时的校验同源），前端不自己算顺序。
+     */
+    loadProcessDefs(line, fileId) {
+      processDefs(line.lineType, fileId).then(res => {
         const defs = res.data || []
         line.processes = defs.map(d => ({
           processCode: d.processCode,
           processName: d.processName,
           needAttach: d.needAttach,
+          dispatched: !!d.dispatched,
+          finished: !!d.finished,
+          dispatchable: !!d.dispatchable,
           devUserId: null,
           expectFinishTime: ''
         }))
@@ -1433,21 +1774,32 @@ export default {
      */
     submitDispatch() {
       const f = this.dispatchForm
+      // 系统线必填（后端也会校验，这里先挡一道，省得白跑一次）
+      if (this.isSystemGroup) {
+        if (!f.projectType) {
+          this.$message.warning('请选择项目类型（A/B/C/D 类）')
+          return
+        }
+        if (!f.category) {
+          this.$message.warning('请选择分类（通讯/社保/金融/箱盒贴/其它）')
+          return
+        }
+      }
       const jobs = []
       for (const line of f.lines) {
-        const all = line.processes || []
-        const picked = all.filter(p => p.devUserId)
+        /*
+         * 工序串行（2026-09-30）：只派**当前可派**的那一道，没有可派的就跳过这条线。
+         * 原来是「要么全派，要么不派」—— 串行之后一次只能派一道，
+         * 其余工序的选人框已置灰，填了也不会被提交。
+         */
+        const picked = (line.processes || []).filter(p => p.dispatchable && p.devUserId)
         if (!picked.length) {
           continue
-        }
-        if (picked.length < all.length) {
-          this.$message.warning('「' + line.label + '」还有工序没选人：要么全派，要么这条线不派')
-          return
         }
         jobs.push({ lineType: line.lineType, items: picked })
       }
       if (!jobs.length) {
-        this.$message.warning('至少给一道工序指定开发人员')
+        this.$message.warning('至少给一道当前可派的工序指定开发人员')
         return
       }
       this.dispatchSubmitting = true
@@ -1455,6 +1807,11 @@ export default {
         fileId: f.fileId,
         assignId: f.assignId,
         lineType: j.lineType,
+        // 项目类型 / 分类：仅系统线有值（工业化线留空，由后端忽略）
+        projectType: f.projectType || null,
+        category: f.category || null,
+        // 施工单号：可选，留空就传 null（后端原样落到 order_no）
+        orderNo: f.orderNo || null,
         remark: f.remark,
         items: j.items.map(p => ({
           processCode: p.processCode,
@@ -1526,6 +1883,17 @@ export default {
         this.myGroups = data.myGroups || []
         // S3.5 二级验收：与其它待办一起刷新
         this.getUpperVerifyTasks()
+        /*
+         * 2026-09-30 修：待分派列表**必须在这里**查，不能放在 created 里并发发。
+         *
+         * getPendingDispatch 是按 myGroups 逐组查的，而 myGroups 在上一行才有值。
+         * 之前 created 里也调了一次，那次 myGroups 是空的 ——
+         * getPendingDispatch 直接 return 并把 dispatchList 置空，
+         * 表现为「进入待分派页签没有条目，刷新一下才有」。
+         */
+        if (this.activeTab === 'pendingAssign') {
+          this.getPendingDispatch()
+        }
       }).catch((err) => {
         this.verifyProcesses = []
         this.verifyLines = []
@@ -1694,6 +2062,38 @@ export default {
 
     /* ---------- 报告汇总（T26，2026-09-21） ---------- */
 
+    /**
+     * 管理员专用：全部任务 + 每个任务的工序 + 数据组工序（2026-09-30）。
+     * <p>
+     * 后端不挂权限标识，靠 {@code SecurityUtils.isAdmin()} 卡 ——
+     * 非管理员会收到「仅管理员可见」，这里就显示空。
+     */
+    getAdminAll() {
+      this.adminLoading = true
+      adminAllTasks().then(res => {
+        const d = res.data || {}
+        this.adminTasks = d.tasks || []
+        this.adminDataProcesses = d.dataProcesses || []
+        this.adminLoading = false
+      }).catch(() => {
+        this.adminTasks = []
+        this.adminDataProcesses = []
+        this.adminLoading = false
+      })
+    },
+    /** 分类码 → 中文（与写死的 TASK_CATEGORIES 同源） */
+    categoryLabel(code) {
+      const hit = TASK_CATEGORIES.find(c => c.value === code)
+      return hit ? hit.label : (code || '--')
+    },
+    /** 任务状态码 → 中文 */
+    taskStatusLabel(s) {
+      return { '10': '待派发', '20': '进行中', '30': '待结单', '40': '已结单' }[s] || s || '--'
+    },
+    /** 任务状态的标签配色 */
+    taskStatusType(s) {
+      return { '10': 'info', '20': 'primary', '30': 'warning', '40': 'success' }[s] || 'info'
+    },
     /**
      * 打开报告汇总。
      * <p>
@@ -1924,6 +2324,7 @@ export default {
     handleComplete(row) {
       this.completeForm = {
         processId: row.processId,
+        fileId: row.fileId,
         fileName: row.fileName,
         processName: (row.seqNo ? row.seqNo + '. ' : '') + row.processName,
         needAttach: row.needAttach || '0',
@@ -1936,8 +2337,27 @@ export default {
         this.$refs.attachUpload && this.$refs.attachUpload.clearFiles()
       })
     },
+    /**
+     * 数据组：下载该需求当前版本的文件（2026-09-30）。
+     * 弹窗里得能直接拿到那张表。
+     */
+    downloadReqFile() {
+      const f = this.completeForm
+      if (!f.fileId) {
+        this.$message.warning('拿不到需求 ID，无法下载')
+        return
+      }
+      this.reqDownloading = true
+      downloadFile(f.fileId).then(res => {
+        const blob = res instanceof Blob ? res : new Blob([res])
+        this.saveBlob(blob, f.fileName || (f.fileId + '.bin'))
+      }).catch(() => {
+        this.$modal.msgError('需求表下载失败')
+      }).finally(() => {
+        this.reqDownloading = false
+      })
+    },
     onAttachChange(file, fileList) {
-      // :limit="1" 只管计数，拖多个进来时 on-change 仍会收到多个，这里再截一道
       if (fileList.length > 1) {
         fileList.splice(0, fileList.length - 1)
       }
@@ -1953,7 +2373,7 @@ export default {
     submitComplete() {
       const picked = this.attachFileList[0]
       const file = picked && picked.raw
-      if (this.completeForm.needAttach === '1' && !file) {
+      if (!this.isDataComplete && this.completeForm.needAttach === '1' && !file) {
         this.$message.warning('该过程需要上传附件后才能提交')
         return
       }
@@ -2048,6 +2468,15 @@ export default {
   color: #8993A4;
   font-size: 12px;
   line-height: 1.5;
+}
+
+/* 任务编号预览（2026-09-30）：等宽字体更像个号，主色加粗醒目 */
+.my-task .next-no-preview {
+  font-family: Consolas, Menlo, Monaco, monospace;
+  font-size: 15px;
+  font-weight: 600;
+  color: #004DA3;
+  letter-spacing: .5px;
 }
 
 /* S3.5 逐工序派人（2026-09-22）：弹窗里每道工序一行 */

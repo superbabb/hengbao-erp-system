@@ -3,14 +3,7 @@ package com.ruoyi.file.controller;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Date;
-import java.util.HashSet;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
+import java.util.*;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 import javax.servlet.http.HttpServletResponse;
@@ -94,7 +87,7 @@ public class FileManageController extends BaseController
         List<AjaxResult> uploadResults = new ArrayList<>();
 
         if (fileManage.getParams() == null) {
-            fileManage.setParams(new java.util.HashMap<>());
+            fileManage.setParams(new HashMap<>());
         }
         // 上传文件夹/批量上传：前端已在上传任务开始前统一做过同名冲突预检查，
         // 这里跳过逐级同名检查，避免同一任务的后续批次把前一批刚创建的目录误判为“已存在”
@@ -136,7 +129,7 @@ public class FileManageController extends BaseController
 
         // 初始化params并设置parentPath
         if (fileManage.getParams() == null) {
-            fileManage.setParams(new java.util.HashMap<>());
+            fileManage.setParams(new HashMap<>());
         }
         fileManage.getParams().put("parentPath", parentPath);
 

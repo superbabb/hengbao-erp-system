@@ -77,11 +77,21 @@ public class SysDevTaskController extends BaseController
      * 前端选完「分类」后调它，把编号显示在表单里；用户仍可手工改。
      * 纯预演不占号。
      */
-    @PreAuthorize("@ss.hasPermi('system:dev:task:add')")
+    /**
+     * 预演下一个任务编号（纯预览，不占号）。
+     * <p>
+     * 2026-09-30：加 {@code lineType} —— 派人弹窗要实时显示「这次派下去会拿到什么号」。
+     * 前缀规则：工业化线固定 {@code IN}；其余按分类，箱盒贴 {@code QS}、其它 {@code DS}。
+     * 流水号取**当天已有的最大号 + 1**，当天没有则为 {@code 01}。
+     * <p>
+     * 权限从 {@code dev:task:add} 换成 {@code assign:staff} —— 调它的是派人弹窗，
+     * 派发人员手里没有 dev:task:add，原来这个接口对他们会 403。
+     */
+    @PreAuthorize("@ss.hasPermi('system:file:assign:staff')")
     @GetMapping("/nextNo")
-    public AjaxResult nextNo(String category)
+    public AjaxResult nextNo(String category, String lineType)
     {
-        String no = sysDevTaskService.previewNextTaskNo(category);
+        String no = sysDevTaskService.previewNextTaskNo(category, lineType);
         AjaxResult result = AjaxResult.success();
         result.put("taskNo", no);
         return result;
@@ -104,23 +114,56 @@ public class SysDevTaskController extends BaseController
    */
   @PreAuthorize("@ss.hasPermi('system:file:assign:staff')")
   @GetMapping("/processDefs")
-  public AjaxResult processDefs(String lineType)
+  public AjaxResult processDefs(String lineType, String fileId)
   {
-      DevLineEnum line = DevLineEnum.of(lineType);
-      if (line == null)
+      if (DevLineEnum.of(lineType) == null)
       {
           return AjaxResult.error("未知支线：" + lineType);
       }
-      List<Map<String, Object>> rows = new ArrayList<>();
-      for (DevLineEnum.ProcessDef def : line.getProcesses())
+      /*
+       * 带上 fileId 时，每道工序会多出两个标记（2026-09-30）：
+       *   dispatched   —— 已经派过人
+       *   dispatchable —— 现在能派（未派过，且前面每道都已完结）
+       * 前端据此只显示可派的那一道；判定与后端派发时的校验**同源**，不会两边漂移。
+       */
+      return AjaxResult.success(sysDevTaskService.listProcessDefs(fileId, lineType));
+  }
+
+  /**
+   * **本组不再派发**（2026-09-30）：把本组还没派过的支线一次性收口。
+   * <p>
+   * body：{@code { fileId, groupCode, remark }}。
+   * 权限点与派人共用 {@code assign:staff}，Service 里还会按组再判一道。
+   */
+  @PreAuthorize("@ss.hasPermi('system:file:assign:staff')")
+  @Log(title = "开发任务", businessType = BusinessType.UPDATE)
+  @PostMapping("/closeLines")
+  public AjaxResult closeLines(@RequestBody Map<String, Object> body)
+  {
+      String fileId = str(body.get("fileId"));
+      String groupCode = str(body.get("groupCode"));
+      String remark = str(body.get("remark"));
+      log.info("[DevTaskAPI] >>> 本组不再派发 fileId={} groupCode={}", fileId, groupCode);
+      return sysDevTaskService.closeGroupLines(fileId, groupCode, remark);
+  }
+
+  /**
+   * **管理员专用**：全部任务 / 每个任务的工序 / 数据组工序（2026-09-30）。
+   * <p>
+   * ⚠ 按用户要求**不挂 @PreAuthorize**（不建权限标识）——
+   * 卡口在 Service 里（{@code SecurityUtils.isAdmin()}），非管理员返回 null。
+   */
+  @GetMapping("/admin/all")
+  public AjaxResult allForAdmin()
+  {
+      log.info("[DevTaskAPI] >>> GET /admin/all（管理员全部任务视图）当前用户：{}",
+              com.ruoyi.common.utils.SecurityUtils.getUsername());
+      java.util.Map<String, Object> data = sysDevTaskService.listAllForAdmin();
+      if (data == null)
       {
-          Map<String, Object> row = new LinkedHashMap<>();
-          row.put("processCode", def.getCode());
-          row.put("processName", def.getName());
-          row.put("needAttach", def.isNeedAttach() ? "1" : "0");
-          rows.add(row);
+          return AjaxResult.error("仅管理员可见");
       }
-      return AjaxResult.success(rows);
+      return AjaxResult.success(data);
   }
 
   /**
@@ -228,6 +271,11 @@ public class SysDevTaskController extends BaseController
       String fileId = str(body.get("fileId"));
       String assignId = str(body.get("assignId"));
       String lineType = str(body.get("lineType"));
+      // 项目类型 / 分类（2026-09-30）：系统线必填，工业化线不用填（编号走 IN）
+      String projectType = str(body.get("projectType"));
+      String category = str(body.get("category"));
+      // 施工单号（2026-09-30）：手工录入、可选，不做校验
+      String orderNo = str(body.get("orderNo"));
       String remark = str(body.get("remark"));
       java.util.List<Map<String, Object>> items = new java.util.ArrayList<>();
       Object raw = body.get("items");
@@ -241,7 +289,8 @@ public class SysDevTaskController extends BaseController
               }
           }
       }
-      return sysDevTaskService.dispatchTasks(fileId, assignId, lineType, items, remark);
+      return sysDevTaskService.dispatchTasks(fileId, assignId, lineType,
+              projectType, category, orderNo, items, remark);
   }
 
   /** .待派发：已派到本组、还没建过任务的需求 */

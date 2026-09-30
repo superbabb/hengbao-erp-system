@@ -104,9 +104,10 @@ public interface FileManageMapper {
      * 同样按最新版本状态统计：
      * <ul>
      *     <li>{@code pending} 待审核 —— 最新版本 = 10</li>
-     *     <li>{@code toArchive} 待归档 —— 最新版本 = 30</li>
-     *     <li>{@code toAssign} 待派发 —— 最新版本 = 40</li>
+     *     <li>{@code toAssign} 待派发 —— 文件级 = 40 且 最新版本 = 40
+     *         （两个条件都要，与审核中心同口径）</li>
      * </ul>
+     * 2026-09-30：{@code toArchive}（待归档）已删除 —— 首页与审核中心都早已不展示它。
      *
      * @return 统计结果
      */
@@ -297,7 +298,7 @@ public interface FileManageMapper {
     /**
      * S7 归档信息区块（2026-09-22）：一次取齐提交页区块 3 要的六项。
      */
-    java.util.Map<String, Object> selectArchiveInfo(@Param("fileId") String fileId);
+    Map<String, Object> selectArchiveInfo(@Param("fileId") String fileId);
 
     /**
      * T28 补丁（2026-09-23）：把**最新版本**的审核状态同步成文件级的新状态。

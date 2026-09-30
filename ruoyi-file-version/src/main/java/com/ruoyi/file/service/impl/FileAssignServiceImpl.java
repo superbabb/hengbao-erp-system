@@ -961,19 +961,52 @@ public class FileAssignServiceImpl implements IFileAssignService
             // 没有所属任务的工序（数据组的线、过渡期的老记录）不参与任务流转
             return;
         }
-        int unfinished = sysDevTaskMapper.countUnfinishedByTaskId(taskId);
-        if (unfinished > 0)
+
+        /*
+         * 2026-09-30 修（串行派发的连带 bug —— 重要）。
+         *
+         * 原来只看「任务下还有没有未完成的工序记录」（countUnfinishedByTaskId）。
+         * 串行派发之后，**未派的工序还没有记录**：工业化开发支线四道工序，
+         * 只派了第一道，它验收通过后未完成数就是 0 —— 任务被误判「全部完成」，
+         * 直接自动结单（40），于是从「待我验收」里消失，而后面三道根本还没派。
+         *（已实测复现：本地库任务 IN260930-01 被自动置成了 40。）
+         *
+         * 现在改成与**支线定义**比：该支线一共几道工序，就要求几道都已完结。
+         * 「完结」= status '2'（验收通过）或 '9'（已作废，终态）。
+         */
+        com.ruoyi.file.domain.SysDevTask task = sysDevTaskMapper.selectSysDevTaskById(taskId);
+        DevLineEnum line = task == null ? null : DevLineEnum.of(task.getLineType());
+        if (line == null)
         {
-            log.info("[AssignSvc] 任务 {} 尚有 {} 道工序未验收完，暂不推进", taskId, unfinished);
+            // 拿不到支线定义（历史脏数据）：退回旧口径，至少不比原来更糟
+            log.warn("[AssignSvc] 任务 {} 的支线无法识别，按旧口径判定：{}",
+                    taskId, task == null ? "<任务不存在>" : task.getLineType());
+            if (sysDevTaskMapper.countUnfinishedByTaskId(taskId) > 0)
+            {
+                return;
+            }
+            int rows0 = sysDevTaskMapper.markTaskClosed(taskId, SecurityUtils.getUsername());
+            log.info("[AssignSvc] 任务 {} 旧口径判定为完成 → 自动结单（影响行数={}）", taskId, rows0);
             return;
         }
+
+        int total = line.getProcesses().size();
+        int finished = sysDevTaskMapper.countFinishedByTaskId(taskId);
+        if (finished < total)
+        {
+            log.info("[AssignSvc] 任务 {} 的支线「{}」共 {} 道工序，已完结 {} 道（还有没派或没做完的），暂不结单",
+                    taskId, line.getLabel(), total, finished);
+            return;
+        }
+
         /*
          * 2026-09-29：工序全部验收完毕 → 任务**直接结单**（40），不再停在 30 等人点。
          * 「一切正常」的情况自动收尾；要人工介入仍有「完成」与「关闭任务」两条路。
          * 收口由调用方接着走（tryFinish）。
          */
         int rows = sysDevTaskMapper.markTaskClosed(taskId, SecurityUtils.getUsername());
-        log.info("[AssignSvc] 任务 {} 工序已全部验收完毕 → 自动结单（影响行数={}）", taskId, rows);
+        log.info("[AssignSvc] 任务 {} 的支线「{}」{} 道工序已全部完结 → 自动结单（影响行数={}）",
+                taskId, line.getLabel(), total, rows);
     }
 
     /* ================================================================

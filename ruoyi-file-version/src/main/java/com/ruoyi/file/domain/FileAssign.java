@@ -21,7 +21,7 @@ public class FileAssign extends BaseEntity
     /** 需求ID */
     private String fileId;
 
-    /** 开发用户ID（人员级派发时才有值；组级派发为空） */
+    /** 开发用户ID */
     private Long devUserId;
 
     /** 开发用户账号 */
@@ -51,10 +51,10 @@ public class FileAssign extends BaseEntity
     /** 开发完成说明（历史字段） */
     private String devRemark;
 
-    /** 线路类型：system 系统线 / industrial 工业化线 */
+    /** 线路类型：system 系统线/ industrial 工业化 */
     private String lineType;
 
-    /** 派发层级：group 组级 / staff 人员级 / rework 返工 */
+    /** 派发层级：group 组 / staff 人员 / rework 返工 */
     private String assignLevel;
 
     /** 上级派发ID：人员级指向组级；返工指向原派发 */

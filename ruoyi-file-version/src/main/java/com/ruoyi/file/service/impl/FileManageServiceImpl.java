@@ -1,7 +1,6 @@
 package com.ruoyi.file.service.impl;
 
 import java.io.File;
-import java.nio.file.Files;
 import java.text.SimpleDateFormat;
 import java.util.*;
 
@@ -13,12 +12,10 @@ import com.ruoyi.common.utils.DateUtils;
 import com.ruoyi.common.utils.SecurityUtils;
 import com.ruoyi.common.utils.StringUtils;
 import com.ruoyi.common.utils.file.FileUploadUtils;
-import com.ruoyi.common.utils.file.FileUtils;
 import com.ruoyi.file.domain.FileManage;
 import com.ruoyi.file.domain.FileVersion;
 import com.ruoyi.file.domain.FileDict;
 import com.ruoyi.file.domain.enums.ReqStatusEnum;
-import com.ruoyi.file.mapper.FileDevProcessMapper;
 import com.ruoyi.file.mapper.FileDictMapper;
 import com.ruoyi.file.mapper.FileManageMapper;
 import com.ruoyi.file.mapper.FileVersionMapper;
@@ -732,7 +729,7 @@ public class FileManageServiceImpl implements IFileManageService {
         String role = resolveHomeRole();
         result.put("role", role);
         if (HOME_ROLE_SUBMITTER.equals(role)) {
-            // 提交方只看自己的：数据范围在 SQL 层用 create_by 锁死
+            // 提交方只看自己的：数据范围在 SQL 层用 create_by
             FileManage query = new FileManage();
             Map<String, Object> params = new HashMap<>();
             params.put("onlyMine", SecurityUtils.getUsername());
@@ -808,12 +805,6 @@ public class FileManageServiceImpl implements IFileManageService {
             else if ("data".equals(id))
             {
                 /*
-                 * 数据组（2026-09-29 接上真实数字，原先写死 0）。
-                 *
-                 * 数据组是**自助式**：审核派到组即开工，工序不指定人（dev_user_id 为空）、
-                 * 组内任一人可完成 —— 所以这里是**全组共有的待办池**，
-                 * 不按当前用户过滤：谁看都是同一组数字。
-                 *
                  *   toReceive —— 还没做完的工序数（含已提交待验收的）
                  *   received  —— 已经做完的工序数
                  */
@@ -1813,7 +1804,8 @@ public class FileManageServiceImpl implements IFileManageService {
      * @param createBy 创建者
      * @return 目录ID，如果路径无效返回null
      */
-    private String resolveDirectoryPath(String path, String createBy) {
+    @Override
+    public String resolveDirectoryPath(String path, String createBy) {
         try {
             // 保存当前分页状态，防止辅助查询消耗分页参数
             ThreadLocal<Boolean> pageLocal = new ThreadLocal<>();

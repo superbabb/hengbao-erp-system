@@ -2,6 +2,8 @@ package com.ruoyi.file.service;
 
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+
 import com.ruoyi.common.core.domain.AjaxResult;
 import com.ruoyi.common.utils.StringUtils;
 import com.ruoyi.file.domain.FileManage;
@@ -59,7 +61,7 @@ public interface IFileManageService
      * @param fileId 待归档的文件（会从它的当前版本名里取前缀，并排除它自身）
      * @return {matched, fileId, fileName, targetPath, projectName, tags, reqCode}
      */
-    public java.util.Map<String, Object> matchExistingByName(String fileId);
+    public Map<String, Object> matchExistingByName(String fileId);
 
     /**
      * 归档时选「并入需求」的候选：某个目录下的文件。
@@ -84,6 +86,19 @@ public interface IFileManageService
      * @return 目录ID；路径无效时返回 null
      */
     public String resolveOrCreateDirectoryPath(String path);
+
+    /**
+     * 解析目录路径 → 目录ID，**不创建**。
+     * <p>
+     * 路径不存在时返回 null。2026-09-30 起归档（审核通过即归档）改用这个 ——
+     * 路径不存在就**直接拒绝**，要求审核先去「项目管理」页建好文件夹，
+     * 不让系统偷偷建出一堆没人知道的目录。
+     *
+     * @param path     逻辑路径，如 {@code /项目A/业务1/}
+     * @param createBy 创建者（保留参数，与另一版签名对齐）
+     * @return 目录ID；路径不存在或无效时返回 null
+     */
+    public String resolveDirectoryPath(String path, String createBy);
 
     /**
      * 从文件名里截出「版本号之前」的前缀，用于匹配同系列文档。
@@ -215,7 +230,7 @@ public interface IFileManageService
      *
      * @return 含 role 与对应分组统计的 Map
      */
-    public java.util.Map<String, Object> homeSummary();
+    public Map<String, Object> homeSummary();
 
     /**
      * 审核中心列表：查与当前审核人员相关的需求
@@ -427,7 +442,7 @@ public interface IFileManageService
    * 额外回一个 {@code preSubmitLabel}＝「文件名（版本 x+1）」，是**预测值**：
    * 如果这次提交通过审核并归档，会变成第几版。前端直接展示它即可。
    */
-  java.util.Map<String, Object> getArchiveInfo(String fileId);
+  Map<String, Object> getArchiveInfo(String fileId);
 
 
 }

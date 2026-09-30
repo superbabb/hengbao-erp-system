@@ -105,6 +105,10 @@
             <if test="sourceAssignId != null and sourceAssignId != ''">
                 and source_assign_id = #{sourceAssignId}
             </if>
+            <!-- 2026-09-30：按支线过滤（找某条线已有的任务用） -->
+            <if test="lineType != null and lineType != ''">
+                and line_type = #{lineType}
+            </if>
             <if test="statusIn != null and statusIn != ''">
                 and task_status in
                 <foreach collection="statusIn.split(',')" item="st" open="(" separator="," close=")">#{st}</foreach>
@@ -351,6 +355,19 @@
  </select>
 
  <!--
+     某任务下**已完结**的工序数（2026-09-30）。
+
+     与支线定义的总工序数比较，判断任务能不能自动结单。
+     不能用「未完成数 = 0」反推 —— 串行派发时未派的工序还没有记录，
+     未完成数会假报 0，任务被误判完成（已实测复现过）。
+ -->
+ <select id="countFinishedByTaskId" resultType="int">
+     select count(1) from sys_file_dev_process
+      where task_id = #{taskId}
+        and status in ('2', '9')
+ </select>
+
+ <!--
    S3.5 第 2 项：任务级「一次性提交完成」
    = 把该任务下还没开始的工序都置为「待验收」(1)。
    只动 status='0' 的：已经提交或已验收的不受影响。
@@ -438,6 +455,35 @@
      where file_id = #{fileId}
        and line_type = #{lineType}
        and process_code is not null
+ </select>
+
+ <!--
+   某需求 + 某支线下**已完结**的工序编码（2026-09-30）。
+
+   用途：工序串行派发的判据。'2' 验收通过、'9' 已作废 —— 作废是终态，
+   不该把后面的活卡死，所以两个都算「完结」。
+   未派过的工序在表里没有记录，自然不在结果里。
+ -->
+ <select id="selectFinishedProcessCodes" resultType="String">
+     select distinct process_code
+     from sys_file_dev_process
+     where file_id = #{fileId}
+       and line_type = #{lineType}
+       and process_code is not null
+       and status in ('2', '9')
+ </select>
+
+ <!--
+   某需求 + 某组下**已建过任务**的支线编码（2026-09-30）。
+   派发人员点「本组不再派发」时用它算出还没派过的支线。
+ -->
+ <select id="selectDispatchedLineTypes" resultType="String">
+     select distinct line_type
+     from sys_dev_task
+     where source_file_id = #{fileId}
+       and group_code = #{groupCode}
+       and line_type is not null
+       and (del_flag is null or del_flag = '0')
  </select>
 
  <!--

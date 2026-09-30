@@ -478,27 +478,6 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <!--
       首页统计：提交方（商务 / 技术）视角，仅本人上传的需求。
 
-      口径说明（过渡期：一律按**最新版本**状态统计，不再看文件级）：
-        auditing（审核中）—— 最新版本 = 10
-        rejected（已驳回）—— 最新版本 = 20
-        archived（已归档）—— 最新版本 ∈ 30/40/50。
-          对提需求的用户而言，审核通过 / 已归档 / 开发中三者没有区别，
-          故合并为一个口径（用户 2026-09-16 确认）。
-        finished（已完成）—— 最新版本 = 60
-
-      注：以前 auditing 还要额外判「存在待审核版本」（T28 新版本），
-      改看版本级后这个条件自然涵盖 —— 待审的新版本就是最新版本。
-      也就不再有「同一条需求被 auditing 与 archived 各计一次」的问题。
-
-      isnull 包围：无匹配行时 sum 返回 NULL，统一转 0。
-
-      ⚠ 为何用 LEFT JOIN 而不是 EXISTS：
-      SQL Server **不允许在聚合函数内部出现子查询**
-      （错误 130：不能对包含聚合或子查询的表达式执行聚合函数）。
-      所以「审核中」的第二个条件不能写成 SUM(CASE WHEN ... OR EXISTS(...) ...)，
-      改为先 LEFT JOIN 一个已去重的「有待审版本的文件」集合。
-      子查询里按 file_id 分组，保证每个文件最多一行，
-      否则 JOIN 会让行数膨胀、其余几个 sum 跟着变大。
     -->
     <select id="countSubmitterSummary" parameterType="FileManage" resultType="java.util.HashMap">
         select
@@ -519,15 +498,21 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     </select>
 
     <!--
-      首页统计：审核方视角。
-      三个都是**全局待办池**，不限定本人 —— 审核员看的是「还有多少东西等着处理」。
-      同样用 LEFT JOIN 避开「聚合函数内不能有子查询」的限制（同 countSubmitterSummary）。
+      首页统计：审核方视角。不限定本人
     -->
     <select id="countAuditorSummary" resultType="java.util.HashMap">
         select
             isnull(sum(case when lv.audit_status = '10' then 1 else 0 end), 0) as pending,
-            isnull(sum(case when lv.audit_status = '30' then 1 else 0 end), 0) as toArchive,
-            isnull(sum(case when lv.audit_status = '40' then 1 else 0 end), 0) as toAssign
+            /*
+              待派发（2026-09-30 修）。
+
+              与审核中心「待派发」**同一口径**：文件级 = 40 **且** 最新版本级 = 40。
+              之前只看版本级 —— 而派发只把**文件级** 40→50、版本级仍是 40，
+              于是已派出去的需求依旧被算进来，数字虚高。
+              （2026-09-20 修过同一个坑，当时只修了审核中心，漏了这条统计。）
+            */
+            isnull(sum(case when lv.audit_status = '40' and sf.audit_status = '40'
+                            then 1 else 0 end), 0) as toAssign
         from sys_file sf
         <include refid="latestVersionJoin"/>
         where sf.is_folder = '0'
@@ -564,10 +549,6 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                             WHERE a.file_id = sf.file_id
                               AND a.assign_by = #{params.currentUser}
                               AND a.assign_level = 'group')
-            </if>
-            <!-- 首页「待归档」入口：审核已通过、尚未归档（按最新版本状态） -->
-            <if test='params.auditTab != null and params.auditTab == "toArchive"'>
-                AND <include refid="latestVersionStatus"/> = '30'
             </if>
             <!--
               首页「待派发」入口：已归档、尚未派发到组。

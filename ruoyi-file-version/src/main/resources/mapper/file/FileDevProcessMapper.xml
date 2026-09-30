@@ -93,6 +93,19 @@
     </select>
 
     <!--
+        全部数据组工序（2026-09-30，管理员调试页用）。
+
+        数据组是自助式：工序不指定人、挂在派发记录下（没有任务），
+        所以只能按 line_type 直接捞，不像其它线能顺着任务查。
+    -->
+    <select id="selectDataLineProcesses" resultMap="FileDevProcessResult">
+        <include refid="selectDevProcessVo"/>
+        where line_type = 'data'
+          and process_code is not null
+        order by create_time desc
+    </select>
+
+    <!--
         2026-09-29：把「已作废」（'9'）排除出未完成。
         status 现有取值：'0' 待完成 / '1' 待验收 / '2' 已完成 / '9' 已作废。
         '9' 是「强行关闭任务」时对未完结工序的处置 —— 它是**终态**，
@@ -111,11 +124,7 @@
 
     <!--
         2026-09-29：数据组首页卡片用。
-
-        数据组是**自助式** —— 工序不指定人（dev_user_id 为空）、组内任一人可完成，
-        所以这里是**全组共有的待办池**，不按人过滤：谁看都一样。
-
-        '9'（已作废）不算未完成 —— 它是终态，与其它统计同一口径。
+'9'（已作废）是终态
     -->
     <select id="countUnfinishedByLineType" resultType="int">
         select count(1) from sys_file_dev_process
@@ -171,7 +180,6 @@
         join sys_file_assign a on a.assign_id = p.assign_id
         <!--
           取**最新版本**的名字。sf.file_name 是最初上传那个，
-          连续传几个版本它不会变，列表里就一直显示老名字。
         -->
         left join (
             select file_id, original_name from (
