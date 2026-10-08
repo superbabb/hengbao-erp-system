@@ -1,6 +1,7 @@
 package com.ruoyi.file.mapper;
 
 import com.ruoyi.file.domain.SysDevTask;
+import com.ruoyi.file.domain.vo.DevAssignVo;
 import org.apache.ibatis.annotations.Param;
 
 import java.util.List;
@@ -71,6 +72,13 @@ public interface SysDevTaskMapper
    * S3.5：某需求 + 某支线下**已建过任务**的工序编码。
    * 「待派发」靠它算还剩哪些工序没派人；重复派人时也靠它挡。
    */
+  /**
+   * 某需求 + 某支线下**还在办**的工序编码（2026-09-22； 2026-10-08 收紧口径）。
+   * <p>
+   * ⚠ 口径：只看**未完结**（'0' 待完成 / '1' 待验收）的。
+   * 已完成的（'2'）与已作废的（'9'）**不算** —— 否则临时派单 / 返工时
+   * 整条线都成了「已派」，前端把选人框全置灰，没法重新派人。
+   */
   java.util.List<String> selectDispatchedProcessCodes(@Param("fileId") String fileId,
                                                       @Param("lineType") String lineType);
 
@@ -94,10 +102,31 @@ public interface SysDevTaskMapper
                                                    @Param("groupCode") String groupCode);
 
   /**
+   * 某需求 + 某支线下**已建过工序记录**的工序编码（不分状态，2026-10-08）。
+   * <p>
+   * 与 {@code selectDispatchedProcessCodes}（只看在办的）不同：这个连已完成的也算，
+   * 用途是算「这条支线还有几道工序没派」——「不再派发」收口前要拿它把关，
+   * 否则会把一条还没派完的线给收掉。
+   */
+  java.util.List<String> selectAllProcessCodes(@Param("fileId") String fileId,
+                                               @Param("lineType") String lineType);
+
+  /**
+   * 某需求 + 某支线是否已有**已结单**的任务（2026-10-08）。
+   * <p>
+   * 「本组不再派发」是给没动过的支线建一个已结单('40')的空任务来占位 ——
+   * 空任务在工序表里没有任何记录，所以光看工序记录判断不出这条线已经关了，
+   * 逐工序派人那边会把已经收口的支线（如 PPT测试）又列成可派。
+   * 派发前拿这个数把关：大于 0 说明这条线已结单，谁都不该再派。
+   */
+  int countClosedTaskByLine(@Param("fileId") String fileId,
+                            @Param("lineType") String lineType);
+
+  /**
    * S3.5：**待派发**的需求 —— 已派到本组、但还没建过任何任务。
    * 即「派发过来、还没有在本线关联任务的需求表」。
    */
-  java.util.List<com.ruoyi.file.domain.vo.DevAssignVo> selectPendingDispatchFiles(@Param("groupCode") String groupCode,
+  java.util.List<DevAssignVo> selectPendingDispatchFiles(@Param("groupCode") String groupCode,
             @Param("lineCount") int lineCount);
 
     /**
@@ -106,7 +135,7 @@ public interface SysDevTaskMapper
      * 与 selectPendingDispatchFiles 不同，这里**不看有没有派到本组** ——
      * 临时派单的语义就是「主动挑一个需求来干」。
      */
-    java.util.List<com.ruoyi.file.domain.vo.DevAssignVo> searchDispatchableFiles(@Param("keyword") String keyword);
+    java.util.List<DevAssignVo> searchDispatchableFiles(@Param("keyword") String keyword);
 
     /**
      * 该任务下**还没验收完**的工序数（S3.5 第 2 项）：0 = 工序全部已验收。

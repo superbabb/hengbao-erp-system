@@ -168,4 +168,16 @@ public class SysDevTask extends BaseEntity
      * 真正派给谁、干到哪一步，看的是这下面的每道工序。
      */
     private java.util.List<com.ruoyi.file.domain.FileDevProcess> processes;
+
+    /**
+     * 这条支线的工序是否**全部完结**（2026-10-08）——**不是表字段**。
+     *
+     * 「待我验收」的「关闭任务」拿它决定提示口径。判据是：支线定义里的
+     * 每一道工序都有记录且都已完结（'2' 验收通过 / '9' 已作废）。
+     * <p>
+     * 只看 processes 里已有的那几行是不够的 —— 工业化·开发线一共四道工序，
+     * 只派了一道并做完时，那一道是 '2'，但这条线离完成还差三道，
+     * 关闭它属于「强行收口」，不能报成「已全部验收通过」。
+     */
+    private Boolean lineAllDone;
 }

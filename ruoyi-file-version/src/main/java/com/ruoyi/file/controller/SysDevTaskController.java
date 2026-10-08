@@ -28,17 +28,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 开发任务台账 Controller（第三阶段 S2，2026-09-22）。
- *
- * <h3>流程</h3>
- * <pre>
- *   建任务(10 待派发) → 派发(20 进行中) → 接受 → 提交完成(30 待结单)
- *     → 一级验收（底层派发人员，不占状态）→ 组长确认关闭(40 已结单)
- * </pre>
- *
- * <p>权限沿用 S1 建的 {@code system:dev:task:*} 一组标识。
- *
- * @author ruoyi
+ * 开发任务台账 Controller
  */
 @RestController
 @RequestMapping("/system/file/devtask")
@@ -72,20 +62,7 @@ public class SysDevTaskController extends BaseController
     }
 
     /**
-     * 预览下一个任务编号。
-     * <p>
-     * 前端选完「分类」后调它，把编号显示在表单里；用户仍可手工改。
-     * 纯预演不占号。
-     */
-    /**
-     * 预演下一个任务编号（纯预览，不占号）。
-     * <p>
-     * 2026-09-30：加 {@code lineType} —— 派人弹窗要实时显示「这次派下去会拿到什么号」。
-     * 前缀规则：工业化线固定 {@code IN}；其余按分类，箱盒贴 {@code QS}、其它 {@code DS}。
-     * 流水号取**当天已有的最大号 + 1**，当天没有则为 {@code 01}。
-     * <p>
-     * 权限从 {@code dev:task:add} 换成 {@code assign:staff} —— 调它的是派人弹窗，
-     * 派发人员手里没有 dev:task:add，原来这个接口对他们会 403。
+     * 预演下一个任务编号。
      */
     @PreAuthorize("@ss.hasPermi('system:file:assign:staff')")
     @GetMapping("/nextNo")
@@ -106,11 +83,7 @@ public class SysDevTaskController extends BaseController
   }
 
   /**
-   * 某条线的**工序定义清单**（S3.5 / 2026-09-22）。
-   * <p>
-   * 逐工序派人时，前端得先知道这条线有几道工序、哪几道必须带附件。
-   * 工序定义写在 {@link DevLineEnum} 里（不在库里），所以这里直接读枚举 ——
-   * 与建任务时用的是**同一份定义**，不会出现两边对不上的情况。
+   * 某条线的工序定义清单
    */
   @PreAuthorize("@ss.hasPermi('system:file:assign:staff')")
   @GetMapping("/processDefs")
@@ -120,20 +93,11 @@ public class SysDevTaskController extends BaseController
       {
           return AjaxResult.error("未知支线：" + lineType);
       }
-      /*
-       * 带上 fileId 时，每道工序会多出两个标记（2026-09-30）：
-       *   dispatched   —— 已经派过人
-       *   dispatchable —— 现在能派（未派过，且前面每道都已完结）
-       * 前端据此只显示可派的那一道；判定与后端派发时的校验**同源**，不会两边漂移。
-       */
       return AjaxResult.success(sysDevTaskService.listProcessDefs(fileId, lineType));
   }
 
   /**
    * **本组不再派发**（2026-09-30）：把本组还没派过的支线一次性收口。
-   * <p>
-   * body：{@code { fileId, groupCode, remark }}。
-   * 权限点与派人共用 {@code assign:staff}，Service 里还会按组再判一道。
    */
   @PreAuthorize("@ss.hasPermi('system:file:assign:staff')")
   @Log(title = "开发任务", businessType = BusinessType.UPDATE)
@@ -149,9 +113,6 @@ public class SysDevTaskController extends BaseController
 
   /**
    * **管理员专用**：全部任务 / 每个任务的工序 / 数据组工序（2026-09-30）。
-   * <p>
-   * ⚠ 按用户要求**不挂 @PreAuthorize**（不建权限标识）——
-   * 卡口在 Service 里（{@code SecurityUtils.isAdmin()}），非管理员返回 null。
    */
   @GetMapping("/admin/all")
   public AjaxResult allForAdmin()
@@ -168,10 +129,6 @@ public class SysDevTaskController extends BaseController
 
   /**
    * 下载任务的成果附件。
-   * <p>
-   * 路径兼容两种存法（与 T26 报告汇总同一套处理）：
-   * 过程附件存的是 {@code /profile/upload/...} 相对路径，
-   * 而 {@code FileUtils.writeBytes} 要物理路径。
    */
   @PreAuthorize("@ss.hasPermi('system:file:task:list')")
   @GetMapping("/attach/{taskId}")
@@ -244,7 +201,7 @@ public class SysDevTaskController extends BaseController
      ================================================================ */
 
   /**
-   * .**按工序派人并建任务**（S3.5 核心）
+   * .**按工序派人并建任务**
    * <p>
    * 请求体：
    * <pre>
@@ -258,8 +215,6 @@ public class SysDevTaskController extends BaseController
    *   "remark": "可选"
    * }
    * </pre>
-   * 每道工序建一个任务，并生成对应工序记录（挂 {@code task_id}）。
-   * 同一道工序只能派一次。
    */
   @PreAuthorize("@ss.hasPermi('system:file:assign:staff')")
   @Log(title = "开发任务", businessType = BusinessType.UPDATE)
@@ -313,10 +268,7 @@ public class SysDevTaskController extends BaseController
   }
 
   /**
-   * 临时派单：按关键词搜可派发的需求（S3.5 / 2026-09-22）。
-   * <p>
-   * 已归档的需求都在候选里 —— 临时派单就是「主动挑一个需求来干」，
-   * 所以不像 /pendingDispatch 那样要求「已经派到本组」。
+   * 临时派单：按关键词搜可派发的需求
    */
   @PreAuthorize("@ss.hasPermi('system:file:assign:staff')")
   @GetMapping("/searchFiles")
@@ -335,10 +287,7 @@ public class SysDevTaskController extends BaseController
   }
 
   /**
-   * 工序级换人（S3.5 第 2 项 / 2026-09-22）：把某道工序换给另一个人。
-   * <p>
-   * 只换**这一道**，同任务下其它工序不动 —— 这是「每个工序都可以更换」的落点。
-   * 线级换人是另一个接口（T13 那套）。
+   * 把某道工序换给另一个人。
    */
   @PreAuthorize("@ss.hasPermi('system:file:assign:staff')")
   @Log(title = "开发任务", businessType = BusinessType.UPDATE)
@@ -351,16 +300,7 @@ public class SysDevTaskController extends BaseController
   }
 
   /**
-   * 我的任务（S3.5 第 2 项 / 2026-09-22）：待完成 / 待验收 / 已完成。
-   * <p>
-   * 按**工序负责人**筛（不是任务负责人），每个任务带上工序清单，
-   * 供前端展开逐工序干活。
-   */
-  /*
-   * S3.5（2026-09-22）：这批接口是给「我的任务」页用的，权限换成**页面实际那一套**。
-   * 之前用的是任务台账的 system:dev:task:* —— 开发/派发角色的手里是 system:file:*，
-   * 两套不交叉，于是除管理员外人人 403（前端右上角弹「当前操作没有权限」）。
-   * 台账页（/list、/{taskId}、/attach）仍用 system:dev:task:list，不动。
+   * 我的任务：待完成 / 待验收 / 已完成。
    */
   @PreAuthorize("@ss.hasPermi('system:file:task:list')")
   @GetMapping("/myTasks")

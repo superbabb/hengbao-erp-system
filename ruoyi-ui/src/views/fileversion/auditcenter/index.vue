@@ -271,9 +271,7 @@
             <el-checkbox label="industrial">工业化组</el-checkbox>
           </el-checkbox-group>
           <div class="tip-text">
-            可多选；同一个组、同一个版本不可重复派发。<br>
-            数据组：派到即开工，组内任一人完成即结束。<br>
-            系统组 / 工业化组：由该组的派发人员派人到具体开发者。
+            可多选；同一个组、同一个版本不可重复派发。
           </div>
         </el-form-item>
         <el-form-item label="派发说明">

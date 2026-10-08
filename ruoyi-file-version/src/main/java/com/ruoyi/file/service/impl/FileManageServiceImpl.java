@@ -539,22 +539,39 @@ public class FileManageServiceImpl implements IFileManageService {
          * 2026-09-24：「本次将归档为第几版」。
          * 命中同系列时，把命中那条的**当前最新版本号**与**下一版号**一并给出，
          * 让审核在弹窗里直接看到「当前 V3 → 本次归档为 V4」，不必自己数。
-         * 版本号取自 sys_file_version.version_number（归档时排的 1、2、3… 序号）。
          * 只是锦上添花 —— 算不出就留空，前端不显示，不影响预填路径。
+         *
+         * 2026-10-08 改：版本号**以文件名为准**。
+         * 原来给的是 version_number（系统排的 1、2、3…），于是文件名明明写着 V11、
+         * 提示却说「已有最新版本 V1」。现在优先取**当前版本记录的 version_name**
+         * ——那是从原始文件名解析出来的（形如 V11）——去掉 V 前缀再交给前端
+         * （前端会自己补一个 V）；解析不出来（老数据 / 文件名没标版本）才退回系统序号。
          */
         try
         {
-            String max = fileVersionMapper.getMaxVersionNumberByFileId(hit.getFileId());
-            if (StringUtils.isNotEmpty(max))
+            String shown = null;
+            FileVersion cur = fileVersionService.selectCurrentVersionByFileId(hit.getFileId());
+            if (cur != null && StringUtils.isNotEmpty(cur.getVersionName()))
             {
-                result.put("currentVersionNumber", max.trim());
+                String vn = cur.getVersionName().trim();
+                shown = (vn.startsWith("V") || vn.startsWith("v")) ? vn.substring(1) : vn;
+            }
+            if (StringUtils.isEmpty(shown))
+            {
+                // 回退：系统序号（老数据、或文件名没标版本）
+                shown = fileVersionMapper.getMaxVersionNumberByFileId(hit.getFileId());
+            }
+            if (StringUtils.isNotEmpty(shown))
+            {
+                result.put("currentVersionNumber", shown.trim());
                 try
                 {
-                    result.put("nextVersionNumber", String.valueOf(Integer.parseInt(max.trim()) + 1));
+                    // 只有纯数字才预告下一版；文件名里的「V1.241」这种算不了，就不显示
+                    result.put("nextVersionNumber", String.valueOf(Integer.parseInt(shown.trim()) + 1));
                 }
                 catch (NumberFormatException nfe)
                 {
-                    // 历史版本号不是纯数字（如 5.1），只给当前值、不给下一版
+                    // 不是纯数字：只给当前值、不给下一版
                 }
             }
         }
@@ -1655,13 +1672,15 @@ public class FileManageServiceImpl implements IFileManageService {
         version.setOriginalName(fileInfo.getFullFileName());
         version.setIsCurrent("1");
         // 与主表保持一致：管理员上传直接已完成，其余待审核。
-        // 此前的写法是靠数据库默认约束 DF_sys_file_version_audit_status='10'，
-        // 过渡期必须显式写，否则管理员的文件级是 60、版本级却是 10，两边对不上。
         version.setAuditStatus(forcedAuditStatus != null ? forcedAuditStatus : resolveInitialAuditStatus());
 
-        version.setVersionName("版本1");
+        /*
+         * 从原始文件名里解析版本号，默认填充版本1。
+         */
+        String parsedName = parseVersionFromFileName(fileInfo.getFullFileName());
+        version.setVersionName(StringUtils.isNotEmpty(parsedName) ? parsedName : "版本1");
         version.setVersionNumber("1");
-        version.setVersionDesc("文件初始版本");
+        // 2026-10-08：不再写死「文件初始版本」——用户要求清掉这个描述（留空）
 
         version.setFileSize(fileManage.getFileSize());
         version.setFilePath(fileManage.getFilePath());
@@ -1796,6 +1815,35 @@ public class FileManageServiceImpl implements IFileManageService {
     }
 
     //=======================================================查询文件=====================================================
+
+    /**
+     * 从**原始文件名**里解析版本号（2026-10-08）。
+     * <p>
+     * 规则：{@code [Vv] + 数字（可带 . 或 _ 分隔的多段）}，取**最后一个**匹配 ——
+     * 紧挨扩展名的那个通常才是最终版本
+     * （如 {@code ...PLUS V0293-V2.0 (2).docx} 取 {@code V2.0}，不是 V0293）。
+     * <p>
+     * 结果统一成**大写 V 前缀**：{@code V11} / {@code V1.241}；解析不到返回 {@code null}。
+     * <p>
+     * 背景：{@code sys_file_version.version_name} 这一列以前两条写入路径格式不一致
+     * （首次上传写死「版本1」、上传新版本用前端传的值而那值从来没传过，留下空括号），
+     * 现在统一从这里取。
+     */
+    private static String parseVersionFromFileName(String originalName)
+    {
+        if (StringUtils.isEmpty(originalName))
+        {
+            return null;
+        }
+        java.util.regex.Matcher m =
+                java.util.regex.Pattern.compile("[Vv](\\d+(?:[._]\\d+)*)").matcher(originalName);
+        String last = null;
+        while (m.find())
+        {
+            last = m.group(1);
+        }
+        return last == null ? null : "V" + last;
+    }
 
     /**
      * 2.解析目录路径，获取最终目录ID
@@ -1987,7 +2035,14 @@ public class FileManageServiceImpl implements IFileManageService {
                     : (reqNewVersion
                         ? ReqStatusEnum.PENDING.getCode()
                         : ReqStatusEnum.ARCHIVED.getCode()));
-            version.setVersionName("版本"+newVersionSeq+"("+versionName+")");
+            /*
+             * 2026-10-08：统一从**原始文件名**解析，不再用前端那个从来没传过的 versionName
+             *（它一直为 null，导致这里写出一堆「版本2()」）。
+             * ⚠ version_name 是 NOT NULL：解析不出来就退回「版本N」，
+             *   不能给 null。
+             */
+            String parsedName = parseVersionFromFileName(file.getOriginalFilename());
+            version.setVersionName(StringUtils.isNotEmpty(parsedName) ? parsedName : ("版本" + newVersionSeq));
             version.setVersionNumber(String.valueOf(newVersionSeq));
             version.setVersionDesc(versionDesc);
 
@@ -2398,7 +2453,7 @@ public class FileManageServiceImpl implements IFileManageService {
     /**
      * 递归收集文件夹下的所有文件（含子文件夹），用于下载打包
      *
-     * @param folderId 文件夹ID
+     * @param fileId 文件夹ID
      * @return 有序 Map：zip 内相对路径（含文件夹名/文件名） -> 文件信息
      */
     @Override

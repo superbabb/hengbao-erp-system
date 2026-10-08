@@ -428,7 +428,22 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
           return AjaxResult.error("无权操作「" + group.getLabel() + "」的需求，仅限该组的派发人员操作");
       }
 
-      // 算出还没派过的支线
+      /*
+       * 收口范围（2026-10-08 重定）。
+       *
+       * 只收口**还没动过的**支线 —— 「有任务」的支线（无论开工还是已收口）都不碰。
+       * 于是行为变成：
+       *   · 开发没动、测试没动 → 两条一起收
+       *   · 开发已开工、测试没动 → 只收测试
+       *   · 测试已开工、开发没动 → 只收开发
+       *   · 两条都开工（或都收过）→ todo 为空，下面直接报「没有待派发的支线」，
+       *     前端也会把按钮隐藏掉。
+       *
+       * 这样按钮「想点就点」，同时**不会把一条还在做的线收掉** ——
+       * 上一版「已派支线必须把工序全派完才能收口」的把关已取消：
+       * 它会把「开发只派了一道、还有三道没派」的需求卡住，而那种需求
+       * 真正该收的是没动过的测试支线。
+       */
       java.util.List<String> allLines = DevGroupEnum.lineCodesOf(groupCode);
       java.util.List<String> doneLines = sysDevTaskMapper.selectDispatchedLineTypes(fileId, groupCode);
       java.util.Set<String> doneSet = new java.util.HashSet<>(
@@ -536,9 +551,32 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
       }
       java.util.Set<String> dispatched = new java.util.HashSet<>();
       java.util.Set<String> finished = new java.util.HashSet<>();
+      /*
+       * 这条支线是不是**已经结单**（2026-10-08）。
+       *
+       * 「本组不再派发」的收口做法是给没动过的支线建一个已结单('40')的**空任务** ——
+       * 空任务不建工序，所以工序表里一点痕迹都没有：上面两个集合都是空的，
+       * 每一道工序看上去都「没派过、可以派」，已经收口的支线（典型是 PPT测试）
+       * 就又能派人了（REQ-20261008-0007 就是这么漏的）。
+       *
+       * 判据放在任务表上：本需求 + 本支线已有 '40' 的任务 → 整条线不再可派。
+       * 注意只卡 '40'：进行中('20')的任务还要继续派后面的工序，不能一起卡死。
+       */
+      boolean lineClosed = false;
       if (StringUtils.isNotEmpty(fileId))
       {
-          java.util.List<String> dc = sysDevTaskMapper.selectDispatchedProcessCodes(fileId, lineType);
+          /*
+           * 2026-10-08 修：改用 selectAllProcessCodes —— **只要有过记录就算派过**。
+           *
+           * 原先走 selectDispatchedProcessCodes，它的口径是 status in ('0','1')
+           * （只看在办的）。于是已经验收通过('2')的工序从集合里消失，
+           * isDispatched 变成 false，派发人员又能把同一道工序再派一次。
+           * IN261008-07 任务下出现两条同为「工业化开发」的工序就是这么来的。
+           *
+           * 重做不走这里 —— 要重做走「临时派单」（返工）。
+           * 注意另一处调用（收口判定）仍在用旧口径，那边语义不同，没动。
+           */
+          java.util.List<String> dc = sysDevTaskMapper.selectAllProcessCodes(fileId, lineType);
           if (dc != null)
           {
               dispatched.addAll(dc);
@@ -548,6 +586,7 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
           {
               finished.addAll(fc);
           }
+          lineClosed = sysDevTaskMapper.countClosedTaskByLine(fileId, lineType) > 0;
       }
 
       java.util.List<DevLineEnum.ProcessDef> defs = line.getProcesses();
@@ -557,13 +596,31 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
           DevLineEnum.ProcessDef def = defs.get(i);
           boolean isDispatched = dispatched.contains(def.getCode());
           boolean isFinished = finished.contains(def.getCode());
-          // 可派 = 未派过 且 前面每一道都已完结（'2' 验收通过 / '9' 已作废）
-          boolean dispatchable = !isDispatched;
-          for (int j = 0; dispatchable && j < i; j++)
+          /*
+           * 可派判定。
+           * 2026-10-08：**无需求表时全部可派** —— 那种任务是「一次把这条线的工序都建出来」，
+           * 没有「前序先做完」这回事（后端派发时也跳过了串行校验，两边口径要一致）。
+           */
+          boolean dispatchable;
+          if (StringUtils.isEmpty(fileId))
           {
-              if (!finished.contains(defs.get(j).getCode()))
+              dispatchable = true;
+          }
+          else if (lineClosed)
+          {
+              // 这条线已经结单（含「不再派发」收口的空任务）→ 谁都不该再派
+              dispatchable = false;
+          }
+          else
+          {
+              // 可派 = 未派过 且 前面每一道都已完结（'2' 验收通过 / '9' 已作废）
+              dispatchable = !isDispatched;
+              for (int j = 0; dispatchable && j < i; j++)
               {
-                  dispatchable = false;
+                  if (!finished.contains(defs.get(j).getCode()))
+                  {
+                      dispatchable = false;
+                  }
               }
           }
           java.util.Map<String, Object> row = new java.util.LinkedHashMap<>();
@@ -942,10 +999,14 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
       log.info("[DevTask] 按工序派人：fileId={} lineType={} projectType={} category={} orderNo={} 工序数={} 用户={}",
               fileId, lineType, projectType, category, orderNo,
               items == null ? 0 : items.size(), curUser());
-      if (StringUtils.isEmpty(fileId) || StringUtils.isEmpty(lineType))
+      if (StringUtils.isEmpty(lineType))
       {
-          return AjaxResult.error("需求与支线不能为空");
+          return AjaxResult.error("支线不能为空");
       }
+      /*
+       * 2026-10-08：{@code fileId} **允许为空** —— 临时派单里新增了「无需求表直接建任务」入口。
+       * 那种任务的 source_file_id 就是 NULL，其余流程（编号、工序、验收）一模一样。
+       */
       if (items == null || items.isEmpty())
       {
           return AjaxResult.error("请至少为一道工序选择开发人员");
@@ -990,9 +1051,36 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
 
       // 已经派过人的工序 —— 真相在**工序表**里：一任务多工序之后，
       // 工序编码不再存在任务表的 process_code 列上（2026-09-22）
-      java.util.List<String> dispatchedCodes = sysDevTaskMapper.selectDispatchedProcessCodes(fileId, lineType);
-      java.util.Set<String> dispatched = new java.util.HashSet<>(
-              dispatchedCodes == null ? java.util.Collections.emptyList() : dispatchedCodes);
+      // 2026-10-08：无需求表时 fileId 为空，这两项按空的算（新任务下本来也没有既存工序）
+      java.util.Set<String> dispatched = new java.util.HashSet<>();
+      if (StringUtils.isNotEmpty(fileId))
+      {
+          /*
+           * 2026-10-08 修：改用 selectAllProcessCodes —— **只要有过记录就算派过**。
+           *
+           * 旧口径 status in ('0','1') 漏掉已完成的工序（'2'），下面那道
+           * dispatched.contains(...) 的重复派拦截就形同虚设，同一道工序能被再派一次
+           * —— IN261008-07 任务下堆出两条「工业化开发」就是这么来的。
+           */
+          java.util.List<String> dispatchedCodes = sysDevTaskMapper.selectAllProcessCodes(fileId, lineType);
+          if (dispatchedCodes != null)
+          {
+              dispatched.addAll(dispatchedCodes);
+          }
+          /*
+           * 2026-10-08 加：这条支线**已经结单**（含「不再派发」收口的空任务）→ 拒绝派发。
+           *
+           * 收口的空任务不建工序，光看工序表看不出这条线已经关了，
+           * 前端那边的 dispatchable 只是一个展示态；这里是接口侧的真闸门 ——
+           * 否则直接调接口照样能往已收口的支线上派活（REQ-20261008-0007 的 PPT测试）。
+           *
+           * 只卡 '40'：进行中('20')的任务还要继续派后面的工序（串行派发靠这个）。
+           */
+          if (sysDevTaskMapper.countClosedTaskByLine(fileId, lineType) > 0)
+          {
+              return AjaxResult.error("支线「" + line.getLabel() + "」已经结单，不能再派工序");
+          }
+      }
 
       /*
        * 工序**串行**校验（2026-09-30）。
@@ -1008,32 +1096,59 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
        *
        * ⚠ 返工（reworkLine）不走这里，不受串行约束。
        */
-      java.util.List<String> finishedCodes = sysDevTaskMapper.selectFinishedProcessCodes(fileId, lineType);
-      java.util.Set<String> finished = new java.util.HashSet<>(
-              finishedCodes == null ? java.util.Collections.emptyList() : finishedCodes);
-      java.util.List<DevLineEnum.ProcessDef> defs = line.getProcesses();
-      for (java.util.Map<String, Object> item : items)
+      java.util.Set<String> finished = new java.util.HashSet<>();
+      if (StringUtils.isNotEmpty(fileId))
       {
-          String code = item.get("processCode") == null ? null : String.valueOf(item.get("processCode"));
-          int idx = indexOfProcess(defs, code);
-          if (idx < 0)
+          java.util.List<String> finishedCodes = sysDevTaskMapper.selectFinishedProcessCodes(fileId, lineType);
+          if (finishedCodes != null)
           {
-              return AjaxResult.error("支线「" + line.getLabel() + "」里没有工序：" + code);
+              finished.addAll(finishedCodes);
           }
-          for (int i = 0; i < idx; i++)
+      }
+      /*
+       * 2026-10-08：**无需求表的任务不做串行校验**。
+       * 那种任务本来就是「一次把这条线要做的工序都建出来」——
+       * 没有前面那几次派发可依，卡串行只会让第一道之后的全派不出去。
+       */
+      java.util.List<DevLineEnum.ProcessDef> defs = line.getProcesses();
+      if (StringUtils.isNotEmpty(fileId))
+      {
+          for (java.util.Map<String, Object> item : items)
           {
-              DevLineEnum.ProcessDef prev = defs.get(i);
-              if (!finished.contains(prev.getCode()))
+              String code = item.get("processCode") == null ? null : String.valueOf(item.get("processCode"));
+              int idx = indexOfProcess(defs, code);
+              if (idx < 0)
               {
-                  return AjaxResult.error("「" + prev.getName() + "」还没有完成，不能先派「"
-                          + defs.get(idx).getName() + "」—— 这道线要按工序顺序一道一道派");
+                  return AjaxResult.error("支线「" + line.getLabel() + "」里没有工序：" + code);
+              }
+              for (int i = 0; i < idx; i++)
+              {
+                  DevLineEnum.ProcessDef prev = defs.get(i);
+                  if (!finished.contains(prev.getCode()))
+                  {
+                      return AjaxResult.error("「" + prev.getName() + "」还没有完成，不能先派「"
+                              + defs.get(idx).getName() + "」—— 这道线要按工序顺序一道一道派");
+                  }
+              }
+          }
+      }
+      else
+      {
+          // 无需求表：只需确认工序编码合法
+          for (java.util.Map<String, Object> item : items)
+          {
+              String code = item.get("processCode") == null ? null : String.valueOf(item.get("processCode"));
+              if (indexOfProcess(defs, code) < 0)
+              {
+                  return AjaxResult.error("支线「" + line.getLabel() + "」里没有工序：" + code);
               }
           }
       }
 
       // 找来源派发记录（组级那条）—— 用作幂等判据
+      // 2026-10-08：无需求表时 fileId 为空，跳过（source_assign_id 留空）
       String sourceAssignId = assignId;
-      if (StringUtils.isEmpty(sourceAssignId))
+      if (StringUtils.isEmpty(sourceAssignId) && StringUtils.isNotEmpty(fileId))
       {
           FileAssign query = new FileAssign();
           query.setFileId(fileId);
@@ -1166,7 +1281,7 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
       SysDevTask task = new SysDevTask();
       task.setTaskId(taskId);
       task.setTaskNo(taskNo);
-      task.setProjectName(projectNameOf(fileId));
+      task.setProjectName(StringUtils.isNotEmpty(fileId) ? projectNameOf(fileId) : null);
       task.setGroupCode(group.getCode());
       task.setLineType(lineType);
       task.setTaskStatus(TASK_DOING);          // 派人即开工
@@ -1295,12 +1410,61 @@ public java.util.List<com.ruoyi.file.domain.vo.DevAssignVo> searchDispatchableFi
        * 派发人员要能展开任务看到每一道工序：下载附件逐个比对，以及
        * 决定哪些工序该作废（强行关闭时）。一个任务通常只有几道工序，
        * 一次查完比让前端按行懒加载省事。写法与 listMyDevTasks 的装配保持一致。
+       *
+       * 2026-10-08：顺带算 lineAllDone（这条支线是不是全部完结）。
+       * 判据不能只看上面这批工序 —— 没派过的工序压根不在表里，
+       * 只派了一道并做完的工业化·开发线会被误判成「已全部验收通过」，
+       * 关闭它时给的提示就反了。
        */
       for (SysDevTask t : tasks)
       {
-          t.setProcesses(fileDevProcessMapper.selectByTaskId(t.getTaskId()));
+          List<FileDevProcess> ps = fileDevProcessMapper.selectByTaskId(t.getTaskId());
+          t.setProcesses(ps);
+          t.setLineAllDone(isLineAllDone(t.getLineType(), ps));
       }
       return tasks;
+  }
+
+  /**
+   * 某条支线是不是**全部工序都已完结**（2026-10-08）。
+   * <p>
+   * 以支线定义（{@link DevLineEnum}）为准逐道比对：**没有记录的工序算未完成** ——
+   * 这正是上面说的坑。完结的口径与 selectFinishedProcessCodes 一致：
+   * '2' 验收通过 / '9' 已作废（作废是终态，不该把后面的活卡死）。
+   * <p>
+   * 支线编码认不出来时返回 null —— 前端拿不到标记会退回原来的行内判定，
+   * 不至于因为取不到定义就报错。
+   *
+   * @param lineType  支线编码
+   * @param processes 该任务下已有的工序
+   */
+  private Boolean isLineAllDone(String lineType, List<FileDevProcess> processes)
+  {
+      DevLineEnum line = DevLineEnum.of(lineType);
+      if (line == null)
+      {
+          return null;
+      }
+      java.util.Set<String> done = new java.util.HashSet<>();
+      if (processes != null)
+      {
+          for (FileDevProcess p : processes)
+          {
+              String st = p.getStatus();
+              if ("2".equals(st) || "9".equals(st))
+              {
+                  done.add(p.getProcessCode());
+              }
+          }
+      }
+      for (DevLineEnum.ProcessDef def : line.getProcesses())
+      {
+          if (!done.contains(def.getCode()))
+          {
+              return Boolean.FALSE;
+          }
+      }
+      return Boolean.TRUE;
   }
 
   @Override

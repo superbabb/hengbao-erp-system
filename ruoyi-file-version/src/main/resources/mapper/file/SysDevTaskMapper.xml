@@ -297,10 +297,32 @@
             旧写法只要需求有任一任务就整行隐藏，于是：
               · 系统线派完，工业化线那行也跟着消失；
               · 工业化两条支线只派了一条，整行就没了，另一条再也派不了。 -->
-       and (select count(distinct t.line_type) from sys_dev_task t
-             where t.source_file_id = a.file_id
-               and t.group_code = a.group_code
-               and (t.del_flag is null or t.del_flag = '0')) &lt; #{lineCount}
+       <!--
+         第二个条件（2026-10-08 加）：本组在该需求下**还有没结单的任务**时也要出现。
+
+         起因：「本组不再派发」是给没动过的支线**建一个已结单('40')的空任务**来占位。
+         industrial 组有两条支线，收口掉测试那条之后，上面的支线计数就凑满了
+         （2 < 2 不成立），整行从待分派消失 —— 连带开发线也没了入口，
+         而开发线可能只派了三道、还剩一道没派（IN261008-07 就是这么卡住的）。
+
+         所以补一条：只要本组还有任务没结单，这条需求就继续留在待分派，
+         进去之后逐工序派人那张表会把还没派的工序列出来。
+         收口建的空任务是 '40'，不参与这条判定，收口的效果不受影响。
+       -->
+       and (
+             (select count(distinct t.line_type) from sys_dev_task t
+               where t.source_file_id = a.file_id
+                 and t.group_code = a.group_code
+                 and (t.del_flag is null or t.del_flag = '0')) &lt; #{lineCount}
+             or exists (
+                 select 1 from sys_dev_task t2
+                  where t2.source_file_id = a.file_id
+                    and t2.group_code = a.group_code
+                    and t2.line_type is not null
+                    and (t2.del_flag is null or t2.del_flag = '0')
+                    and t2.task_status &lt;&gt; '40'
+             )
+           )
      order by a.assign_time desc
  </select>
 
@@ -329,7 +351,7 @@
        ) fv on fv.file_id = sf.file_id
       where (sf.delete_flag is null or sf.delete_flag = '0')
         and sf.is_folder = '0'
-        and sf.audit_status = '40'
+        and sf.audit_status in ('40','60')
         <if test="keyword != null and keyword != ''">
           and (sf.file_name like '%' + #{keyword} + '%'
                or sf.project_name like '%' + #{keyword} + '%'
@@ -448,13 +470,22 @@
         and task_status = '20'
  </update>
 
- <!-- 某需求 + 某支线下已建过任务的工序编码 -->
+ <!-- 某需求 + 某支线下**还在办**的工序编码（2026-10-08 收紧口径）-->
+ <!--
+   原口径是「建过工序就算已派」，于是临时派单 / 返工时整条线都是已完成状态，
+   前端把选人框全部置灰，根本没法重新派人。
+   现在只看**未完结**（'0' 待完成 / '1' 待验收）的：
+     · 已完成的（'2'）→ 不再拦，可以重新派（返工、开新线都要这个）
+     · 已作废的（'9'）→ 同样不拦
+     · 正在做的（'0' / '1'）→ 仍然拦，防重复派
+ -->
  <select id="selectDispatchedProcessCodes" resultType="String">
      select distinct process_code
      from sys_file_dev_process
      where file_id = #{fileId}
        and line_type = #{lineType}
        and process_code is not null
+       and status in ('0', '1')
  </select>
 
  <!--
@@ -483,6 +514,35 @@
      where source_file_id = #{fileId}
        and group_code = #{groupCode}
        and line_type is not null
+       and (del_flag is null or del_flag = '0')
+ </select>
+
+ <!--
+   某需求 + 某支线下**已建过工序记录**的工序编码（不分状态，2026-10-08）。
+   与 selectDispatchedProcessCodes（只看在办的）不同：这个连已完成的也算，
+   用途是算「这条支线还有几道工序没派」——「不再派发」收口前拿它把关。
+ -->
+ <select id="selectAllProcessCodes" resultType="String">
+     select distinct process_code
+     from sys_file_dev_process
+     where file_id = #{fileId}
+       and line_type = #{lineType}
+       and process_code is not null
+ </select>
+
+ <!--
+   某需求 + 某支线**已结单**的任务数（2026-10-08）。
+
+   「本组不再派发」的实现是给没动过的支线建一个已结单('40')的空任务，
+   空任务不建工序 —— 于是工序表里查不到这条线的任何痕迹，
+   listProcessDefs 会把已经收口的支线（典型是 PPT测试）又列成可派。
+   派发前用这个数把关：> 0 说明这条线已经结单，谁都不该再派。
+ -->
+ <select id="countClosedTaskByLine" resultType="int">
+     select count(1) from sys_dev_task
+     where source_file_id = #{fileId}
+       and line_type = #{lineType}
+       and task_status = '40'
        and (del_flag is null or del_flag = '0')
  </select>
 
