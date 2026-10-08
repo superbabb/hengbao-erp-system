@@ -470,24 +470,6 @@
         and task_status = '20'
  </update>
 
- <!-- 某需求 + 某支线下**还在办**的工序编码（2026-10-08 收紧口径）-->
- <!--
-   原口径是「建过工序就算已派」，于是临时派单 / 返工时整条线都是已完成状态，
-   前端把选人框全部置灰，根本没法重新派人。
-   现在只看**未完结**（'0' 待完成 / '1' 待验收）的：
-     · 已完成的（'2'）→ 不再拦，可以重新派（返工、开新线都要这个）
-     · 已作废的（'9'）→ 同样不拦
-     · 正在做的（'0' / '1'）→ 仍然拦，防重复派
- -->
- <select id="selectDispatchedProcessCodes" resultType="String">
-     select distinct process_code
-     from sys_file_dev_process
-     where file_id = #{fileId}
-       and line_type = #{lineType}
-       and process_code is not null
-       and status in ('0', '1')
- </select>
-
  <!--
    某需求 + 某支线下**已完结**的工序编码（2026-09-30）。
 
@@ -519,8 +501,9 @@
 
  <!--
    某需求 + 某支线下**已建过工序记录**的工序编码（不分状态，2026-10-08）。
-   与 selectDispatchedProcessCodes（只看在办的）不同：这个连已完成的也算，
-   用途是算「这条支线还有几道工序没派」——「不再派发」收口前拿它把关。
+   只要有过记录就算「派过」—— 已完成的、已作废的都算。
+   用途：算「这条支线还有几道工序没派」（逐工序派人的可派判定），
+   以及挡重复派人（dispatchTasks 里那道校验）。
  -->
  <select id="selectAllProcessCodes" resultType="String">
      select distinct process_code

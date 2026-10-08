@@ -1831,24 +1831,6 @@ export default {
       }
       return ps.some(p => String(p.status) !== '2' && String(p.status) !== '9')
     },
-    /** 打包下载该任务的全部工序附件（2026-09-28） */
-    handleDownloadTaskAttach(row) {
-      downloadTaskAttachZip(row.taskId).then(res => {
-        const blob = res instanceof Blob ? res : new Blob([res])
-        if (!blob || blob.size === 0) {
-          this.$message.error('没有可下载的附件')
-          return
-        }
-        const url = window.URL.createObjectURL(blob)
-        const link = document.createElement('a')
-        link.href = url
-        link.download = '任务附件-' + row.taskId + '.zip'
-        document.body.appendChild(link)
-        link.click()
-        document.body.removeChild(link)
-        window.URL.revokeObjectURL(url)
-      }).catch(() => {})
-    },
     /**
      * 完成（2026-09-29）。
      * <p>
@@ -2456,17 +2438,6 @@ export default {
       modals.forEach((m, i) => {
         const s = window.getComputedStyle(m)
       })
-    },
-    /** 当前处于显示状态的弹窗标题列表 */
-    visibleDialogs() {
-      const names = []
-      document.querySelectorAll('.el-dialog__wrapper').forEach(w => {
-        if (w.style.display !== 'none') {
-          const t = w.querySelector('.el-dialog__title')
-          names.push(t ? t.innerText : '(无标题)')
-        }
-      })
-      return JSON.stringify(names)
     },
     lineLabel(code) {
       return LINE_LABELS[code] || code || '--'

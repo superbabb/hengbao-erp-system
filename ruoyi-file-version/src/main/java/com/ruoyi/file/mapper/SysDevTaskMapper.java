@@ -69,20 +69,6 @@ public interface SysDevTaskMapper
   java.util.List<com.ruoyi.common.core.domain.entity.SysUser> selectUsersByRoleKey(@Param("roleKey") String roleKey);
 
   /**
-   * S3.5：某需求 + 某支线下**已建过任务**的工序编码。
-   * 「待派发」靠它算还剩哪些工序没派人；重复派人时也靠它挡。
-   */
-  /**
-   * 某需求 + 某支线下**还在办**的工序编码（2026-09-22； 2026-10-08 收紧口径）。
-   * <p>
-   * ⚠ 口径：只看**未完结**（'0' 待完成 / '1' 待验收）的。
-   * 已完成的（'2'）与已作废的（'9'）**不算** —— 否则临时派单 / 返工时
-   * 整条线都成了「已派」，前端把选人框全置灰，没法重新派人。
-   */
-  java.util.List<String> selectDispatchedProcessCodes(@Param("fileId") String fileId,
-                                                      @Param("lineType") String lineType);
-
-  /**
    * S3.5：某需求 + 某支线下**已完结**的工序编码（2026-09-30）。
    * <p>
    * 用途：工序**串行**派发的判据 —— 「已完结」= {@code status='2'}（验收通过）
@@ -104,9 +90,13 @@ public interface SysDevTaskMapper
   /**
    * 某需求 + 某支线下**已建过工序记录**的工序编码（不分状态，2026-10-08）。
    * <p>
-   * 与 {@code selectDispatchedProcessCodes}（只看在办的）不同：这个连已完成的也算，
-   * 用途是算「这条支线还有几道工序没派」——「不再派发」收口前要拿它把关，
-   * 否则会把一条还没派完的线给收掉。
+   * 只要有过记录就算「派过」—— 已完成的、已作废的都算。
+   * 两处用途：算「这条支线还有几道工序没派」（逐工序派人的可派判定）、
+   * 以及挡重复派人（{@code dispatchTasks} 里那道校验）。
+   * <p>
+   * 原先这两处走的是 selectDispatchedProcessCodes（只看 '0'/'1'），
+   * 已完成的工序因此从集合里消失、同一道工序能被重复派；
+   * 2026-10-08 统一到本方法，那个只看在办的口径已无调用者、随之删除。
    */
   java.util.List<String> selectAllProcessCodes(@Param("fileId") String fileId,
                                                @Param("lineType") String lineType);
@@ -156,7 +146,7 @@ public interface SysDevTaskMapper
      * S11（2026-09-22）：删除重派时清掉该任务下的全部工序。
      * <p>
      * 工序表没有软删标记，而「待派发」的判据是查工序表
-     * （{@code selectDispatchedProcessCodes}）—— 只有真删掉了，
+     * （{@code selectAllProcessCodes}）—— 只有真删掉了，
      * 这条支线才会重新出现在待派发列表里。
      *
      * @param taskId 任务ID

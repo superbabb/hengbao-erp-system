@@ -126,7 +126,7 @@ public interface ISysDevTaskService
    * **每道工序建一个任务**，同时生成对应的工序记录（挂 `task_id`）。
    * <p>
    * 一道工序只能派一次：已建过任务的工序会被挡下（靠
-   * {@code selectDispatchedProcessCodes} 判定）。
+   * {@code selectAllProcessCodes} 判定）。
    *
    * @param fileId      需求ID
    * @param assignId    来源派发记录（组级那条，用作 {@code source_assign_id} 幂等判据）

@@ -235,7 +235,7 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
      * <p>
      * 动作 = **物理删掉该任务下的工序** + 软删任务本身。
      * 工序必须删：{@code sys_file_dev_process} 没有软删标记，而「待派发」的判据正是
-     * 查工序表（{@code selectDispatchedProcessCodes}）—— 工序还在，这条支线就仍算「已派」，
+     * 查工序表（{@code selectAllProcessCodes}）—— 有过工序记录，这条支线就仍算「已派」，
      * 页面上不会重新出现，也就无从重派。
      */
     @Override
@@ -568,7 +568,7 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
           /*
            * 2026-10-08 修：改用 selectAllProcessCodes —— **只要有过记录就算派过**。
            *
-           * 原先走 selectDispatchedProcessCodes，它的口径是 status in ('0','1')
+           * 原先走的是「只看在办」的口径（status in ('0','1')）
            * （只看在办的）。于是已经验收通过('2')的工序从集合里消失，
            * isDispatched 变成 false，派发人员又能把同一道工序再派一次。
            * IN261008-07 任务下出现两条同为「工业化开发」的工序就是这么来的。
