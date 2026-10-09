@@ -809,7 +809,7 @@ public class FileManageServiceImpl implements IFileManageService {
             else if ("dispatchSystem".equals(id) || "dispatchIndustrial".equals(id))
             {
                 String group = "dispatchSystem".equals(id) ? "system" : "industrial";
-                one.put("toAssign", listSize(sysDevTaskMapper.selectPendingDispatchFiles(group, 1)));
+                one.put("toAssign", listSize(sysDevTaskMapper.selectPendingDispatchFiles(group)));
                 // 2026-09-29：待验收任务改成按组过滤（原先只有组长一人看，不分组）
                 one.put("toClose", listSize(sysDevTaskMapper.selectPendingUpperVerifyTasks(
                         Collections.singletonList(group))));

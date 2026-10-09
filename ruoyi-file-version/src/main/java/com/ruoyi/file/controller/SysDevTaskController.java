@@ -97,21 +97,6 @@ public class SysDevTaskController extends BaseController
   }
 
   /**
-   * **本组不再派发**（2026-09-30）：把本组还没派过的支线一次性收口。
-   */
-  @PreAuthorize("@ss.hasPermi('system:file:assign:staff')")
-  @Log(title = "开发任务", businessType = BusinessType.UPDATE)
-  @PostMapping("/closeLines")
-  public AjaxResult closeLines(@RequestBody Map<String, Object> body)
-  {
-      String fileId = str(body.get("fileId"));
-      String groupCode = str(body.get("groupCode"));
-      String remark = str(body.get("remark"));
-      log.info("[DevTaskAPI] >>> 本组不再派发 fileId={} groupCode={}", fileId, groupCode);
-      return sysDevTaskService.closeGroupLines(fileId, groupCode, remark);
-  }
-
-  /**
    * **管理员专用**：全部任务 / 每个任务的工序 / 数据组工序（2026-09-30）。
    */
   @GetMapping("/admin/all")

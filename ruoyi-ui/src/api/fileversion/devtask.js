@@ -28,18 +28,6 @@ export function getDevTask(taskId) {
   })
 }
 
-// 本组不再派发（2026-09-30）：把本组还没派过的支线一次性收口。
-// 用于「走到工业化开发就结束、不需要 PPT 测试」这类需求 ——
-// 否则那条支线永远不派，需求会一直赖在待分派里。
-// data: { fileId, groupCode, remark }
-export function closeGroupLines(data) {
-  return request({
-    url: '/system/file/devtask/closeLines',
-    method: 'post',
-    data: data
-  })
-}
-
 // 预演下一个任务编号（纯预演，不占号）
 // category：COMM / SOCIAL / FINANCE / BOXLABEL / OTHER
 // lineType：支线编码（2026-09-30 加）—— 工业化线固定 IN，其余按分类 QS / DS

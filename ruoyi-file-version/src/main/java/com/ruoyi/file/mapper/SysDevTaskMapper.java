@@ -79,15 +79,6 @@ public interface SysDevTaskMapper
                                                      @Param("lineType") String lineType);
 
   /**
-   * 某需求 + 某组下**已建过任务**的支线编码（2026-09-30）。
-   * <p>
-   * 用途：派发人员点「本组不再派发」时，算出还没派过的支线，
-   * 给它们各建一个已结单的空任务，把支线数补齐 —— 需求就不再赖在待分派里。
-   */
-  java.util.List<String> selectDispatchedLineTypes(@Param("fileId") String fileId,
-                                                   @Param("groupCode") String groupCode);
-
-  /**
    * 某需求 + 某支线下**已建过工序记录**的工序编码（不分状态，2026-10-08）。
    * <p>
    * 只要有过记录就算「派过」—— 已完成的、已作废的都算。
@@ -104,10 +95,12 @@ public interface SysDevTaskMapper
   /**
    * 某需求 + 某支线是否已有**已结单**的任务（2026-10-08）。
    * <p>
-   * 「本组不再派发」是给没动过的支线建一个已结单('40')的空任务来占位 ——
-   * 空任务在工序表里没有任何记录，所以光看工序记录判断不出这条线已经关了，
-   * 逐工序派人那边会把已经收口的支线（如 PPT测试）又列成可派。
-   * 派发前拿这个数把关：大于 0 说明这条线已结单，谁都不该再派。
+   * 用于「这条支线还该不该继续派工序」的判据：大于 0 说明这条线已结单，谁都不该再派。
+   * <p>
+   * 为什么不能只看工序表：一条支线可能在**一道工序都没建**的情况下就已经结单
+   * （例如工业化线二选一时，没被选中的那条线做完就结束了），
+   * 工序表里一点痕迹都没有，逐工序派人那边会把已结单的支线
+   * （典型是 PPT测试）又列成可派。所以判据得看任务表。
    */
   int countClosedTaskByLine(@Param("fileId") String fileId,
                             @Param("lineType") String lineType);
@@ -116,8 +109,7 @@ public interface SysDevTaskMapper
    * S3.5：**待派发**的需求 —— 已派到本组、但还没建过任何任务。
    * 即「派发过来、还没有在本线关联任务的需求表」。
    */
-  java.util.List<DevAssignVo> selectPendingDispatchFiles(@Param("groupCode") String groupCode,
-            @Param("lineCount") int lineCount);
+  java.util.List<DevAssignVo> selectPendingDispatchFiles(@Param("groupCode") String groupCode);
 
     /**
      * 临时派单的可选需求（S3.5 / 2026-09-22）：已归档、未删除，关键词模糊匹配。

@@ -181,6 +181,28 @@ export const dynamicRoutes = [
         }
       }
     ]
+  },
+
+  // 逐工序派发工作台（2026-10-09，B 阶段）—— 独立页面，不进菜单。
+  // 从「我的任务 → 待分派」列表点「逐工序派人」进来，参数走 query。
+  // hidden: true —— 页面存在但不出现在左侧菜单里（它是某个需求的子流程，不是入口）。
+  {
+    path: '/fileversion/dispatch',
+    component: Layout,
+    hidden: true,
+    children: [
+      {
+        path: 'index',
+        component: () => import('@/views/fileversion/dispatch/index.vue'),
+        name: 'dispatchWorkbench',
+        meta: {
+          title: '逐工序派发',
+          icon: '',
+          // 高亮左侧菜单的「我的任务」
+          activeMenu: '/mytask'
+        }
+      }
+    ]
   }
 ]
 

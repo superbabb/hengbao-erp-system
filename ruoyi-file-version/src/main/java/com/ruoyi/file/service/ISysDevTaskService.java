@@ -167,24 +167,6 @@ public interface ISysDevTaskService
   java.util.Map<String, Object> listAllForAdmin();
 
   /**
-   * **本组不再派发**（2026-09-30）：把该组还没派过的支线一次性收口。
-   * <p>
-   * 场景：有些需求走到「工业化开发」就结束了，不需要 PPT 测试。
-   * 那条支线永远不派，而「待分派」的判据是「本组支线是否都派完」——
-   * 于是需求永远赖在待分派里。
-   * <p>
-   * 做法：给还没派过的支线各建一个**已结单的空任务**（不派人、不建工序），
-   * 支线数补齐后它就从待分派里消失，组完成判定也自然满足。
-   * 要回来继续做（比如后来又要 PPT 测试）走「临时派单」或对该任务「返工」。
-   *
-   * @param fileId    需求ID
-   * @param groupCode 组编码
-   * @param remark    收口说明（可选）
-   * @return 结果
-   */
-  AjaxResult closeGroupLines(String fileId, String groupCode, String remark);
-
-  /**
    * **待派发**列表：已派到本组、但还没建过任何任务的需求。
    *
    * @param groupCode 组编码（system / industrial）；为空时按当前用户管辖的组推
