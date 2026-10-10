@@ -1545,7 +1545,7 @@ export default {
       if (row.assignId) q.assignId = row.assignId
       if (row.fileName) q.fileName = row.fileName
       if (row.reqCode) q.reqCode = row.reqCode
-      this.$router.push({ path: '/fileversion/dispatch/index', query: q })
+      this.$router.push({ path: '/processdispatch', query: q })
     },
     /**
      * 无需求表建任务（2026-10-08）。
