@@ -55,7 +55,6 @@ public class SysLoginController
 
     /**
      * 登录方法（含身份登录）
-     * 请求体带 roleKey 时按身份登录：验证码 + 账号密码 + 角色(roleKey)匹配校验；
      * 不带 roleKey 时走原有登录流程（验证码 + 账号密码）。
      * 
      * @param loginBody 登录信息

@@ -73,9 +73,9 @@
             <router-link class="link-type" :to="'/register'">立即注册</router-link>
           </div>
         </el-form-item>
-        <div class="switch-login">
+        <!-- div class="switch-login">
           <a @click="handleRoleClick()">游客登录</a>
-        </div>
+        </div -->
       </el-form>
 
       <!--  底部  -->
@@ -147,20 +147,20 @@ export default {
     this.getCookie()
   },
   methods: {
-    handleRoleClick() {
-        // 普通用户(ghost)：点击即自动登录
-        this.guestLogin()
-    },
-    guestLogin() {
-      this.loading = true
-      guestLogin().then(res => {
-        setToken(res.token)
-        this.$router.push({ path: this.redirect || "/" }).catch(() => {})
-      }).catch(() => {
-        this.loading = false
-        this.$message.error('普通用户登录失败，请确认 ghost 账号可用')
-      })
-    },
+    // handleRoleClick() {
+    //     // 普通用户(ghost)：点击即自动登录
+    //     this.guestLogin()
+    // },
+    // guestLogin() {
+    //   this.loading = true
+    //   guestLogin().then(res => {
+    //     setToken(res.token)
+    //     this.$router.push({ path: this.redirect || "/" }).catch(() => {})
+    //   }).catch(() => {
+    //     this.loading = false
+    //     this.$message.error('普通用户登录失败，请确认 ghost 账号可用')
+    //   })
+    // },
     enterRoleLogin(role) {
       this.currentRole = role
       this.showRoleSelect = false
