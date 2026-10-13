@@ -135,12 +135,22 @@ public interface ISysDevTaskService
    * @param category    分类 COMM/SOCIAL/FINANCE/BOXLABEL/OTHER（2026-09-30；系统线必填，
    *                    并决定任务编号前缀：箱盒贴 QS、其余 DS）
    * @param orderNo     施工单号（2026-09-30；**可选**，手工录入，目前不做校验，原样存进 order_no）
+   * @param projectName 项目名称（C-b / 2026-10-13；**仅系统线传**，可选 ——
+   *                    非空时写入需求表并快照到任务；其他线传 null，行为与改动前一致）
+   * @param projectId   选中的已有项目 ID（C-b；可选 —— 传了就归入该项目，
+   *                    没传但有名称则新建；允许重名，不拦截）
+   * @param fileIds     **一组**需求表 ID（C-d / 2026-10-13；可选）——
+   *                    系统线一次派发项目下多张表时传入，它们共用同一个任务编号；
+   *                    不传 / 单元素时行为与改动前完全一致（其他线恒如此）。
+   *                    列表第一个视为主文件（承载 source_file_id 与工序的 file_id）。
    * @param items       每项 {@code {processCode, devUserId, expectFinishTime}}
    * @param remark      派发说明（可选）
    * @return 结果
    */
   AjaxResult dispatchTasks(String fileId, String assignId, String lineType,
                            String projectType, String category, String orderNo,
+                           String projectName, String projectId,
+                           java.util.List<String> fileIds,
                            java.util.List<java.util.Map<String, Object>> items, String remark);
 
   /**

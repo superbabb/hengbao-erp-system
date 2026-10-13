@@ -3,6 +3,8 @@ package com.ruoyi.file.service.impl;
 import java.io.File;
 import java.text.SimpleDateFormat;
 import java.util.*;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import cn.hutool.core.util.IdUtil;
 import com.github.pagehelper.PageHelper;
@@ -1835,8 +1837,8 @@ public class FileManageServiceImpl implements IFileManageService {
         {
             return null;
         }
-        java.util.regex.Matcher m =
-                java.util.regex.Pattern.compile("[Vv](\\d+(?:[._]\\d+)*)").matcher(originalName);
+        Matcher m =
+                Pattern.compile("[Vv](\\d+(?:[._]\\d+)*)").matcher(originalName);
         String last = null;
         while (m.find())
         {

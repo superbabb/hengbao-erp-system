@@ -99,8 +99,15 @@
             <if test="developUserId != null">
                 and develop_user_id = #{developUserId}
             </if>
+            <!--
+              C-c（2026-10-13）：按需求表过滤任务，改查中间表。
+              三条线同一表达式 —— 「这张表在不在这个任务里」是个统一问题。
+              （本就无别名，故用表名限定。）
+            -->
             <if test="sourceFileId != null and sourceFileId != ''">
-                and source_file_id = #{sourceFileId}
+                and exists (select 1 from sys_dev_task_file tf
+                             where tf.task_id = sys_dev_task.task_id
+                               and tf.file_id = #{sourceFileId})
             </if>
             <if test="sourceAssignId != null and sourceAssignId != ''">
                 and source_assign_id = #{sourceAssignId}
@@ -153,6 +160,22 @@
             #{closeBy}, #{closeTime}, #{remark},
             #{createBy}, GETDATE(), '0'
         )
+    </insert>
+
+    <!--
+      C-c（2026-10-13）：写「任务↔需求表」关联。
+
+      为什么要有这张表：系统线一次派发覆盖项目下多张需求表（1:N），
+      而同一张表也会先后进入不同任务（N:1），合起来是 N-N，
+      sys_dev_task.source_file_id 单列表达不了。
+
+      幂等靠 insert ... select ... where not exists（SQL Server 语法）。
+    -->
+    <insert id="insertTaskFile">
+        insert into sys_dev_task_file (task_id, file_id, create_by, create_time)
+        select #{taskId}, #{fileId}, #{createBy}, GETDATE()
+         where not exists (select 1 from sys_dev_task_file
+                            where task_id = #{taskId} and file_id = #{fileId})
     </insert>
 
     <!-- 只更新非空字段 —— 状态流转时只传要改的那几列，不必回填整行 -->
@@ -275,7 +298,8 @@
                  前端据此把已派的支线从派人弹窗里去掉 -->
             stuff((select ',' + t.line_type
                      from sys_dev_task t
-                    where t.source_file_id = a.file_id
+                    where exists (select 1 from sys_dev_task_file tf
+                                   where tf.task_id = t.task_id and tf.file_id = a.file_id)
                       and t.group_code = a.group_code
                       and t.line_type is not null
                       and (t.del_flag is null or t.del_flag = '0')
@@ -311,11 +335,13 @@
        -->
        and (
              not exists (select 1 from sys_dev_task t
-                          where t.source_file_id = a.file_id
+                          where exists (select 1 from sys_dev_task_file tf
+                                         where tf.task_id = t.task_id and tf.file_id = a.file_id)
                             and t.group_code = a.group_code
                             and (t.del_flag is null or t.del_flag = '0'))
              or exists (select 1 from sys_dev_task t2
-                         where t2.source_file_id = a.file_id
+                         where exists (select 1 from sys_dev_task_file tf
+                                        where tf.task_id = t2.task_id and tf.file_id = a.file_id)
                            and t2.group_code = a.group_code
                            and t2.line_type is not null
                            and (t2.del_flag is null or t2.del_flag = '0')
@@ -510,9 +536,28 @@
  -->
  <select id="countClosedTaskByLine" resultType="int">
      select count(1) from sys_dev_task
-     where source_file_id = #{fileId}
+     where exists (select 1 from sys_dev_task_file tf
+                    where tf.task_id = sys_dev_task.task_id
+                      and tf.file_id = #{fileId})
        and line_type = #{lineType}
        and task_status = '40'
+       and (del_flag is null or del_flag = '0')
+ </select>
+
+ <!--
+   本需求 + 本支线是否**已有任务**（不限状态）（2026-10-13）。
+
+   用于工业化线二选一：一条线被派发过，另一条就不能再派。
+   与 countClosedTaskByLine 的区别：后者只数已结单('40')，
+   本查询只要任务存在就算 —— 二选一要的是「这条线被选过了吗」，
+   而不是「它做完了吗」。
+ -->
+ <select id="countTaskByFileAndLine" resultType="int">
+     select count(1) from sys_dev_task
+     where exists (select 1 from sys_dev_task_file tf
+                    where tf.task_id = sys_dev_task.task_id
+                      and tf.file_id = #{fileId})
+       and line_type = #{lineType}
        and (del_flag is null or del_flag = '0')
  </select>
 
@@ -564,7 +609,9 @@
                close_by, close_time, remark,
                create_by, create_time, update_by, update_time, del_flag
         from sys_dev_task
-        where source_file_id = #{fileId}
+        where exists (select 1 from sys_dev_task_file tf
+                       where tf.task_id = sys_dev_task.task_id
+                         and tf.file_id = #{fileId})
           and line_type = #{lineType}
           and task_status &lt;&gt; '40'
           and (del_flag is null or del_flag = '0')
@@ -573,7 +620,9 @@
 
  <select id="countUnfinishedByFileAndLine" resultType="int">
      select count(1) from sys_dev_task
-     where source_file_id = #{fileId}
+     where exists (select 1 from sys_dev_task_file tf
+                    where tf.task_id = sys_dev_task.task_id
+                      and tf.file_id = #{fileId})
        and line_type = #{lineType}
        and task_status &lt;&gt; '40'
        and (del_flag is null or del_flag = '0')

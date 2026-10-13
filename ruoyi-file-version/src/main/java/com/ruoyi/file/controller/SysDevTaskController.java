@@ -216,7 +216,24 @@ public class SysDevTaskController extends BaseController
       String category = str(body.get("category"));
       // 施工单号（2026-09-30）：手工录入、可选，不做校验
       String orderNo = str(body.get("orderNo"));
+      // 项目名称 / 项目 ID（C-b / 2026-10-13）：系统线派发时传入，其他线为 null
+      String projectName = str(body.get("projectName"));
+      String projectId = str(body.get("projectId"));
       String remark = str(body.get("remark"));
+      // C-d（2026-10-13）：系统线可一次派发项目下多张表，经 fileIds 传入。
+      // 其余线不传 —— 走单表逻辑，行为与改动前完全一致。
+      java.util.List<String> fileIds = new java.util.ArrayList<>();
+      Object rawIds = body.get("fileIds");
+      if (rawIds instanceof java.util.List)
+      {
+          for (Object o : (java.util.List<Object>) rawIds)
+          {
+              if (o != null && !"".equals(String.valueOf(o)))
+              {
+                  fileIds.add(String.valueOf(o));
+              }
+          }
+      }
       java.util.List<Map<String, Object>> items = new java.util.ArrayList<>();
       Object raw = body.get("items");
       if (raw instanceof java.util.List)
@@ -230,7 +247,7 @@ public class SysDevTaskController extends BaseController
           }
       }
       return sysDevTaskService.dispatchTasks(fileId, assignId, lineType,
-              projectType, category, orderNo, items, remark);
+              projectType, category, orderNo, projectName, projectId, fileIds, items, remark);
   }
 
   /** .待派发：已派到本组、还没建过任务的需求 */

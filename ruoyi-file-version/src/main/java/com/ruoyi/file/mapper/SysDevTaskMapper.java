@@ -22,6 +22,21 @@ public interface SysDevTaskMapper
     /** 新增 */
     int insertSysDevTask(SysDevTask task);
 
+    /**
+     * 写「任务 ↔ 需求表」关联（C-c / 2026-10-13）。
+     * <p>
+     * 三条线**统一**走这张表：工业化线 / 数据线一个任务一条；
+     * 系统线将来一个任务对应项目下多张表（C-d）。
+     * 幂等：已存在则跳过（不报错）。
+     *
+     * @param taskId   任务ID
+     * @param fileId   需求表ID
+     * @param createBy 操作人
+     * @return 实际插入行数（已存在时为 0）
+     */
+    int insertTaskFile(@Param("taskId") Long taskId, @Param("fileId") String fileId,
+                       @Param("createBy") String createBy);
+
     /** 修改（按 taskId；只更新非空字段） */
     int updateSysDevTask(SysDevTask task);
 
@@ -104,6 +119,21 @@ public interface SysDevTaskMapper
    */
   int countClosedTaskByLine(@Param("fileId") String fileId,
                             @Param("lineType") String lineType);
+
+  /**
+   * 本需求 + 本支线是否**已有任务**（不限状态）（2026-10-13）。
+   * <p>
+   * 用于**工业化线二选一**：一条线被派发过，另一条就不能再派。
+   * 与 {@link #countClosedTaskByLine} 的区别：后者只数已结单('40')，
+   * 本方法只要任务存在就算 —— 二选一问的是「这条线被选过了吗」，
+   * 而不是「它做完了吗」。
+   *
+   * @param fileId   需求ID
+   * @param lineType 支线编码
+   * @return 任务数（> 0 表示该支线已被选过）
+   */
+  int countTaskByFileAndLine(@Param("fileId") String fileId,
+                             @Param("lineType") String lineType);
 
   /**
    * S3.5：**待派发**的需求 —— 已派到本组、但还没建过任何任务。

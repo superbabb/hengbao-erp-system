@@ -56,8 +56,16 @@ public class FileOperLogController extends BaseController
 
     /**
      * .查询文件操作记录列表
+     * <p>
+     * 2026-10-13：权限从单一 {@code system:file:operlog:list} 改为**任一即可**。
+     * 原因：「逐工序派发」页要把该需求的历史操作展示在时间线上，
+     * 而派发人员只有 {@code system:file:assign:staff}，拿不到 {@code operlog:list} → 403。
+     * <p>
+     * 用 hasAnyPermi 而不是直接替换：
+     * {@code operlog:list} 还归 bussiness / tech（项目日志页在用），
+     * 他们**没有** assign:staff —— 直接换会让项目日志页反过来 403。
      */
-    @PreAuthorize("@ss.hasPermi('system:file:operlog:list')")
+    @PreAuthorize("@ss.hasAnyPermi('system:file:operlog:list,system:file:assign:staff')")
     @GetMapping("/list")
     public TableDataInfo list(FileOperLog fileOperLog)
     {
