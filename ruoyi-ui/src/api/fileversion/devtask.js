@@ -20,14 +20,6 @@ export function listDevTask(query) {
   })
 }
 
-// 详情
-export function getDevTask(taskId) {
-  return request({
-    url: '/system/file/devtask/' + taskId,
-    method: 'get'
-  })
-}
-
 // 预演下一个任务编号（纯预演，不占号）
 // category：COMM / SOCIAL / FINANCE / BOXLABEL / OTHER
 // lineType：支线编码（2026-09-30 加）—— 工业化线固定 IN，其余按分类 QS / DS
@@ -40,79 +32,6 @@ export function nextTaskNo(category, lineType) {
   }).then(res => {
     console.log('[API] ← nextNo =', res.taskNo || (res.data && res.data.taskNo))
     return res
-  })
-}
-
-// 新增任务（任务编号留空时由后端按分类生成）
-export function addDevTask(data) {
-  return request({
-    url: '/system/file/devtask',
-    method: 'post',
-    data: data
-  })
-}
-
-// 修改任务（任务编号不可改）
-export function updateDevTask(data) {
-  return request({
-    url: '/system/file/devtask',
-    method: 'put',
-    data: data
-  })
-}
-
-// 删除（软删）
-export function delDevTask(taskId) {
-  return request({
-    url: '/system/file/devtask/' + taskId,
-    method: 'delete'
-  })
-}
-
-// 可选开发人员（系统组成员）
-export function listDevTaskUsers() {
-  return request({
-    url: '/system/file/devtask/users',
-    method: 'get'
-  })
-}
-
-// 派发给开发人员（10 → 20）
-export function assignDevTask(data) {
-  return request({
-    url: '/system/file/devtask/assign',
-    method: 'post',
-    data: data
-  })
-}
-
-// 接受任务
-export function acceptDevTask(taskId) {
-  return request({
-    url: '/system/file/devtask/accept/' + taskId,
-    method: 'post'
-  })
-}
-
-// 提交完成（20 → 30），formData：taskId / submitRemark / file(可选)
-export function finishDevTask(formData) {
-  return request({
-    url: '/system/file/devtask/finish',
-    method: 'post',
-    data: formData,
-    headers: {
-      // 交给浏览器带 multipart boundary，自己写死会缺 boundary
-      'Content-Type': undefined
-    }
-  })
-}
-
-// 一级验收（底层派发人员）：pass=true 通过（仍停在 30，等组长关闭）；false 退回 20
-export function verifyDevTask(data) {
-  return request({
-    url: '/system/file/devtask/verify',
-    method: 'post',
-    data: data
   })
 }
 
@@ -193,15 +112,6 @@ export function myDevTasks(tab) {
 export function reassignProcess(data) {
   return request({
     url: '/system/file/devtask/reassignProcess',
-    method: 'post',
-    data: data
-  })
-}
-
-// 执行备注（开发人员随时可写）
-export function updateWorkerRemark(data) {
-  return request({
-    url: '/system/file/devtask/workerRemark',
     method: 'post',
     data: data
   })

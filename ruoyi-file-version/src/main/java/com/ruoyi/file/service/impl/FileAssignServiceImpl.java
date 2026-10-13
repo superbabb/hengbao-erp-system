@@ -18,7 +18,6 @@ import com.ruoyi.file.domain.enums.DevLineEnum;
 import com.ruoyi.file.domain.enums.ReqActionEnum;
 import com.ruoyi.file.domain.enums.ReqStatusEnum;
 import com.ruoyi.file.domain.vo.DevAssignVo;
-import com.ruoyi.file.domain.vo.LineVerifyVo;
 import com.ruoyi.file.domain.vo.MyTaskVo;
 import com.ruoyi.file.domain.vo.ReqReportVo;
 import com.ruoyi.file.mapper.FileAssignMapper;
@@ -348,177 +347,6 @@ public class FileAssignServiceImpl implements IFileAssignService
     }
 
     /* ================================================================
-       第 3 层：组派发人员派人到具体开发者
-       ================================================================ */
-
-    @Override
-    @Transactional(rollbackFor = Exception.class)
-    public AjaxResult assignToStaff(String fileId, List<String> lineTypes, List<Long> devUserIds, String remark)
-    {
-        log.info("[AssignSvc] ===== assignToStaff 第3层派人 开始 =====");
-        log.info("[AssignSvc] 入参 fileId={} lineTypes={} devUserIds={} remark={}", fileId, lineTypes, devUserIds, remark);
-        log.info("[AssignSvc] 当前用户：{}", curUserBrief());
-        if (StringUtils.isEmpty(fileId))
-        {
-            return AjaxResult.error("需求ID不能为空");
-        }
-        if (lineTypes == null || lineTypes.isEmpty())
-        {
-            return AjaxResult.error("请至少选择一条开发支线");
-        }
-        if (devUserIds == null || devUserIds.size() != lineTypes.size())
-        {
-            return AjaxResult.error("开发支线与开发人员必须一一对应");
-        }
-
-        // 1. 需求存在且处于开发中
-        FileManage fileManage = fileManageMapper.selectFileManageById(fileId);
-        if (fileManage == null)
-        {
-            return AjaxResult.error("需求不存在");
-        }
-        String currentStatus = fileReqFlowService.getStatus(fileId);
-        if (!ReqStatusEnum.DEVELOPING.getCode().equals(currentStatus))
-        {
-            return AjaxResult.error("当前状态为「" + ReqStatusEnum.labelOf(currentStatus)
-                    + "」，仅「开发中」可派人");
-        }
-
-        String versionId = currentVersionId(fileId);
-
-        // 2. 逐条校验：支线合法、所属组已派发、本组权限、该支线未派过
-        List<DevLineEnum> lines = new ArrayList<>();
-        List<DevGroupEnum> lineGroups = new ArrayList<>();
-        for (int i = 0; i < lineTypes.size(); i++)
-        {
-            String lineType = lineTypes.get(i);
-            Long devUserId = devUserIds.get(i);
-
-            DevLineEnum line = DevLineEnum.of(lineType);
-            if (line == null)
-            {
-                return AjaxResult.error("无效的开发支线：" + lineType);
-            }
-            if (devUserId == null)
-            {
-                return AjaxResult.error("请为「" + line.getLabel() + "」选择开发人员");
-            }
-
-            DevGroupEnum group = groupOfLine(line);
-            if (group == null)
-            {
-                return AjaxResult.error("支线「" + line.getLabel() + "」没有对应的组");
-            }
-
-            // 该支线所属的组必须已经派发过（第 1 层或第 2 层都可能）
-            FileAssign groupAssign = findGroupAssign(fileId, versionId, group.getCode());
-            log.info("[AssignSvc]   支线 {} → 组 {}，组级派发记录={}（versionId={}）",
-                    lineType, group.getCode(),
-                    groupAssign == null ? "无（未派发到该组）" : groupAssign.getAssignId(), versionId);
-            if (groupAssign == null)
-            {
-                return AjaxResult.error("该需求尚未派发到「" + group.getLabel()
-                        + "」，请先派发到组");
-            }
-
-            // 权限：只能派本组的支线（管理员不受限）
-            AjaxResult permCheck = checkDispatcherPermission(group);
-            log.info("[AssignSvc]   支线 {} 权限校验结果：{}", lineType, permCheck);
-            if (permCheck != null)
-            {
-                return permCheck;
-            }
-
-            // 同一支线不重复派人（重新派发属于 T13 的职责）
-            FileAssign staffQuery = new FileAssign();
-            staffQuery.setFileId(fileId);
-            staffQuery.setLineType(lineType);
-            staffQuery.setAssignLevel(LEVEL_STAFF);
-            List<FileAssign> staffList = fileAssignMapper.selectFileAssignList(staffQuery);
-            if (staffList != null && !staffList.isEmpty())
-            {
-                return AjaxResult.error("「" + line.getLabel() + "」已派人，如需更换请使用重新派发");
-            }
-
-            lines.add(line);
-            lineGroups.add(group);
-        }
-
-        // 3. 逐条写入（同一个事务，前面全部校验通过后才落库）
-        List<String> messages = new ArrayList<>();
-        for (int i = 0; i < lines.size(); i++)
-        {
-            DevLineEnum line = lines.get(i);
-            DevGroupEnum group = lineGroups.get(i);
-            Long devUserId = devUserIds.get(i);
-            String lineType = line.getCode();
-
-            // 3.1 开发人员必须存在且启用
-            SysUser devUser = sysUserMapper.selectUserById(devUserId);
-            log.info("[AssignSvc]   待派开发人员 devUserId={} → {}", devUserId,
-                    devUser == null ? "查不到" : (devUser.getNickName() + "/" + devUser.getUserName()
-                            + " 状态=" + devUser.getStatus()));
-            if (devUser == null)
-            {
-                return AjaxResult.error("开发人员不存在");
-            }
-            if (!"0".equals(devUser.getStatus()))
-            {
-                return AjaxResult.error("开发人员「" + devUser.getNickName() + "」已停用，无法派发");
-            }
-
-            FileAssign groupAssign = findGroupAssign(fileId, versionId, group.getCode());
-
-            // 3.2 写人员级派发记录
-            String assignId = String.valueOf(IdUtil.getSnowflake().nextId());
-            FileAssign staffAssign = new FileAssign();
-            staffAssign.setAssignId(assignId);
-            staffAssign.setFileId(fileId);
-            staffAssign.setDevUserId(devUser.getUserId());
-            staffAssign.setDevUserName(devUser.getUserName());
-            staffAssign.setDevUserNickName(devUser.getNickName());
-            staffAssign.setLineType(lineType);
-            staffAssign.setGroupCode(group.getCode());
-            staffAssign.setVersionId(versionId);
-            staffAssign.setAssignLevel(LEVEL_STAFF);
-            staffAssign.setParentAssignId(groupAssign == null ? null : groupAssign.getAssignId());
-            staffAssign.setAssignBy(SecurityUtils.getUsername());
-            staffAssign.setAssignByName(currentNickName());
-            staffAssign.setAssignTime(DateUtils.getNowDate());
-            staffAssign.setAssignRemark(remark);
-            staffAssign.setCreateBy(SecurityUtils.getUsername());
-            fileAssignMapper.insertFileAssign(staffAssign);
-
-            // 3.3 按线路模板生成全部过程记录（串行，起点均为「未开始」）
-            List<FileDevProcess> processes = new ArrayList<>();
-            int seq = 1;
-            for (DevLineEnum.ProcessDef def : line.getProcesses())
-            {
-                FileDevProcess process = new FileDevProcess();
-                process.setProcessId(String.valueOf(IdUtil.getSnowflake().nextId()));
-                process.setFileId(fileId);
-                process.setAssignId(assignId);
-                process.setLineType(lineType);
-                process.setProcessCode(def.getCode());
-                process.setProcessName(def.getName());
-                process.setSeqNo(seq++);
-                process.setNeedAttach(def.isNeedAttach() ? "1" : "0");
-                process.setStatus(PROCESS_NOT_STARTED);
-                process.setDevUserId(devUser.getUserId());
-                process.setDevUserName(devUser.getUserName());
-                process.setCreateBy(SecurityUtils.getUsername());
-                processes.add(process);
-            }
-            fileDevProcessMapper.batchInsertFileDevProcess(processes);
-
-            messages.add(line.getLabel() + " → " + devUser.getNickName()
-                    + "（" + processes.size() + " 个过程）");
-        }
-
-        return AjaxResult.success("已派人：" + String.join("；", messages));
-    }
-
-    /* ================================================================
        查询
        ================================================================ */
 
@@ -598,22 +426,25 @@ public class FileAssignServiceImpl implements IFileAssignService
     /**
      * 「我的任务」页的**派发人员待办**（T27 / 2026-09-20）。
      * <p>
-     * 按当前用户实际持有的派发人员角色汇总四类东西：
+     * 按当前用户实际持有的派发人员角色汇总：
      *
      * <pre>
      *   叶子组派发人员（system_leader / industrial_leader / data_leader）
      *     pendingAssign     —— 待派人（本组已派到、还没派人）
-     *     processes         —— 待验收的过程
+     *     reassignable      —— 已派人、还能换人的线
+     *     reworkable        —— 已跑完、可返工的线（临时派单）
      * </pre>
      *
-     * <p>2026-09-29：去掉开发组层后，返回的 {@code pendingSubAssign} / {@code lines}
-     * 恒为空集合（key 保留，是为了前端取值结构不变 —— 读到空集合而不是 undefined）。
+     * <p>2026-09-29：去掉开发组层后，返回的 {@code pendingSubAssign} 恒为空集合
+     * （key 保留，是为了前端取值结构不变 —— 读到空集合而不是 undefined）。
+     *
+     * <p>2026-10-14：原先还返回 {@code processes}（待验收过程）与 {@code lines}
+     * （待验收线）两个 key，前端在改版后已不消费，已删除 —— 连带省掉一次
+     * {@code selectPendingVerifyProcesses} 查询。
      */
     @Override
     public Map<String, Object> listMyDispatcherTasks()
     {
-        List<MyTaskVo> processes = new ArrayList<>();
-        List<LineVerifyVo> lines = new ArrayList<>();
         List<DevAssignVo> pendingAssign = new ArrayList<>();
         List<DevAssignVo> pendingSubAssign = new ArrayList<>();
         // T13：已派人、还能换人的线（「待派人」页签的第二个列表）
@@ -671,13 +502,8 @@ public class FileAssignServiceImpl implements IFileAssignService
                 {
                     log.info("[AssignSvc]     {} requiresStaff=false（自助式），不进待派人", group.getCode());
                 }
-                // S3.5（2026-09-22）：改成按**支线**查。新体系的工序挂在任务下、没有 assign_id，
-        // 原来那句 join sys_file_assign 会把新数据整个滤掉，「待我验收」永远空。
-        List<MyTaskVo> vRows = fileDevProcessMapper.selectPendingVerifyProcesses(
-                DevGroupEnum.lineCodesOf(group.getCode()));
-                    log.info("[AssignSvc]     {} 待验收过程 {} 条：{}",
-                        group.getCode(), vRows == null ? 0 : vRows.size(), vRows);
-                processes.addAll(vRows);
+                // 2026-10-14：原先这里还查一次「待验收过程」并回传，
+                // 但前端改版后已不消费该 key，故删除（连带省一次 DB 查询）。
             }
             else
             {
@@ -695,14 +521,12 @@ public class FileAssignServiceImpl implements IFileAssignService
         Map<String, Object> result = new HashMap<>();
         result.put("pendingAssign", pendingAssign);
         result.put("pendingSubAssign", pendingSubAssign);
-        result.put("processes", processes);
-        result.put("lines", lines);
         // 当前用户实际管辖的叶子组（派发人员身份）—— 前端用它把「开发组」固定下来
         result.put("reassignable", reassignable);
         result.put("reworkable", reworkable);
         result.put("myGroups", myLeafGroups(isAdmin));
-        log.info("[AssignSvc] listMyDispatcherTasks 汇总：待派人={} 待分派={} 待验收过程={} 待验收线={}",
-                pendingAssign.size(), pendingSubAssign.size(), processes.size(), lines.size());
+        log.info("[AssignSvc] listMyDispatcherTasks 汇总：待派人={} 待分派={}",
+                pendingAssign.size(), pendingSubAssign.size());
         return result;
     }
 

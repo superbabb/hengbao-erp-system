@@ -477,7 +477,7 @@ public class FileReqArchiveServiceImpl implements IFileReqArchiveService
          * 唯独状态漏了。而需求是会迭代的 —— 开发完成(60)很久之后
          * 用户提交新版本(走 T28)，审完归档到这里时，主表若还停在 60：
          *
-         *     assignToGroups 要求 40、assignToStaff 要求 50，都不匹配
+         *     派发到组要求 40、逐工序派发要求 50，都不匹配
          *     → 新版本永远派不出去，停在「已完成但没开发」
          *
          * 置回 40 后，新版本能正常走「派发 → 开发」流程。

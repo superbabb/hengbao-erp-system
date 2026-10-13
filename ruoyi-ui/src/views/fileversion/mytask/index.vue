@@ -704,47 +704,6 @@
       </div>
     </el-dialog>
 
-    <!-- 派人弹窗（从需求中心搬来，派发人员不再需要进需求中心） -->
-    <el-dialog title="派发给开发人员" :visible.sync="staffVisible" width="480px" append-to-body
-      :close-on-click-modal="false" :destroy-on-close="true"
-      @open="onDialogOpen('派人弹窗')" @opened="onDialogOpened('派人弹窗')"
-      @close="onDialogClose('派人弹窗')" @closed="onDialogClosed('派人弹窗')">
-      <el-form label-width="90px">
-        <el-form-item label="需求名称">
-          <span class="check-file-name">{{ staffForm.fileName || '--' }}</span>
-        </el-form-item>
-        <!--
-          2026-09-20 二次修正：**这里不再有任何组选择**。
-          组由这条「待派人」记录本身决定 —— 它就是某个组的待办，
-          连管理员也没必要选。去掉这块动态切换的内容后，弹窗里只剩
-          静态表单项，之前那种「点取消没反应、点 radio 却关窗」
-          的 DOM 复用错位也就没有落脚点了。
-        -->
-        <el-form-item label="开发组">
-          <span class="check-file-name">{{ groupLabel(staffForm.groupCode) }}</span>
-          <div class="tip-text">派人后会按支线生成全部过程记录。</div>
-        </el-form-item>
-        <el-form-item v-for="item in staffForm.lines" :key="item.lineType" :label="item.label">
-          <el-select v-model="item.devUserId" filterable placeholder="选择开发人员"
-            style="width: 100%" :loading="devUserLoading">
-            <el-option v-for="u in devUserOptions" :key="u.userId"
-              :label="u.nickName ? (u.nickName + '（' + u.userName + '）') : u.userName" :value="u.userId" />
-          </el-select>
-        </el-form-item>
-        <div v-if="!devUserLoading && !devUserOptions.length" class="tip-text" style="padding-left:90px">
-          该组暂无可派发的开发人员（需先为用户分配成员角色）
-        </div>
-        <el-form-item label="派发说明">
-          <el-input v-model="staffForm.remark" type="textarea" :rows="3" maxlength="500"
-            show-word-limit placeholder="可选" />
-        </el-form-item>
-      </el-form>
-      <div slot="footer">
-        <el-button type="primary" :loading="staffSubmitting" @click="submitStaff">确定</el-button>
-        <el-button @click="staffVisible = false">取消</el-button>
-      </div>
-    </el-dialog>
-
     <!-- 更换开发人员弹窗（T13，2026-09-21） -->
     <el-dialog title="更换开发人员" :visible.sync="reassignVisible" width="480px" append-to-body
       :close-on-click-modal="false" :destroy-on-close="true"
@@ -902,7 +861,7 @@
 <script>
 import { listMyTasks, completeProcess, myDispatcherTasks, verifyProcess, reassignReqStaff, reworkReqLine,
   getReqReport, downloadReqReportBlob, downloadProcessAttachBlob } from '@/api/fileversion/mytask'
-import { listDevUsers, assignReqStaff, listReqProcess } from '@/api/fileversion/reqcenter'
+import { listDevUsers, listReqProcess } from '@/api/fileversion/reqcenter'
 // S4 待结单页（2026-09-22）：与「开发任务」页共用同一套任务查询
 // S3.5 逐工序派人（2026-09-22）：待派发清单 + 按工序派人 + 工序定义
 import { listDevTask, pendingDispatch, pendingUpperVerify, closeDevTask, searchFiles, myDevTasks, reassignProcess, downloadTaskAttachZip, adminAllTasks } from '@/api/fileversion/devtask'
@@ -918,17 +877,6 @@ const LINE_LABELS = {
   industrial_test: 'PPT测试'
 }
 
-// 组 → 支线的映射（派人弹窗用），与后端 DevGroupEnum / DevLineEnum 保持一致。
-// 工业化组有两条支线，所以会出两个选人框。
-const GROUP_LINES = {
-  system: [{ lineType: 'system', label: '系统线' }],
-  industrial: [
-    { lineType: 'industrial_dev', label: '工业化·开发' },
-    { lineType: 'industrial_test', label: '工业化·测试' }
-  ],
-  data: [{ lineType: 'data', label: '数据组线' }]
-}
-
 // 组编码 → 中文名（开发组派发页显示「已派往」用）
 const GROUP_LABELS = {
   data: '数据组',
@@ -936,12 +884,6 @@ const GROUP_LABELS = {
   system: '系统组',
   industrial: '工业化组'
 }
-
-// 开发组的下辖组 —— 第 2 层派发的可选去向
-const SUB_GROUPS = [
-  { code: 'system', label: '系统组' },
-  { code: 'industrial', label: '工业化组' }
-]
 
 /*
   项目类型 / 分类（2026-09-30）—— **直接写死在前端**。
@@ -970,10 +912,8 @@ export default {
       activeTab: '0',
       // 每个 Tab 各持一份搜索关键词（2026-09-28）。key = activeTab。
       queryMap: {},
-      // T27：派发待办（一级验收的过程 / 二级验收的线）
+      // T27：派发待办（一级验收的过程）
       verifyLoading: false,
-      verifyProcesses: [],
-      verifyLines: [],
       // 派发待办：待派人 / 待分派
       dispatcherLoading: false,
       // S4 待结单页（2026-09-22）
@@ -1044,20 +984,11 @@ export default {
         newDevUserId: null,
         remark: ''
       },
-      // 派人弹窗（从需求中心搬来）
-      staffVisible: false,
-      staffSubmitting: false,
+      // 开发人员下拉（更换人员 / 返工弹窗共用）
       devUserLoading: false,
       devUserOptions: [],
       // 开发人员下拉的请求序号：快速切组时只认最后一次回来的结果
       devUserSeq: 0,
-      staffForm: { fileId: null, fileName: '', groupCode: 'system', lines: [], remark: '' },
-      // 分派弹窗（第 2 层，从开发组派发页搬来）
-      teamAssignVisible: false,
-      teamAssignSubmitting: false,
-      teamAssignRow: null,
-      subGroupOptions: SUB_GROUPS,
-      teamAssignForm: { fileId: null, fileName: '', groupCodes: [], remark: '' },
       // 完成弹窗
       completeVisible: false,
       submitting: false,
@@ -1498,9 +1429,7 @@ export default {
         assignId: null,
         fileName: row.fileName,
         reqCode: row.reqCode,
-        groupCode: groupCode,
-        // 临时派单要能看到全部支线，不能用「已派支线」把它们滤掉
-        dispatchedLines: ''
+        groupCode: groupCode
       })
     },
     /**
@@ -1565,9 +1494,7 @@ export default {
         assignId: null,
         fileName: '（无需求表）',
         reqCode: null,
-        groupCode: groups[0].groupCode,
-        // 不过滤支线：两条都要能选
-        dispatchedLines: ''
+        groupCode: groups[0].groupCode
       })
     },
     /**
@@ -1713,8 +1640,6 @@ export default {
       this.dispatcherLoading = true
       myDispatcherTasks().then(res => {
         const data = res.data || {}
-        this.verifyProcesses = data.processes || []
-        this.verifyLines = data.lines || []
         this.pendingAssign = data.pendingAssign || []
         this.pendingSubAssign = data.pendingSubAssign || []
         this.reassignable = data.reassignable || []
@@ -1735,8 +1660,6 @@ export default {
           this.getPendingDispatch()
         }
       }).catch((err) => {
-        this.verifyProcesses = []
-        this.verifyLines = []
         this.pendingAssign = []
         this.pendingSubAssign = []
       }).finally(() => {
@@ -1745,43 +1668,8 @@ export default {
       })
     },
 
-    /* ---------- 派人（叶子组派发人员） ---------- */
+    /* ---------- 开发人员下拉（更换人员 / 返工弹窗共用） ---------- */
 
-    /**
-     * 打开派人弹窗。
-     * <p>
-     * **组由这条「待派人」记录决定**（row.groupCode，后端已带出），
-     * 不给用户选择的余地 —— 之前那个单选框既是越权入口，
-     * 也是弹窗里唯一会动态变化的内容，去掉后交互稳定得多。
-     */
-    handleOpenStaff(row) {
-      const groupCode = row.groupCode || 'system'
-      if (!row.groupCode) {
-      }
-      this.staffForm = {
-        fileId: row.fileId,
-        fileName: row.fileName,
-        groupCode: groupCode,
-        lines: [],
-        remark: ''
-      }
-      this.staffVisible = true
-      this.dumpOverlay('open-staff-dialog')
-      this.onStaffGroupChange(groupCode)
-    },
-    /** 按组重建选人行并加载该组开发人员（界面上已无切换入口） */
-    onStaffGroupChange(groupCode) {
-      const defs = GROUP_LINES[groupCode] || []
-      if (!defs.length) {
-      }
-      this.staffForm.lines = defs.map(l => ({
-        lineType: l.lineType,
-        label: l.label,
-        devUserId: null
-      }))
-      this.devUserOptions = []
-      this.loadDevUsers(groupCode)
-    },
     /**
      * 按组加载开发人员（后端已按角色过滤）。
      * <p>
@@ -1814,34 +1702,6 @@ export default {
         }
       })
     },
-    /** 提交派人（可一次派多条支线、各派不同的人） */
-    submitStaff() {
-      const lines = this.staffForm.lines || []
-      if (!lines.length) {
-        this.$message.warning('请选择开发组')
-        return
-      }
-      const missing = lines.find(l => !l.devUserId)
-      if (missing) {
-        this.$message.warning('请为「' + missing.label + '」选择开发人员')
-        return
-      }
-      this.staffSubmitting = true
-      assignReqStaff(
-        this.staffForm.fileId,
-        lines.map(l => l.lineType),
-        lines.map(l => l.devUserId),
-        this.staffForm.remark
-      ).then((res) => {
-        this.$modal.msgSuccess('派发成功')
-        this.staffVisible = false
-        this.getDispatcherTasks()
-      }).catch((err) => {
-      }).finally(() => {
-        this.staffSubmitting = false
-      })
-    },
-
     /* ---------- 更换开发人员（T13，2026-09-21） ---------- */
 
     /**

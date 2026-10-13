@@ -22,6 +22,21 @@ public interface SysDevTaskMapper
     /** 新增 */
     int insertSysDevTask(SysDevTask task);
 
+    /**
+     * 写「任务 ↔ 需求表」关联（C-c / 2026-10-13）。
+     * <p>
+     * 三条线**统一**走这张表：工业化线 / 数据线一个任务一条；
+     * 系统线将来一个任务对应项目下多张表（C-d）。
+     * 幂等：已存在则跳过（不报错）。
+     *
+     * @param taskId   任务ID
+     * @param fileId   需求表ID
+     * @param createBy 操作人
+     * @return 实际插入行数（已存在时为 0）
+     */
+    int insertTaskFile(@Param("taskId") Long taskId, @Param("fileId") String fileId,
+                       @Param("createBy") String createBy);
+
     /** 修改（按 taskId；只更新非空字段） */
     int updateSysDevTask(SysDevTask task);
 
@@ -106,6 +121,21 @@ public interface SysDevTaskMapper
                             @Param("lineType") String lineType);
 
   /**
+   * 本需求 + 本支线是否**已有任务**（不限状态）（2026-10-13）。
+   * <p>
+   * 用于**工业化线二选一**：一条线被派发过，另一条就不能再派。
+   * 与 {@link #countClosedTaskByLine} 的区别：后者只数已结单('40')，
+   * 本方法只要任务存在就算 —— 二选一问的是「这条线被选过了吗」，
+   * 而不是「它做完了吗」。
+   *
+   * @param fileId   需求ID
+   * @param lineType 支线编码
+   * @return 任务数（> 0 表示该支线已被选过）
+   */
+  int countTaskByFileAndLine(@Param("fileId") String fileId,
+                             @Param("lineType") String lineType);
+
+  /**
    * S3.5：**待派发**的需求 —— 已派到本组、但还没建过任何任务。
    * 即「派发过来、还没有在本线关联任务的需求表」。
    */
@@ -147,32 +177,11 @@ public interface SysDevTaskMapper
     int deleteProcessesByTaskId(@Param("taskId") Long taskId);
 
     /**
-     * 工序全部验收完毕 → 任务进入「待结单」（S3.5 第 2 项）。
-     * <p>
-     * where 带 {@code task_status = '20'}，所以重复调用是幂等的 ——
-     * 不会把已经结单的任务又拉回来。
-     */
-    int markTaskToClose(@Param("taskId") Long taskId, @Param("updateBy") String updateBy);
-
-    /**
      * 工序全部验收完毕 → 任务**直接结单**（40，2026-09-29）。
      * <p>
-     * 与 {@link #markTaskToClose}（只推到 30 待结单）的区别：这个是自动收尾，
-     * 最后一道工序验收通过时调，派发人员不必再点一次关闭。
+     * 自动收尾：最后一道工序验收通过时调，派发人员不必再点一次关闭。
      */
     int markTaskClosed(@Param("taskId") Long taskId, @Param("closeBy") String closeBy);
-
-    /**
-     * 任务级「一次性提交完成」：把该任务下还没开始的工序都置为「待验收」(1)。
-     * <p>
-     * 只动 {@code status='0'} 的，所以重复点不会把已验收的工序拉回来。
-     */
-    int submitProcessesByTaskId(@Param("taskId") Long taskId, @Param("remark") String remark);
-
-    /**
-     * 该任务下派给某人的工序数（S3.5 第 2 项）：>0 才有权提交 / 写备注。
-     */
-    int countMyProcessesByTaskId(@Param("taskId") Long taskId, @Param("userId") Long userId);
 
     /**
      * 我的任务（S3.5 第 2 项 / 2026-09-22）：按**工序负责人**筛，不是任务负责人。
@@ -191,9 +200,6 @@ public interface SysDevTaskMapper
 
   /** S3.5：某来源派发记录名下**还没完成**的任务数（线关闭判定） */
   int countUnfinishedBySourceAssign(@Param("sourceAssignId") String sourceAssignId);
-
-  /** S3.5：按需求 + 支线统计未完成任务数（线关闭判定的另一条口径） */
-  int countUnfinishedByFileAndLine(@Param("fileId") String fileId, @Param("lineType") String lineType);
 
   /**
    * S11（2026-09-22）：按「需求 + 支线」找那条线**尚未结单**的任务。

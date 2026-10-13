@@ -525,7 +525,7 @@
               <div class="version-tags">
                 <el-tag v-if="v.isCurrent === '1'" type="success" size="mini" effect="dark">当前版本</el-tag>
                 <el-tag v-if="v.deleteFlag === '1'" type="danger" size="mini" effect="dark">已作废</el-tag>
-                <!-- T28：版本审核状态。仅展示非「已归档」的，避免存量版本全部刷屏 -->
+                <!-- 版本审核状态。仅展示非「已归档」的 -->
                 <el-tag v-if="v.auditStatus && v.auditStatus !== '40'" size="mini" effect="dark"
                   :type="versionStatusType(v.auditStatus)">{{ versionStatusLabel(v.auditStatus) }}</el-tag>
                 <el-tag size="mini" effect="plain" type="info">v{{ v.versionNumber }}</el-tag>
@@ -670,7 +670,6 @@ import {
   delFileVersion,
   downloadFile,
   downloadVersionFile,
-  listUsers,
   addAudit,
   getAuditUsers,
   restoreFile,
@@ -1127,11 +1126,6 @@ export default {
     },
     async confirmFolderUpload() {
       if (!this.selectedFolderFiles.length) return;
-      // 业务类型/项目名称必填：子目录自动填充可编辑，根目录需手动填写
-      if (!this.folderFormData.tags || !this.folderFormData.tags.length || !this.folderFormData.projectName) {
-        this.$message.error('请选择业务类型并填写项目名称后再上传');
-        return;
-      }
 
       // 提交前校验：文件名/目录名不能为空、不能含斜杠
       if (!this.validateUploadNames()) {
@@ -1525,11 +1519,6 @@ export default {
     confirmSingleUpload() {
       if (!this.selectedFile) {
         this.$message.error('请选择要上传的文件');
-        return;
-      }
-      // 业务类型/项目名称必填（根目录需手动填写；子目录已在进入目录时自动继承）
-      if (!this.singleFileForm.tags || !this.singleFileForm.tags.length || !this.singleFileForm.projectName) {
-        this.$message.error('请选择业务类型并填写项目名称后再上传');
         return;
       }
       const baseName = (this.singleNewBaseName || '').trim();

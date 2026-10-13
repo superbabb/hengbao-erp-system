@@ -427,18 +427,10 @@ public class FileReqController extends BaseController
 
     /**
      * .归档需求（30 审核通过 → 40 已归档）
-     *
      * 归档后生成唯一需求编号（{@code REQ-yyyyMMdd-0001}），需求进入需求库、内容锁定、可被派发。
      * 编号唯一性由索引 {@code uk_sys_file_req_code} 兜底，并发归档时允许跳号。
      * 请求体可带：{@code remark} —— 归档说明，记入需求时间线（可选）
      * {@code targetPath} —— 归档同时把文件挪到该目录，如 {@code /项目A/业务1/}；
-     *         **必填**；目录不存在时会自动逐级创建
-     */
-    /**
-     * .归档时选「并入需求」的候选：按目录ID列出已归档的文件。
-     * <p>
-     * 不复用 /list —— 那条路会过 resolveParentId 与 minAuditStatus，
-     * 两个前置条件都会让“查不到”变成黑盒。这里按 parentId 直查，只认已归档。
      */
     @PreAuthorize("@ss.hasPermi('system:file:check:audit')")
     @GetMapping("/req/mergeTargets/{parentId}")

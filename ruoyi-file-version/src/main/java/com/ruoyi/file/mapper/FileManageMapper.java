@@ -261,22 +261,12 @@ public interface FileManageMapper {
                                     @Param("toStatus") String toStatus);
 
     /**
-     * 增加下载次数
-     * 
-     * @param fileId 文件ID
-     * @return 结果
-     */
-    public int incrementDownloadCount(String fileId);
-    
-    /**
      * 根据路径和名称查询目录
      * 
      * @param fileManage 文件管理
      * @return 文件管理
      */
     public FileManage selectDirectoryByPathAndName(FileManage fileManage);
-
-    List<FileManage> selectFileManageListByParam(FileManage dirQuery);
 
     /**
      * 根据父目录ID和文件名精确查询文件/文件夹（用于移动同名冲突检测）

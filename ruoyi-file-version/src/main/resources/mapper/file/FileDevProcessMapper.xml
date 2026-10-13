@@ -105,17 +105,6 @@
         order by create_time desc
     </select>
 
-    <!--
-        2026-09-29：把「已作废」（'9'）排除出未完成。
-        status 现有取值：'0' 待完成 / '1' 待验收 / '2' 已完成 / '9' 已作废。
-        '9' 是「强行关闭任务」时对未完结工序的处置 —— 它是**终态**，
-        不该再算作「没做完」，否则那条线永远关不掉。
-    -->
-    <select id="countUnfinishedByFileId" parameterType="String" resultType="int">
-        select count(1) from sys_file_dev_process
-        where file_id = #{fileId} and status not in ('2', '9')
-    </select>
-
     <!-- T27：某条线（一次人员级派发）下还有几个过程没验收完 -->
     <select id="countUnfinishedByAssignId" resultType="int">
         select count(1) from sys_file_dev_process
@@ -136,11 +125,6 @@
         select count(1) from sys_file_dev_process
         where line_type = #{lineType}
           and status = '2'
-    </select>
-
-    <select id="countByFileIdAndLine" resultType="int">
-        select count(1) from sys_file_dev_process
-        where file_id = #{fileId} and line_type = #{lineType}
     </select>
 
     <!-- ================================================================

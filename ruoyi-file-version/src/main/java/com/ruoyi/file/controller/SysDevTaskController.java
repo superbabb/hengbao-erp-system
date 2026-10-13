@@ -52,15 +52,6 @@ public class SysDevTaskController extends BaseController
         return getDataTable(sysDevTaskService.selectSysDevTaskList(query));
     }
 
-    /** 任务详情 */
-    @PreAuthorize("@ss.hasPermi('system:file:task:list')")
-    @GetMapping("/{taskId}")
-    public AjaxResult detail(@PathVariable("taskId") Long taskId)
-    {
-        SysDevTask task = sysDevTaskService.selectSysDevTaskById(taskId);
-        return task == null ? AjaxResult.error("任务不存在") : AjaxResult.success(task);
-    }
-
     /**
      * 预演下一个任务编号。
      */
@@ -73,14 +64,6 @@ public class SysDevTaskController extends BaseController
         result.put("taskNo", no);
         return result;
     }
-
-  /** 可选开发人员（派发时的下拉） */
-  @PreAuthorize("@ss.hasPermi('system:file:assign:staff')")
-  @GetMapping("/users")
-  public AjaxResult users()
-  {
-      return AjaxResult.success(sysDevTaskService.listDevelopUsers());
-  }
 
   /**
    * 某条线的工序定义清单
@@ -216,7 +199,24 @@ public class SysDevTaskController extends BaseController
       String category = str(body.get("category"));
       // 施工单号（2026-09-30）：手工录入、可选，不做校验
       String orderNo = str(body.get("orderNo"));
+      // 项目名称 / 项目 ID（C-b / 2026-10-13）：系统线派发时传入，其他线为 null
+      String projectName = str(body.get("projectName"));
+      String projectId = str(body.get("projectId"));
       String remark = str(body.get("remark"));
+      // C-d（2026-10-13）：系统线可一次派发项目下多张表，经 fileIds 传入。
+      // 其余线不传 —— 走单表逻辑，行为与改动前完全一致。
+      java.util.List<String> fileIds = new java.util.ArrayList<>();
+      Object rawIds = body.get("fileIds");
+      if (rawIds instanceof java.util.List)
+      {
+          for (Object o : (java.util.List<Object>) rawIds)
+          {
+              if (o != null && !"".equals(String.valueOf(o)))
+              {
+                  fileIds.add(String.valueOf(o));
+              }
+          }
+      }
       java.util.List<Map<String, Object>> items = new java.util.ArrayList<>();
       Object raw = body.get("items");
       if (raw instanceof java.util.List)
@@ -230,7 +230,7 @@ public class SysDevTaskController extends BaseController
           }
       }
       return sysDevTaskService.dispatchTasks(fileId, assignId, lineType,
-              projectType, category, orderNo, items, remark);
+              projectType, category, orderNo, projectName, projectId, fileIds, items, remark);
   }
 
   /** .待派发：已派到本组、还没建过任务的需求 */
@@ -262,15 +262,6 @@ public class SysDevTaskController extends BaseController
       return AjaxResult.success(sysDevTaskService.searchDispatchableFiles(keyword));
   }
 
-  /** .更新执行备注（开发人员随时可写） */
-  @PreAuthorize("@ss.hasPermi('system:file:dev:finish')")
-  @PostMapping("/workerRemark")
-  public AjaxResult workerRemark(@RequestBody Map<String, Object> body)
-  {
-      log.info("[DevTaskAPI] >>> 执行备注：{}", body);
-      return sysDevTaskService.updateWorkerRemark(toLong(body.get("taskId")), str(body.get("remark")));
-  }
-
   /**
    * 把某道工序换给另一个人。
    */
@@ -300,122 +291,10 @@ public class SysDevTaskController extends BaseController
       return o == null ? null : String.valueOf(o);
   }
 
-  /* ================================================================
-      增删改
-      ================================================================ */
-
-    @PreAuthorize("@ss.hasPermi('system:dev:task:add')")
-    @Log(title = "开发任务", businessType = BusinessType.INSERT)
-    @PostMapping
-    public AjaxResult add(@RequestBody SysDevTask task)
-    {
-        log.info("[DevTaskAPI] >>> 新增任务：{}", task);
-        return sysDevTaskService.insertSysDevTask(task);
-    }
-
-    @PreAuthorize("@ss.hasPermi('system:dev:task:edit')")
-    @Log(title = "开发任务", businessType = BusinessType.UPDATE)
-    @PutMapping
-    public AjaxResult edit(@RequestBody SysDevTask task)
-    {
-        log.info("[DevTaskAPI] >>> 修改任务：{}", task);
-        return sysDevTaskService.updateSysDevTask(task);
-    }
-
-    @PreAuthorize("@ss.hasPermi('system:dev:task:edit')")
-    @Log(title = "开发任务", businessType = BusinessType.DELETE)
-    @DeleteMapping("/{taskId}")
-    public AjaxResult remove(@PathVariable("taskId") Long taskId)
-    {
-        log.info("[DevTaskAPI] >>> 删除任务 taskId={}", taskId);
-        return sysDevTaskService.deleteSysDevTaskById(taskId);
-    }
-
     /* ================================================================
        状态流转
        ================================================================ */
 
-    /**
-     * 派发给开发人员（10 待派发 → 20 进行中）。
-     * <p>
-     * 请求体：{@code { taskId, developUserId, expectFinishTime, remark }}
-     */
-    @PreAuthorize("@ss.hasPermi('system:dev:task:assign')")
-    @Log(title = "开发任务", businessType = BusinessType.UPDATE)
-    @PostMapping("/assign")
-    public AjaxResult assign(@RequestBody Map<String, Object> body)
-    {
-        log.info("[DevTaskAPI] >>> 派发任务：{}", body);
-        Long taskId = toLong(body.get("taskId"));
-        Long developUserId = toLong(body.get("developUserId"));
-        Date expect = parseDate(body.get("expectFinishTime"));
-        String remark = body.get("remark") == null ? null : String.valueOf(body.get("remark"));
-        return sysDevTaskService.assignTask(taskId, developUserId, expect, remark);
-    }
-
-    /** 接受任务（开发人员） */
-    @PreAuthorize("@ss.hasPermi('system:dev:task:accept')")
-    @Log(title = "开发任务", businessType = BusinessType.UPDATE)
-    @PostMapping("/accept/{taskId}")
-    public AjaxResult accept(@PathVariable("taskId") Long taskId)
-    {
-        return sysDevTaskService.acceptTask(taskId);
-    }
-
-    /**
-     * 提交完成（20 进行中 → 30 待结单）。
-     * <p>
-     * 用 multipart 传，附件可选 —— 需要附件的场景由前端约束，后端不强制。
-     */
-    @PreAuthorize("@ss.hasPermi('system:dev:task:finish')")
-    @Log(title = "开发任务", businessType = BusinessType.UPDATE)
-    @PostMapping("/finish")
-    public AjaxResult finish(MultipartFile file, Long taskId, String submitRemark)
-    {
-        log.info("[DevTaskAPI] >>> 提交完成 taskId={} 附件={}", taskId,
-                file == null ? "无" : (file.getOriginalFilename() + "/" + file.getSize() + "B"));
-        if (taskId == null)
-        {
-            return AjaxResult.error("任务ID不能为空");
-        }
-        String attachPath = null;
-        String attachName = null;
-        if (file != null && !file.isEmpty())
-        {
-            try
-            {
-                String uploadDir = RuoYiConfig.getUploadPath() + "/devtask";
-                attachPath = FileUploadUtils.upload(uploadDir, file);
-                attachName = file.getOriginalFilename();
-            }
-            catch (Exception e)
-            {
-                log.error("[DevTaskAPI] 任务附件上传失败：{}", taskId, e);
-                return AjaxResult.error("附件上传失败：" + e.getMessage());
-            }
-        }
-        return sysDevTaskService.finishTask(taskId, attachPath, attachName, submitRemark);
-    }
-
-    /**
-     * 一级验收（底层派发人员）。通过后仍停在 30 待结单，等组长关闭；驳回退回 20。
-     * <p>
-     * 请求体：{@code { taskId, pass, remark }}
-     */
-    @PreAuthorize("@ss.hasPermi('system:dev:task:verify')")
-    @Log(title = "开发任务", businessType = BusinessType.UPDATE)
-    @PostMapping("/verify")
-    public AjaxResult verify(@RequestBody Map<String, Object> body)
-    {
-        log.info("[DevTaskAPI] >>> 一级验收：{}", body);
-        Long taskId = toLong(body.get("taskId"));
-        Object rawPass = body.get("pass");
-        boolean pass = rawPass != null && Boolean.parseBoolean(String.valueOf(rawPass));
-        String remark = body.get("remark") == null ? null : String.valueOf(body.get("remark"));
-        return sysDevTaskService.verifyTask(taskId, pass, remark);
-    }
-
-    /** 组长确认关闭（30 待结单 → 40 已结单） */
     /**
      * S11（2026-09-22）：工业化组「删除重派」—— 撤掉整个任务（含其工序），
      * 该支线随之回到「待派发」。系统线不走这里，用工序级换人。
@@ -477,28 +356,5 @@ public class SysDevTaskController extends BaseController
         {
             return null;
         }
-    }
-
-    /** 解析日期：接受 {@code yyyy-MM-dd} 与 {@code yyyy-MM-dd HH:mm:ss} */
-    private Date parseDate(Object o)
-    {
-        if (o == null || StringUtils.isEmpty(String.valueOf(o)))
-        {
-            return null;
-        }
-        String s = String.valueOf(o).trim();
-        String[] patterns = { "yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd" };
-        for (String p : patterns)
-        {
-            try
-            {
-                return new SimpleDateFormat(p).parse(s);
-            }
-            catch (Exception ignored)
-            {
-                // 试下一种格式
-            }
-        }
-        return null;
     }
 }

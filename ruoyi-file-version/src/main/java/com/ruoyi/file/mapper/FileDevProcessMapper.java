@@ -69,16 +69,6 @@ public interface FileDevProcessMapper
     FileDevProcess selectByProcessId(String processId);
 
     /**
-     * 统计某需求下未完成（status != '2'）的过程数量
-     * <p>
-     * 用于整单完成判定：为 0 时主线可由 50 开发中 → 60 已完成。
-     *
-     * @param fileId 需求ID
-     * @return 未完成数量
-     */
-    int countUnfinishedByFileId(String fileId);
-
-    /**
      * 统计**某条线**（一次人员级派发）下未完成（status != '2'）的过程数量。
      * <p>
      * T27 层层验收用：为 0 时这条线才算「组派发人员验收完毕」，
@@ -112,15 +102,6 @@ public interface FileDevProcessMapper
      * T27：某组下**待验收**的过程（status='1'）—— 组派发人员的待办。
      */
     List<MyTaskVo> selectPendingVerifyProcesses(@Param("lineTypes") List<String> lineTypes);
-
-    /**
-     * 统计某需求某线路下的过程数量
-     *
-     * @param fileId   需求ID
-     * @param lineType 线路类型
-     * @return 过程数量
-     */
-    int countByFileIdAndLine(@Param("fileId") String fileId, @Param("lineType") String lineType);
 
     /**
      * 「我的任务」页：按开发人员查过程清单（含需求展示信息）。

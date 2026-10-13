@@ -56,3 +56,4 @@ nbdist/
 doc/*
 /run_redis.bat
 /run_front.bat
+/ruoyi-ui/xuqiusystem/

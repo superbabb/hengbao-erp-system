@@ -14,6 +14,7 @@
  *   - ReqActionEnum（状态机动作）：check_pass / check_reject / resubmit / archive / assign / finish
  *   - 文件与版本操作：upload / upload_version / replace_file / set_tag / move / download ...
  *   - 开发双线（T23、T24）：assign_group / assign_staff / dev_finish / dev_verify ...
+ *   - 已下线功能的历史日志：close_lines（原「不再派发」，2026-10-09 按钮已删，日志仍留存）
  *
  * 【与 log/index.vue 的关系】
  *
@@ -48,6 +49,9 @@ export const OPER_TYPE_LABELS = {
   restore_version: '版本恢复',
   delete_file: '删除文件',
   delete_version: '删除版本',
+  // 2026-10-13 补：库里已有存量日志，原先未登记 → 会回退成「其他操作」
+  delete: '删除文件',
+  merge_out: '并入需求',
 
   // —— 开发双线（T23 / T24，部分尚未实现，先登记避免后续漏配）——
   assign_group: '派发到组',
@@ -55,7 +59,10 @@ export const OPER_TYPE_LABELS = {
   reassign_staff: '更换开发人员',
   rework: '返工',
   dev_finish: '开发完成',
-  dev_verify: '过程验收'
+  dev_verify: '过程验收',
+
+  // —— 已下线功能的历史日志（功能已删，日志仍在库里，时间线要能看懂）——
+  close_lines: '停止派发'
 }
 
 /**

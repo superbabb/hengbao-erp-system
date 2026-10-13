@@ -15,16 +15,18 @@ import java.util.Map;
 /**
  * 需求派发服务
  * <p>
- * 承载**三层派发**（V1.6）：
+ * 承载**派发到组**（V1.6）：
  *
  * <pre>
- *   第 1 层  审核 → 数据组 / 系统组 / 工业化组     {@link #assignToGroups}
- *   第 2 层  各组派发人员 → 具体开发者            {@link #assignToStaff}
+ *   审核 → 数据组 / 系统组 / 工业化组     {@link #assignToGroups}
  * </pre>
  *
- * <p><b>2026-09-29</b>：原先第 1 层由审核派到「数据组 / 开发组」，再由开发组派发组长
- * 分派到系统组 / 工业化组（第 2 层），最后才派人（第 3 层）。现在<b>去掉开发组层</b>，
- * 审核直接派向三个平级组 —— 层数从 3 降到 2。
+ * <p><b>2026-09-29</b>：原先由审核派到「数据组 / 开发组」，再由开发组派发组长
+ * 分派到系统组 / 工业化组，最后才派人（第 3 层）。现在<b>去掉开发组层</b>，
+ * 审核直接派向三个平级组。
+ *
+ * <p><b>2026-10-14</b>：原「派人到具体开发者」（写人员级派发记录的方法）
+ * 已被「逐工序派发」统一取代，接口删除。
  *
  * <p>流程原文（{@code doc/新建 文本文档.txt}）：审核（E2）派向
  * {@code F1 数据组用户} 或 {@code G1 开发组用户}；开发组（G2）再派向
@@ -57,24 +59,6 @@ public interface IFileAssignService
      * @return 结果
      */
     AjaxResult assignToGroups(String fileId, List<String> groupCodes, String remark);
-
-    /**
-     * 组派发人员派人（写人员级派发 + 生成该支线全部过程记录）
-     * <p>
-     * 前提：该需求已由审核派发到组，且主线状态为 50 开发中。
-     * <p>
-     * 2026-09-19 改：支持**一次派多条支线、且各支线可以派给不同的人**。
-     * 工业化组的派发人员因此可以一次把「开发」「测试」两条线分别派给两个人。
-     * 两个列表**按下标一一对应**，长度必须一致。
-     *
-     * @param fileId     需求ID
-     * @param lineTypes  支线编码列表：{@code system} / {@code data} /
-     *                   {@code industrial_dev} / {@code industrial_test}
-     * @param devUserIds 开发人员ID列表，与 lineTypes 下标对应
-     * @param remark     派发说明（可选）
-     * @return 结果
-     */
-    AjaxResult assignToStaff(String fileId, List<String> lineTypes, List<Long> devUserIds, String remark);
 
     /**
      * 按**组**查询可派发的开发人员

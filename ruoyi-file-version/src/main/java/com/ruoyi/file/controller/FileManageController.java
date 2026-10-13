@@ -225,10 +225,6 @@ public class FileManageController extends BaseController
             }
 
             /*
-             * 同 downloadVersionFile：用 original_name（展示名），不用 file_name。
-             *
-             * 主表 file_name 在「归档新版本」时会同步成模板的 originalName，
-             * 但它是最初上传那个名字的副本 —— 连续传版本时未必跟得上；
              * 当前版本的 original_name 才是准确的那个。
              */
             String downloadName = (currentVersion != null
@@ -306,15 +302,7 @@ public class FileManageController extends BaseController
     }
 
     /**
-     * 批量下载的 zip 命名（T20，2026-09-21）。
-     * <p>
-     * 选中的条目**全部属于同一个已归档需求**（`req_code` 相同且非空）时，
-     * 命名为「需求编号-需求名称.zip」；否则退回原来的通用名。
-     * <p>
-     * 为什么不「取第一个的名字」：跨需求批量下载时，用其中某一个的名字命名会误导 ——
-     * 打开一看里面是别人的东西。
-     * <p>
-     * 需求编号在归档时生成（T10），所以没归档过的条目套不上这个命名，走兜底。
+     * 批量下载的 zip 命名
      */
     private String resolveBatchZipName(LinkedHashMap<String, FileManage> entries) {
         String reqCode = null;

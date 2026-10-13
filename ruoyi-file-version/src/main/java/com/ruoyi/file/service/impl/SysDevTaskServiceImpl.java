@@ -10,6 +10,7 @@ import com.ruoyi.file.domain.FileAssign;
 import com.ruoyi.file.domain.FileDevProcess;
 import com.ruoyi.file.domain.FileManage;
 import com.ruoyi.file.domain.SysDevTask;
+import com.ruoyi.file.domain.SysProject;
 import com.ruoyi.file.domain.enums.DevGroupEnum;
 import com.ruoyi.file.domain.enums.DevLineEnum;
 import com.ruoyi.file.mapper.SysDevTaskMapper;
@@ -84,6 +85,10 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
   @Autowired
   private com.ruoyi.file.service.IFileOperLogService fileOperLogService;
 
+  /** 项目实体（C-b / 2026-10-13）：系统线派发时解析 / 新建项目 */
+  @Autowired
+  private com.ruoyi.file.service.ISysProjectService sysProjectService;
+
   /** 派发级记录（查组级那条，作为 source_assign_id） */
   private static final String LEVEL_GROUP = "group";
 
@@ -113,118 +118,6 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
     /* ================================================================
        新增 / 修改 / 删除
        ================================================================ */
-
-    @Override
-    @Transactional(rollbackFor = Exception.class)
-    public AjaxResult insertSysDevTask(SysDevTask task)
-    {
-        log.info("[DevTask] 新增任务：projectName=[{}] category={} projectType={} 用户={}",
-                task.getProjectName(), task.getCategory(), task.getProjectType(), curUser());
-        if (StringUtils.isEmpty(task.getProjectName()))
-        {
-            return AjaxResult.error("请填写项目名称");
-        }
-        if (StringUtils.isEmpty(task.getCategory()))
-        {
-            return AjaxResult.error("请选择项目分类（它决定任务编号的前缀）");
-        }
-
-        // 编号：用户填了就用用户的（立项书不存在时手工填的场景）
-        if (StringUtils.isEmpty(task.getTaskNo()))
-        {
-            String no = null;
-            for (int attempt = 0; attempt < MAX_RETRY; attempt++)
-            {
-                String candidate = buildNextTaskNo(task.getCategory(), task.getLineType());
-                SysDevTask dup = new SysDevTask();
-                dup.setTaskNo(candidate);
-                List<SysDevTask> exists = sysDevTaskMapper.selectSysDevTaskList(dup);
-                if (exists == null || exists.isEmpty())
-                {
-                    no = candidate;
-                    break;
-                }
-                log.warn("[DevTask] 编号 {} 已存在，重试 {}/{}", candidate, attempt + 1, MAX_RETRY);
-            }
-            if (no == null)
-            {
-                return AjaxResult.error("任务编号生成失败，请重试或手工填写编号");
-            }
-            task.setTaskNo(no);
-        }
-        else
-        {
-            // 手工填的也要查重 —— 唯一索引会拦，但报错信息不如这里友好
-            SysDevTask dup = new SysDevTask();
-            dup.setTaskNo(task.getTaskNo());
-            List<SysDevTask> exists = sysDevTaskMapper.selectSysDevTaskList(dup);
-            if (exists != null && !exists.isEmpty())
-            {
-                return AjaxResult.error("任务编号「" + task.getTaskNo() + "」已被占用，请换一个");
-            }
-        }
-
-        task.setTaskId(IdUtil.getSnowflake().nextId());
-        task.setTaskStatus(TASK_PENDING);
-        if (task.getOrderTime() == null)
-        {
-            task.setOrderTime(DateUtils.getNowDate());
-        }
-        if (StringUtils.isEmpty(task.getGroupCode()))
-        {
-            task.setGroupCode("system_dev");
-        }
-        task.setCreateBy(SecurityUtils.getUsername());
-        sysDevTaskMapper.insertSysDevTask(task);
-        log.info("[DevTask] 新增成功：taskId={} taskNo={}", task.getTaskId(), task.getTaskNo());
-
-        AjaxResult result = AjaxResult.success("任务已添加，编号 " + task.getTaskNo());
-        result.put("taskId", String.valueOf(task.getTaskId()));
-        result.put("taskNo", task.getTaskNo());
-        return result;
-    }
-
-    @Override
-    @Transactional(rollbackFor = Exception.class)
-    public AjaxResult updateSysDevTask(SysDevTask task)
-    {
-        if (task.getTaskId() == null)
-        {
-            return AjaxResult.error("任务ID不能为空");
-        }
-        SysDevTask exist = sysDevTaskMapper.selectSysDevTaskById(task.getTaskId());
-        if (exist == null)
-        {
-            return AjaxResult.error("任务不存在");
-        }
-        if (TASK_CLOSED.equals(exist.getTaskStatus()))
-        {
-            return AjaxResult.error("任务已结单，不能再修改");
-        }
-        // 编号不允许改（它是业务主键，改了历史引用就对不上了）
-        task.setTaskNo(null);
-        task.setUpdateBy(SecurityUtils.getUsername());
-        sysDevTaskMapper.updateSysDevTask(task);
-        return AjaxResult.success("已保存");
-    }
-
-    @Override
-    @Transactional(rollbackFor = Exception.class)
-    public AjaxResult deleteSysDevTaskById(Long taskId)
-    {
-        SysDevTask exist = sysDevTaskMapper.selectSysDevTaskById(taskId);
-        if (exist == null)
-        {
-            return AjaxResult.error("任务不存在");
-        }
-        if (TASK_CLOSED.equals(exist.getTaskStatus()))
-        {
-            return AjaxResult.error("任务已结单，不能删除");
-        }
-        sysDevTaskMapper.deleteSysDevTaskById(taskId);
-        log.info("[DevTask] 已删除（软删）taskId={} taskNo={}", taskId, exist.getTaskNo());
-        return AjaxResult.success("已删除");
-    }
 
     /**
      * S11（2026-09-22）：工业化组的「删除重派」—— 把派错的任务整个撤掉，让该支线回到「待派发」。
@@ -549,160 +442,6 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public AjaxResult assignTask(Long taskId, Long developUserId, Date expectFinishTime, String remark)
-    {
-        log.info("[DevTask] 派发：taskId={} developUserId={} 期望完成={} 用户={}",
-                taskId, developUserId, expectFinishTime, curUser());
-        SysDevTask exist = sysDevTaskMapper.selectSysDevTaskById(taskId);
-        if (exist == null)
-        {
-            return AjaxResult.error("任务不存在");
-        }
-        if (developUserId == null)
-        {
-            return AjaxResult.error("请选择开发人员");
-        }
-        if (TASK_CLOSED.equals(exist.getTaskStatus()))
-        {
-            return AjaxResult.error("任务已结单，不能再派发");
-        }
-        SysUser dev = sysUserMapper.selectUserById(developUserId);
-        if (dev == null)
-        {
-            return AjaxResult.error("开发人员不存在");
-        }
-        if (!"0".equals(dev.getStatus()))
-        {
-            return AjaxResult.error("开发人员「" + dev.getNickName() + "」已停用");
-        }
-
-        SysDevTask update = new SysDevTask();
-        update.setTaskId(taskId);
-        update.setDevelopUserId(dev.getUserId());
-        update.setDevelopUserName(dev.getUserName());
-        update.setDevelopUserNickName(dev.getNickName());
-        update.setTaskStatus(TASK_DOING);
-        update.setExpectFinishTime(expectFinishTime);
-        update.setRemark(remark);
-        update.setUpdateBy(SecurityUtils.getUsername());
-        sysDevTaskMapper.updateSysDevTask(update);
-        return AjaxResult.success("已派给「" + dev.getNickName() + "」");
-    }
-
-    @Override
-    @Transactional(rollbackFor = Exception.class)
-    public AjaxResult acceptTask(Long taskId)
-    {
-        SysDevTask exist = sysDevTaskMapper.selectSysDevTaskById(taskId);
-        if (exist == null)
-        {
-            return AjaxResult.error("任务不存在");
-        }
-        if (!TASK_DOING.equals(exist.getTaskStatus()))
-        {
-            return AjaxResult.error("只有「进行中」的任务才能接受");
-        }
-        Long me = SecurityUtils.getUserId();
-        if (exist.getDevelopUserId() != null && !exist.getDevelopUserId().equals(me)
-                && !SecurityUtils.isAdmin())
-        {
-            return AjaxResult.error("这不是派给你的任务");
-        }
-        SysDevTask update = new SysDevTask();
-        update.setTaskId(taskId);
-        update.setAcceptTime(DateUtils.getNowDate());
-        update.setUpdateBy(SecurityUtils.getUsername());
-        sysDevTaskMapper.updateSysDevTask(update);
-        log.info("[DevTask] 已接受任务 taskId={} 用户={}", taskId, SecurityUtils.getUsername());
-        return AjaxResult.success("已接受任务");
-    }
-
-    @Override
-    @Transactional(rollbackFor = Exception.class)
-    public AjaxResult finishTask(Long taskId, String attachPath, String attachName, String submitRemark)
-    {
-        SysDevTask exist = sysDevTaskMapper.selectSysDevTaskById(taskId);
-        if (exist == null)
-        {
-            return AjaxResult.error("任务不存在");
-        }
-        if (!TASK_DOING.equals(exist.getTaskStatus()))
-        {
-            return AjaxResult.error("只有「进行中」的任务才能提交完成");
-        }
-        Long me = SecurityUtils.getUserId();
-        // S3.5 第 2 项（2026-09-22）：权限从「任务负责人」改成「任务里有没有我的工序」——
-        // 多工序任务的 develop_user_id 是空的，旧判断会直接跳过，变成人人可提交
-        if (!SecurityUtils.isAdmin() && !hasMyProcess(taskId, me))
-        {
-            return AjaxResult.error("这个任务里没有派给你的工序");
-        }
-
-        /*
-         * S3.5 第 2 项（2026-09-22）：**提交完成不再直接推任务状态**。
-         *
-         * 以前这里把任务直接置 30 待结单 —— 于是绕过了工序：一级验收（盯工序 status='1'）
-         * 看不到东西，二级验收（要求工序全 '2'）永远不满足，任务卡在中间。
-         *
-         * 现在：提交完成 = 把该任务下**还没开始的工序**都置为「待验收」(1)。
-         * 任务状态留在 20，由「工序全部 '2'」来推（见 advanceTaskIfProcessesDone）。
-         * 这是「整任务一次性提交」，适合一口气把这条线的活干完；
-         * 逐工序分别提交要用工序那个入口（前端第 2 项会做）。
-         */
-        int submitted = sysDevTaskMapper.submitProcessesByTaskId(taskId, submitRemark);
-
-        SysDevTask update = new SysDevTask();
-        update.setTaskId(taskId);
-        // 「任务完成时间」以本次提交的时间为准（组长关闭时不再改动它）
-        update.setRealFinishTime(DateUtils.getNowDate());
-        if (StringUtils.isNotEmpty(attachPath))
-        {
-            update.setAttachPath(attachPath);
-            update.setAttachName(attachName);
-        }
-        if (StringUtils.isNotEmpty(submitRemark))
-        {
-            update.setSubmitRemark(submitRemark);
-        }
-        update.setUpdateBy(SecurityUtils.getUsername());
-        sysDevTaskMapper.updateSysDevTask(update);
-        log.info("[DevTask] 已提交完成 taskId={} 影响工序数={} 附件={}", taskId, submitted, attachName);
-        return AjaxResult.success("已提交 " + submitted + " 道工序，等待验收");
-    }
-
-    @Override
-    @Transactional(rollbackFor = Exception.class)
-    public AjaxResult verifyTask(Long taskId, boolean pass, String remark)
-    {
-        SysDevTask exist = sysDevTaskMapper.selectSysDevTaskById(taskId);
-        if (exist == null)
-        {
-            return AjaxResult.error("任务不存在");
-        }
-        if (!TASK_TO_CLOSE.equals(exist.getTaskStatus()))
-        {
-            return AjaxResult.error("该任务不在「待结单」状态，无需验收");
-        }
-        SysDevTask update = new SysDevTask();
-        update.setTaskId(taskId);
-        update.setVerifyBy(SecurityUtils.getUsername());
-        update.setVerifyName(nick());
-        update.setVerifyTime(DateUtils.getNowDate());
-        update.setVerifyRemark(remark);
-        if (!pass)
-        {
-            // 驳回：退回进行中，开发人员可重新提交。已记的 real_finish_time 保留 ——
-            // 它记的是上次提交时间，重交时会被覆盖。
-            update.setTaskStatus(TASK_DOING);
-        }
-        update.setUpdateBy(SecurityUtils.getUsername());
-        sysDevTaskMapper.updateSysDevTask(update);
-        log.info("[DevTask] 一级验收 taskId={} pass={} 用户={}", taskId, pass, SecurityUtils.getUsername());
-        return AjaxResult.success(pass ? "已验收通过，等待组长确认关闭" : "已退回，开发人员可重新提交");
-    }
-
-    @Override
-    @Transactional(rollbackFor = Exception.class)
     public AjaxResult closeTask(Long taskId, String remark, boolean force, boolean finishAll)
     {
         SysDevTask exist = sysDevTaskMapper.selectSysDevTaskById(taskId);
@@ -841,13 +580,6 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
        辅助
        ================================================================ */
 
-  @Override
-  public java.util.List<SysUser> listDevelopUsers()
-  {
-      // 系统组成员 = 可被派活的开发人员。角色标记与第一阶段一致（system）。
-      // 表里没数据时返回空集合 —— 前端会提示"暂无可派发的开发人员"。
-      return sysDevTaskMapper.selectUsersByRoleKey("system");
-  }
 
   @Override
   public SysDevTask getForDownload(Long taskId)
@@ -865,11 +597,13 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
   // 实测报过重复键 DS260922-01（前端一次派两条支线时并发调进来）。派发是低频操作，串行化无碍。
   public synchronized AjaxResult dispatchTasks(String fileId, String assignId, String lineType,
                                   String projectType, String category, String orderNo,
+                                  String projectName, String projectId,
+                                  java.util.List<String> fileIds,
                                   java.util.List<java.util.Map<String, Object>> items, String remark)
   {
-      log.info("[DevTask] 按工序派人：fileId={} lineType={} projectType={} category={} orderNo={} 工序数={} 用户={}",
-              fileId, lineType, projectType, category, orderNo,
-              items == null ? 0 : items.size(), curUser());
+      log.info("[DevTask] 按工序派人：fileId={} lineType={} projectType={} category={} orderNo={} projectName={} projectId={} fileIds={} 工序数={} 用户={}",
+              fileId, lineType, projectType, category, orderNo, projectName, projectId,
+              fileIds, items == null ? 0 : items.size(), curUser());
       if (StringUtils.isEmpty(lineType))
       {
           return AjaxResult.error("支线不能为空");
@@ -900,6 +634,84 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
       }
 
       /*
+       * 工业化线二选一（2026-10-13）。
+       *
+       * 工业化组有两条支线（开发 / 测试），但同一需求只能走**一条** ——
+       * 一条被派发过，另一条就不能再派。
+       * 前端会把另一条支线锁住（不可选），但**这里是接口侧真闸门** ——
+       * 否则直接调接口照样能往另一条线派活。
+       *
+       * 判据：本需求 + 本组**另一条**支线是否已有任务（**不限状态**）。
+       * 只算「已被选过」，不管做完没 —— 二选一问的就是选没选。
+       * 临时建任务（无需求表）不涉及二选一，跳过。
+       */
+      if (group == DevGroupEnum.INDUSTRIAL && StringUtils.isNotEmpty(fileId))
+      {
+          /*
+           * 本线**已有任务**时不拦 —— 两种情形需要放行：
+           *   1. 同一支线串行派后续工序（派第二道时本线已有任务）
+           *   2. 历史数据：二选一规则之前两条线都建过任务，
+           *      若不加这一句，这些需求的两条线会互相把对方锁死，
+           *      未完成的工序再也派不出去。
+           * 真正要拦的只有「本线还没开工、另一条已经被选走」。
+           */
+          if (sysDevTaskMapper.countTaskByFileAndLine(fileId, lineType) == 0)
+          {
+              for (String sibling : DevGroupEnum.lineCodesOf(group.getCode()))
+              {
+                  if (sibling.equals(lineType))
+                  {
+                      continue;
+                  }
+                  if (sysDevTaskMapper.countTaskByFileAndLine(fileId, sibling) > 0)
+                  {
+                      DevLineEnum sibLine = DevLineEnum.of(sibling);
+                      return AjaxResult.error("本需求已选择「"
+                              + (sibLine == null ? sibling : sibLine.getLabel())
+                              + "」，工业化线只能走一条，不能再派「" + line.getLabel() + "」");
+                  }
+              }
+          }
+      }
+
+      /*
+       * C-d（2026-10-13）：本任务要关联的**全部**需求表。
+       *
+       * 系统线可以一次派发项目下的多张表（前端勾选后经 fileIds 传入），
+       * 它们共用同一个任务编号 —— 这就是「一次派发覆盖项目下全部表」。
+       *
+       * 其余线（工业化 / 数据）恒为单表：fileIds 不传，行为与改动前完全一致。
+       *
+       * 主文件（列表第一个）承载两件事：
+       *   1. sys_dev_task.source_file_id（展示/兼容字段）
+       *   2. 工序记录的 file_id（工序仍挂在代表性的一张表上；
+       *      系统线只有一道 sys_dev，无串行风险）
+       * 全部表则写入中间表 sys_dev_task_file，供读路径使用（C-c）。
+       */
+      java.util.List<String> targetFileIds = new java.util.ArrayList<>();
+      if (DevLineEnum.SYSTEM == line && fileIds != null && !fileIds.isEmpty())
+      {
+          for (String fid : fileIds)
+          {
+              if (StringUtils.isNotEmpty(fid) && !targetFileIds.contains(fid))
+              {
+                  targetFileIds.add(fid);
+              }
+          }
+      }
+      if (targetFileIds.isEmpty() && StringUtils.isNotEmpty(fileId))
+      {
+          targetFileIds.add(fileId);
+      }
+      // 参数降级为「主文件」—— 下面所有原有用到 fileId 的逻辑（串行校验、
+      // 工序挂载、source_file_id、来源派发记录）自动跟随主文件，不必逐处改
+      if (!targetFileIds.isEmpty())
+      {
+          fileId = targetFileIds.get(0);
+      }
+      log.info("[DevTask]   本次关联需求表 {} 张，主文件={}", targetFileIds.size(), fileId);
+
+      /*
        * 项目类型 / 分类（2026-09-30）。
        *
        * 计划里这两个字段是必填（ver2-开发方案与计划.md:70-71），
@@ -917,6 +729,42 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
           if (StringUtils.isEmpty(category))
           {
               return AjaxResult.error("请选择分类（通讯/社保/金融/箱盒贴/其它）");
+          }
+      }
+
+      /*
+       * 项目名称（C-b / 2026-10-13）。
+       *
+       * 只有**系统线**处理 —— 其他线一律忽略，保证「非系统线完全透明」。
+       * 前端已在系统线的「派发信息」区加了可模糊检索的输入框，这里负责落库：
+       *   - 传了 projectId  → 归入已有项目（名称以库里的为准）
+       *   - 只传了名称       → 新建项目（允许重名，不拦截）
+       *   - 都没传           → 不涉及项目，任务名称回退文件名（与改动前一致）
+       *
+       * 名字算出来存进 effectiveProjectName，下面建任务时用它快照到任务上。
+       */
+      String effectiveProjectName = null;
+      if (DevLineEnum.SYSTEM == line && StringUtils.isNotEmpty(fileId)
+              && StringUtils.isNotEmpty(projectName))
+      {
+          SysProject proj = sysProjectService.resolveOrCreate(projectId, projectName);
+          if (proj != null)
+          {
+              effectiveProjectName = proj.getProjectName();
+              // 写回**每一张**表：project_id 是关联键，project_name 是展示冗余。
+              // C-d：多表派发时它们同属一个项目，要一起回写。
+              for (String fid : targetFileIds)
+              {
+                  FileManage fileUpd = new FileManage();
+                  fileUpd.setFileId(fid);
+                  fileUpd.setProjectId(proj.getProjectId());
+                  fileUpd.setProjectName(effectiveProjectName);
+                  fileUpd.setUpdateBy(SecurityUtils.getUsername());
+                  fileUpd.setUpdateTime(DateUtils.getNowDate());
+                  fileManageMapper.updateFileManage(fileUpd);
+              }
+              log.info("[DevTask] 项目关联已写入需求表 {} 张：projectId={} projectName={}",
+                      targetFileIds.size(), proj.getProjectId(), effectiveProjectName);
           }
       }
 
@@ -1141,6 +989,12 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
           }
           upd.setUpdateBy(SecurityUtils.getUsername());
           sysDevTaskMapper.updateSysDevTask(upd);
+          // C-d：复用已有任务时也要把本次的表补进关联（可能是项目下新增的表；
+          // insertTaskFile 幂等，重复的不会插）
+          for (String fid : targetFileIds)
+          {
+              sysDevTaskMapper.insertTaskFile(existTask.getTaskId(), fid, SecurityUtils.getUsername());
+          }
           fileDevProcessMapper.batchInsertFileDevProcess(newProcesses);
           log.info("[DevTask]   已派（追加到已有任务 {}）新增 {} 道工序：{}",
                   existTask.getTaskNo(), newProcesses.size(), String.join("；", done));
@@ -1152,7 +1006,10 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
       SysDevTask task = new SysDevTask();
       task.setTaskId(taskId);
       task.setTaskNo(taskNo);
-      task.setProjectName(StringUtils.isNotEmpty(fileId) ? projectNameOf(fileId) : null);
+      // C-b（2026-10-13）：系统线带项目名时用它快照；否则沿用旧口径（回退文件名）
+      task.setProjectName(StringUtils.isNotEmpty(effectiveProjectName)
+              ? effectiveProjectName
+              : (StringUtils.isNotEmpty(fileId) ? projectNameOf(fileId) : null));
       task.setGroupCode(group.getCode());
       task.setLineType(lineType);
       task.setTaskStatus(TASK_DOING);          // 派人即开工
@@ -1176,6 +1033,20 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
       task.setRemark(remark);
       task.setCreateBy(SecurityUtils.getUsername());
       sysDevTaskMapper.insertSysDevTask(task);
+      /*
+       * C-c（2026-10-13）：写「任务↔需求表」关联。
+       *
+       * 三条线**统一**走这里 —— 工业化线 / 数据线写 1 条，与改动前等价；
+       * 系统线将来按项目写 N 条（C-d 扩展此处）。
+       * 无需求表的临时任务（fileId 为空）不写，那种任务本就不该有关联。
+       */
+      if (StringUtils.isNotEmpty(fileId))
+      {
+          for (String fid : targetFileIds)
+          {
+              sysDevTaskMapper.insertTaskFile(task.getTaskId(), fid, task.getCreateBy());
+          }
+      }
       fileDevProcessMapper.batchInsertFileDevProcess(newProcesses);
       log.info("[DevTask]   已派：任务 {}（{}）共 {} 道工序：{}",
               taskNo, lineType, newProcesses.size(), String.join("；", done));
@@ -1337,28 +1208,6 @@ public java.util.List<com.ruoyi.file.domain.vo.DevAssignVo> searchDispatchableFi
       return Boolean.TRUE;
   }
 
-  @Override
-  @Transactional(rollbackFor = Exception.class)
-  public AjaxResult updateWorkerRemark(Long taskId, String remark)
-  {
-      SysDevTask exist = sysDevTaskMapper.selectSysDevTaskById(taskId);
-      if (exist == null)
-      {
-          return AjaxResult.error("任务不存在");
-      }
-      Long me = SecurityUtils.getUserId();
-      // 同 finishTask：判据是「这个任务里有没有派给我的工序」（S3.5 第 2 项）
-      if (!SecurityUtils.isAdmin() && !hasMyProcess(taskId, me))
-      {
-          return AjaxResult.error("这个任务里没有派给你的工序");
-      }
-      SysDevTask update = new SysDevTask();
-      update.setTaskId(taskId);
-      update.setWorkerRemark(remark);
-      update.setUpdateBy(SecurityUtils.getUsername());
-      sysDevTaskMapper.updateSysDevTask(update);
-      return AjaxResult.success("备注已保存");
-  }
 
       /**
      * 工序级换人（S3.5 第 2 项 / 2026-09-22）。
@@ -1418,23 +1267,6 @@ public java.util.List<com.ruoyi.file.domain.vo.DevAssignVo> searchDispatchableFi
         return AjaxResult.success("已把「" + process.getProcessName() + "」改派给 " + dev.getNickName());
     }
 
-    /**
-     * 这个任务里是否**有活派给我**（S3.5 第 2 项 / 2026-09-22）。
-     * <p>
-     * 一任务多工序之后，任务上的 develop_user_id 只是「单工序时的快捷字段」，
-     * 多工序时它是空的 —— 再拿它当权限判据，空值会让整道判断被跳过，
-     * 结果是任何有权限的人都能提交、都能改备注。真相在工序表：
-     * 该任务下有工序派给我，我才有权动它。
-     */
-    private boolean hasMyProcess(Long taskId, Long userId)
-    {
-        if (taskId == null || userId == null)
-        {
-            return false;
-        }
-        return sysDevTaskMapper.countMyProcessesByTaskId(taskId, userId) > 0;
-    }
-
     /** 由支线找组（与第一阶段同一套口径） */
   private DevGroupEnum groupOfLine(DevLineEnum line)
   {
@@ -1469,13 +1301,27 @@ public java.util.List<com.ruoyi.file.domain.vo.DevAssignVo> searchDispatchableFi
       return i;
   }
 
-  /** 取需求展示名（派发产生的任务带上项目名，列表里才看得懂） */
+  /**
+   * 取任务上要落的项目名称。
+   * <p>
+   * C-a（2026-10-13）：原先无条件回退文件名，于是 {@code sys_dev_task.project_name}
+   * 存的其实是 {@code fileName}，名实不符。现在优先用需求表上真实的项目名称
+   * （系统线派发时写入），只有没填时才回退文件名。
+   * <p>
+   * 完全向后兼容：存量 {@code sys_file.project_name} 全为空 → 行为与改动前一致。
+   */
   private String projectNameOf(String fileId)
   {
       try
       {
           FileManage fm = fileManageMapper.selectFileManageById(fileId);
-          return fm == null ? null : fm.getFileName();
+          if (fm == null)
+          {
+              return null;
+          }
+          // 有真实项目名称就用它；没有回退文件名（存量数据与未填项目名的情形）
+          String pn = fm.getProjectName();
+          return StringUtils.isNotEmpty(pn) ? pn : fm.getFileName();
       }
       catch (Exception e)
       {

@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.file.mapper.SysProjectMapper">
+
+    <resultMap type="SysProject" id="SysProjectResult">
+        <result property="projectId"   column="project_id"   />
+        <result property="projectName" column="project_name" />
+        <result property="delFlag"     column="del_flag"     />
+        <result property="createBy"    column="create_by"    />
+        <result property="createTime"  column="create_time"  />
+        <result property="updateBy"    column="update_by"    />
+        <result property="updateTime"  column="update_time"  />
+        <result property="remark"      column="remark"       />
+    </resultMap>
+
+    <resultMap type="SysProjectVo" id="SysProjectVoResult" extends="SysProjectResult">
+        <result property="fileCount"      column="file_count"       />
+        <result property="lastAssignTime" column="last_assign_time" />
+    </resultMap>
+
+    <sql id="selectSysProjectVo">
+        select project_id, project_name, del_flag, create_by, create_time, update_by, update_time, remark
+          from sys_project
+    </sql>
+
+    <select id="selectSysProjectById" resultMap="SysProjectResult">
+        <include refid="selectSysProjectVo"/>
+        where project_id = #{projectId}
+          and (del_flag is null or del_flag = '0')
+    </select>
+
+    <!--
+      模糊检索候选 + 区分重名用的旁证统计。
+
+      旁证（已挂表数 / 最近派发时间）都由现成数据拼出，不额外存字段：
+        - file_count      ：sys_file 里挂了该项目 ID 的需求表数
+        - last_assign_time：这些需求表最近一次更新时间
+      按创建时间倒序 —— 越新建立的项目越可能正在用。
+    -->
+    <select id="searchCandidates" resultMap="SysProjectVoResult">
+        select p.project_id, p.project_name, p.del_flag, p.create_by, p.create_time,
+               p.update_by, p.update_time, p.remark,
+               (select count(1) from sys_file f
+                 where f.project_id = p.project_id) as file_count,
+               (select max(f.update_time) from sys_file f
+                 where f.project_id = p.project_id) as last_assign_time
+          from sys_project p
+         where (p.del_flag is null or p.del_flag = '0')
+        <if test="keyword != null and keyword != ''">
+           and p.project_name like concat('%', #{keyword}, '%')
+        </if>
+         order by p.create_time desc
+    </select>
+
+    <insert id="insertSysProject" parameterType="SysProject">
+        insert into sys_project (project_id, project_name, remark, create_by, create_time, del_flag)
+        values (#{projectId}, #{projectName}, #{remark}, #{createBy}, #{createTime}, '0')
+    </insert>
+
+    <!--
+      C-d（2026-10-13）：项目下**还没派到本组**的需求表。
+
+      C-e 幂等判据就落在这里：已派过（本组已有任务）的不再带出来。
+      按「本组」而非「任何线」判定 —— 两条线独立，系统线派发
+      不该因为这张表走过工业化线就跳过它（那会漏派）。
+
+      排序用 create_time 升序：第一个自然成为主文件（source_file_id）。
+    -->
+    <select id="selectDispatchableProjectFiles" resultType="java.lang.String">
+        select f.file_id
+          from sys_file f
+         where f.project_id = #{projectId}
+           and (f.delete_flag is null or f.delete_flag = '0')
+           and (f.is_folder is null or f.is_folder = '0')
+           and not exists (
+               select 1 from sys_dev_task_file tf
+                 join sys_dev_task t on t.task_id = tf.task_id
+                where tf.file_id = f.file_id
+                  and t.group_code = #{groupCode}
+                  and (t.del_flag is null or t.del_flag = '0')
+           )
+         order by f.create_time asc
+    </select>
+
+    <!--
+      C-d（2026-10-13）：项目下的需求表清单，供派发页面展示。
+      dispatched 标记「本组是否已有任务」—— 接手人要能预见哪些会被跳过（C-e）。
+    -->
+    <select id="selectProjectFiles" resultType="java.util.Map">
+        select f.file_id as fileId,
+               f.file_name as fileName,
+               f.req_code as reqCode,
+               case when exists (
+                   select 1 from sys_dev_task_file tf
+                     join sys_dev_task t on t.task_id = tf.task_id
+                    where tf.file_id = f.file_id
+                      and t.group_code = #{groupCode}
+                      and (t.del_flag is null or t.del_flag = '0')
+               ) then 1 else 0 end as dispatched
+          from sys_file f
+         where f.project_id = #{projectId}
+           and (f.delete_flag is null or f.delete_flag = '0')
+           and (f.is_folder is null or f.is_folder = '0')
+         order by f.create_time asc
+    </select>
+
+</mapper>

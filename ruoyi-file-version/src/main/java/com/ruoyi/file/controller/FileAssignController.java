@@ -55,10 +55,6 @@ public class FileAssignController extends BaseController
 {
     private static final Logger log = LoggerFactory.getLogger(FileAssignController.class);
 
-    /* ================================================================
-       调试辅助（2026-09-20 临时加，用于排查「待派人 / 派人」相关问题）
-       ================================================================ */
-
     /**
      * 当前登录用户 + 其角色的一行摘要。
      * 打日志用的方法。
@@ -125,9 +121,6 @@ public class FileAssignController extends BaseController
      *   "remark":     "可选"
      * }
      * </pre>
-     * <b>2026-09-29</b>：去向是三个**平级**组 —— {@code data} 数据组 /
-     * {@code system} 系统组 / {@code industrial} 工业化组。
-     * 原先只能派到「数据组 / 开发组」，再由开发组派发组长往下分派的那一层已经去掉。
      * <p>
      * 一次提交的几个组在同一个事务里写入；任一条不合法（无权限 / 重复派发）
      * 则整个请求失败，不做“部分成功”。
@@ -152,60 +145,6 @@ public class FileAssignController extends BaseController
        ================================================================ */
 
     /**
-     * .组内派人（写人员级派发 + 按支线模板生成全部过程记录）
-     * <p>
-     * 请求体（V1.6：支持一次派多条支线，各支线可派给不同的人）：
-     * <pre>
-     * {
-     *   "fileId":     "...",
-     *   "lineTypes":  ["industrial_dev", "industrial_test"],
-     *   "devUserIds": [12, 15],
-     *   "remark":     "可选"
-     * }
-     * </pre>
-     * 两个数组**按下标一一对应**，长度必须一致。
-     * 前提：该支线所属的组已派发，且主线为 50 开发中。
-     * 派发人员只能派本组的支线（system / industrial / data 角色标记）。
-     */
-    @PreAuthorize("@ss.hasPermi('system:file:assign:staff')")
-    @Log(title = "需求派发", businessType = BusinessType.UPDATE)
-    @PostMapping("/req/assignStaff")
-    @SuppressWarnings("unchecked")
-    public AjaxResult assignStaff(@RequestBody Map<String, Object> body) {
-        log.info("[AssignAPI] >>> POST /req/assignStaff（第3层：组派发人员→具体开发者）原始体={}", body);
-        log.info("[AssignAPI]     当前用户：{}", curUser());
-        String fileId = body == null || body.get("fileId") == null ? null : String.valueOf(body.get("fileId"));
-        String remark = body == null || body.get("remark") == null ? null : String.valueOf(body.get("remark"));
-
-        Object rawLines = body == null ? null : body.get("lineTypes");
-        List<String> lineTypes = rawLines instanceof List ? (List<String>) rawLines : new ArrayList<>();
-
-        // 人员ID逐个转换；空值保留为 null 占位，好让「支线与人一一对应」的校验能报出具体的错
-        List<Long> devUserIds = new ArrayList<>();
-        Object rawIds = body == null ? null : body.get("devUserIds");
-        if (rawIds instanceof List) {
-            for (Object o : (List<Object>) rawIds) {
-                if (o == null || StringUtils.isEmpty(String.valueOf(o))) {
-                    devUserIds.add(null);
-                } else {
-                    try {
-                        devUserIds.add(Long.valueOf(String.valueOf(o)));
-                    } catch (NumberFormatException e) {
-                        log.warn("[AssignAPI]     开发人员ID格式不正确：{}", o);
-                        return AjaxResult.error("开发人员ID格式不正确：" + o);
-                    }
-                }
-            }
-        }
-
-        log.info("[AssignAPI]     解析后：fileId={} lineTypes={} devUserIds={} remark={}",
-                fileId, lineTypes, devUserIds, remark);
-        AjaxResult result = fileAssignService.assignToStaff(fileId, lineTypes, devUserIds, remark);
-        logOut("/req/assignStaff", result);
-        return result;
-    }
-
-    /**
      * 更换开发人员（2026-09-21 新增）
      * <p>
      * 请求体：
@@ -216,8 +155,6 @@ public class FileAssignController extends BaseController
      *   "remark":       "可选"
      * }
      * </pre>
-     * 未开始的过程改派给新人，已提交/已完成的过程保留在原人员名下，
-     * 并写一条 {@code reassign_staff} 业务日志。
      */
     @PreAuthorize("@ss.hasPermi('system:file:assign:staff')")
     @Log(title = "需求派发", businessType = BusinessType.UPDATE)
@@ -262,10 +199,6 @@ public class FileAssignController extends BaseController
      * </pre>
      * <p>
      * 新建一条 {@code assign_level='rework'} 记录（原记录保留），
-     * 返工点及之后的过程归零重做，主线 60 → 50。
-     * <p>
-     * 权限用两个已有的派发标识的「或」：子组派发人员拿 {@code assign:staff}，
-     * 开发组派发组长拿 {@code assign:team} —— 不新造权限标识，省一次建库脚本。
      */
     @PreAuthorize("@ss.hasPermi('system:file:assign:staff') or @ss.hasPermi('system:file:assign:team')")
     @Log(title = "需求派发", businessType = BusinessType.UPDATE)
@@ -423,14 +356,9 @@ public class FileAssignController extends BaseController
     }
 
     /**
-     * .打包下载某**任务**全部工序的附件（2026-09-28）
-     * <p>
-     * 组长验收用：打包下载回来逐个看，看到不对的那道就在页面上退回。
-     * 与 {@link #downloadReqReport} 的区别是**按任务**而非按需求 ——
-     * 一个需求可能同时派给多条线，组长只该拿到自己这条任务的附件。
-     * <p>
-     * 条目名：{@code 工序名-开发人员-原文件名}（用户 2026-09-28 确认）。
-     * 没有附件的工序**跳过**，不放占位文件；物理文件缺失的也跳过并告警。
+     * .打包下载某**任务**全部工序的附件
+     * {@code 工序名-开发人员-原文件名}
+     * 没有附件的工序跳过，不放占位文件；物理文件缺失的也跳过并告警。
      */
     @PreAuthorize("@ss.hasPermi('system:file:list')")
     @GetMapping("/req/task/attachZip/{taskId}")
@@ -544,10 +472,8 @@ public class FileAssignController extends BaseController
     }
 
     /**
-     * .按**组**查询可派发的开发人员（后端过滤，不依赖前端）
-     * <p>
+     * .按组查询可派发的开发人员
      * 只返回持有该组角色标记且启用、未删除的用户。
-     * 开发组（中间层）不直接派人，对它的查询返回空集合。
      */
     @PreAuthorize("@ss.hasPermi('system:file:assign:staff')")
     @GetMapping("/req/devUsers/{groupCode}")
@@ -581,15 +507,7 @@ public class FileAssignController extends BaseController
        ================================================================ */
 
     /**
-     * .「我的任务」：当前登录用户的过程清单（含需求展示信息）。
-     * <p>
-     * 数据范围由后端锁死在本人（用 dev_user_id），前端传什么都不影响。
-     */
-        /**
-     * S10（2026-09-23）：数据组首页 —— 待收取 / 已收取。
-     * <p>
-     * 数据组的线由工序状态推导，不建台账（方案 §三）。
-     *
+     * .「我的任务」：当前登录用户的过程清单。
      * @param done '1' 已收取；'0'（默认）待收取
      */
     @PreAuthorize("@ss.hasPermi('system:file:task:list')")
@@ -624,10 +542,6 @@ public class FileAssignController extends BaseController
      * 完成后状态为「待验收」(1)，**不代表流程结束** —— 要派发人员验收后才是完成。
      * 需附件的过程必须一并上传附件。
      * <p>
-     * 权限：{@code system:file:dev:finish}（2026-09-20 修正）。
-     * 这里原来写的是旧的 {@code system:file:finish} —— 它在 V1.3 拆分权限时
-     * 已被 {@code dev:finish} 取代（前端也一直用新标识），两侧不一致：
-     * 旧标识授给了谁、新标识又授给了谁，两边一旦不同步就会“前端看得到按钮、点了报无权限”。
      */
     @PreAuthorize("@ss.hasPermi('system:file:dev:finish')")
     @Log(title = "开发任务", businessType = BusinessType.UPDATE)
@@ -656,8 +570,6 @@ public class FileAssignController extends BaseController
      *   "remark":    "验收意见（可选）"
      * }
      * </pre>
-     * 只有该支线所属组的派发人员（或管理员）能验收。
-     * 全部已派支线的过程都通过后，主线由 50 流转到 60。
      */
     @PreAuthorize("@ss.hasPermi('system:file:dev:verify')")
     @Log(title = "开发任务", businessType = BusinessType.UPDATE)
@@ -684,10 +596,7 @@ public class FileAssignController extends BaseController
      * .「我的任务」页的派发人员待办（T27）
      * <p>
      * 返回 {@code {pendingAssign, pendingSubAssign, processes, lines}}：
-     * 待派人 / 待分派 / 待验收过程 / 待验收线。
-     * 派发人员的全部操作都在「我的任务」页完成。
      * <p>
-     * 权限用通用的 {@code task:list} —— 各类派发人员都有它。
      */
     @PreAuthorize("@ss.hasPermi('system:file:task:list')")
     @GetMapping("/req/dispatcher/tasks")

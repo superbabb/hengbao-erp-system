@@ -3,7 +3,6 @@ package com.ruoyi.file.mapper;
 import com.ruoyi.common.core.domain.entity.SysUser;
 import com.ruoyi.file.domain.FileAssign;
 import com.ruoyi.file.domain.vo.DevAssignVo;
-import com.ruoyi.file.domain.vo.LineVerifyVo;
 import org.apache.ibatis.annotations.Param;
 
 import java.util.List;
@@ -58,45 +57,6 @@ public interface FileAssignMapper
      * @return 用户列表（仅含 user_id / user_name / nick_name）
      */
     List<SysUser> selectUsersByRoleKey(@Param("roleKey") String roleKey);
-
-    /**
-     * 「开发组派发」页：查派到某个组、且主线仍在开发中（50）的需求，
-     * 并带出它**已经分派到了哪些下辖组**。
-     * <p>
-     * V1.6 新增。第 2 层派发用：开发组派发组长看这个列表，
-     * 再决定把哪条往下派到系统组 / 工业化组。
-     *
-     * @param groupCode 组编码（第 2 层传 {@code develop}）
-     * @return 待分派列表（含已派子组聚合）
-     */
-    List<DevAssignVo> selectGroupPendingList(@Param("groupCode") String groupCode);
-
-    /**
-     * 记录上级验收（T27）：开发组派发组长验收整条线。
-     * <p>
-     * where 带 {@code upper_verify_time is null} —— 并发下只有一次生效，
-     * 也避免把已验收的线重复改掉。
-     *
-     * @param assignId          人员级派发记录ID（一条线）
-     * @param upperVerifyBy     验收人账号
-     * @param upperVerifyName   验收人昵称
-     * @param upperVerifyRemark 验收意见（可空）
-     * @return 影响行数
-     */
-    int updateUpperVerify(@Param("assignId") String assignId,
-                          @Param("upperVerifyBy") String upperVerifyBy,
-                          @Param("upperVerifyName") String upperVerifyName,
-                          @Param("upperVerifyRemark") String upperVerifyRemark);
-
-    /**
-     * T27：待**上级验收**的线 —— 开发组派发组长的待办。
-     * <p>
-     * 取子组（system / industrial）中：过程已被组派发人员全部验收完
-     * （该线无 status != '2' 的过程）、且 `upper_verify_time` 为空、主线仍在 50 的线。
-     *
-     * @return 待验收的线
-     */
-    List<LineVerifyVo> selectPendingUpperVerifyLines();
 
     /**
      * 待派人：某叶子组已派到组、但还没派人（没有以该组级记录为 parent 的 staff 记录）的需求。
