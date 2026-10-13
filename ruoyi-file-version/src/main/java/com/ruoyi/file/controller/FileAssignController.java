@@ -46,18 +46,7 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
 /**
- * FileAssign 控制器
- *
- * <h3>两层派发（2026-09-29，去掉开发组层）</h3>
- *
- * <pre>
- *   /req/assignGroup  第 1 层  审核 → 数据组 / 系统组 / 工业化组    assign:group
- *   /req/assignStaff  第 2 层  各组派发人员 → 具体开发者            assign:staff
- * </pre>
- *
- * <p>原先的第 2 层 {@code /req/assignTeam}（开发组派发组长 → 系统组 / 工业化组）
- * 已随开发组层一并删除。
- *
+ * FileAssign 控制
  * @author ruoyi
  */
 @RestController
@@ -72,9 +61,7 @@ public class FileAssignController extends BaseController
 
     /**
      * 当前登录用户 + 其角色的一行摘要。
-     * <p>
-     * 派发类问题十有八九出在「这个人到底有没有那个角色」上，
-     * 每次请求都把它打出来，省得去数据库翻 sys_user_role。
+     * 打日志用的方法。
      */
     private String curUser()
     {
@@ -150,8 +137,6 @@ public class FileAssignController extends BaseController
     @PostMapping("/req/assignGroup")
     @SuppressWarnings("unchecked")
     public AjaxResult assignGroup(@RequestBody Map<String, Object> body) {
-        log.info("[AssignAPI] >>> POST /req/assignGroup（第1层：审核→数据组/开发组）原始体={}", body);
-        log.info("[AssignAPI]     当前用户：{}", curUser());
         String fileId = body == null || body.get("fileId") == null ? null : String.valueOf(body.get("fileId"));
         String remark = body == null || body.get("remark") == null ? null : String.valueOf(body.get("remark"));
         Object raw = body == null ? null : body.get("groupCodes");
@@ -221,7 +206,7 @@ public class FileAssignController extends BaseController
     }
 
     /**
-     * .T13 更换开发人员（2026-09-21 新增）
+     * 更换开发人员（2026-09-21 新增）
      * <p>
      * 请求体：
      * <pre>
@@ -231,10 +216,8 @@ public class FileAssignController extends BaseController
      *   "remark":       "可选"
      * }
      * </pre>
-     * 底层派发人员（系统组 / 工业化组的 {@code *_leader}）发现派错了人，
-     * 或那个人临时不在时用这个接口换人。**原地替换**：不删派发记录，
      * 未开始的过程改派给新人，已提交/已完成的过程保留在原人员名下，
-     * 并写一条 {@code reassign_staff} 业务日志（需求时间线可见）。
+     * 并写一条 {@code reassign_staff} 业务日志。
      */
     @PreAuthorize("@ss.hasPermi('system:file:assign:staff')")
     @Log(title = "需求派发", businessType = BusinessType.UPDATE)
@@ -266,7 +249,7 @@ public class FileAssignController extends BaseController
     }
 
     /**
-     * .T25 临时派单（返工，2026-09-21 新增）
+     * 临时派单（2026-09-21 新增）
      * <p>
      * 请求体：
      * <pre>
@@ -277,8 +260,6 @@ public class FileAssignController extends BaseController
      *   "remark":         "可选"
      * }
      * </pre>
-     * 用在「一条线已经跑完、但需要重做」的场合。**只适用于开发组线**
-     * （系统组 / 工业化组）—— 数据组线是自助式的，没有返工机制。
      * <p>
      * 新建一条 {@code assign_level='rework'} 记录（原记录保留），
      * 返工点及之后的过程归零重做，主线 60 → 50。

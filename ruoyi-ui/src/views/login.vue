@@ -73,9 +73,6 @@
             <router-link class="link-type" :to="'/register'">立即注册</router-link>
           </div>
         </el-form-item>
-        <!-- div class="switch-login">
-          <a @click="handleRoleClick()">游客登录</a>
-        </div -->
       </el-form>
 
       <!--  底部  -->
@@ -147,20 +144,6 @@ export default {
     this.getCookie()
   },
   methods: {
-    // handleRoleClick() {
-    //     // 普通用户(ghost)：点击即自动登录
-    //     this.guestLogin()
-    // },
-    // guestLogin() {
-    //   this.loading = true
-    //   guestLogin().then(res => {
-    //     setToken(res.token)
-    //     this.$router.push({ path: this.redirect || "/" }).catch(() => {})
-    //   }).catch(() => {
-    //     this.loading = false
-    //     this.$message.error('普通用户登录失败，请确认 ghost 账号可用')
-    //   })
-    // },
     enterRoleLogin(role) {
       this.currentRole = role
       this.showRoleSelect = false
@@ -190,32 +173,6 @@ export default {
       this.loginForm.rememberMe = rememberMe === undefined ? false : Boolean(rememberMe)
     },
     handleLogin() {
-      if (this.currentRole) {
-        // 身份登录（商务/技术/开发）：与管理员登录一致，需账号+密码+验证码
-        if (!this.loginForm.username || !this.loginForm.password) {
-          this.$message.error("请输入账号和密码")
-          return
-        }
-        if (this.captchaEnabled && !this.loginForm.code) {
-          this.$message.error("请输入验证码")
-          return
-        }
-        this.loading = true
-        loginByRole({
-          username: this.loginForm.username,
-          password: this.loginForm.password,
-          // code: this.loginForm.code,
-          // uuid: this.loginForm.uuid,
-          roleKey: this.currentRole.roleKey
-        }).then(res => {
-          setToken(res.token)
-          this.$router.push({ path: this.redirect || "/" }).catch(() => {})
-        }).catch(() => {
-          this.loading = false
-        })
-        return
-      }
-      // 管理员账号密码登录（原逻辑，后续会移除）
       this.$refs.loginForm.validate(valid => {
         if (valid) {
           this.loading = true
@@ -229,7 +186,7 @@ export default {
             Cookies.remove('rememberMe')
           }
           this.$store.dispatch("Login", this.loginForm).then(() => {
-            this.$router.push({ path: this.redirect || "/" }).catch(()=>{})
+            this.$router.push({ path: this.redirect || "/index" }).catch(()=>{})
           }).catch(() => {
             this.loading = false
             if (this.captchaEnabled) {
@@ -251,7 +208,7 @@ export default {
 
 /*
   左栏：背景图铺满 + logo 左上角（2026-09-28）。
-  背景图沿用原来那张 login-background.jpg。
+  背景图沿用 login-background.jpg。
 
   background-size: contain —— 等比缩放并**完整显示**整张图，不裁切；
     （用 cover 会为了铺满而割掉两边，看不到全图）

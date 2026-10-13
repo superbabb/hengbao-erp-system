@@ -66,15 +66,7 @@ public class SysLoginController
         AjaxResult ajax = AjaxResult.success();
         // 生成令牌
         String token;
-        if (StringUtils.isNotEmpty(loginBody.getRoleKey()))
-        {
-            token = loginService.loginByRoleNoCaptcha(loginBody.getUsername(), loginBody.getPassword(),
-                     loginBody.getRoleKey());
-        }
-        else
-        {
-            token = loginService.login(loginBody.getUsername(), loginBody.getPassword());
-        }
+        token = loginService.login(loginBody.getUsername(), loginBody.getPassword());
         ajax.put(Constants.TOKEN, token);
         return ajax;
     }
@@ -87,7 +79,7 @@ public class SysLoginController
     public AjaxResult guest()
     {
         AjaxResult ajax = AjaxResult.success();
-        ajax.put(Constants.TOKEN, loginService.loginByRoleNoCaptcha("ghost", GHOST_PASSWORD, "ghost"));
+        ajax.put(Constants.TOKEN, loginService.login("ghost", GHOST_PASSWORD));
         return ajax;
     }
 
