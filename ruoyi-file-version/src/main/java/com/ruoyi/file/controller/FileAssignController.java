@@ -2,46 +2,30 @@ package com.ruoyi.file.controller;
 
 import java.io.File;
 import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.util.*;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 import javax.servlet.http.HttpServletResponse;
 
-import cn.hutool.core.util.IdUtil;
 import com.ruoyi.common.annotation.Log;
 import com.ruoyi.common.core.controller.BaseController;
 import com.ruoyi.common.core.domain.AjaxResult;
 import com.ruoyi.common.core.domain.entity.SysRole;
 import com.ruoyi.common.core.domain.entity.SysUser;
 import com.ruoyi.common.core.domain.model.LoginUser;
-import com.ruoyi.common.core.page.TableDataInfo;
 import com.ruoyi.common.enums.BusinessType;
 import com.ruoyi.common.utils.SecurityUtils;
 import com.ruoyi.common.config.RuoYiConfig;
 import com.ruoyi.common.constant.Constants;
-import com.ruoyi.common.utils.ServletUtils;
 import com.ruoyi.common.utils.StringUtils;
 import com.ruoyi.common.utils.file.FileUtils;
-import com.ruoyi.common.utils.ip.IpUtils;
 import com.ruoyi.file.domain.FileDevProcess;
-import com.ruoyi.file.domain.FileManage;
-import com.ruoyi.file.domain.FileOperLog;
-import com.ruoyi.file.domain.FileVersion;
-import com.ruoyi.file.domain.enums.ReqActionEnum;
-import com.ruoyi.file.domain.enums.ReqStatusEnum;
-import com.ruoyi.file.domain.vo.ReqArchiveDTO;
 import com.ruoyi.file.domain.vo.ReqReportVo;
 import com.ruoyi.file.service.*;
-import com.ruoyi.framework.config.ServerConfig;
-import com.ruoyi.system.mapper.SysUserMapper;
-import org.apache.commons.io.FilenameUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.dao.DeadlockLoserDataAccessException;
 import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -595,8 +579,10 @@ public class FileAssignController extends BaseController
     /**
      * .「我的任务」页的派发人员待办（T27）
      * <p>
-     * 返回 {@code {pendingAssign, pendingSubAssign, processes, lines}}：
+     * 返回 {@code {pendingAssign, pendingSubAssign, reassignable, reworkable, myGroups}}：
      * <p>
+     * 2026-10-14：原先还返回 {@code processes} / {@code lines}，
+     * 前端改版后已不消费，已随该方法一并删除。
      */
     @PreAuthorize("@ss.hasPermi('system:file:task:list')")
     @GetMapping("/req/dispatcher/tasks")
@@ -609,8 +595,6 @@ public class FileAssignController extends BaseController
         } else {
             log.info("[AssignAPI]     pendingAssign(待派人)={} 条", sizeOf(data.get("pendingAssign")));
             log.info("[AssignAPI]     pendingSubAssign(待分派)={} 条", sizeOf(data.get("pendingSubAssign")));
-            log.info("[AssignAPI]     processes(待验收过程)={} 条", sizeOf(data.get("processes")));
-            log.info("[AssignAPI]     lines(待验收线)={} 条", sizeOf(data.get("lines")));
             log.info("[AssignAPI]     myGroups(我管的叶子组)={}", data.get("myGroups"));
             log.info("[AssignAPI]     pendingAssign 明细={}", data.get("pendingAssign"));
             log.info("[AssignAPI]     pendingSubAssign 明细={}", data.get("pendingSubAssign"));

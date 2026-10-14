@@ -51,13 +51,15 @@ export function completeProcess(formData) {
 //   2. 该线过程全部验收完毕后，开发组派发组长验收**整条线**
 //   两者都通过且所有已派组都做完 → 需求 50 → 60
 
-// 我作为派发人员的待办：{pendingAssign, pendingSubAssign, processes, lines}
+// 我作为派发人员的待办：{pendingAssign, pendingSubAssign, reassignable, reworkable, myGroups}
 //   pendingAssign    —— 叶子组派发人员：**待派人**（本组已派到、还没派人）
-//   processes        —— 叶子组派发人员：待验收的过程
-//   pendingSubAssign —— 开发组派发组长：待分派（审核已派到开发组、未分到子组）
-//   lines            —— 开发组派发组长：待验收的**整条线**
-// 按当前登录用户实际持有的角色返回，不是派发人员则四者皆空。
+//   reassignable     —— 已派人、还能换人的线
+//   reworkable       —— 已跑完、可返工的线（临时派单）
+//   pendingSubAssign —— 恒为空（三层派发时代的遗留 key，保留以免前端取值结构变）
+// 按当前登录用户实际持有的角色返回，不是派发人员则各集合皆空。
 // 派发人员的全部操作都在「我的任务」页完成（需求中心将只对审核开放）。
+//
+// 2026-10-14：原先还回传 processes / lines，前端改版后已不消费，后端已删。
 export function myDispatcherTasks() {
   console.log('[API] → GET /system/file/req/dispatcher/tasks')
   return request({

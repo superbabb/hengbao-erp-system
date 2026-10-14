@@ -68,16 +68,18 @@ export function submitReqChange(formData) {
   })
 }
 
-// ── 三层派发（V1.6，2026-09-20）─────────────────────────────
+// ── 派发到组（V1.6，2026-09-20）────────────────────────────
 //
-//   第 1 层  assignReqGroup   审核 → 数据组 / 系统组 / 工业化组
-//   第 2 层  assignReqStaff   各组派发人员 → 具体开发者
+//   审核 → 数据组 / 系统组 / 工业化组     见下方 assignReqGroup
 //
 // 流程原文（doc/新建 文本文档.txt）：审核（E2）派向 F1 数据组用户 或
 // G1 开发组用户；开发组（G2）再派向 H1 系统组 或 I1 工业化组。
-// V1.4 曾漏掉开发组这一层，V1.6 恢复。
+//
+// 2026-10-14：原先这里还有一个 assignReqStaff（组派发人员→具体开发者）——
+// 它对应的后端 /req/assignStaff 已随「逐工序派发」统一而删除，
+// 派人现在走 devtask.js 的 dispatchTasks（POST /devtask/dispatch）。
 
-// 【第 1 层】审核派发到组（40 已归档 → 50 开发中）——可一次多选
+// 【审核派发】审核派发到组（40 已归档 → 50 开发中）——可一次多选
 // groupCodes：三个**平级**组的编码数组
 //   data        数据组（派到即开工，组内任一人完成即结束）
 //   system      系统组
@@ -89,29 +91,6 @@ export function assignReqGroup(fileId, groupCodes, remark) {
     url: '/system/file/req/assignGroup',
     method: 'post',
     data: { fileId: fileId, groupCodes: groupCodes, remark: remark }
-  })
-}
-
-// 【第 2 层】组内派人（写人员级派发 + 按支线模板生成全部过程记录）
-// 前提：该支线所属的组已派发，且主线为 50 开发中
-// lineTypes / devUserIds **按下标一一对应**，长度必须一致：
-// 工业化组因此可以一次把「开发」「测试」两条支线派给不同的人。
-// 权限：assign:staff（system / industrial / data 角色标记）
-export function assignReqStaff(fileId, lineTypes, devUserIds, remark) {
-  console.log('[API] → POST /system/file/req/assignStaff  fileId=' + fileId
-    + ' lineTypes=' + JSON.stringify(lineTypes)
-    + ' devUserIds=' + JSON.stringify(devUserIds)
-    + ' remark=' + remark)
-  return request({
-    url: '/system/file/req/assignStaff',
-    method: 'post',
-    data: { fileId: fileId, lineTypes: lineTypes, devUserIds: devUserIds, remark: remark }
-  }).then(res => {
-    console.log('[API] ← /system/file/req/assignStaff', res)
-    return res
-  }, err => {
-    console.warn('[API] ✗ /system/file/req/assignStaff', err)
-    throw err
   })
 }
 
