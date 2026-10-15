@@ -2,6 +2,9 @@ package com.ruoyi.file.controller;
 
 import com.ruoyi.common.core.controller.BaseController;
 import com.ruoyi.common.core.domain.AjaxResult;
+import com.ruoyi.common.core.page.TableDataInfo;
+import com.ruoyi.file.domain.SysProject;
+import com.ruoyi.file.domain.vo.SysProjectVo;
 import com.ruoyi.file.service.ISysProjectService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -9,6 +12,8 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
 
 /**
  * 项目 Controller（C-b / 2026-10-13）
@@ -24,6 +29,22 @@ public class SysProjectController extends BaseController
 {
     @Autowired
     private ISysProjectService sysProjectService;
+
+    /**
+     * 项目列表（系统管理 → 项目管理）。
+     * <p>
+     * 分页 + 按项目名模糊检索。每项带需求表数、任务数与派生项目状态。
+     * 权限点单独设：这是**查阅**入口，与派发权限分离 ——
+     * 看项目不等于能派发。
+     */
+    @PreAuthorize("@ss.hasPermi('system:project:list')")
+    @GetMapping("/list")
+    public TableDataInfo list(SysProject project)
+    {
+        startPage();
+        List<SysProjectVo> list = sysProjectService.list(project);
+        return getDataTable(list);
+    }
 
     /**
      * 模糊检索已有项目。
@@ -53,5 +74,23 @@ public class SysProjectController extends BaseController
                             @RequestParam(value = "groupCode", required = false) String groupCode)
     {
         return AjaxResult.success(sysProjectService.filesOf(projectId, groupCode));
+    }
+
+    /**
+     * 项目状态聚合（阶段 4 / 2026-10-15）。
+     * <p>
+     * 返回 {@code {projectStatus, fileCount, doneCount}}。
+     * 项目状态是**派生**的（按需求表聚合），不存状态列 ——
+     * 所以不会出现「项目状态与表状态不一致」。
+     * <p>
+     * 权限同派发 —— 能看到项目的场景就是派发。
+     *
+     * @param projectId 项目ID
+     */
+    @PreAuthorize("@ss.hasPermi('system:file:assign:staff')")
+    @GetMapping("/status")
+    public AjaxResult status(@RequestParam("projectId") String projectId)
+    {
+        return AjaxResult.success(sysProjectService.statusOf(projectId));
     }
 }

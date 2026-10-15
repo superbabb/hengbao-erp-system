@@ -204,7 +204,9 @@ export default {
       ];
       const dispatchCards = [
         // 待验收（2026-09-28 新增）：派发人员最常用的入口，放最前面
-        { k: "toVerify", n: "待我验收", d: "组内提交、还没验收的工序", i: "el-icon-s-check", q: { tab: "verify" } },
+        // 2026-10-15：数量改为与页签**实际行数**同源（系统线数工序行、工业化线数任务行）——
+        // 所以描述不再写「工序」，避免与实际显示对不上。
+        { k: "toVerify", n: "待我验收", d: "组内提交、还没验收的", i: "el-icon-s-check", q: { tab: "verify" } },
         { k: "toAssign", n: "待分派", d: "已派到本组、还没派发", i: "el-icon-s-promotion", q: { tab: "pendingAssign" } },
       ];
       const defs = {

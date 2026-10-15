@@ -5,23 +5,12 @@
         待完成 / 待验收 / 已完成 / 全部   —— 开发人员的过程清单（有 dev:finish 才显示）
         待我验收                           —— 派发人员（一级验过程 / 二级验整线）
         待派人 / 开发组派发                —— 派发人员
-
-      所有标签平铺在同一级，不再嵌套；各自按权限与数据情况显示，
-      普通开发人员只看得到前四个。派发人员的全部操作都在本页完成。
     -->
     <el-tabs v-model="activeTab" @tab-click="handleTabChange">
       <el-tab-pane v-for="t in allTabs" :key="t.name" :label="t.label" :name="t.name" />
     </el-tabs>
 
     <!-- ② 待我验收：派发人员 -->
-    <!--
-      派发待办：验收只有**一级** ——
-      组派发人员（system_leader / industrial_leader / data_leader）验收**工序**，
-      并在工序全部验完后确认关闭任务（含强行关闭）。
-      <p>
-      2026-09-29：原二级（开发组派发组长验整线）已随开发组层删除。
-      不是派发人员的用户列表是空的，整块不渲染。
-    -->
     <div v-if="activeTab === 'verify'" key="tab-verify" class="verify-section">
       <!-- 搜索：只查需求名称，只作用于当前 Tab（2026-09-28） -->
       <el-form :inline="true" size="small" class="tab-search">
@@ -34,48 +23,35 @@
       <div class="section-title">
         待我验收
         <!--
-          2026-09-29：原先还有一个「N 个过程」标签 —— 那块「一级验收工序表」
-          已并入任务行的展开明细，工序不再单独成表。
+          2026-10-15：数量改为**与实际渲染的行数同源**（见 upperVerifyDisplayCount）。
+          原先直接用接口原始条数 upperVerifyTasks.length ——
+          页面按新口径过滤掉「没有待验收工序」的任务后，
+          会出现「标题写 8 个任务、页面上却一行都没有」的自相矛盾。
         -->
-        <el-tag v-if="upperVerifyTasks.length" size="mini" type="success" effect="plain">
-          {{ upperVerifyTasks.length }} 个任务
+        <el-tag v-if="upperVerifyDisplayCount" size="mini" type="success" effect="plain">
+          {{ upperVerifyDisplayCount }} 个任务
         </el-tag>
       </div>
 
       <!--
-        一级验收（组派发人员验工序）：2026-09-29 已**并入任务行的展开明细**。
-        原来这里是独立的工序表，现在验收操作在「工序明细」下拉里做 ——
-        一个任务一行、展开就是它的工序，不用在两个表之间对来对去。
+        2026-10-15：本站签改**并列两张表** —— 工业化组一张、系统组一张。
       -->
-
-      <!--
-        S3.5（2026-09-22，2026-09-29 调整）：关闭**任务**。
-        一级（工序）已经验完，任务停在 30 待结单，等派发人员点头；
-        关掉之后后端会收口：所有已派的组都完成 → 需求 50 → 60。
-        还有未完结工序时可以「强行关闭」（把它们一并作废），见 handleCloseTask。
-      -->
-      <!--
-        2026-10-08：本站签按**组**分两套表格。
-
-        · 系统组派发（含数据组）—— 工序级表格（下面 v-if 这张）：
-          派发人员真正要动的是**工序**（通过 / 退回），任务只是一个壳；
-          原来必须先展开任务才能点工序，多一层，现在把工序平铺成行直接点。
-          任务编号仍然保留成列（不然多条任务混在一起分不清是哪条）。
-          「完成」这个任务级按钮在这里去掉 —— 工序全部通过时后端会自动结单；
-          「关闭任务」保留（强行收口，见操作列注释）。
-
-        · 工业化组派发 —— 维持**原本的任务级表格**（下面 v-else 那张）：
-          工业化线是四道串行工序，任务下面还要逐道派发、逐道看，
-          任务级的展开视图才看得出整条线的进展，所以不动。
-      -->
-      <template v-if="!isIndustrialDispatcher">
-        <el-table v-if="upperVerifyProcessRows.length" v-loading="upperVerifyLoading"
-          :data="flt(upperVerifyProcessRows)" size="small" border style="margin-top:10px">
+      <div v-if="flt(upperVerifySystemRows).length" class="verify-group-block">
+        <el-table v-loading="upperVerifyLoading"
+          :data="flt(upperVerifySystemRows)" size="small" border style="margin-top:10px">
           <el-table-column label="任务编号" prop="taskNo" width="130" align="center">
             <template slot-scope="scope">{{ scope.row.taskNo || '--' }}</template>
           </el-table-column>
-          <el-table-column label="需求" prop="projectName" min-width="200" show-overflow-tooltip>
-            <template slot-scope="scope">{{ scope.row.projectName || '--' }}</template>
+          <!--
+            本块只放系统线任务（groupCode === 'system'）
+          -->
+          <el-table-column label="项目"
+            prop="projectName" min-width="200" show-overflow-tooltip>
+            <template slot-scope="scope">
+              {{ scope.row.projectName || '--' }}
+              <el-tag v-if="scope.row.lineType === 'system' && scope.row.projectId"
+                size="mini" type="info" effect="plain" style="margin-left:6px">项目</el-tag>
+            </template>
           </el-table-column>
           <el-table-column label="支线" width="110" align="center">
             <template slot-scope="scope">
@@ -98,47 +74,47 @@
               <el-tag size="mini" :type="statusType(scope.row.status)">{{ statusLabel(scope.row.status) }}</el-tag>
             </template>
           </el-table-column>
-          <el-table-column label="操作" min-width="270" align="center" class-name="op-col">
+          <el-table-column label="操作" width="230" align="center" class-name="op-col">
             <template slot-scope="scope">
               <!--
-                2026-10-08：验收操作直接放在工序行上 —— 系统组派发人员就是逐个看、逐个过。
-                只有「待验收」(1) 的工序能操作。
-
-                不再放占用位的 `--`：这一列本来就恒有「汇总」「关闭任务」，
-                再叠一个 `--` 会变成「-- 汇总 关闭任务」，既多余又让人以为出了错。
-                能不能操作看状态列就够了。
+                2026-10-15：本表只留三个操作 —— 通过 / 退回 / 关闭任务。
+                通过 / 退回直接作用在**工序行**上（本表按工序平铺，一行即一道工序），
+                只有「待验收」(1) 的工序能点；能不能操作看状态列。
               -->
               <el-button v-if="scope.row.status === '1'" size="mini" type="primary"
                 @click="handleVerifyProcess(scope.row, true)">通过</el-button>
               <el-button v-if="scope.row.status === '1'" size="mini"
                 @click="handleVerifyProcess(scope.row, false)">退回</el-button>
-              <el-button size="mini" type="text" icon="el-icon-document"
-                @click="handleOpenReport(scope.row)">汇总</el-button>
-              <!--
-                「关闭任务」保留（2026-10-08）：
-                  去掉的只有「完成」—— 工序全部通过时后端会自动结单，不必再点一次。
-                  「关闭任务」是另一个语义：需求本身或已完成的部分出了问题时**强行收口**，
-                  未完成的工序一并置为「已作废」并留一条操作痕迹，这个入口必须留着。
-              -->
               <el-button size="mini"
                 :type="hasUnfinishedProcess(scope.row) ? 'danger' : 'warning'"
                 @click="handleCloseTask(scope.row)">关闭任务</el-button>
             </template>
           </el-table-column>
         </el-table>
-      </template>
+      </div>
       <!--
-        工业化组派发：**原样保留**的任务级表格（含展开看工序 + 完成 / 关闭任务）。
-        以下是本轮改动前的原代码，未做修改。
+        工业化组派发：任务级表格（含展开看工序 + 完成 / 关闭任务）。
+        工业化线是四道串行工序，任务下面还要逐道派发、逐道看，
+        任务级的展开视图才看得出整条线的进展，所以不拆成工序平铺。
       -->
-      <template v-else>
-      <el-table v-if="upperVerifyTasks.length" v-loading="upperVerifyLoading" :data="flt(upperVerifyTasks)"
+      <div v-if="flt(upperVerifyIndustrialTasks).length" class="verify-group-block">
+      <el-table v-loading="upperVerifyLoading" :data="flt(upperVerifyIndustrialTasks)"
         size="small" border style="margin-top:10px">
         <el-table-column label="任务编号" prop="taskNo" width="130" align="center">
           <template slot-scope="scope">{{ scope.row.taskNo || '--' }}</template>
         </el-table-column>
-        <el-table-column label="需求" prop="projectName" min-width="180" show-overflow-tooltip>
-          <template slot-scope="scope">{{ scope.row.projectName || '--' }}</template>
+        <!--
+          2026-10-15：列头固定为「需求」（不按观看者变）。
+          本块**排除**系统线任务，行全是非系统线 —— 按 C-d.1 硬约束，
+          非系统线不得出现「项目」字样。admin（同时管两组）看本块时也一样。
+        -->
+        <el-table-column label="需求"
+          prop="projectName" min-width="180" show-overflow-tooltip>
+          <template slot-scope="scope">
+            {{ scope.row.projectName || '--' }}
+            <el-tag v-if="scope.row.lineType === 'system' && scope.row.projectId"
+              size="mini" type="info" effect="plain" style="margin-left:6px">项目</el-tag>
+          </template>
         </el-table-column>
         <el-table-column label="支线" width="100" align="center">
           <template slot-scope="scope">
@@ -162,8 +138,33 @@
           <template slot-scope="scope">
             <el-button size="mini" type="text" icon="el-icon-document"
               @click="handleOpenReport(scope.row)">汇总</el-button>
-            <el-button size="mini" type="success"
-              @click="handleFinishTask(scope.row)">完成</el-button>
+            <!--
+              2026-10-15：系统线只有一个工序，验收就在这一列直接做 ——
+              不必展开「工序明细」（那也是本次加按钮的起因）。
+
+              判据用 verifiableProcessOf（该任务下 status='1' 的那道）：
+              只在**真能操作**时才出现，与系统组平铺表格的判据一致。
+              （若只看 lineType，开发人员还没提交时按钮也会在，点了报「不在待验收状态」。）
+
+              复用同一个 handleVerifyProcess —— 与展开里那道工序的行为完全一致。
+            -->
+            <template v-if="scope.row.lineType === 'system'">
+              <el-button v-if="verifiableProcessOf(scope.row)" size="mini" type="primary"
+                @click="handleVerifyProcess(verifiableProcessOf(scope.row), true)">通过</el-button>
+              <el-button v-if="verifiableProcessOf(scope.row)" size="mini"
+                @click="handleVerifyProcess(verifiableProcessOf(scope.row), false)">退回</el-button>
+            </template>
+            <!--
+              「完成」按钮已删（2026-10-15）—— 防误操作。
+
+              它调 closeDevTask(finishAll=true)：把**未完成的工序一并标为已完成**再关任务。
+              而任务结单的条件本就是「该支线全部工序已了结」，
+              后端在最后一道工序验收通过时会自动结单（advanceTaskIfProcessesDone，20 → 40）——
+              所以这个按钮没有存在的必要，只留下误点风险（会把没做的活标成做完了）。
+
+              系统组本来就没有这个按钮（工序全通过时后端自动结单），现两边口径一致。
+              确实需要提前收口的场景，用「关闭任务」（把未完成工序置为已作废，留痕）。
+            -->
             <el-button size="mini"
               :type="hasUnfinishedProcess(scope.row) ? 'danger' : 'warning'"
               @click="handleCloseTask(scope.row)">关闭任务</el-button>
@@ -210,9 +211,18 @@
           </template>
         </el-table-column>
       </el-table>
-      </template>
+      </div>
 
-      <div v-if="!verifyLoading && !upperVerifyLoading && !upperVerifyTasks.length" class="empty-tip">
+      <!--
+        空提示的判据用 upperVerifyDisplayCount（= 两块实际渲染的行数之和）——
+        不能看 upperVerifyTasks.length：
+          · 系统线任务若还没派工序（processes 为空，后端允许），
+            它进不了系统块（平铺后 0 行），又被工业化块排除；
+          · 工业化任务若没有待验收工序，按 2026-10-15 的新口径也不显示。
+        两种情况下只看 upperVerifyTasks.length 都会留下一个
+        既无表格也无提示的空白面板。
+      -->
+      <div v-if="!verifyLoading && !upperVerifyLoading && !upperVerifyDisplayCount" class="empty-tip">
         当前没有待处理的任务
       </div>
     </div>
@@ -310,42 +320,87 @@
         </el-form-item>
       </el-form>
 
-        <el-table v-loading="dispatchLoading" :data="flt(dispatchList)" size="small" border>
-          <el-table-column label="需求名称" prop="fileName" min-width="200" show-overflow-tooltip>
-            <template slot-scope="scope">{{ scope.row.fileName || '--' }}</template>
-          </el-table-column>
-          <el-table-column label="需求编号" width="150" align="center">
-            <template slot-scope="scope">{{ scope.row.reqCode || '---' }}</template>
-          </el-table-column>
-          <el-table-column label="组" width="130" align="center">
-            <template slot-scope="scope">
-              <!-- S3.5（2026-09-22）：待派发的行粒度是「需求 + 组」，
-                   而组级 assign 记录的 line_type 是 NULL，所以这里显示组名而不是支线 -->
-              <el-tag size="mini" effect="plain">{{ groupLabel(scope.row.groupCode) }}</el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column label="存放路径" prop="currentPath" min-width="170" show-overflow-tooltip>
-            <template slot-scope="scope">{{ scope.row.currentPath || '--' }}</template>
-          </el-table-column>
-          <el-table-column label="审核派发人" width="110" align="center">
-            <template slot-scope="scope">{{ scope.row.assignByName || '--' }}</template>
-          </el-table-column>
-          <el-table-column label="操作" width="230" align="center" fixed="right">
-            <template slot-scope="scope">
-              <el-button size="mini" type="primary"
-                @click="handleOpenDispatch(scope.row)">逐工序派人</el-button>
-              <!--
-                「不再派发」已删（2026-10-09）。
+        <!--
+          2026-10-15：待分派按**组**拆三块（系统组 / 工业化组 / 数据组），
+          各自带条目数统计 —— 与「待我验收」拆表同一套做法。
+          行上已带 groupCode（getPendingDispatch 逐组查时补写）。
+        -->
 
-                它当初的存在理由是：工业化线只派开发、不派测试时，
-                旧判据（已建任务支线数 < 支线总数）永远凑不满，需求赖在待分派里。
-                现在工业化线已确认为「PPT测试 / 工业化开发」二选一，
-                判据改成「本组还有未结单任务就出现」，
-                做完自然消失 —— 这个按钮就没有存在必要了。
-              -->
-            </template>
-          </el-table-column>
-        </el-table>
+        <!-- 系统组：按**项目**聚合，一行 = 一个项目 -->
+        <div v-if="flt(pendingAssignSystemRows).length" class="verify-group-block">
+          <div class="verify-group-title">
+            系统组
+            <el-tag size="mini" type="success" effect="plain">{{ flt(pendingAssignSystemRows).length }} 条</el-tag>
+          </div>
+          <el-table v-loading="dispatchLoading" :data="flt(pendingAssignSystemRows)" size="small" border>
+            <!--
+              系统线按**项目**派发（一次覆盖项目下全部需求表），
+              所以这一行代表一个项目，名称列显示项目名；
+              归并了多张表时标出张数。
+            -->
+            <el-table-column label="项目" min-width="200" show-overflow-tooltip>
+              <template slot-scope="scope">{{ scope.row.fileName || '--' }}<span v-if="(scope.row.projectFileCount || 1) > 1" style="color:#8993A4">（{{ scope.row.projectFileCount }} 张表）</span></template>
+            </el-table-column>
+            <el-table-column label="需求编号" width="150" align="center">
+              <template slot-scope="scope">{{ scope.row.reqCode || '---' }}</template>
+            </el-table-column>
+            <el-table-column label="存放路径" prop="currentPath" min-width="170" show-overflow-tooltip>
+              <template slot-scope="scope">{{ scope.row.currentPath || '--' }}</template>
+            </el-table-column>
+            <el-table-column label="审核派发人" width="110" align="center">
+              <template slot-scope="scope">{{ scope.row.assignByName || '--' }}</template>
+            </el-table-column>
+            <el-table-column label="操作" width="140" align="center" fixed="right">
+              <template slot-scope="scope">
+                <el-button size="mini" type="primary"
+                  @click="handleOpenDispatch(scope.row)">逐工序派人</el-button>
+              </template>
+            </el-table-column>
+          </el-table>
+        </div>
+
+        <!-- 工业化组 / 数据组：逐表显示，结构相同，走同一个 v-for -->
+        <div v-for="blk in pendingAssignBlocks" :key="blk.key" class="verify-group-block">
+          <div class="verify-group-title">
+            {{ blk.title }}
+            <el-tag size="mini" type="success" effect="plain">{{ blk.rows.length }} 条</el-tag>
+          </div>
+          <el-table v-loading="dispatchLoading" :data="blk.rows" size="small" border>
+            <el-table-column label="需求名称" prop="fileName" min-width="200" show-overflow-tooltip>
+              <template slot-scope="scope">{{ scope.row.fileName || '--' }}</template>
+            </el-table-column>
+            <el-table-column label="需求编号" width="150" align="center">
+              <template slot-scope="scope">{{ scope.row.reqCode || '---' }}</template>
+            </el-table-column>
+            <el-table-column label="存放路径" prop="currentPath" min-width="170" show-overflow-tooltip>
+              <template slot-scope="scope">{{ scope.row.currentPath || '--' }}</template>
+            </el-table-column>
+            <el-table-column label="审核派发人" width="110" align="center">
+              <template slot-scope="scope">{{ scope.row.assignByName || '--' }}</template>
+            </el-table-column>
+            <el-table-column v-if="blk.showAction" label="操作" width="140" align="center" fixed="right">
+              <template slot-scope="scope">
+                <!--
+                  「不再派发」已删（2026-10-09）。
+                  它当初的存在理由是：工业化线只派开发、不派测试时，
+                  旧判据（已建任务支线数 < 支线总数）永远凑不满，需求赖在待分派里。
+                  现在判据改成「本组还有未结单任务且无进行中工序就出现」，
+                  做完自然消失 —— 这个按钮就没有存在必要了。
+
+                  2026-10-15：整列按 blk.showAction 显隐 —— 数据组不派人，
+                  没有可派的对象（逐工序派发页也没有数据组的工序定义）。
+                -->
+                <el-button size="mini" type="primary"
+                  @click="handleOpenDispatch(scope.row)">逐工序派人</el-button>
+              </template>
+            </el-table-column>
+          </el-table>
+        </div>
+
+        <!-- 三块都空时的提示（与「待我验收」同做法：不留白板） -->
+        <div v-if="!dispatchLoading && !flt(pendingAssignSystemRows).length && !pendingAssignBlocks.length" class="empty-tip">
+          当前没有待派发的需求
+        </div>
 
         <!--
           T13 更换开发人员（2026-09-21）
@@ -456,7 +511,11 @@
             <template slot-scope="scope">{{ scope.row.taskNo || '--' }}</template>
           </el-table-column>
           <el-table-column label="需求" prop="projectName" min-width="200" show-overflow-tooltip>
-            <template slot-scope="scope">{{ scope.row.projectName || '--' }}</template>
+            <template slot-scope="scope">
+              {{ scope.row.projectName || '--' }}
+              <el-tag v-if="scope.row.lineType === 'system' && scope.row.projectId"
+                size="mini" type="info" effect="plain" style="margin-left:6px">项目</el-tag>
+            </template>
           </el-table-column>
           <el-table-column label="稿号" prop="orderNo" width="130" show-overflow-tooltip>
             <template slot-scope="scope">{{ scope.row.orderNo || '--' }}</template>
@@ -518,12 +577,17 @@
           {{ adminTasks.length }} 个任务
         </el-tag>
       </div>
-      <el-table v-loading="adminLoading" :data="adminTasks" size="small" border>
+      <el-table v-loading="adminLoading" :data="adminTasks" size="small" border
+        @expand-change="onTaskExpand">
         <el-table-column label="任务编号" prop="taskNo" width="140" align="center">
           <template slot-scope="scope">{{ scope.row.taskNo || '--' }}</template>
         </el-table-column>
         <el-table-column label="需求" prop="projectName" min-width="180" show-overflow-tooltip>
-          <template slot-scope="scope">{{ scope.row.projectName || '--' }}</template>
+          <template slot-scope="scope">
+            {{ scope.row.projectName || '--' }}
+            <el-tag v-if="scope.row.lineType === 'system' && scope.row.projectId"
+              size="mini" type="info" effect="plain" style="margin-left:6px">项目</el-tag>
+          </template>
         </el-table-column>
         <el-table-column label="支线" width="130" align="center">
           <template slot-scope="scope">
@@ -556,6 +620,33 @@
         </el-table-column>
         <el-table-column type="expand" label="工序">
           <template slot-scope="scope">
+            <!--
+              阶段 5（2026-10-15）：项目下的需求表。
+
+              这就是「通过项目**倒查**对应的需求」的落点：
+              一次派发可能覆盖项目下多张表，任务侧只能看到主表
+              （工序挂在主表上）—— 展开本任务才能看全项目里到底有哪些表、各自什么状态。
+
+              只有系统线任务有 projectId（工业化 / 数据组不进项目体系），
+              所以这个块对它们天然不渲染。
+            -->
+            <div v-if="scope.row.projectId" class="task-process-wrap" style="margin-bottom:10px">
+              <div style="font-size:12px;color:#909399;margin-bottom:6px">
+                本项目下的需求表（{{ projectFileCount(scope.row.projectId) }} 张<template
+                  v-if="projectDoneCount(scope.row.projectId) !== null">，已完成 {{ projectDoneCount(scope.row.projectId) }}</template>）
+              </div>
+              <el-table :data="projectFilesOf(scope.row.projectId)" size="mini" border>
+                <el-table-column label="需求表" min-width="240" show-overflow-tooltip>
+                  <template slot-scope="s">{{ s.row.fileName || '--' }}</template>
+                </el-table-column>
+                <el-table-column label="需求编号" width="150" align="center">
+                  <template slot-scope="s">{{ s.row.reqCode || '--' }}</template>
+                </el-table-column>
+                <el-table-column label="状态" width="100" align="center">
+                  <template slot-scope="s">{{ reqStatusLabel(s.row.auditStatus) }}</template>
+                </el-table-column>
+              </el-table>
+            </div>
             <div class="task-process-wrap">
               <el-table :data="scope.row.processes || []" size="mini" border>
                 <el-table-column label="过程" min-width="180">
@@ -865,6 +956,7 @@ import { listDevUsers, listReqProcess } from '@/api/fileversion/reqcenter'
 // S4 待结单页（2026-09-22）：与「开发任务」页共用同一套任务查询
 // S3.5 逐工序派人（2026-09-22）：待派发清单 + 按工序派人 + 工序定义
 import { listDevTask, pendingDispatch, pendingUpperVerify, closeDevTask, searchFiles, myDevTasks, reassignProcess, downloadTaskAttachZip, adminAllTasks } from '@/api/fileversion/devtask'
+import { listProjectFiles, projectStatus } from '@/api/fileversion/project'
 // 数据组「提交完成」里下载需求表（2026-09-30）
 import { downloadFile } from '@/api/fileversion/file'
 import { checkPermi } from '@/utils/permission'
@@ -926,6 +1018,11 @@ export default {
       adminLoading: false,
       adminTasks: [],
       adminDataProcesses: [],
+      /*
+       * 阶段 5（2026-10-15）：项目 ID → 该项目下的需求表清单。
+       * 任务列表展开时**按需加载**（一个项目下可能挂多个任务，共享缓存）。
+       */
+      projectFilesMap: {},
       // 我管的叶子组（后端 dispatcher/tasks 给的）—— 待派发要按组查
       myGroups: [],
       // S3.5 第 4 项：临时派单（主动挑一个需求来派）
@@ -1144,14 +1241,14 @@ export default {
       return ['0', '1', '2', 'all', 'dataTodo', 'dataDone'].indexOf(this.activeTab) >= 0
     },
     /**
-     * 当前登录人是不是（含）工业化组派发人员（2026-10-08）。
+     * 当前登录人是不是（含）工业化组派发人员（2026-10-08，2026-10-15 改用途）。
      *
-     * 决定「待我验收」用哪套表格：
-     *   工业化组 → 原本的任务级表格（四道工序要展开看，任务级视图才看得出整条线）；
-     *   其余（系统组 / 数据组）→ 平铺的工序级表格。
+     * 2026-10-15 拆表后，**不再**由它决定「待我验收」用哪张表 ——
+     * 那个页签现在并列两块，按**任务的 groupCode** 分块（见 upperVerifySystemRows /
+     * upperVerifyIndustrialTasks）。它现在只用于「汇总」弹窗：
+     * 系统组派发看汇总时不给「过程 / 状态」两道，工业化组保留。
      *
      * groupCode 取值见 DevGroupEnum：system / data / industrial。
-     * 同时管多个组时，只要沾工业化组就走原表格 —— 保守，宁可多看一眼展开行。
      */
     isIndustrialDispatcher() {
       return (this.myGroups || []).some(g => (g.groupCode || '') === 'industrial')
@@ -1159,9 +1256,11 @@ export default {
     /**
      * 「待我验收」的工序行（2026-10-08）。
      *
-     * 只给系统组 / 数据组用：把每道工序平铺成一行，
-     * 任务层只负责提供上下文（任务编号 / 需求 / 支线），
+     * 把每道工序平铺成一行，任务层只负责提供上下文（任务编号 / 需求 / 支线），
      * 派发人员真正要动的是工序本身（通过 / 退回），不必先展开任务。
+     *
+     * 2026-10-15：拆表后只经 upperVerifySystemRows（系统组块）消费 ——
+     * 数据组自助式、没有「待验收」，工业化线走任务级表格。
      */
     upperVerifyProcessRows() {
       const out = []
@@ -1182,11 +1281,97 @@ export default {
             taskNo: t.taskNo,
             projectName: t.projectName,
             lineType: p.lineType || t.lineType,
+            groupCode: t.groupCode,
             taskUnfinished: unfinished
           }))
         })
       })
       return out
+    },
+    /**
+     * 「待我验收」：**系统组**的工序行（2026-10-15 拆表）。
+     *
+     * 系统组只有一道工序，把它平铺成行，验收操作直接落在工序上；
+     * 数据源仍是上面那份平铺结果，只按任务所属组筛出系统组。
+     */
+    upperVerifySystemRows() {
+      return this.upperVerifyProcessRows.filter(r => (r.groupCode || '') === 'system')
+    },
+    /**
+     * 「待我验收」：**工业化组**的任务行（2026-10-15 拆表）。
+     *
+     * 工业化线四道串行工序，保留任务级视图（展开看工序明细）。
+     * 判据取 `!== 'system'` 而不是 `=== 'industrial'`：
+     * 接口按组过滤，正常只有 system / industrial 两种；
+     * 万一某条任务的 group_code 意外为空，宁可留在工业化表，
+     * 也不要让它从两张表里同时消失。
+     *
+     * 2026-10-15：只留**有工序待验收**（status='1'）的任务 ——
+     * 防误操作：工序还在开发中（未提交）或已全部了结的任务，
+     * 在本列表里没有可验收的对象，留着只会让人误点「关闭任务」。
+     * 与系统组块（平铺后天然只含待验收工序）口径一致。
+     *
+     * ⚠ 工序全验完后端会**自动结单**（`advanceTaskIfProcessesDone`：20 → 40），
+     * 那时任务本就不在接口返回集（只取 20/30）里 —— 所以过滤不会漏掉任何待验收对象。
+     */
+    upperVerifyIndustrialTasks() {
+      return (this.upperVerifyTasks || [])
+        .filter(t => (t.groupCode || '') !== 'system')
+        .filter(t => !!this.verifiableProcessOf(t))
+    },
+    /**
+     * 「待我验收」标题旁的数量 —— 必须等于**页面上实际渲染的行数**。
+     *
+     * 2026-10-15：原先用 `upperVerifyTasks.length`（接口原始条数）。
+     * 但页面按新口径过滤掉了「没有待验收工序」的任务，
+     * 于是 admin 会看到「标题写 8 个任务、两块表格却一行都没有」。
+     * 现在与两块表格同源（并带上搜索过滤）—— 所见即所得。
+     *
+     * 为何把搜索结果也计入：标题数应当反映「此刻屏上有几条」，
+     * 搜完只剩 1 条却还写 8，同样会让人迷惑。
+     */
+    upperVerifyDisplayCount() {
+      return this.flt(this.upperVerifySystemRows).length
+        + this.flt(this.upperVerifyIndustrialTasks).length
+    },
+    /**
+     * 「待分派」：**系统组**的行（2026-10-15 拆三块）。
+     *
+     * 系统线按**项目**派发，后端已按项目归并（`selectPendingDispatchFiles`），
+     * 所以一行 = 一个项目。这里把 `fileName` 换成项目名 ——
+     * 一举两得：列表按它显示，`flt()` 搜索也按它匹配
+     * （否则搜索框输入项目名会搜不到，因为原 fileName 是项目下第一张表的名字）。
+     *
+     * 命中不了 projectName 时（无项目的历史数据）退回原 fileName。
+     */
+    pendingAssignSystemRows() {
+      return (this.dispatchList || [])
+        .filter(r => (r.groupCode || '') === 'system')
+        .map(r => Object.assign({}, r, { fileName: r.projectName || r.fileName }))
+    },
+    /** 「待分派」：工业化组的行 —— 逐表显示（工业化线一表一派，不按项目） */
+    pendingAssignIndustrialRows() {
+      return (this.dispatchList || []).filter(r => (r.groupCode || '') === 'industrial')
+    },
+    /** 「待分派」：数据组的行 —— 自助式，单独一块 */
+    pendingAssignDataRows() {
+      return (this.dispatchList || []).filter(r => (r.groupCode || '') === 'data')
+    },
+    /**
+     * 工业化组 / 数据组两块（列结构相同，模板里一个 v-for 搞定）。
+     *
+     * 系统组不在这里 —— 它的列不同（名称列显示项目名 + 表数），单独写。
+     * `flt()` 用于搜索：搜索无结果时整块不渲染，不留空表格。
+     */
+    pendingAssignBlocks() {
+      return [
+        { key: 'industrial', title: '工业化组', rows: this.flt(this.pendingAssignIndustrialRows), showAction: true },
+        /*
+         * 数据组只做**监看** —— 自助式，不需要派人，
+         * 所以不给「逐工序派人」按钮（那个页面没有数据组的工序定义）。
+         */
+        { key: 'data', title: '数据组', rows: this.flt(this.pendingAssignDataRows), showAction: false }
+      ].filter(b => b.rows.length)
     }
   },
   created() {
@@ -1441,9 +1626,23 @@ export default {
      */
     getPendingDispatch() {
       const groups = (this.myGroups || []).map(g => g.groupCode).filter(c => c)
-      if (!groups.length) {
+      // 一个人都不管（且非管理员）→ 不查。放在补 data 之前 ——
+      // 否则 push('data') 之后这个判断永远为假，成了死分支。
+      if (!groups.length && !this.isAdmin) {
         this.dispatchList = []
         return
+      }
+      /*
+       * 2026-10-15：数据组**不在** myGroups 里（自助式，它没有派发人员这一层）。
+       * 但待分派页要把它单列一块做监看，所以补一次查询。
+       *
+       * ⚠ **实际可见性**：接口入口是 `assign:staff`（`SysDevTaskController:234`），
+       * 而 `data_leader` 是权限体系里的**闲置角色**（实测 0 条菜单）——
+       * 所以目前**只有管理员**能真正拿到数据组的行；其余角色拿到空集
+       * （后端按角色过滤，不报错）。这一块的定位是「让管理员做全局监看」。
+       */
+      if (groups.indexOf('data') < 0) {
+        groups.push('data')
       }
       this.dispatchLoading = true
       Promise.all(groups.map(code => pendingDispatch(code).then(res => {
@@ -1474,6 +1673,13 @@ export default {
       if (row.assignId) q.assignId = row.assignId
       if (row.fileName) q.fileName = row.fileName
       if (row.reqCode) q.reqCode = row.reqCode
+      /*
+       * 2026-10-15：合并行代表一个**已存在的项目** —— 把项目带下去，
+       * 派发页据此预填「已选中项目」，免得派发人员重输一遍。
+       * 未归并的行（无 projectId）不传，行为与改动前一致。
+       */
+      if (row.projectId) q.projectId = row.projectId
+      if (row.projectName) q.projectName = row.projectName
       this.$router.push({ path: '/processdispatch', query: q })
     },
     /**
@@ -1545,35 +1751,15 @@ export default {
       return ps.some(p => String(p.status) !== '2' && String(p.status) !== '9')
     },
     /**
-     * 完成（2026-09-29）。
+     * 「关闭任务」（原「完成」方法 handleFinishTask 已于 2026-10-15 删除）。
      * <p>
-     * **只有工业化组那张任务级表格用**（系统组那张改成工序级后没有这个按钮了）。
+     * 需求方要求「为避免误操作」移除「完成」按钮：它会把**未完成的工序一并标为已完成**
+     * 再关任务 —— 而任务结单的条件本就是「该支线全部工序已了结」，
+     * 最后一道工序验收通过时后端会**自动结单**（{@code advanceTaskIfProcessesDone}，20 → 40），
+     * 所以那个按钮只留下误点风险。
      * <p>
-     * 任务下还有未完结的工序 → 后端把它们一并置为「已完成」，再把任务关掉；
-     * 工序都已验收完 → 等价于普通关闭（这时任务已自动结单，一般不会出现在列表里）。
-     * 与「关闭任务」的区别：这个是**活算干完了**，那个是**没干完但要收口**。
-     */
-    handleFinishTask(row) {
-      const unfinished = this.hasUnfinishedProcess(row)
-      const msg = unfinished
-        ? '任务「' + (row.taskNo || '') + '」还有未完成的工序。\n确认把未完成的工序一并标记为「已完成」，并关闭任务？'
-        : '确认完成并关闭任务「' + (row.taskNo || '') + '」？'
-      this.$modal.confirm(msg, '完成', {
-        type: 'info',
-        confirmButtonText: '确定完成'
-      })
-        .then(() => closeDevTask({ taskId: row.taskId, finishAll: true }))
-        .then(() => {
-          this.$modal.msgSuccess('任务已完成')
-          this.getUpperVerifyTasks()
-          this.getDispatcherTasks()
-        })
-        .catch(() => {})
-    },
-    /**
-     * 关闭任务（2026-09-29）。
-     * <p>
-     * **未完工的工序一并置为「已作废」**（后端做），并写一条需求级日志说明是强行关闭。
+     * 需要提前收口的场景用本方法：**未完工的工序一并置为「已作废」**（后端做），
+     * 并写一条需求级日志说明是强行关闭。
      * 工序已全部验收完时就是普通关闭（这时任务通常已自动结单，不会出现在列表里）。
      * <p>
      * 关闭后后端走统一收口：所有已派的组都完成 → 需求 50 → 60。
@@ -1790,6 +1976,75 @@ export default {
     taskStatusLabel(s) {
       return { '10': '待派发', '20': '进行中', '30': '待结单', '40': '已结单' }[s] || s || '--'
     },
+    /**
+     * 需求（文件级）状态码 → 中文（阶段 5 / 2026-10-15）。
+     *
+     * ⚠ 前端已有两处同类映射（auditcenter / mysubmit 的 index.vue），
+     * 但都只到 40 —— 它们的受众不关心 50 开发中 / 60 已完成。
+     * 这里是**完整 6 态**。若要合并，应抽到 utils 统一（记在计划的「前端重复」项）。
+     */
+    reqStatusLabel(s) {
+      return {
+        '10': '待审核', '20': '已驳回', '30': '审核通过',
+        '40': '已归档', '50': '开发中', '60': '已完成'
+      }[s] || '--'
+    },
+    /**
+     * 任务列表展开时按需拉取「本项目下的需求表 + 聚合状态」（阶段 5 / 2026-10-15）。
+     *
+     * 只在系统线任务（projectId 非空）且**尚未缓存**时请求。
+     * 加载失败也写空值进缓存 —— 避免每次展开都重试打后端；刷新页面即可重来。
+     */
+    onTaskExpand(row, expandedRows) {
+      if (!row || !row.projectId) return
+      const isExpanded = Array.isArray(expandedRows)
+        ? expandedRows.indexOf(row) > -1
+        : !!expandedRows
+      if (isExpanded) {
+        this.loadTaskProjectFiles(row)
+      }
+    },
+    /**
+     * 拉「项目下需求表」与「项目聚合状态」两个接口。
+     *
+     * 聚合状态走后端 `/project/status`，**不是前端自己数** ——
+     * 口径只该有一个来源（与阶段 4 的聚合同源）；前端再算一份就是第二份副本。
+     */
+    loadTaskProjectFiles(row) {
+      const pid = row.projectId
+      if (!pid || this.projectFilesMap[pid]) return
+      Promise.all([
+        listProjectFiles(pid, row.groupCode || 'system'),
+        projectStatus(pid)
+      ]).then(res => {
+        this.$set(this.projectFilesMap, pid, {
+          files: (res[0] && res[0].data) || [],
+          status: (res[1] && res[1].data) || {}
+        })
+      }).catch(() => {
+        this.$set(this.projectFilesMap, pid, { files: [], status: {} })
+      })
+    },
+    /** 项目下需求表清单（未加载时为空数组） */
+    projectFilesOf(pid) {
+      const hit = this.projectFilesMap[pid]
+      return hit ? (hit.files || []) : []
+    },
+    /** 项目下需求表数（未加载时为 0） */
+    projectFileCount(pid) {
+      return this.projectFilesOf(pid).length
+    },
+    /**
+     * 项目下已完成的表数；未加载 / 未知时返回 null。
+     *
+     * ⚠ 后端 `doneCount` 在无表时**是 null 或直接缺键**（MyBatis 不写 null 列），
+     * 所以要把非数字一并归为 null —— 否则会显示「已完成 undefined」。
+     */
+    projectDoneCount(pid) {
+      const hit = this.projectFilesMap[pid]
+      const n = hit && hit.status ? hit.status.doneCount : null
+      return (typeof n === 'number') ? n : null
+    },
     /** 任务状态的标签配色 */
     taskStatusType(s) {
       return { '10': 'info', '20': 'primary', '30': 'warning', '40': 'success' }[s] || 'info'
@@ -1957,6 +2212,22 @@ export default {
     groupLabel(code) {
       return GROUP_LABELS[code] || code || '--'
     },
+    /**
+     * 该任务下**待验收**（status='1'）的工序；没有则返回 null（按钮据此显隐）。
+     *
+     * 2026-10-15：系统线的行在工业化表格里要用它直接验收 ——
+     * 系统线只有一道工序，不必展开工序明细。
+     *
+     * 为何不直接取 processes[0]：
+     *   · 工序可能还没提交（status='0'）—— 那时不该显示按钮；
+     *   · 历史脏数据可能有多道（实测 QS261014-01 曾有 3 条 sys_dev），
+     *     取第一条可能取到已完结的那条。
+     * 所以按状态**找出**真正待验收的那道。
+     */
+    verifiableProcessOf(task) {
+      const ps = (task && task.processes) || []
+      return ps.find(p => String(p.status) === '1') || null
+    },
     /** 一级验收：组派发人员验收过程 */
     handleVerifyProcess(row, pass) {
       const tip = pass
@@ -2094,10 +2365,6 @@ export default {
 </script>
 
 <style scoped>
-.my-task .tab-tip {
-  margin-bottom: 12px;
-}
-
 .my-task .check-file-name {
   color: #172B4D;
   font-weight: 500;
@@ -2106,11 +2373,6 @@ export default {
 .my-task .none-text {
   color: #8993A4;
   font-size: 13px;
-}
-
-.my-task .assigned-hint {
-  color: #8993A4;
-  font-size: 12px;
 }
 
 .my-task .tip-text {
@@ -2137,6 +2399,19 @@ export default {
   margin-left: 6px;
 }
 
+/* 待我验收：按组并列的两张表（2026-10-15） */
+.my-task .verify-group-block + .verify-group-block {
+  margin-top: 24px;
+}
+
+.my-task .verify-group-title {
+  margin-top: 12px;
+  padding-left: 2px;
+  color: #172B4D;
+  font-size: 14px;
+  font-weight: 600;
+}
+
 .my-task .waiting-text {
   color: #409EFF;
   font-size: 13px;
@@ -2160,27 +2435,6 @@ export default {
 }
 
 /* 任务编号预览（2026-09-30）：等宽字体更像个号，主色加粗醒目 */
-.my-task .next-no-preview {
-  font-family: Consolas, Menlo, Monaco, monospace;
-  font-size: 15px;
-  font-weight: 600;
-  color: #004DA3;
-  letter-spacing: .5px;
-}
-
-/* S3.5 逐工序派人（2026-09-22）：弹窗里每道工序一行 */
-.my-task .process-row {
-  margin-bottom: 6px;
-  display: flex;
-  align-items: center;
-}
-.my-task .process-name {
-  display: inline-block;
-  width: 150px;
-  margin-right: 8px;
-  color: #606266;
-}
-
 /* S4 待结单（2026-09-22）：超时整行飘红 —— 与「开发任务」页同一视觉口径 */
 .my-task .overdue-row {
   background-color: #fef0f0 !important;

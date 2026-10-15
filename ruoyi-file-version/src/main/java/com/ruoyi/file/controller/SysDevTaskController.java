@@ -199,6 +199,15 @@ public class SysDevTaskController extends BaseController
       // 项目名称 / 项目 ID（C-b / 2026-10-13）：系统线派发时传入，其他线为 null
       String projectName = str(body.get("projectName"));
       String projectId = str(body.get("projectId"));
+      /*
+       * 是否**建档新项目**（2026-10-15）—— 即派发页「添加新项目」是否被勾选。
+       *
+       * 项目语义完全由它决定（旧口径是「没给 ID 但有名称就建新的」，已废）：
+       *   true  → 用 projectName 新建项目；
+       *   false → 只归入 projectId 指向的已有项目，归入不了就不建。
+       * 缺省 false：老前端未传时不至于凭空建档。
+       */
+      boolean createNewProject = "true".equalsIgnoreCase(str(body.get("createNewProject")));
       String remark = str(body.get("remark"));
       // C-d（2026-10-13）：系统线可一次派发项目下多张表，经 fileIds 传入。
       // 其余线不传 —— 走单表逻辑，行为与改动前完全一致。
@@ -227,7 +236,8 @@ public class SysDevTaskController extends BaseController
           }
       }
       return sysDevTaskService.dispatchTasks(fileId, assignId, lineType,
-              projectType, category, orderNo, projectName, projectId, fileIds, items, remark);
+              projectType, category, orderNo, projectName, projectId, createNewProject,
+              fileIds, items, remark);
   }
 
   /** .待派发：已派到本组、还没建过任务的需求 */

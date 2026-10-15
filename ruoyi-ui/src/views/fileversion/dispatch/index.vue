@@ -108,13 +108,13 @@
           <div class="form-grid">
             <div class="field">
               <label>项目类型 <i class="req">*</i></label>
-              <el-radio-group v-model="form.projectType" size="mini" @change="refreshNextNo">
+              <el-radio-group v-model="form.projectType" size="mini" :disabled="projectFieldsLocked" @change="refreshNextNo">
                 <el-radio v-for="d in PROJECT_TYPES" :key="d.value" :label="d.value">{{ d.label }}</el-radio>
               </el-radio-group>
             </div>
             <div class="field">
               <label>分类 <i class="req">*</i></label>
-              <el-radio-group v-model="form.category" size="mini" @change="refreshNextNo">
+              <el-radio-group v-model="form.category" size="mini" :disabled="projectFieldsLocked" @change="refreshNextNo">
                 <el-radio v-for="d in TASK_CATEGORIES" :key="d.value" :label="d.value">{{ d.label }}</el-radio>
               </el-radio-group>
             </div>
@@ -122,16 +122,22 @@
               项目名称（C-b / 2026-10-13）：
                 可模糊检索已有项目；命中则归入，未命中则新建（后端按有无 projectId 判断）。
                 允许重名，候选里带旁证（已挂表数 / 最近派发）供区分。
+
+              2026-10-15：整组（名称 / 新建开关 / 编号）仅在**有需求表**时出现。
+              后端建档条件是「系统线 且 fileId 非空 且 名称非空」——
+              「无需求表建任务」时 fileId 为空，项目会被静默忽略，
+              所以不在这里提供入口，避免用户填了却不生效。
             -->
-            <div class="field">
+            <div v-if="fileId" class="field">
               <label>项目名称</label>
               <el-autocomplete
                 v-model="form.projectName"
                 size="small"
                 style="width: 100%"
                 :fetch-suggestions="fetchProjects"
-                placeholder="输入以检索已有项目，或直接新建"
+                :placeholder="addNewProject ? '新建模式：直接输入新项目名' : '输入以检索已有项目，或直接新建'"
                 clearable
+                @input="onProjectNameInput"
                 @select="onProjectPick">
                 <template slot-scope="{ item }">
                   <div class="proj-opt">
@@ -142,12 +148,31 @@
               </el-autocomplete>
             </div>
             <!--
-              C-d（2026-10-13）：项目下还有别的未派表时，可勾选一起派 ——
-              它们共用一个任务编号（「一次派发覆盖项目下全部表」）。
-              已派过的不会出现在这里（C-e 幂等）。
+              「添加新项目」开关 + 项目编号（2026-10-15）。
+
+              未勾选 → 归入所选**已有项目**：显示该项目的编号（只读）。
+                       重名项目靠这个编号区分；三个属性由该项目带出并锁定。
+              勾选   → 按**新项目**建档：编号框**隐藏** ——
+                       新项目还没有编号（编号由后端在建档时生成），
+                       三个属性解锁由用户填。
+            -->
+            <div v-if="fileId" class="field">
+              <label>添加新项目</label>
+              <el-checkbox v-model="addNewProject" @change="onAddNewProjectChange">新建（不归入已有项目）</el-checkbox>
+            </div>
+            <div v-if="fileId && !addNewProject" class="field">
+              <label>项目编号</label>
+              <el-input :value="form.projectId || ''" size="small" disabled
+                placeholder="选择已有项目后自动带出" />
+            </div>
+            <!--
+              阶段 4.5（2026-10-15）：清单数据源改为「本组待派的其他表」——
+              首次把多张表归入一个新项目时也能勾选（旧数据源依赖 projectId，那种情况恒为空）。
+              列出的表将与当前这张共用一个任务编号、同归一个项目。
+              已派过的不会出现（C-e 幂等）。
             -->
             <div v-if="otherFiles.length" class="field field-full">
-              <label>同时派发项目下的其他需求表</label>
+              <label>同时派发的其他需求表（将归入同一项目）</label>
               <el-checkbox-group v-model="checkedFileIds">
                 <el-checkbox v-for="f in otherFiles" :key="f.fileId" :label="f.fileId">
                   {{ f.fileName }} <span class="proj-meta">{{ f.reqCode }}</span>
@@ -156,7 +181,7 @@
             </div>
             <div class="field">
               <label>施工单号</label>
-              <el-input v-model="form.orderNo" size="small" placeholder="可选" maxlength="64" />
+              <el-input v-model="form.orderNo" size="small" :disabled="projectFieldsLocked" placeholder="可选" maxlength="64" />
             </div>
             <div class="field">
               <label>任务编号</label>
@@ -287,11 +312,11 @@
  * 其中 fileId 可为空 —— 「无需求表建任务」那条路会传空，
  * 此时后端不做工序串行校验，整条线的工序可以一次全建出来。
  */
-import { processDefs, dispatchTasks, nextTaskNo } from '@/api/fileversion/devtask'
+import { processDefs, dispatchTasks, nextTaskNo, pendingDispatch } from '@/api/fileversion/devtask'
 import { listDevUsers } from '@/api/fileversion/reqcenter'
 import { listFileOperLog } from '@/api/fileversion/fileOperLog'
 import { operTypeLabel as operTypeLabelOf } from '@/utils/fileversion/operType'
-import { searchProjects, listProjectFiles } from '@/api/fileversion/project'
+import { searchProjects } from '@/api/fileversion/project'
 
 // 与后端 DevLineEnum / DevGroupEnum 保持一致。
 // ⚠ 这是前端第二份副本（后端各有一份枚举）—— 已在 doc/代码清理方案.md 的 P2 记着，
@@ -357,8 +382,32 @@ export default {
       projectCandidates: [],
       // 通过候选选中的项目（{projectId, projectName}）；未经选中则为 null
       selectedProject: null,
-      // C-d：选中项目后拉取的项目下需求表清单（含 dispatched 标记）
-      projectFiles: [],
+      /*
+       * 「添加新项目」开关（2026-10-15）。
+       *
+       *   false（默认）→ 归入**已有项目**：项目类型 / 分类 / 施工单号
+       *                    由所选项目自动带出且锁定，项目编号不显示；
+       *   true        → 按**新项目**建档：三者解锁可填，项目编号显示为
+       *                    将使用的新编号。
+       *
+       * 默认 false，与「默认空、不预选任何项目」保持一致。
+       * 非系统线不使用（整个卡片受 isSystemLine 控制）。
+       */
+      addNewProject: false,
+      /*
+       * 选中的已有项目是否真的带出了属性（项目类型 / 分类）。
+       *
+       * 为什么要这个标志：锁定这三个字段的理由是「它们是那个项目的属性，
+       * 改了就不再是那个项目」。但项目名下可能**没有带回这些属性的任务**
+       * （老数据：任务 project_id 为空，只留 project_name 快照），
+       * 此时三个字段能带出的都是空 —— 再锁住就没人能填了（表单死锁）。
+       * 所以「锁」的条件是「确实带出了值」，而不是「选中了项目」。
+       */
+      hasProjectAttrs: false,
+      // 阶段 4.5（2026-10-15）：本组「待派发」列表 —— 「一起派」清单的数据源。
+      // 与项目**无关**：首次归并时项目还不存在，清单不能依赖 projectId。
+      // 进页时取一次（不随选项目变化）。
+      pendingList: [],
       // C-d：勾选一起派发的其他表（当前表恒派，不在此列）
       checkedFileIds: [],
       // 2026-10-13：工业化线用开关在「开发 / 测试」间切换，
@@ -384,17 +433,52 @@ export default {
       return this.groupCode === 'system'
     },
     /**
-     * C-d：项目下可「一起派」的其他需求表。
+     * 项目类型 / 分类 / 施工单号是否锁定（2026-10-15 b / c）。
+     *
+     * 三个条件同时满足才锁：
+     *   1. 系统线（非系统线不出现项目概念）；
+     *   2. 未勾选「添加新项目」（勾选了就是建档新项目，值由用户填）；
+     *   3. 选中的项目**确实带出了属性**（{@link #hasProjectAttrs}）。
+     *
+     * 条件 3 不能省：老项目的任务可能没有这三项的值（project_id 为空），
+     * 绑定了但带不出值时若仍锁定，三个控件空且不可点、而提交又必填
+     * —— 用户无从下手（死锁）。带不出值时解锁，让用户自己填。
+     */
+    projectFieldsLocked() {
+      return this.isSystemLine && !this.addNewProject && this.hasProjectAttrs
+    },
+    /**
+     * 可「一起派」的其他需求表。
      * <p>
-     * 排除两类：当前正在派的这张（它恒会被派），以及本组**已经派过**的
-     * （dispatched=1）—— 后者就是 C-e 幂等，不重复派。
+     * 阶段 4.5（2026-10-15）换数据源：从「项目下已有 project_id 的表」
+     * 改为「**本组待派列表**」—— 派发的语义是「把这几张表一起归到某个项目」，
+     * 而首次归并时项目还不存在，清单不能依赖它。
+     * <p>
+     * 排除三类：
+     *   · 当前正在派的这张；
+     *   · 本组**已建过任务**的（{@code dispatchedLines} 含本线）—— C-e 幂等；
+     *   · **无需求表**的派发（临时建任务）—— 见下方条件里的 {@code !this.fileId}。
      */
     otherFiles() {
-      if (!this.isSystemLine || !this.projectFiles.length) {
+      if (!this.isSystemLine || !this.fileId || !this.pendingList.length) {
         return []
       }
-      return this.projectFiles.filter(
-        f => f.fileId !== this.fileId && !Number(f.dispatched))
+      // 系统线的支线码从常量取（不硬编码），避免将来枚举变更后静默失效
+      const lineCode = (this.lines[0] && this.lines[0].lineType) || 'system'
+      return this.pendingList.filter(
+        f => f.fileId !== this.fileId &&
+          String(f.dispatchedLines || '').split(',').indexOf(lineCode) < 0 &&
+          /*
+           * 2026-10-15：只允许「尚无项目」或「已属本项目」的表。
+           *
+           * pendingList 来自本组待派列表，系统线是按**项目**归并的 ——
+           * 所以其中一行代表一个项目。若不过滤，用户可以把**别的项目**的
+           * 代表表勾进来；提交时后端会把它们回写成本项目的 project_id，
+           * 等于静默把表从别项目搬走。而项目页面是**只读**的，搬错了没有界面能搬回去。
+           *
+           * 首次归并（阶段 4.5 的初衷）不受影响：那时表还没归属，projectId 为空。
+           */
+          (!f.projectId || f.projectId === this.form.projectId))
     },
     groupLabel() {
       return GROUP_LABELS[this.groupCode] || this.groupCode || '--'
@@ -481,6 +565,46 @@ export default {
       this.groupCode = q.groupCode || 'system'
       this.fileName = q.fileName || ''
       this.reqCode = q.reqCode || ''
+      /*
+       * 重初始化：先把「与本次文件无关」的表单态**全部复位**，再按本次 query 预填。
+       *
+       * 同一个组件实例会被不同 query 复用（同一路由换 fileId、或从系统线
+       * 切到工业化线）—— 不复位就会把上一次的承接人 / 期望完成时间 / 备注 /
+       * 一起派的表 / 项目选择，带到下一个文件上（甚至串到别的身份的表单）。
+       *
+       * resetForm() 负责派发参数（承接人 / 时间 / 备注 / 勾选），
+       * 下面再清项目相关的四项 + 新建开关。
+       */
+      this.resetForm()
+      this.addNewProject = false
+      this.hasProjectAttrs = false
+      this.form.projectType = ''
+      this.form.category = ''
+      this.form.orderNo = ''
+      this.selectedProject = null
+      this.projectCandidates = []
+      // 「一起派」清单也要清 —— 否则换表首帧会显示上一张表的清单（异步拉取有延迟窗口）
+      this.pendingList = []
+      /*
+       * 从待分派的**合并行**进来时带着项目（projectId + projectName）。
+       * 预填为「已选中项目」—— 本次派发默认归入它（用户改名即视为新建，
+       * 见 effectiveProjectId 的判据）。未带项目时保持原行为（空、由用户输入）。
+       */
+      const pid = q.projectId || null
+      const pname = q.projectName || ''
+      if (pid && pname) {
+        this.selectedProject = { projectId: pid, projectName: pname }
+        this.form.projectName = pname
+        this.form.projectId = pid
+        // 按项目带出项目类型 / 分类 / 施工单号（异步）—— 与手工选候选同一口径
+        this.fillProjectAttrs(pid, pname)
+      } else {
+        /*
+         * 从**非合并行**（无 projectId）进来：项目相关保持空，由用户输入。
+         */
+        this.form.projectName = ''
+        this.form.projectId = null
+      }
       this.init()
     },
     init() {
@@ -489,6 +613,7 @@ export default {
       this.loading = true
       this.loadDevUsers()
       this.loadLogs()
+      this.loadPendingList()
       // 每条支线的工序定义并发拉，全部回来后再定位「当前可派的那一道」
       Promise.all(this.lines.map(line => this.loadProcessDefs(line))).then(() => {
         this.loading = false
@@ -549,6 +674,21 @@ export default {
      * 这里把接口字段铺成它需要的形状，并保留旁证供展示。
      */
     fetchProjects(qs, cb) {
+      /*
+       * 新建模式（已勾选「添加新项目」）下不给候选。
+       *
+       * el-autocomplete 选中候选项时的顺序是**先 emit input 再 emit select**，
+       * 而 input 会把 projectName 设成候选的名字 —— 即使 onProjectPick 里
+       * 直接 return，名字也已变成那个已有项目的名字。
+       * 结果是「名称 = 老项目名、projectId = null」→ 提交后**新建一个同名项目**，
+       * 而用户在下拉里看到的却是「已挂 N 张」的老项目 —— 必然踩坑。
+       * 干脆不给候选，从源头断掉这种误选。
+       */
+      if (this.addNewProject) {
+        this.projectCandidates = []
+        cb([])
+        return
+      }
       searchProjects(qs).then(res => {
         const rows = res.data || []
         this.projectCandidates = rows.map(p => ({
@@ -558,6 +698,14 @@ export default {
           // 日期统一走 parseTime（全局 mixin）：后端可能返回时间戳或字符串，
           // 直接 String().substring() 在时间戳下会得到乱码
           lastDate: p.lastAssignTime ? this.parseTime(p.lastAssignTime, '{y}-{m}-{d}') : '--',
+          /*
+           * 2026-10-15 b：把项目名下任务的属性一并带出来 ——
+           * 选中候选时用它们自动回填表单（项目类型 / 分类 / 施工单号）。
+           * 项目下尚无任务时后端返回 null，这里归一成空串。
+           */
+          projectType: p.projectType || '',
+          category: p.category || '',
+          orderNo: p.orderNo || '',
           value: p.projectName
         }))
         cb(this.projectCandidates)
@@ -566,38 +714,166 @@ export default {
         cb([])
       })
     },
-    /** 选中已有项目 → 记下 projectId，派发时归入它 */
+    /**
+     * 选中已有项目（2026-10-15 b）→ 记下 projectId，并按该项目**自动带出**
+     * 项目类型 / 分类 / 施工单号，三个字段随之锁定。
+     *
+     * 这三个字段不在 sys_project 表，而是该项目名下任务的属性，
+     * 由后端候选接口（searchCandidates）一并返回。
+     * 项目下没有带回属性的任务时三者全空 —— 此时**不锁**，
+     * 由用户自己填（见 {@link #projectFieldsLocked} 的条件 3）。
+     */
     onProjectPick(item) {
+      /*
+       * 双保险：新建模式下候选本就不会出现（fetchProjects 已拦截），
+       * 但万一将来拦截至失效，也不该把本次误归入某个已有项目。
+       */
+      if (this.addNewProject) {
+        return
+      }
       this.$set(this.form, 'projectName', item.projectName)
       this.$set(this.form, 'projectId', item.projectId)
       // 独立记一份「选中的项目」：不依赖 projectCandidates 的瞬时状态
       // （候选列表会随输入被刷新，用它做判断会在刷新后丢失选中信息）
       this.selectedProject = { projectId: item.projectId, projectName: item.projectName }
-      // C-d：拉该项目下的需求表清单，供勾选一起派发
-      this.loadProjectFiles(item.projectId)
+      this.$set(this.form, 'projectType', item.projectType || '')
+      this.$set(this.form, 'category', item.category || '')
+      this.$set(this.form, 'orderNo', item.orderNo || '')
+      // 有属性才锁（项目类型 / 分类任一非空即视为带出了有效属性）
+      /*
+       * 有属性才锁 —— 用 **&&** 而不是 ||（2026-10-15 复核指出）。
+       *
+       * 锁定是「三个字段一起锁」，而项目类型与分类都是**必填**。
+       * 若只用 || 判「带出了属性」，遇到「只有一项有值」的历史/手工数据时
+       * 会把另一项（空的）也锁住 → 空且不可点、提交又必填 = 死锁。
+       * 要求两者齐备才锁，就避开了那条路；不齐备时解锁让用户补全。
+       */
+      this.hasProjectAttrs = !!(item.projectType && item.category)
+      this.refreshNextNo()
     },
-    /** 拉取项目下的需求表清单（含「本组是否已派」标记） */
-    loadProjectFiles(projectId) {
-      this.checkedFileIds = []
-      if (!projectId) {
-        this.projectFiles = []
+    /**
+     * 「添加新项目」开关（2026-10-15）。
+     *
+     * 勾选   → 建档**新项目**：编号框隐藏（新项目还没有编号，
+     *          编号由后端建档时生成），三个属性解锁由用户填；
+     * 未勾选 → 归入**已有项目**：清掉继承来的属性，
+     *          等用户重新选项目（避免上一次的选择串到这一次）。
+     *
+     * 两种情况下提交的 projectId 都是 null：后端按「有 ID 则归入、
+     * 无 ID 但有名称则建档」区分（见 SysProjectServiceImpl.resolveOrCreate）。
+     */
+    onAddNewProjectChange(val) {
+      /*
+       * 显式回写一次：真实场景由 el-checkbox 的 v-model 负责，
+       * 但这里不依赖那个时序 —— 事件参数 val 就是新值。
+       */
+      this.addNewProject = val
+      this.selectedProject = null
+      this.hasProjectAttrs = false
+      // 两种模式都不提交 projectId：新建由后端生成，归入由 selectedProject 决定
+      this.$set(this.form, 'projectId', null)
+      this.$set(this.form, 'projectType', '')
+      this.$set(this.form, 'category', '')
+      this.$set(this.form, 'orderNo', '')
+      /*
+       * 勾选新建时**清空名称**（2026-10-15）。
+       *
+       * 名称可能刚才是从候选中选来的（比如「A」）。若保留着它去新建，
+       * 就会建出一个与 A 同名的项目，而用户本意只是「不归入 A」。
+       * 而项目编号框在新建模式下是隐藏的，用户看不出新建成了没有。
+       * 清空后由用户明确输入新名称（与“默认空”同口径）。
+       */
+      if (val) {
+        this.$set(this.form, 'projectName', '')
+      }
+      this.refreshNextNo()
+    },
+    /**
+     * 项目名称手工改动（2026-10-15 d）。
+     *
+     * 选了候选之后又改文字 = 不再是那个项目 —— 立即解除绑定，
+     * 否则提交时名称与 ID 对不上，会误归入旧项目。
+     * 同时清掉自动带出的三个属性，避免「名称换了、属性还是上一个项目的」。
+     *
+     * 新建模式下不处理：那时名称与编号无关联（编号是新建的，名称随便写）。
+     */
+    onProjectNameInput(val) {
+      if (this.addNewProject) {
         return
       }
-      listProjectFiles(projectId, this.groupCode).then(res => {
-        this.projectFiles = res.data || []
+      const sp = this.selectedProject
+      if (sp && val !== sp.projectName) {
+        this.selectedProject = null
+        this.hasProjectAttrs = false
+        this.$set(this.form, 'projectId', null)
+        this.$set(this.form, 'projectType', '')
+        this.$set(this.form, 'category', '')
+        this.$set(this.form, 'orderNo', '')
+        this.refreshNextNo()
+      }
+    },
+    /**
+     * 按 projectId 回填项目属性（项目类型 / 分类 / 施工单号）。
+     *
+     * 用于「从待分派合并行进来时已带项目」的场景 —— 与手工选候选同一口径。
+     * 走候选检索接口（按名称模糊查）再按 ID 精确挑出那一条，
+     * 不新增「按 ID 查」接口。
+     *
+     * 回填前再验一次「仍是那个项目」：等待期间用户可能已经改了名称或勾了新建。
+     */
+    fillProjectAttrs(projectId, projectName) {
+      if (!projectId || !projectName) {
+        return
+      }
+      searchProjects(projectName).then(res => {
+        if (this.addNewProject || this.form.projectId !== projectId) {
+          return
+        }
+        const hit = (res.data || []).find(p => p.projectId === projectId)
+        if (!hit) {
+          return
+        }
+        this.$set(this.form, 'projectType', hit.projectType || '')
+        this.$set(this.form, 'category', hit.category || '')
+        this.$set(this.form, 'orderNo', hit.orderNo || '')
+        this.hasProjectAttrs = !!(hit.projectType && hit.category)
+        this.refreshNextNo()
+      }).catch(() => {})
+    },
+    /**
+     * 阶段 4.5（2026-10-15）：本组「待派发」列表 —— 「一起派」清单的数据源。
+     * <p>
+     * 与项目**无关**：首次归并时项目还不存在，清单不能依赖 projectId。
+     * 进页时取一次即可（不随选项目变化）。非系统线不需要。
+     */
+    loadPendingList() {
+      if (!this.isSystemLine) {
+        this.pendingList = []
+        return
+      }
+      pendingDispatch(this.groupCode).then(res => {
+        this.pendingList = res.data || []
       }).catch(() => {
-        this.projectFiles = []
+        this.pendingList = []
       })
     },
     /**
      * 提交时确定要归入的项目 ID。
      * <p>
-     * 只有当当前输入与**选中的那个项目**名称完全一致时，才认作「归入已有项目」；
-     * 否则视为新建（不带 projectId）—— 即使用户选了候选后又改了文字，
-     * 也不会误归入旧项目（改名字就是要新建）。非系统线恒返回 null。
+     * 勾选「添加新项目」→ 返回 null：本次是**建档新项目**，编号由后端生成
+     * （新项目本来就没有编号，页面上不显示也不提交）。
+     * <p>
+     * 未勾选 → 只有当当前输入与**选中的那个项目**名称完全一致时，
+     * 才认作「归入已有项目」；否则视为新建（不带 projectId）——
+     * 即使用户选了候选后又改了文字，也不会误归入旧项目。
+     * <p>
+     * 非系统线恒返回 null（不出现项目概念）。
      */
     effectiveProjectId() {
       if (!this.isSystemLine) {
+        return null
+      }
+      if (this.addNewProject) {
         return null
       }
       const sp = this.selectedProject
@@ -782,6 +1058,24 @@ export default {
           this.$message.warning('请选择分类（通讯/社保/金融/箱盒贴/其它）')
           return
         }
+        /*
+         * 2026-10-15：「添加新项目」复选框就是**唯一的意图声明**。
+         *
+         * 勾选   → 建档新项目：必须有名称（否则无从命名）。
+         * 未勾选 → 必须**归入一个已有项目**：已从下拉选中（effectiveProjectId 非空）
+         *          才放过。否则会退化成旧口径「敲个名字就默默新建一个项目」，
+         *          而用户并没说要新建 —— 那正是复选框要消除的歧义。
+         *
+         * 仅在提供项目入口（有需求表）时校验：无需求表时后端不涉及项目。
+         */
+        if (this.fileId && this.addNewProject && !this.form.projectName.trim()) {
+          this.$message.warning('请填写项目名称')
+          return
+        }
+        if (this.fileId && !this.addNewProject && !this.effectiveProjectId()) {
+          this.$message.warning('请从下拉中选择一个已有项目；如需新建项目，请勾选「添加新项目」')
+          return
+        }
       }
       if (!this.form.devUserId) {
         this.$message.warning('请选择承接人')
@@ -792,12 +1086,20 @@ export default {
         fileId: this.fileId,
         assignId: this.assignId,
         lineType: p.lineType,
-        projectType: this.form.projectType || null,
-        category: this.form.category || null,
-        orderNo: this.form.orderNo || null,
+        projectType: (this.isSystemLine && this.fileId) ? (this.form.projectType || null) : null,
+        category: (this.isSystemLine && this.fileId) ? (this.form.category || null) : null,
+        orderNo: (this.isSystemLine && this.fileId) ? (this.form.orderNo || null) : null,
         // 项目（C-b）：非系统线恒为 null —— 对它们完全透明，不出现「项目」概念
-        projectName: this.isSystemLine ? (this.form.projectName || null) : null,
+        // trim 后再交：纯空格名会让后端 StringUtils.isNotEmpty 判为空，
+        // 于是「已派发」弹了、项目却没建也没归入（静默丢弃）
+        projectName: (this.isSystemLine && this.fileId) ? (this.form.projectName.trim() || null) : null,
         projectId: this.effectiveProjectId(),
+        /*
+         * 2026-10-15：「添加新项目」复选框的意图 —— 项目语义完全由它决定。
+         *   勾选   → 后端用 projectName 建档新项目；
+         *   未勾选 → 后端只归入 projectId 指向的已有项目，不会凭名称新建。
+         */
+        createNewProject: !!(this.isSystemLine && this.fileId && this.addNewProject),
         // C-d：勾选了其他表时传一组；只一张时为 null（旧行为）
         fileIds: this.effectiveFileIds(),
         remark: this.form.remark,
@@ -829,6 +1131,9 @@ export default {
           q => q.processCode === (this.current && this.current.processCode) && q.dispatchable)
         this.current = stillOpen || this.activeProcesses.find(q => q.dispatchable) || null
         this.resetForm()
+        // 阶段 4.5（2026-10-15）：清单也要刷新 —— 刚被派的表应从「可一起派」里消失，
+        // 否则本次停留期间还挂在勾选框里（勾了也白勾）。
+        this.loadPendingList()
       }).catch(() => {
         this.loading = false
       })

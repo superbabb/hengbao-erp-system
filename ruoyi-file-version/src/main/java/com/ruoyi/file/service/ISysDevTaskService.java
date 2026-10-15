@@ -101,7 +101,7 @@ public interface ISysDevTaskService
    */
   AjaxResult dispatchTasks(String fileId, String assignId, String lineType,
                            String projectType, String category, String orderNo,
-                           String projectName, String projectId,
+                           String projectName, String projectId, boolean createNewProject,
                            java.util.List<String> fileIds,
                            java.util.List<java.util.Map<String, Object>> items, String remark);
 

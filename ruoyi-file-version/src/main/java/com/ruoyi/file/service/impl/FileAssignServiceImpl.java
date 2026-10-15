@@ -1588,16 +1588,23 @@ public class FileAssignServiceImpl implements IFileAssignService
          * 所以①对这两组恒为空 —— 若在①之后直接 return false，
          * 这两组永远算「未完成」，需求永远收不了口。
          *
-         * 判据：该组级记录下有任务，且任务**全部已结单**（40）。
+         * 判据：该组名下有任务，且任务**全部已结单**（40）。
          * 一条任务都没有 = 派到了组却还没往下派，活还没开工 —— 不算完成
          * （与数据组那条「派到组却还没派人」同一口径）。
+         *
+         * 2026-10-14（阶段 2.5）：统计口径从「来源组派发记录」改为「文件 + 组」。
+         * 多表派发时（系统线一次覆盖项目下 N 张表）任务只引用**主表**的组记录，
+         * 其余表的组记录名下永远是 0 个任务 → 判据恒 false →
+         * 那张表停在 50、且从「待分派」也消失（两处都进不去）。
+         * 改后经中间表查覆盖该文件的全部任务，单表场景结果不变。
          */
-        int total = sysDevTaskMapper.countBySourceAssignId(groupAssign.getAssignId());
+        String groupCode = groupAssign.getGroupCode();
+        int total = sysDevTaskMapper.countTaskByFileAndGroup(fileId, groupCode);
         if (total <= 0)
         {
             return false;
         }
-        return sysDevTaskMapper.countUnfinishedBySourceAssign(groupAssign.getAssignId()) == 0;
+        return sysDevTaskMapper.countUnfinishedTaskByFileAndGroup(fileId, groupCode) == 0;
     }
 
     /** 某个组级记录名下的全部人员级派发（每条对应一条支线） */

@@ -58,6 +58,18 @@ public class SysDevTask extends BaseEntity
     /** 项目名称（可模糊搜索、可手工输入，不是外键） */
     private String projectName;
 
+    /**
+     * 项目 ID（阶段 1 / 2026-10-14）—— 指向 {@code sys_project.project_id}。
+     * <p>
+     * <b>仅系统线任务有值</b>；工业化线 / 数据组线恒为 null（它们不进项目体系）。
+     * 有了它，「按项目查任务」、「按项目倒查需求表」才成立 ——
+     * 原先只能绕 {@code source_file_id → sys_file.project_id}，项目与任务之间没有直连。
+     * <p>
+     * 与 {@link #projectName} 的关系：那个是<b>展示快照</b>（可手工改、可重名），
+     * 这个是<b>关联键</b>。两者同时保留：名称给人看，ID 给查。
+     */
+    private String projectId;
+
     /** 项目类型：A/B/C/D（字典 dev_project_type），**单选、无「其它」** */
     private String projectType;
 

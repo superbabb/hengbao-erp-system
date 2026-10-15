@@ -27,19 +27,39 @@ export function searchProjects(keyword) {
 }
 
 /**
- * 项目下的需求表清单（C-d / 2026-10-13）
+ * 项目下的需求表清单
  *
- * 每项带 dispatched 标记（本组是否已有任务）—— 派发页据此
- * 把「本次会派」与「会跳过」的区分开（C-e 幂等）。
+ * 每项：{ fileId, fileName, reqCode, auditStatus, dispatched }
+ *   - auditStatus：文件级状态（对派发/开发受众是正确口径）
+ *   - dispatched ：本组是否已有任务
+ *
+ * 阶段 5（2026-10-15）启用 —— 任务列表展开行展示「本项目下的需求表 + 各自状态」。
  *
  * @param {string} projectId 项目ID
  * @param {string} groupCode 组编码（系统线固定 system）
  */
 export function listProjectFiles(projectId, groupCode) {
-  console.log('[API] → GET /system/file/project/files  projectId=' + projectId)
   return request({
     url: '/system/file/project/files',
     method: 'get',
     params: { projectId: projectId, groupCode: groupCode }
+  })
+}
+
+/**
+ * 项目状态聚合（阶段 4 / 2026-10-15）
+ *
+ * 返回 { fileCount, doneCount, unknownCount, projectStatus? }
+ *
+ * ⚠ **projectStatus 可能缺键** —— MyBatis 默认不把 null 列写进 Map，
+ * 无表时该键不存在。取值请用 `?? null`，不要直接与 null 比较。
+ *
+ * @param {string} projectId 项目ID
+ */
+export function projectStatus(projectId) {
+  return request({
+    url: '/system/file/project/status',
+    method: 'get',
+    params: { projectId: projectId }
   })
 }

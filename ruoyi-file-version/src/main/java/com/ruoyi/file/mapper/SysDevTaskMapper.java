@@ -37,6 +37,17 @@ public interface SysDevTaskMapper
     int insertTaskFile(@Param("taskId") Long taskId, @Param("fileId") String fileId,
                        @Param("createBy") String createBy);
 
+    /**
+     * 某任务关联的**全部需求表 ID**（阶段 2 / 2026-10-14）。
+     * <p>
+     * 任务结单时按它逐张推进需求状态；写结单日志也用它。
+     * 无关联（临时建任务）时返回空列表。
+     *
+     * @param taskId 任务ID
+     * @return file_id 列表；无关联时为空
+     */
+    java.util.List<String> selectFileIdsByTaskId(@Param("taskId") Long taskId);
+
     /** 修改（按 taskId；只更新非空字段） */
     int updateSysDevTask(SysDevTask task);
 
@@ -66,6 +77,11 @@ public interface SysDevTaskMapper
      *
      * @param sourceAssignId 来源派发记录ID
      * @return 已有任务数
+     *
+     * <p><b>2026-10-14（阶段 2.5）：当前无调用方。</b>
+     * 收口判据已改为 {@link #countTaskByFileAndGroup}（按「文件 + 组」）——
+     * 本方法按「来源组派发记录」算，多表任务只引用主表的组记录，
+     * 其余表永远查到 0。保留作为回滚路径，验证通过后可清理。
      */
   int countBySourceAssignId(@Param("sourceAssignId") String sourceAssignId);
 
@@ -198,7 +214,33 @@ public interface SysDevTaskMapper
   /** S3.5：**待验收**的任务 —— 状态 30 且名下至少有一道工序已验收（各组派发人员的「待我验收」） */
   java.util.List<SysDevTask> selectPendingUpperVerifyTasks(@Param("groupCodes") java.util.List<String> groupCodes);
 
-  /** S3.5：某来源派发记录名下**还没完成**的任务数（线关闭判定） */
+  /**
+   * 「待我验收」页签**实际显示的行数**（2026-10-15）。
+   *
+   * <p>口径与页签渲染一致（两块表格行数之和）：
+   * <ul>
+   *   <li><b>系统线</b>：页签按**工序平铺**（一行一道工序）→ 数任务名下的待验收工序数；</li>
+   *   <li><b>工业化线</b>：页签按**任务成行**（一行一个任务）→ 每个任务计 1。</li>
+   * </ul>
+   *
+   * <p>外层 {@code exists} 先把「名下没有待验收工序」的任务滤掉 ——
+   * 这正是页签 2026-10-15 新增的过滤（防误操作）。
+   *
+   * <p>为何不用 {@code selectPendingVerifyProcesses}（首页原先用的那个）：
+   * 它只看 {@code p.status='1'} 与 {@code p.line_type}，
+   * <b>不限定任务状态、也不要求工序挂在待验收任务上</b>。
+   * 实测两套口径会分叉：一个工业化任务有两道待验收工序时，
+   * 旧口径算 2、而页签只显 1 行。
+   */
+  int countUpperVerifyRows(@Param("groupCode") String groupCode);
+
+  /**
+   * S3.5：某来源派发记录名下**还没完成**的任务数（线关闭判定）。
+   *
+   * <p><b>2026-10-14（阶段 2.5）：当前无调用方。</b>
+   * 见 {@link #countBySourceAssignId} 的说明 —— 已由
+   * {@link #countUnfinishedTaskByFileAndGroup} 取代。保留作为回滚路径。
+   */
   int countUnfinishedBySourceAssign(@Param("sourceAssignId") String sourceAssignId);
 
   /**
@@ -211,4 +253,24 @@ public interface SysDevTaskMapper
    * @return 未结单的任务；不存在时返回 null
    */
   SysDevTask selectUnfinishedByFileAndLine(@Param("fileId") String fileId, @Param("lineType") String lineType);
+
+  /**
+   * 某个需求表在某个组名下有多少个任务（阶段 2.5 / 2026-10-14）。
+   * <p>
+   * 与 {@link #countBySourceAssignId} 的区别：那个按「来源组派发记录」算，
+   * 而多表任务只引用**主表**的组记录 —— 项目下其余表的组记录名下永远是 0 个任务，
+   * 导致它们永远收不了口（停 50 且从待分派消失）。
+   * 这个按「文件 + 组」算，经中间表覆盖该文件的所有任务都算在内。
+   * <p>
+   * 单表场景下两者结果相同（已用真实数据逐行核对）。
+   */
+  int countTaskByFileAndGroup(@Param("fileId") String fileId, @Param("groupCode") String groupCode);
+
+  /**
+   * 某个需求表在某个组名下**未结单**的任务数（阶段 2.5 / 2026-10-14）。
+   * <p>
+   * 与 {@link #countTaskByFileAndGroup} 配对：前者判「有没有开工」，
+   * 这个判「是否全部做完」。口径同 {@link #countUnfinishedBySourceAssign}。
+   */
+  int countUnfinishedTaskByFileAndGroup(@Param("fileId") String fileId, @Param("groupCode") String groupCode);
 }

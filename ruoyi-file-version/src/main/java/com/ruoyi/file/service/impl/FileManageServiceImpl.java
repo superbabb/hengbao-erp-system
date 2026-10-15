@@ -816,10 +816,17 @@ public class FileManageServiceImpl implements IFileManageService {
                 one.put("toClose", listSize(sysDevTaskMapper.selectPendingUpperVerifyTasks(
                         Collections.singletonList(group))));
                 /*
-                 * 待我验收（2026-09-28）。
+                 * 待我验收（2026-10-15 改口径）。
+                 *
+                 * 原先用 selectPendingVerifyProcesses（只看工序 status='1' + line_type，
+                 * 不限定任务状态、也不要求工序挂在待验收任务下）——
+                 * 与「我的任务 → 待我验收」页签是**两套口径**，
+                 * 实测会分叉：工业化任务有两道待验收工序时，首页显 2、页签只显 1 行。
+                 *
+                 * 现改用 countUpperVerifyRows —— 与页签**实际渲染的行数**同源
+                 * （系统线数工序行、工业化线数任务行，并滤掉无待验收工序的任务）。
                  */
-                one.put("toVerify", listSize(fileDevProcessMapper.selectPendingVerifyProcesses(
-                        com.ruoyi.file.domain.enums.DevGroupEnum.lineCodesOf(group))));
+                one.put("toVerify", sysDevTaskMapper.countUpperVerifyRows(group));
             }
             else if ("data".equals(id))
             {

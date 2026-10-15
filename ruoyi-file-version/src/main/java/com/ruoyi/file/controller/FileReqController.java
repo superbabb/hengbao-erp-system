@@ -48,10 +48,6 @@ import org.springframework.web.multipart.MultipartFile;
 
 /**
  * FileReq 控制器
- *
- * <p>由 FileManageController 按业务域拆分而来（2026-09-19）。
- * 前缀仍为 {@code /system/file}，前端路径不受影响。
- *
  * @author ruoyi
  */
 @RestController
@@ -97,21 +93,8 @@ public class FileReqController extends BaseController
         AjaxResult result = fileCheckService.check(fileId, checkResult, remark);
 
         /*
-         * S12（2026-09-23）：审核通过时**顺带归档到审核时指定的路径**。
-         *
-         * 需求原文（需求细节调整.md）：「合并审核派发流程……后端暂时不改已有的
-         * 代码结构，让被审核通过的条目先转为审核通过，再转为已派发」——
-         * 所以这里只是**顺序调用**已有的 archive 服务，
-         * 不动 check / archive 内部的任何流转逻辑。
-         *
-         * 三个前提缺一不可：
-         *   ① 审核本身成功；
-         *   ② 结果是「通过」（驳回当然不归档）；
-         *   ③ 前端带了 targetPath（审核弹窗里选的归档位置）。
-         * 第三条同时兜住「已归档需求提交新版本」的情形 —— 那种情况文件级状态
-         * 停在 40（只走版本级流转），archive 会因状态不符而拒绝。
-         * 归档失败**不影响审核结果**（审核已经成功了），但要在返回里说清楚。
-         */
+         * S12（2026-09-23）：审核通过时顺带归档到审核时指定的路径。*/
+
         String targetPath = body.get("targetPath") == null ? null : String.valueOf(body.get("targetPath"));
         boolean hasPath = targetPath != null && targetPath.trim().length() > 0;
         /*
@@ -147,14 +130,7 @@ public class FileReqController extends BaseController
             if (!archiveResult.isSuccess())
             {
                 /*
-                 * 归档失败 → **整个审核也失败**（2026-09-23 用户要求）。
-                 *
-                 * 道理：审核通过与归档是**捆绑的一步** —— 既然点了通过就一定要入库，
-                 * 那归档没成，这次通过就不能算数。否则会留下一条
-                 * 「已通过但没入库」的悬空需求（正是 30 这个中间态带来的麻烦）。
-                 *
-                 * 靠本方法上的 @Transactional 回滚：check 内部的流转（10 → 30）
-                 * 会一起撤销，状态回到 10，可以重新审。
+                 * 归档失败整个审核也失败。
                  */
                 throw new com.ruoyi.common.exception.ServiceException(
                         "归档失败，审核未生效：" + archiveResult.get("msg"));
@@ -397,12 +373,7 @@ public class FileReqController extends BaseController
             data.put("logs", new ArrayList<>());
         }
         /*
-         * 2026-09-23（甲方案）：派发的第 1 层 —— 审核 → 组（assign_level='group'）。
-         *
-         * 派发去向**不在** sys_file_oper_log 里（该表没有目标组字段，remark 只有文件路径），
-         * 只能从 sys_file_assign 取；第 2 层（staff，组长 → 个人）是组内分工，不下发。
-         * 公开范围（项目下载页，scope=public）完全不返回 —— 那里只该看到
-         * 上传/审核/归档，派发属于内部动作。
+         * 2026-09-23：派发的第 1 层 —— 审核 → 组（assign_level='group'）。
          */
         if (!publicScope) {
             try {
@@ -428,9 +399,6 @@ public class FileReqController extends BaseController
     /**
      * .归档需求（30 审核通过 → 40 已归档）
      * 归档后生成唯一需求编号（{@code REQ-yyyyMMdd-0001}），需求进入需求库、内容锁定、可被派发。
-     * 编号唯一性由索引 {@code uk_sys_file_req_code} 兜底，并发归档时允许跳号。
-     * 请求体可带：{@code remark} —— 归档说明，记入需求时间线（可选）
-     * {@code targetPath} —— 归档同时把文件挪到该目录，如 {@code /项目A/业务1/}；
      */
     @PreAuthorize("@ss.hasPermi('system:file:check:audit')")
     @GetMapping("/req/mergeTargets/{parentId}")
@@ -441,9 +409,6 @@ public class FileReqController extends BaseController
 
     /**
      * .归档自动填路径：按文件名前缀（截断 V 之前）匹配库里已有的同系列文件。
-     * <p>
-     * 命中时返回那个文件所在目录与归属信息，让审核不必手找；
-     * 未命中返回 {@code matched=false}，不是错误。
      */
     @PreAuthorize("@ss.hasPermi('system:file:check:audit')")
     @GetMapping("/req/matchByName/{fileId}")

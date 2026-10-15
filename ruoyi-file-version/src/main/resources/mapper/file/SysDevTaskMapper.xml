@@ -9,6 +9,8 @@
         <result property="taskNo"              column="task_no"                 />
         <result property="orderNo"             column="order_no"                />
         <result property="projectName"         column="project_name"           />
+        <!-- 阶段 1（2026-10-14）：项目关联键。仅系统线有值，其余线为 null -->
+        <result property="projectId"           column="project_id"             />
         <result property="projectType"         column="project_type"           />
         <result property="category"            column="category"               />
         <result property="orderTime"           column="order_time"             />
@@ -44,7 +46,7 @@
     </resultMap>
 
     <sql id="selectSysDevTaskVo">
-        select task_id, task_no, order_no, project_name, project_type, category,
+        select task_id, task_no, order_no, project_name, project_id, project_type, category,
                order_time, expect_finish_time, dispatch_expect_time, real_finish_time,
                develop_user_id, develop_user_name, develop_user_nick_name,
              task_status, group_code, process_code, line_type, worker_remark,
@@ -83,6 +85,14 @@
             </if>
             <if test="projectName != null and projectName != ''">
                 and project_name like concat('%', #{projectName}, '%')
+            </if>
+            <!--
+              阶段 1（2026-10-14）：按项目精确过滤。
+              用等值而不是 like —— project_id 是关联键（雪花/UUID 串），不给人看。
+              工业化线 project_id 为 null，这个条件对它们与改动前等价（不会被选中）。
+            -->
+            <if test="projectId != null and projectId != ''">
+                and project_id = #{projectId}
             </if>
             <if test="projectType != null and projectType != ''">
                 and project_type = #{projectType}
@@ -140,7 +150,7 @@
 
     <insert id="insertSysDevTask" parameterType="com.ruoyi.file.domain.SysDevTask">
         insert into sys_dev_task (
-            task_id, task_no, order_no, project_name, project_type, category,
+            task_id, task_no, order_no, project_name, project_id, project_type, category,
             order_time, expect_finish_time, dispatch_expect_time, real_finish_time,
             develop_user_id, develop_user_name, develop_user_nick_name,
           task_status, group_code, process_code, line_type, worker_remark,
@@ -150,7 +160,7 @@
             close_by, close_time, remark,
             create_by, create_time, del_flag
         ) values (
-            #{taskId}, #{taskNo}, #{orderNo}, #{projectName}, #{projectType}, #{category},
+            #{taskId}, #{taskNo}, #{orderNo}, #{projectName}, #{projectId}, #{projectType}, #{category},
             #{orderTime}, #{expectFinishTime}, #{dispatchExpectTime}, #{realFinishTime},
             #{developUserId}, #{developUserName}, #{developUserNickName},
          #{taskStatus}, #{groupCode}, #{processCode}, #{lineType}, #{workerRemark},
@@ -178,6 +188,17 @@
                             where task_id = #{taskId} and file_id = #{fileId})
     </insert>
 
+    <!--
+      阶段 2（2026-10-14）：某任务关联的全部需求表 ID。
+      结单时按它逐张推进需求状态，并逐张写结单日志。
+      排序固定 create_time 升序 —— 第一个元素即主文件（source_file_id）。
+    -->
+    <select id="selectFileIdsByTaskId" resultType="java.lang.String">
+        select file_id from sys_dev_task_file
+         where task_id = #{taskId}
+         order by create_time asc
+    </select>
+
     <!-- 只更新非空字段 —— 状态流转时只传要改的那几列，不必回填整行 -->
     <update id="updateSysDevTask" parameterType="com.ruoyi.file.domain.SysDevTask">
         update sys_dev_task
@@ -185,6 +206,8 @@
             <if test="taskNo != null and taskNo != ''">task_no = #{taskNo},</if>
             <if test="orderNo != null">order_no = #{orderNo},</if>
             <if test="projectName != null">project_name = #{projectName},</if>
+            <!-- 阶段 1（2026-10-14）：项目关联键。只在派发时写入，后续流转不带它 -->
+            <if test="projectId != null">project_id = #{projectId},</if>
             <if test="projectType != null">project_type = #{projectType},</if>
             <if test="category != null">category = #{category},</if>
             <if test="orderTime != null">order_time = #{orderTime},</if>
@@ -280,6 +303,8 @@
      <result property="fileName"       column="show_file_name"   />
      <result property="reqCode"        column="req_code"         />
      <result property="projectName"    column="project_name"     />
+     <result property="projectId"      column="project_id"       />
+     <result property="projectFileCount" column="project_file_count" />
      <result property="currentPath"    column="current_path"     />
      <result property="lineType"       column="line_type"        />
  </resultMap>
@@ -289,65 +314,111 @@
      「派发过来、还没有在本线关联任务的需求表」就是它们。
  -->
  <select id="selectPendingDispatchFiles" resultMap="PendingDispatchResult">
-     select a.assign_id, a.file_id, a.version_id, a.group_code, a.line_type,
-            a.assign_by_name, a.assign_time,
-            sf.req_code, sf.project_name, sf.current_path,
-            coalesce(fv.original_name, sf.file_name) as show_file_name,
-            '' as assigned_groups,
-            <!-- S3.5（2026-09-22）：该需求在本组已建任务的支线（逗号拼接），
-                 前端据此把已派的支线从派人弹窗里去掉 -->
-            stuff((select ',' + t.line_type
-                     from sys_dev_task t
-                    where exists (select 1 from sys_dev_task_file tf
-                                   where tf.task_id = t.task_id and tf.file_id = a.file_id)
-                      and t.group_code = a.group_code
-                      and t.line_type is not null
-                      and (t.del_flag is null or t.del_flag = '0')
-                    for xml path('')), 1, 1, '') as dispatched_lines
-     from sys_file_assign a
-     join sys_file sf on sf.file_id = a.file_id
-     left join (
-         select file_id, original_name from (
-             select file_id, original_name,
-                    row_number() over (partition by file_id order by create_time desc) rn
-               from sys_file_version
-              where (delete_flag is null or delete_flag = '0')
-         ) t where t.rn = 1
-     ) fv on fv.file_id = sf.file_id
-     where a.assign_level = 'group'
-       and a.group_code = #{groupCode}
-       and sf.audit_status = '50'
-       <!--
-         2026-10-09 重写：工业化线是「PPT测试 / 工业化开发」**二选一**，
-         于是出现判据改为：
-           ① 本组一条支线都还没派 → 出现（可以开始派）
-           ② 本组还有没结单的任务 → 出现（可以继续派后续工序）
-           其余（派了、且已做完）→ 消失
+     <!--
+       2026-10-15：只留一条 —— 同一「分组」内按 part_key 去重。
+       分组键：
+         · 系统线且 project_id 非空 → 按**项目**归并（一次派发覆盖项目下多张表，
+           它们会各出一条组记录，不归并就重复 N 行）；
+         · 其余（工业化 / 数据组 / 无项目的系统线）→ 按**需求表**，各自独立一条，
+           与改动前逐行等价。
+       保留 assign_time 最早的那条（项目下第一张被派的表）。
 
-         旧写法是「已建任务的支线数 < 本组支线总数」（S3.5 / 2026-09-22）。
-         它隐含「两条支线都要派」，与二选一直接冲突：
-         只派开发线的情况下计数永远差一个，需求就赖在待分派里不走 ——
-         这正是当初要加「本组不再派发」按钮的原因。
-         二选一是正常语义之后，那个按钮已整体删除，判据自己就能表达。
+       为何用 CTE 而不是一层子查询：`project_file_count` 必须数**不同的需求表**，
+       而 SQL Server 不允许 `count(distinct …) over (…)`；用 CTE 把基础集抽出来，
+       再 join 一个按 part_key 聚合的派生表就行了。
+     -->
+     with base as (
+         select a.assign_id, a.file_id, a.version_id, a.group_code, a.line_type,
+                a.assign_by_name, a.assign_time,
+                sf.req_code, sf.project_name, sf.current_path, sf.project_id,
+                coalesce(fv.original_name, sf.file_name) as show_file_name,
+                '' as assigned_groups,
+                <!-- S3.5（2026-09-22）：该需求在本组已建任务的支线（逗号拼接），
+                     前端据此把已派的支线从派人弹窗里去掉 -->
+                stuff((select ',' + t.line_type
+                         from sys_dev_task t
+                        where exists (select 1 from sys_dev_task_file tf
+                                       where tf.task_id = t.task_id and tf.file_id = a.file_id)
+                          and t.group_code = a.group_code
+                          and t.line_type is not null
+                          and (t.del_flag is null or t.del_flag = '0')
+                        for xml path('')), 1, 1, '') as dispatched_lines,
+                case when a.group_code = 'system' and sf.project_id is not null
+                     then sf.project_id else a.file_id end as part_key
+           from sys_file_assign a
+           join sys_file sf on sf.file_id = a.file_id
+           left join (
+               select file_id, original_name from (
+                   select file_id, original_name,
+                          row_number() over (partition by file_id order by create_time desc) rn
+                     from sys_file_version
+                    where (delete_flag is null or delete_flag = '0')
+               ) t where t.rn = 1
+           ) fv on fv.file_id = sf.file_id
+          where a.assign_level = 'group'
+            and a.group_code = #{groupCode}
+            and sf.audit_status = '50'
+            <!--
+              2026-10-09 重写，2026-10-15 再改（条件②加「进行中工序」排除）。
+              出现判据：
+                ① 本组一条支线都还没派 → 出现（可以开始派）
+                ② 本组还有没结单的任务 且 **没有工序卡在进行中** → 出现（可以继续派后续工序）
+                其余 → 消失
 
-         条件②不能省：它是「派了第一道、还剩几道没派」的需求的入口，
-         少了它后续工序就无处可派（IN261008-07 卡死就是这个原因）。
-       -->
-       and (
-             not exists (select 1 from sys_dev_task t
-                          where exists (select 1 from sys_dev_task_file tf
-                                         where tf.task_id = t.task_id and tf.file_id = a.file_id)
-                            and t.group_code = a.group_code
-                            and (t.del_flag is null or t.del_flag = '0'))
-             or exists (select 1 from sys_dev_task t2
-                         where exists (select 1 from sys_dev_task_file tf
-                                        where tf.task_id = t2.task_id and tf.file_id = a.file_id)
-                           and t2.group_code = a.group_code
-                           and t2.line_type is not null
-                           and (t2.del_flag is null or t2.del_flag = '0')
-                           and t2.task_status &lt;&gt; '40')
-           )
-     order by a.assign_time desc
+              条件②不能省：它是「派了第一道、还剩几道没派」的需求的入口，
+              少了它后续工序就无处可派（IN261008-07 卡死就是这个原因）。
+
+              2026-10-15 新增的后半句解决另一个问题：
+              「已经派给开发人员、还没完成 / 还没验收」的需求不该再出现在待派发表里。
+              任务结单的条件是它名下工序全部完成，所以「有未结单任务」
+              已经蕴含「还有工序没做」—— 再加上「无进行中工序」
+              就精确表达了「只显示已派工序都已了结、但整条线还没派完」的那几行。
+
+              工序判断走 **task_id 关联**（经 sys_dev_task_file），不用 p.file_id 直接匹配：
+              系统线一次派发覆盖项目下多张表，工序可能只挂在其中一张
+              （实测早期数据就是这样），按表匹配会漏判。
+              '9'（作废）与 '2'（完成）同为终结态，与 SysDevTaskServiceImpl 的
+              PROCESS_FINISHED / PROCESS_VOID 口径一致。
+            -->
+            and (
+                  not exists (select 1 from sys_dev_task t
+                               where exists (select 1 from sys_dev_task_file tf
+                                              where tf.task_id = t.task_id and tf.file_id = a.file_id)
+                                 and t.group_code = a.group_code
+                                 and (t.del_flag is null or t.del_flag = '0'))
+                  or (
+                       exists (select 1 from sys_dev_task t2
+                                where exists (select 1 from sys_dev_task_file tf
+                                               where tf.task_id = t2.task_id and tf.file_id = a.file_id)
+                                  and t2.group_code = a.group_code
+                                  and t2.line_type is not null
+                                  and (t2.del_flag is null or t2.del_flag = '0')
+                                  and t2.task_status &lt;&gt; '40')
+                       and not exists (select 1 from sys_file_dev_process p
+                                        join sys_dev_task t3 on t3.task_id = p.task_id
+                                        join sys_dev_task_file tf3 on tf3.task_id = t3.task_id
+                                       where tf3.file_id = a.file_id
+                                         and t3.group_code = a.group_code
+                                         and t3.task_status &lt;&gt; '40'
+                                         and (t3.del_flag is null or t3.del_flag = '0')
+                                         and (p.status is null or p.status not in ('2', '9')))
+                     )
+                )
+     )
+     select b.assign_id, b.file_id, b.version_id, b.group_code, b.line_type,
+            b.assign_by_name, b.assign_time,
+            b.req_code, b.project_name, b.current_path, b.project_id,
+            b.show_file_name, b.assigned_groups, b.dispatched_lines,
+            pc.cnt as project_file_count
+       from (select base.*,
+                    row_number() over (partition by base.part_key
+                                       order by base.assign_time, base.assign_id) as rn
+               from base) b
+       join (select base.part_key as pk, count(distinct base.file_id) as cnt
+               from base group by base.part_key) pc
+         on pc.pk = b.part_key
+      where b.rn = 1
+      order by b.assign_time desc
  </select>
 
  <!--
@@ -558,6 +629,52 @@
      order by case when expect_finish_time is null then 1 else 0 end, expect_finish_time asc
  </select>
 
+ <!--
+   「待我验收」页签**实际显示的行数**（2026-10-15）。
+
+   口径与页签渲染严格一致：
+     · 系统线 —— 页签按工序平铺（一行一道工序）→ 数任务名下的待验收工序数；
+     · 工业化线 —— 页签按任务成行（一行一个任务）→ 每个任务计 1。
+
+   外层过滤 c.pending_cnt > 0 滤掉「名下没有待验收工序」的任务 ——
+   与页签 2026-10-15 新增的过滤同一口径（防误操作）。
+   它同时替代了原先的 exists：二者是同一次 count，不必算两遍。
+
+   【为何要套一层派生表】
+   最初写成一句：
+       sum(case when t.group_code = 'system'
+                then (select count(1) from sys_file_dev_process p where ...)
+                else 1 end)
+   SQL Server 报「错误 130：不能对包含聚合或子查询的表达式执行聚合函数」——
+   sum 的直接参数里含子查询，这是被禁止的（已实测复现）。
+   把每行的取值改成标量列（cross apply 算好），外层 sum 作用于普通列，即合法；
+   语义一字未变。
+
+   isnull 包一层：无匹配行时 sum 返回 NULL，统一转 0。
+ -->
+ <select id="countUpperVerifyRows" resultType="int">
+     select isnull(sum(x.row_cnt), 0)
+       from (
+           /*
+             每行先算好「该计几行」：
+               系统线 → 待验收工序数（一行一道工序）
+               其余线 → 1（一行一个任务）
+           */
+           select case when t.group_code = 'system' then c.pending_cnt else 1 end as row_cnt
+             from sys_dev_task t
+             cross apply (
+                 select count(1) as pending_cnt
+                   from sys_file_dev_process p
+                  where p.task_id = t.task_id
+                    and p.status = '1'
+             ) c
+            where t.task_status in ('20', '30')
+              and (t.del_flag is null or t.del_flag = '0')
+              and t.group_code = #{groupCode}
+              and c.pending_cnt &gt; 0
+       ) x
+ </select>
+
  <select id="countUnfinishedBySourceAssign" resultType="int">
      select count(1) from sys_dev_task
      where source_assign_id = #{sourceAssignId}
@@ -589,5 +706,35 @@
           and (del_flag is null or del_flag = '0')
         order by create_time desc
     </select>
+
+  <!--
+    阶段 2.5（2026-10-14）：某需求表在某组名下的任务数。
+
+    为何不用 countBySourceAssignId：那个按「来源组派发记录」算，
+    而多表任务只引用**主表**的组记录 —— 项目下其余表的组记录名下永远是 0，
+    导致它们永远收不了口（停 50 且从待分派消失）。
+
+    这个按「文件 + 组」算：凡经中间表覆盖该文件的任务都算在内。
+    单表场景下与 countBySourceAssignId 结果相同（已用真实数据逐行核对）。
+  -->
+  <select id="countTaskByFileAndGroup" resultType="int">
+      select count(1)
+        from sys_dev_task t
+        join sys_dev_task_file tf on tf.task_id = t.task_id
+       where tf.file_id = #{fileId}
+         and t.group_code = #{groupCode}
+         and (t.del_flag is null or t.del_flag = '0')
+  </select>
+
+  <!-- 阶段 2.5：同上的「未结单」版本，与 countTaskByFileAndGroup 配对 -->
+  <select id="countUnfinishedTaskByFileAndGroup" resultType="int">
+      select count(1)
+        from sys_dev_task t
+        join sys_dev_task_file tf on tf.task_id = t.task_id
+       where tf.file_id = #{fileId}
+         and t.group_code = #{groupCode}
+         and t.task_status &lt;&gt; '40'
+         and (t.del_flag is null or t.del_flag = '0')
+  </select>
 
 </mapper>

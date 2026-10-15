@@ -82,6 +82,25 @@ public class DevAssignVo
     /** 项目名称 */
     private String projectName;
 
+    /**
+     * 项目 ID（2026-10-15）。
+     * <p>
+     * 只有**系统线**的待分派行才有值 —— 项目体系仅对系统组生效
+     * （工业化线 / 数据组线的 {@code sys_dev_task.project_id} 恒为 NULL）。
+     * <p>
+     * 用途：待分派列表按项目归并成一条时，前端要知道这一行代表哪个项目
+     * （点击「逐工序派人」时传下去）。
+     */
+    private String projectId;
+
+    /**
+     * 归并后这一行**代表同一项目下的几张需求表**（2026-10-15）。
+     * <p>
+     * 仅当按项目归并（系统线且 projectId 非空）时 &gt; 1，
+     * 前端据此显示「项目名（N 张表）」；其余情况恒为 1。
+     */
+    private Integer projectFileCount;
+
     /** 当前路径 */
     private String currentPath;
 
