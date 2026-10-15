@@ -55,10 +55,7 @@ public class FileReqArchiveServiceImpl implements IFileReqArchiveService
     @Autowired
     private IFileOperLogService fileOperLogService;
 
-    /**
-     * 归档时调整路径复用它 —— 路径规范化与同名冲突检测都已在其中，不重复实现。
-     * 它内部的更新走同一个事务（archive 上有 @Transactional），任一步失败会一起回滚。
-     */
+    /** 目录解析、文件移动与标签读写（归档流程共用） */
     @Autowired
     private IFileManageService fileManageService;
 
@@ -84,37 +81,19 @@ public class FileReqArchiveServiceImpl implements IFileReqArchiveService
             return AjaxResult.error("文件夹不支持归档");
         }
 
-        /*
-         * 归档只校验路径（2026-09-18 改）。
-         * 项目名与业务类型不再必填 —— 它们改为从目标目录继承，
-         * 审核选哪个目录就跟随那个目录，免得同一目录下的需求挂着不同项目名。
-         */
+        /* 非合并归档必须指定存放路径 */
         if (!merge && StringUtils.isEmpty(dto.getTargetPath()))
         {
             return AjaxResult.error("请指定存放路径");
         }
 
-        /*
-         * 方案 A：审核判定「这个文件其实是某张已有需求表的新版本」。
-         * 放在版本归档分支之前 —— 两者都可能命中，但合并的意图更明确。
-         */
+        /* 并入已有需求：先于版本归档分支处理 */
         if (merge)
         {
            return mergeIntoExisting(dto, fileManage);
        }
 
-        /*
-         * T28：先判断是否存在「审核通过待归档」的**版本**—— 但**仅限文件级已归档的情况**。
-         *
-         * 已归档需求提交新版本后，新版本审核通过（版本级 30），但其文件级状态仍是 40，
-         * 不符合下面「30 → 40」的文件级流转条件。此时应归档**版本**：
-         * 把版本置 40 并设为当前版本，同步主表文件名与路径，**文件级状态保持不动**。
-         *
-         * 但不能只看「有没有已通过的版本」—— 首次提交的需求也有版本记录，
-         * 审核通过后同样是 30。若在这里被截走，文件级就永远停在 30（或者更早的 10），
-         * 既拿不到需求编号，也进不了项目下载列表。
-         * 判据改为：**文件级已归档** + 存在已通过版本 → 才是 T28 的新版本归档。
-         */
+        /* 文件级已归档且存在审核通过的版本时，走版本归档（版本级 30 → 40） */
        List<FileVersion> passedVersions = fileVersionMapper.selectPassedVersionListByFileId(fileId);
        if (passedVersions != null && !passedVersions.isEmpty()
                && ReqStatusEnum.isArchivedOrAbove(fileManage.getAuditStatus()))
@@ -127,28 +106,7 @@ public class FileReqArchiveServiceImpl implements IFileReqArchiveService
             return AjaxResult.error("该需求已归档，编号为 " + fileManage.getReqCode());
         }
 
-        /*
-         * 目标路径下不得已有同名文件（2026-09-21 修）。
-         *
-         * 原先后端不查这一层，于是这条路径能通：
-         *   归档 A.exp → 再上传同名 A.exp → 归档时自动填充了上次的路径 →
-         *   审核**故意把「并入需求」清空** → 归档成功
-         * 结果同一个目录里落下两条「需求名相同、编号不同」的记录。
-         *
-         * 这里复用「移动同名冲突检测」那个查询
-         * （selectFileManageByParentIdAndFileName，注释里就写着它干这个）。
-         * 目录用 resolveOrCreateDirectoryPath 解析 —— 它在同一事务里，
-         * 若此处拦下并返回错误，连它可能创建的目录也一并回滚，不留痕迹。
-         */
-       /*
-        2026-09-30 改：路径不存在**直接拒绝**，不再自动建目录。
-
-        原来用 resolveOrCreateDirectoryPath —— 归档常落到没建过的层级，
-        系统就偷偷把它建出来，项目管理页那边看不到是谁建的、为什么建。
-        现在要求审核**先从目录树里选一个已有的路径**；没有就先去项目管理页建。
-
-        拿不到目录必须报错，不能继续走 —— 后面继承归属、移动文件都依赖它。
-      */
+       /* 解析目标目录：路径必须已存在，并据此检查同名文件冲突 */
        String targetDirId = fileManageService.resolveDirectoryPath(dto.getTargetPath(),
                SecurityUtils.getUsername());
        if (StringUtils.isEmpty(targetDirId))
@@ -163,8 +121,7 @@ public class FileReqArchiveServiceImpl implements IFileReqArchiveService
        {
            for (FileManage f : sameName)
            {
-               // 排除自己：归档尚未移动文件，正常情况下不会匹配到本身，
-               // 但若这个文件本来就在目标目录里，得把它跳过。
+               // 排除自身记录
                if (!fileId.equals(f.getFileId()))
                {
                    conflict = f;
@@ -180,20 +137,14 @@ public class FileReqArchiveServiceImpl implements IFileReqArchiveService
                     + "。若它其实是同一需求的新版本，请改用「并入已有需求」；否则请先改文件名再归档。");
         }
 
-        // 1. 先做状态流转。CAS 保证并发下只有一个请求能从 30 走到 40，
-        //    状态不符（未审核通过）或已被他人归档都会在此被拦下。
+        // 1. 状态流转（CAS）：并发请求中只有一个能从已审核通过走到已归档
         AjaxResult flowResult = fileReqFlowService.changeStatus(fileId, ReqActionEnum.ARCHIVE, remark);
         if (!isSuccess(flowResult))
         {
             return flowResult;
         }
 
-        /*
-         * 版本级同步（2026-09-18 加）。
-         *
-         * 文件级走到归档，它的版本也必须跟到 40 —— 否则审核中心仍按「版本级 30」
-         * 把它摆在待归档 Tab 里，两个页面口径不一致。
-         */
+        /* 文件级归档后，已通过的版本同步置为已归档 */
         if (passedVersions != null)
         {
             for (FileVersion pv : passedVersions)
@@ -202,7 +153,7 @@ public class FileReqArchiveServiceImpl implements IFileReqArchiveService
             }
         }
 
-        // 2. 生成并写入编号。撞号由唯一索引 uk_sys_file_req_code 拦截，捕获后换号重试。
+        // 2. 生成并写入编号；唯一索引 uk_sys_file_req_code 冲突时换号重试
         String reqCode = null;
         for (int attempt = 0; attempt < MAX_RETRY; attempt++)
         {
@@ -220,19 +171,12 @@ public class FileReqArchiveServiceImpl implements IFileReqArchiveService
         }
         if (reqCode == null)
         {
-            // 抛异常让事务回滚：状态退回 30，避免出现「已归档但没有编号」的脏数据
+            // 重试耗尽：抛异常回滚事务，避免出现无编号的已归档记录
             throw new RuntimeException("需求编号生成失败，请重试");
         }
 
-        /*
-         * 3. 归属信息从目标目录继承（2026-09-18 改）。
-         *
-         * 之前是审核在弹窗里手填项目名与业务类型；现在改为选哪个目录就跟哪个目录，
-         * 同一目录下的需求归属自然一致，也不会因为手误填出五花八门的项目名。
-         *
-         * 目录不存在时自动逐级创建 —— 归档常常落到还没建过的新层级（新项目、新业务线）。
-         */
-        // 目标目录已在上面的「同名检查」里解析过（同一个变量复用），此处不再重复解析
+        /* 3. 项目名与标签从目标目录继承 */
+        // 目标目录已解析过，此处按 ID 查询
         FileManage targetDir = fileManageMapper.selectFileManageById(targetDirId);
         java.util.List<String> inheritTags = fileManageService.selectFileTags(targetDirId);
 
@@ -250,9 +194,7 @@ public class FileReqArchiveServiceImpl implements IFileReqArchiveService
             fileManageService.saveFileTags(fileId, inheritTags);
         }
 
-        // 4. 调整路径。目录在上一步已确保存在，所以这里不会再因“目录不存在”失败。
-        //    路径改不了就整体回滚 —— 归档是带唯一编号的动作，
-        //    留下「已归档但没搬到指定目录」的中间态比直接失败更麻烦。
+        // 4. 调整物理路径；失败时抛异常回滚该归档事务
        AjaxResult moveResult = fileManageService.moveFile(fileId, dto.getTargetPath());
        if (!isSuccess(moveResult))
        {
@@ -264,22 +206,12 @@ public class FileReqArchiveServiceImpl implements IFileReqArchiveService
         return result;
     }
     /**
-     * 方案 A：把源文件并入已有需求，作为它的一个新版本。
-     * <p>
-     * 审核在归档时判定「这个文件其实是某张已有需求表的新版本」时走这里。
-     * 与常规归档的区别：
-     * <ul>
-     *   <li>**不生成新编号** —— 沿用目标需求的编号（各版本共享）；</li>
-     *   <li>源文件的版本改挂到目标需求下，并重排版本号；</li>
-     *   <li>目标需求主表指向这个新版本（文件名 / 路径 / 大小）；</li>
-     *   <li>源文件记录标记为已并入（作废 + 备注），物理文件**保留** ——
-     *       它已被目标需求的版本记录引用，删了就下载不到了。</li>
-     * </ul>
-     * 项目名与标签**不取**入参而是沿用目标需求：合并场景下审核填的那两项没有意义，
-     * 要改归属信息应该直接改目标需求。
+     * 把源文件并入已有需求，作为它的一个新版本：沿用目标需求编号，
+     * 源版本改挂到目标需求下并重排版本号，目标需求主表指向新版本，
+     * 源文件记录标记为已并入（物理文件保留）；项目名与标签沿用目标需求。
      *
      * @param dto    归档入参
-     * @param source 被并入的文件（提交人上传的那条独立记录）
+     * @param source 被并入的文件
      * @return 结果
      */
     private AjaxResult mergeIntoExisting(ReqArchiveDTO dto, FileManage source)
@@ -301,17 +233,7 @@ public class FileReqArchiveServiceImpl implements IFileReqArchiveService
         {
             return AjaxResult.error("目标不是文件，无法作为新版本的归属");
         }
-        /*
-         * 归属判定改用**状态**，不再看需求编号（2026-09-18 改）。
-         *
-         * 原判据是「必须有 req_code」—— 逻辑上说得通（编号是各版本共享的那根线），
-         * 但过渡期大量存量数据是直接上传的、根本没有编号，
-         * 于是那些需求永远无法作为并入目标，提示永远是“目标需求尚未归档”。
-         *
-         * 现在看 audit_status >= 40。无状态时视为已归档 ——
-         * 与 FileReqLockServiceImpl.checkEntityUnlocked 的兜底口径一致，
-         * 否则那些既没编号又没状态的历史数据还是会掉进来。
-         */
+        /* 归属判定依据审计状态：状态为空视为已归档 */
         String targetStatus = StringUtils.isEmpty(target.getAuditStatus())
                 ? ReqStatusEnum.ARCHIVED.getCode()
                 : target.getAuditStatus();
@@ -324,18 +246,15 @@ public class FileReqArchiveServiceImpl implements IFileReqArchiveService
             return AjaxResult.error("目标需求已作废，无法作为新版本的归属");
         }
 
-        // 1. 取源文件的当前版本 —— 要搬的就是它
+        // 1. 取源文件的当前版本
         FileVersion sourceVersion = fileVersionMapper.selectCurrentVersionByFileId(sourceId);
         if (sourceVersion == null)
         {
             return AjaxResult.error("待归档的文件没有可用版本");
         }
 
-        // 1.5（2026-09-24）重复版本检查：
-        //     并入已有需求前，比对该需求名下所有版本的 original_name。
-        //     完全相同（忽略大小写）即视为「同一份文件重复归档」，直接拒绝，
-        //     让归档事务回滚 —— 审核会看到提示，再按流程驳回。
-        //     故意不排除已作废版本，防止「删掉旧版再传同一份」绕过。
+        // 1.5. 重复版本检查：目标需求下已存在同名（忽略大小写）原始文件名时拒绝，
+        //      包含已作废版本
         String dupName = fileVersionMapper.findDuplicateOriginalName(
                 targetId, sourceVersion.getOriginalName());
         if (dupName != null)
@@ -344,8 +263,7 @@ public class FileReqArchiveServiceImpl implements IFileReqArchiveService
                     + "」，不能重复上传同一份文件");
         }
 
-        // 2. 重排版本号：目标需求的版本号是独立递增的，
-        //    直接沿用源那边的「版本1」会和目标已有的版本号撞车
+        // 2. 重排版本号：目标需求的版本号独立递增
         String nextNumber = nextVersionNumber(targetId);
 
         // 3. 目标需求原当前版本置非当前，再把源版本改挂过来（同时置为当前）
@@ -353,8 +271,7 @@ public class FileReqArchiveServiceImpl implements IFileReqArchiveService
         fileVersionMapper.reassignVersionToFile(sourceVersion.getVersionId(), targetId, nextNumber);
         fileVersionMapper.updateVersionAuditStatus(sourceVersion.getVersionId(),
                 ReqStatusEnum.ARCHIVED.getCode());
-        // 2026-09-22：并入后显式再置一次当前版本。
-        // reassignVersionToFile 已带 is_current='1'，这里兜住另一条语句失手的情形。
+        // 重复设置当前版本标记（reassignVersionToFile 已设置，此处兜底）
         fileVersionMapper.setVersionCurrent(sourceVersion.getVersionId(), targetId);
 
         // 4. 目标需求主表指向新版本
@@ -363,35 +280,13 @@ public class FileReqArchiveServiceImpl implements IFileReqArchiveService
         update.setFileName(sourceVersion.getOriginalName());
         update.setFilePath(sourceVersion.getFilePath());
         update.setFileSize(sourceVersion.getFileSize());
-        // 同 archiveVersion：主表状态回「已归档」(40)。
-        // 并入也是一种“有了需要开发的新版本”，目标需求若已是 60，不回退就派不出去。
+        // 主表状态同步为已归档(40)，便于新版本再次派发
         update.setAuditStatus(ReqStatusEnum.ARCHIVED.getCode());
         update.setUpdateBy(SecurityUtils.getUsername());
         update.setUpdateTime(DateUtils.getNowDate());
         fileManageMapper.updateFileManage(update);
 
-       /*
-        * 5. 源文件标记为已并入（delete_flag='1' + 备注），**记录本身保留**。
-        *
-        * ⚠ 2026-09-22 更正：这里原先的注释写的是「删记录会连带删物理文件」——
-        * 那个说法**不成立**，已核实：
-        *   步骤 3 的 reassignVersionToFile 已经把源文件的版本改挂到目标需求下了，
-        *   源 file_id 名下**已无版本**；而删除逻辑
-        *   （FileManageServiceImpl.deleteFileManageByIds 第 2~3 步）是
-        *   **按 file_id 查版本再删物理文件**，查不到版本就碰不到任何物理文件。
-        *
-        * 真正要保留记录的理由是**历史引用与可追溯**：
-        *   · sys_file_oper_log.file_id —— 上传/审核等历史日志指向这条记录，
-        *     删了它们就成了查不到主记录的孤儿，需求时间线会断；
-        *   · sys_file_check.file_id —— 审核记录同理；
-        *   · remark 里的「已并入需求 xxx」是唯一能看出这个文件去向的地方。
-        *
-        * 代价是每并入一次就在 sys_file 里留一条僵尸记录。这个代价是可接受的：
-        * 各列表查询（selectReqList / selectMySubmitList / selectAuditCenterList /
-        * selectArchivedFilesByParentId / selectByOriginalNamePrefix / selectAllFolders 等）
-        * **都过滤了 delete_flag**，用户在任何界面都看不到它们 ——
-        * 膨胀只发生在数据库层面，不影响功能。
-        */
+       /* 5. 源文件标记为已并入（delete_flag='1' + 备注），记录与物理文件保留 */
         FileManage retired = new FileManage();
         retired.setFileId(sourceId);
         retired.setDeleteFlag("1");
@@ -400,7 +295,7 @@ public class FileReqArchiveServiceImpl implements IFileReqArchiveService
         retired.setUpdateTime(DateUtils.getNowDate());
         fileManageMapper.updateFileManage(retired);
 
-        // 6. 两侧各记一条日志 —— 两边的时间线都应该能看懂发生了什么
+        // 6. 源文件与目标需求各记一条操作日志
         fileOperLogService.insertFileOperLog(source, "merge_out", sourceVersion.getVersionId(),
                 sourceVersion.getVersionNumber(),
                 "已并入需求 " + target.getReqCode()
@@ -415,10 +310,9 @@ public class FileReqArchiveServiceImpl implements IFileReqArchiveService
     }
 
     /**
-     * 目标需求的下一个版本号：现有最大号 +1。
+     * 目标需求的下一个版本号：现有最大号 + 1。
      * <p>
-     * 解析失败（历史脏数据、非数字版本号）时退化为「版本数 + 1」，
-     * 保证总能给出一个号，而不是让整个归档失败。
+     * 最大号为空或无法解析时，返回版本数 + 1。
      */
     private String nextVersionNumber(String targetFileId)
     {
@@ -438,15 +332,8 @@ public class FileReqArchiveServiceImpl implements IFileReqArchiveService
     }
 
     /**
-     * 归档「版本」——T28：已归档需求提交并审核通过的新版本。
-     * <p>
-     * 与首次归档（文件级 30 → 40）的区别：
-     * <ul>
-     *     <li>流转发生在**版本级**（30 → 40），**文件级状态保持 40 不动**；</li>
-     *     <li>**不重新生成需求编号** —— 编号在首次归档时已生成，各版本共享；</li>
-     *     <li>归档同时把新版本**设为当前版本**，并同步主表文件名与路径。
-     *         这一步必须在归档时才做：待审核期间旧版本必须仍是对外展示的当前版本。</li>
-     * </ul>
+     * 归档新版本：版本级置为已归档(40)、设为当前版本，并同步主表文件名、路径、大小，
+     * 主表状态置为已归档(40)；沿用目标需求既有编号。
      *
      * @param version    审核通过待归档的版本
      * @param fileManage 所属需求
@@ -460,36 +347,22 @@ public class FileReqArchiveServiceImpl implements IFileReqArchiveService
         // 1. 版本 30 → 40
         fileVersionMapper.updateVersionAuditStatus(version.getVersionId(), ReqStatusEnum.ARCHIVED.getCode());
 
-        // 2. 新版本从此成为当前版本（更新前旧版本一直是当前版本，对外展示不受影响）
+        // 2. 新版本设为当前版本
         fileVersionMapper.setVersionCurrent(version.getVersionId(), fileId);
 
-        // 3. 同步主表：文件名、物理路径、大小
-        //    项目下载页的展示与下载均依据主表，此处同步后即指向新版本
+        // 3. 同步主表文件名、物理路径与大小
         FileManage update = new FileManage();
         update.setFileId(fileId);
         update.setFileName(version.getOriginalName());
         update.setFilePath(version.getFilePath());
         update.setFileSize(version.getFileSize());
-        /*
-         * 主表状态一并回到「已归档」(40) —— 2026-09-19 补。
-         *
-         * 主表本来就是「跟随当前版本」的：文件名、物理路径、大小都在这里同步，
-         * 唯独状态漏了。而需求是会迭代的 —— 开发完成(60)很久之后
-         * 用户提交新版本(走 T28)，审完归档到这里时，主表若还停在 60：
-         *
-         *     派发到组要求 40、逐工序派发要求 50，都不匹配
-         *     → 新版本永远派不出去，停在「已完成但没开发」
-         *
-         * 置回 40 后，新版本能正常走「派发 → 开发」流程。
-         * 对“需求曾经完成过”这件事本身没有影响：完成记录在版本表、
-         * 派发记录与过程记录里，不靠主表这一列承载。
-         */
+        /* 主表状态同步置为已归档(40)，使新版本可再次派发与开发 */
         update.setAuditStatus(ReqStatusEnum.ARCHIVED.getCode());
         update.setUpdateBy(SecurityUtils.getUsername());
         update.setUpdateTime(DateUtils.getNowDate());
         fileManageMapper.updateFileManage(update);
 
-        // 4. req_code 沿用既有编号
+        // 4. 沿用既有需求编号
 
         // 5. 业务日志（带 versionId，时间线可区分版本）
         fileOperLogService.insertFileOperLog(fileManage, "archive", version.getVersionId(),
@@ -504,10 +377,9 @@ public class FileReqArchiveServiceImpl implements IFileReqArchiveService
     }
 
     /**
-     * 生成下一个编号：{@code REQ-yyyyMMdd-0001}
+     * 生成下一个编号：{@code REQ-yyyyMMdd-0001}，取当天最大编号 + 1。
      * <p>
-     * 取当天已存在的最大编号并 +1。这里读到的值可能已被其它请求抢先使用，
-     * 但写入时的唯一索引会拦住冲突，由调用方重试。
+     * 并发下可能重复，写入冲突由唯一索引拦截，由调用方重试。
      */
     private String nextReqCode()
     {

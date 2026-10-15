@@ -8,14 +8,11 @@ import java.util.List;
 /**
  * 上传审核服务
  * <p>
- * 负责「上传审核」环节：审核通过（10 待审核 → 30 审核通过）/ 驳回（10 → 20 已驳回），
- * 并写入 {@code sys_file_check} 留痕（一轮一行，不覆盖历史）。
+ * 审核通过（10 待审核 → 30 审核通过）/ 驳回（10 → 20 已驳回），并写入
+ * {@code sys_file_check} 留痕（一轮一行，不覆盖历史）。
  * <p>
- * 状态变更本身委托给 {@link IFileReqFlowService#changeStatus}（唯一写入口），
- * 本服务只负责补齐审核记录与参数校验。
- * <p>
- * 注意：这与「作废审核」是两套独立流程，权限标识也不同 ——
- * 本服务用 {@code system:file:check:*}，作废审核用 {@code system:file:audit:*}。
+ * 状态变更委托给 {@link IFileReqFlowService#changeStatus}（唯一写入口），
+ * 本服务负责补齐审核记录与参数校验。权限标识：{@code system:file:check:*}。
  *
  * @author ruoyi
  */

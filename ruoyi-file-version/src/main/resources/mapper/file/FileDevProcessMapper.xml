@@ -8,7 +8,7 @@
         <id     property="processId"     column="process_id"      />
         <result property="fileId"        column="file_id"         />
         <result property="assignId"      column="assign_id"       />
-        <!-- S3.5（2026-09-22）：工序挂在任务下；数据组的行该列为 NULL -->
+        <!-- 工序挂在任务下；数据组的行该列为 NULL -->
         <result property="taskId"        column="task_id"         />
         <result property="lineType"      column="line_type"       />
         <result property="processCode"   column="process_code"    />
@@ -40,8 +40,8 @@
     </sql>
 
     <!--
-      工序级换人（S3.5 第 2 项 / 2026-09-22）：只换这一道工序的开发人员。
-      where 带 status='0'，只允许换还没开始的；已提交/已验收的要先退回再换。
+      工序级换人：只换这一道工序的开发人员。
+      where 带 status='0'，只允许换还没开始的工序。
     -->
     <update id="reassignProcessDevUser">
         update sys_file_dev_process
@@ -68,7 +68,7 @@
         </foreach>
     </insert>
 
-    <!-- 某个任务下的工序清单（S3.5 第 2 项）：按顺序号排 -->
+    <!-- 某个任务下的工序清单，按顺序号排 -->
     <select id="selectByTaskId" parameterType="Long" resultMap="FileDevProcessResult">
         <include refid="selectDevProcessVo"/>
         where task_id = #{taskId}
@@ -93,10 +93,8 @@
     </select>
 
     <!--
-        全部数据组工序（2026-09-30，管理员调试页用）。
-
-        数据组是自助式：工序不指定人、挂在派发记录下（没有任务），
-        所以只能按 line_type 直接捞，不像其它线能顺着任务查。
+        全部数据组工序（管理员调试页用）：数据组工序不指定人、没有任务，
+        只能按 line_type 直接查。
     -->
     <select id="selectDataLineProcesses" resultMap="FileDevProcessResult">
         <include refid="selectDevProcessVo"/>
@@ -105,16 +103,13 @@
         order by create_time desc
     </select>
 
-    <!-- T27：某条线（一次人员级派发）下还有几个过程没验收完 -->
+    <!-- 某条线（一次人员级派发）下还有几个过程没验收完 -->
     <select id="countUnfinishedByAssignId" resultType="int">
         select count(1) from sys_file_dev_process
         where assign_id = #{assignId} and status not in ('2', '9')
     </select>
 
-    <!--
-        2026-09-29：数据组首页卡片用。
-'9'（已作废）是终态
-    -->
+    <!-- 数据组首页卡片：'9'（已作废）是终态，不计入未完成 -->
     <select id="countUnfinishedByLineType" resultType="int">
         select count(1) from sys_file_dev_process
         where line_type = #{lineType}
@@ -128,7 +123,7 @@
     </select>
 
     <!-- ================================================================
-         T14「我的任务」
+         「我的任务」
          ================================================================ -->
 
     <resultMap type="com.ruoyi.file.domain.vo.MyTaskVo" id="MyTaskResult">
@@ -162,9 +157,7 @@
         from sys_file_dev_process p
         join sys_file sf on sf.file_id = p.file_id
         join sys_file_assign a on a.assign_id = p.assign_id
-        <!--
-          取**最新版本**的名字。sf.file_name 是最初上传那个，
-        -->
+        <!-- 取最新版本的名字（sf.file_name 是最初上传那个） -->
         left join (
             select file_id, original_name from (
                 select file_id, original_name,
@@ -176,9 +169,8 @@
         where (
             p.dev_user_id = #{devUserId}
             <!--
-              自助式组（数据组）的过程**不指定人**（dev_user_id 为空），
-              组内全体成员都应该在「我的任务」里看到它、并能认领完成。
-              所以除「派给本人的」之外，再加上「未指定人、且属于我所在组」的。
+              除派给本人的工序外，还包括未指定人、且属于本人所在组的工序
+              （数据组自助式，工序不指定人）。
             -->
             <if test="groupCodes != null and groupCodes.size() > 0">
                 or (
@@ -195,9 +187,8 @@
     </select>
 
     <!--
-        T27：某组下「待验收」的过程（status='1'）—— 组派发人员的待办。
-        过滤按 sys_file_assign.group_code（过程挂在人员级派发记录上）。
-        只列主线仍在开发中（50）的，已完成的单不必再出现在待办里。
+        某组下「待验收」的过程（status='1'）—— 组派发人员的待办。
+        按工序自身的 line_type 圈组（见下面的 where）。
     -->
     <select id="selectPendingVerifyProcesses" resultMap="MyTaskResult">
         select p.process_id, p.file_id, p.assign_id, p.line_type, p.process_code, p.process_name,
@@ -206,11 +197,7 @@
                sf.req_code, sf.project_name, sf.current_path,
                coalesce(fv.original_name, sf.file_name) as show_file_name
         from sys_file_dev_process p
-        /*
-          S3.5（2026-09-22）：这里原来还有一句 join sys_file_assign a on a.assign_id = p.assign_id，
-          已删。新体系的工序挂在 task_id 下、没有 assign_id，那条 join 会把新数据全部滤掉，
-          「待我验收」因此永远是空的。改成按工序自己的 line_type 圈组（见下面的 where）。
-        */
+        /* 工序按自身的 line_type 圈组，不 join sys_file_assign */
         join sys_file sf on sf.file_id = p.file_id
         left join (
             select file_id, original_name from (
@@ -238,10 +225,8 @@
     </update>
 
     <!--
-        组长退回工序（2026-09-28）：待验收(1) → 未开始(0)。
-        where 带 status='1' 作 CAS：并发下只有一方能退成功。
-        dev_finish_time 置空 —— 退回即重做，旧完成时间不该再留在行上。
-        退回意见写 verify_remark，复用现有列。
+        组长退回工序：待验收(1) → 未开始(0)，where 带 status='1' 作 CAS。
+        dev_finish_time 置空；退回意见写 verify_remark。
     -->
     <update id="markProcessRejectedByLeader">
         update sys_file_dev_process
@@ -253,9 +238,8 @@
     </update>
 
     <!--
-        自助式组（数据组）的直接完成（2026-09-20）：
-        status '0' 直接置 '2'，不经过「待验收」。
-        同时把 dev_user_id 写成认领人 —— 原记录是未指定人的。
+        数据组自助完成：status '0' 直接置 '2'，不经「待验收」，
+        同时把 dev_user_id / dev_user_name 写成认领人。
     -->
     <update id="markProcessFinishedDirectly">
         update sys_file_dev_process
@@ -271,9 +255,8 @@
     </update>
 
     <!--
-        派发人员验收（T27）。
-        where 带 status = '1'：只有「待验收」能验收，并发下只有一次生效。
-        退回（status = '0'）时保留附件与开发说明 —— 开发人员重新提交时会覆盖。
+        派发人员验收：where 带 status = '1'，只有「待验收」能验收，并发下只生效一次。
+        入参 status 为 '0' 即退回，附件与开发说明保持原样。
     -->
     <update id="markProcessVerified">
         update sys_file_dev_process
@@ -287,13 +270,8 @@
     </update>
 
     <!--
-        2026-09-29：派发人员点「完成」时，把该任务下**未完结**（'0' / '1'）的工序一并置为「已完成」(2)。
-
-        与「关闭任务」（强行关闭）相对：
-          · 「完成」  = 活算干完了，一并落账（未完工的也计为已完成）；
-          · 「关闭」  = 活没干完但要收口，未完工的**保持原样**（不改这里）。
-
-        记操作人与时间，便于回溯；备注写明是随任务完成批量标记的。
+        任务「完成」时，把该任务下未完结（'0' / '1'）的工序一并置为「已完成」(2)，
+        并记操作人与时间。
     -->
     <update id="markProcessesFinishedByTaskId">
         update sys_file_dev_process
@@ -307,12 +285,8 @@
     </update>
 
     <!--
-        2026-09-29：强行关闭任务时，把该任务下**未完结**（'0' / '1'）的工序一并置为「已作废」(9)。
-
-        '2'（已完成）的**不动** —— 真验收过的活保持原样，不伪造记录。
-        操作痕迹：作废原因写进 verify_remark；需求级时间线上另有一条 force_close 记录，
-        写明「任务被强行关闭，N 道未完成工序终止」。
-        统计里的 `not in ('2','9')` 与之配套 —— '9' 是终态，不算「没做完」。
+        强行关闭任务时，把该任务下未完结（'0' / '1'）的工序一并置为「已作废」(9)；
+        '2'（已完成）的不动。作废原因写进 verify_remark。
     -->
     <update id="markProcessesVoidByTaskId">
         update sys_file_dev_process
@@ -323,9 +297,8 @@
     </update>
 
     <!--
-        T13 更换开发人员（2026-09-21）：只改**尚未开始**（status='0'）的过程。
-        已提交（1）与已完成（2）的保持原样 —— 那是上一个人做的工作，
-        换人只影响还没开工的部分。
+        更换开发人员：只改尚未开始（status='0'）的工序，
+        已提交（1）与已完成（2）的保持原样。
     -->
     <update id="reassignUnstartedProcesses">
         update sys_file_dev_process

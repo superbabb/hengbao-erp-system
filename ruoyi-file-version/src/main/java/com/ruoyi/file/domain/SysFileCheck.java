@@ -6,10 +6,7 @@ import lombok.Data;
 import java.util.Date;
 
 /**
- * 需求审核记录对象 sys_file_check
- * <p>
- * 一轮审核一行，不覆盖旧记录，用于支撑「多轮审核留痕」：
- * 同一需求被驳回后修改重新提交、再次审核时追加新行，历史完整保留。
+ * 需求审核记录对象 sys_file_check，一轮审核一行，不覆盖旧记录。
  *
  * @author ruoyi
  */
@@ -42,7 +39,7 @@ public class SysFileCheck extends BaseEntity
     /** 审核人登录名 */
     private String checkBy;
 
-    /** 审核人昵称（冗余存储，便于列表直接展示） */
+    /** 审核人昵称（冗余存储） */
     private String checkByName;
 
     /** 审核时间 */

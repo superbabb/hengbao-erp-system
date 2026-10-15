@@ -6,12 +6,10 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * 开发线路枚举
+ * 开发线路枚举。
  * <p>
- * 每条线路固定一套**串行的开发过程**。过程模板按设计「**不入库**」，
- * 用本枚举维护 —— 便于改代码扩展，也避免模板表与业务表的数据同步问题。
- * <b>改动本枚举时注意</b>：已生成的 {@code sys_file_dev_process} 记录是快照，
- * 不会随模板变化而更新；模板只影响**新派人**时生成的过程。
+ * 每条线路固定一套串行的开发过程，过程模板存在本枚举里、不入库。
+ * 已生成的 {@code sys_file_dev_process} 记录是快照，模板只影响新派人时生成的过程。
  *
  * @author ruoyi
  */
@@ -22,18 +20,13 @@ public enum DevLineEnum
             new ProcessDef("sys_dev", "", false)
     )),
 
-    /**
-     * 数据组线（V1.4 新增，2026-09-17）：
-     * 审核派发时的第三个去向，走完「更新生产配置」即结束。
-     */
+    /** 数据组线：走完「更新生产配置」即结束 */
     DATA("data", "数据组", "data", Arrays.asList(
             new ProcessDef("data_deploy", "更新生产配置", false)
     )),
 
     /**
-     * 工业化线·支线①「开发链」（V1.4 拆出）。
-     * 本支线 + {@link #INDUSTRIAL_TEST}。两者可分开派发，也可先派一条、之后补开另一条。
-     * （2026-09-17 确认：支线终点直接是「系统结束」）。
+     * 工业化线·支线①「开发链」；与 {@link #INDUSTRIAL_TEST} 可分开派发。
      */
     INDUSTRIAL_DEV("industrial_dev", "工业化线·开发", "industrial", Arrays.asList(
             new ProcessDef("ind_dev", "工业化开发", false),
@@ -42,7 +35,7 @@ public enum DevLineEnum
             new ProcessDef("ind_inspect", "送检出送检报告", true)
     )),
 
-    /** 工业化线·支线②「测试」（V1.4 拆出） */
+    /** 工业化线·支线②「测试」 */
     INDUSTRIAL_TEST("industrial_test", "工业化线·测试", "industrial", Arrays.asList(
             new ProcessDef("ind_ppt_test", "PPT测试", true)
     ));
@@ -53,8 +46,6 @@ public enum DevLineEnum
     /** 线路中文名 */
     private final String label;
 
-    /**
-     */
     private final String roleKey;
 
     /** 该线路的过程清单（串行，顺序即执行顺序） */
@@ -121,12 +112,9 @@ public enum DevLineEnum
 
     /**
      * 某个角色标记对应的全部线路。
-     * <p>
-     * 用于「派发人员能操作哪几条线」—— 工业化组的派发人员对应两条支线。
-     * 无匹配时返回空列表（不返回 null，调用方可直接遍历）。
      *
      * @param roleKey 角色标识，如 {@code industrial}
-     * @return 线路列表
+     * @return 线路列表，无匹配时为空列表
      */
     public static List<DevLineEnum> linesOfRole(String roleKey)
     {

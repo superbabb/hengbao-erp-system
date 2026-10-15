@@ -1,11 +1,10 @@
 package com.ruoyi.file.domain.enums;
 
 /**
- * 需求流转动作枚举
+ * 需求流转动作枚举。
  * <p>
- * 每个动作固定了「合法的起始状态」与「目标状态」，状态流转只能经由
- * {@code IFileReqFlowService#changeStatus} 执行，从根上杜绝非法跳转
- * （例如从「待审核」直接跳到「已完成」）。
+ * 每个动作固定合法的起始状态与目标状态，状态流转只能经由
+ * {@code IFileReqFlowService#changeStatus} 执行。
  * <p>
  * {@code operType} 同时作为写入 {@code sys_file_oper_log} 的操作类型，
  * 前端日志页需同步维护对应的中文标签、图标与颜色。
@@ -33,13 +32,7 @@ public enum ReqActionEnum {
     FINISH("finish", "完成", ReqStatusEnum.DEVELOPING, ReqStatusEnum.FINISHED),
 
     /**
-     * 临时派单返工（T25，2026-09-21）：60 已完成 → 50 开发中。
-     * <p>
-     * 需求已全部做完、但又要重开某条线时用。**只适用于开发组线**
-     * （系统组 / 工业化组）—— 数据组线是自助式的，没有返工机制。
-     * <p>
-     * 原先 60 是终点，没有任何动作能离开它；返工把主线拉回开发中，
-     * 那条返工线做完后由 {@code tryFinish} 再推回 60。
+     * 临时派单返工：60 已完成 → 50 开发中，只适用于开发组线。
      */
     REWORK("rework", "返工", ReqStatusEnum.FINISHED, ReqStatusEnum.DEVELOPING);
 

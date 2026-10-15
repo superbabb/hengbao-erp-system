@@ -45,10 +45,10 @@ public class FileAssign extends BaseEntity
     /** 派发说明 */
     private String assignRemark;
 
-    /** 完成时间（历史字段，T1 建表时保留） */
+    /** 完成时间 */
     private Date finishTime;
 
-    /** 开发完成说明（历史字段） */
+    /** 开发完成说明 */
     private String devRemark;
 
     /** 线路类型：system 系统线/ industrial 工业化 */
@@ -63,53 +63,31 @@ public class FileAssign extends BaseEntity
     /**
      * 开发组：system / data / industrial。
      * <p>
-     * 2026-09-19 新增。审核按「组」派发（组级记录写本列），
-     * 而 {@link #lineType} 保持只存支线 —— 两者含义不同，不能挤在一列。
-     * 工业化组一条组级记录可能对应两条支线，这也是一列装不下的。
+     * 与 {@link #lineType} 区分：本列存组，支线存 lineType。
      */
     private String groupCode;
 
     /**
-     * 派发针对的**版本**。
-     * <p>
-     * 2026-09-19 新增。需求按版本跟踪：同一需求的 V1 派过之后，
-     * V2 再派时若只按 file_id 判重，会被 V1 的记录误判成「已派」。
-     * 判重必须带上本列。
+     * 派发针对的版本ID；判重需带上本列。
      */
     private String versionId;
 
     /**
-     * 临时派单批次号。
-     * <p>
-     * 2026-09-19 新增。补开支线时若当前线已结束，要走临时派单；
-     * 一次临时派单可能开多条线，这几条记录共享同一个批次号，
-     * 便于归组与追溯。**常规派发该列为空**。
+     * 临时派单批次号；一次临时派单开出的多条线共享它，常规派发为空。
      */
     private String tempAssignId;
 
     /**
-     * 上级验收人账号（T27，2026-09-20 新增）。
+     * 上级验收人账号（二级验收，验收整条线）。
      * <p>
-     * 验收是**两级**的：
-     * <ul>
-     *     <li>一级 —— 组派发人员验收**过程**，记在
-     *         {@code sys_file_dev_process.verify_*}；</li>
-     *     <li>二级 —— 开发组派发组长验收**整条线**，就是本组字段。</li>
-     * </ul>
-     * 只有子组（系统组 / 工业化组）的线需要二级验收；
-     * 数据组是顶层组、没有上级，过程全部验收完即这条线完成。
+     * 一级验收是组派发人员验收过程，记在 {@code sys_file_dev_process.verify_*}。
      */
     private String upperVerifyBy;
 
     /** 上级验收人昵称 */
     private String upperVerifyName;
 
-    /**
-     * 上级验收时间。
-     * <p>
-     * <b>非空代表这条线已被上级验收</b> —— 「整单完成」（50 → 60）
-     * 要靠它判定，所以不要用其他字段代替。
-     */
+    /** 上级验收时间；非空代表这条线已被上级验收 */
     private Date upperVerifyTime;
 
     /** 上级验收意见 */

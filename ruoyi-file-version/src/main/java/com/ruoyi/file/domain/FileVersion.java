@@ -46,15 +46,9 @@ public class FileVersion extends BaseEntity
     private String isCurrent;
 
     /**
-     * 版本审核状态：10 待审核 / 20 已驳回 / 30 审核通过 / 40 已归档
+     * 版本审核状态：10 待审核 / 20 已驳回 / 30 审核通过 / 40 已归档。
      * <p>
-     * 与 {@code sys_file.audit_status} 的区别：
-     * 本字段只承载**审核流转**（10/20/30/40），不含开发阶段的 50/60；
-     * 文件级状态则是「最新已归档版本的状态」再叠加派发流转。
-     * <p>
-     * 设计意图（T28）：已归档需求提交新版本时，新版本进入 10，
-     * 而文件级状态保持 40 —— 保证项目下载页仍展示旧版本，不泄露未审核内容。
-     * 参见 {@code doc/T28-已归档需求提交新版本-设计说明.md}。
+     * 与 {@code sys_file.audit_status} 的区别：本字段只承载审核流转，不含开发阶段的 50/60。
      */
     private String auditStatus;
 
@@ -64,6 +58,6 @@ public class FileVersion extends BaseEntity
     /** 下载次数 */
     private Integer downloadCount;
 
-    /** 标签值列表（dict_value）。当前阶段为文件级标签，所有版本共享；未来改为版本级独立管理 */
+    /** 标签值列表（dict_value） */
     private List<String> tags;
 }

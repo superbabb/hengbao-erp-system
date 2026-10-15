@@ -6,31 +6,16 @@ import lombok.Data;
 import java.util.Date;
 
 /**
- * 开发任务台账 sys_dev_task（第三阶段 S2，2026-09-22）。
- *
- * <h3>它是什么</h3>
- *
- * 系统开发组（以及后续的工业化组）的**任务台账** —— 与「需求」是两条线：
- * 需求管的是"文件从上传到归档的流转"，任务管的是"开发组有哪些活、给谁、什么时候要"。
- *
- * <h3>生命周期</h3>
+ * 开发任务台账 sys_dev_task。
  *
  * <pre>
  *   10 待派发   任务已建，尚未指定开发人员
  *   20 进行中   已派人；开发人员尚未提交
- *   30 待结单   开发人员已提交（real_finish_time 有值），等一级验收 / 组长关闭
- *   40 已结单   组长确认关闭（close_time 有值）—— 这条线到此结束
+ *   30 待结单   开发人员已提交，等一级验收 / 组长关闭
+ *   40 已结单   组长确认关闭
  * </pre>
  *
- * 一级验收（底层派发人员）不单独占状态：它通过后任务仍是 30 待结单，
- * 组长关闭才进 40。
- *
- * <h3>时间字段口径</h3>
- *
- * · {@code realFinishTime} —— **开发人员点击"完成/提交"的时间**
- * · {@code closeTime}      —— 组长确认验收（关闭）的时间
- * <p>
- * 所以"任务完成时间取开发者点击完成的时间"直接成立，不需要额外字段。
+ * 时间字段：{@code realFinishTime} 开发人员点完成的时间；{@code closeTime} 组长关闭时间。
  *
  * @author ruoyi
  */
@@ -43,30 +28,23 @@ public class SysDevTask extends BaseEntity
     private Long taskId;
 
     /**
-     * 任务编号，如 {@code DS180907-02}。**全局唯一**。
+     * 任务编号，如 {@code DS180907-02}，全局唯一。
      * <p>
-     * 生成规则（S2）：{@code 前缀 + YYMMDD + "-" + 两位序号}，
-     * 序号**按天**递增；前缀由分类决定 —— 箱盒贴 → {@code QS}，其余 → {@code DS}。
-     * <p>
-     * 允许**手工覆盖**：立项书不存在时由用户直接填。
+     * 生成规则：{@code 前缀 + YYMMDD + "-" + 两位序号}，序号按天递增；
+     * 前缀由分类决定 —— 箱盒贴 → {@code QS}，其余 → {@code DS}。可手工覆盖。
      */
     private String taskNo;
 
-    /** 稿号 / 施工单号。历史数据里可能是「无」这类字面量，原样保留 */
+    /** 稿号 / 施工单号 */
     private String orderNo;
 
-    /** 项目名称（可模糊搜索、可手工输入，不是外键） */
+    /** 项目名称（可模糊搜索、可手工输入） */
     private String projectName;
 
     /**
-     * 项目 ID（阶段 1 / 2026-10-14）—— 指向 {@code sys_project.project_id}。
+     * 项目 ID，指向 {@code sys_project.project_id}；仅系统线任务有值。
      * <p>
-     * <b>仅系统线任务有值</b>；工业化线 / 数据组线恒为 null（它们不进项目体系）。
-     * 有了它，「按项目查任务」、「按项目倒查需求表」才成立 ——
-     * 原先只能绕 {@code source_file_id → sys_file.project_id}，项目与任务之间没有直连。
-     * <p>
-     * 与 {@link #projectName} 的关系：那个是<b>展示快照</b>（可手工改、可重名），
-     * 这个是<b>关联键</b>。两者同时保留：名称给人看，ID 给查。
+     * 与 {@link #projectName} 的关系：那个是展示快照，这个是关联键。
      */
     private String projectId;
 
@@ -75,9 +53,7 @@ public class SysDevTask extends BaseEntity
 
     /**
      * 分类（字典 dev_task_category）：通讯 COMM / 社保 SOCIAL / 金融 FINANCE /
-     * 箱盒贴 BOXLABEL / 其它 OTHER。**单选**。
-     * <p>
-     * 它同时决定任务编号的前缀 —— 见 {@link #taskNo}。
+     * 箱盒贴 BOXLABEL / 其它 OTHER，单选；同时决定任务编号前缀。
      */
     private String category;
 
@@ -90,7 +66,7 @@ public class SysDevTask extends BaseEntity
     /** 调度期望完成时间（历史数据里有，可空） */
     private Date dispatchExpectTime;
 
-    /** 实际完成时间 = **开发人员点击"完成/提交"的时间** */
+    /** 实际完成时间（开发人员点完成/提交的时间） */
     private Date realFinishTime;
 
     /** 开发人员 */
@@ -105,43 +81,32 @@ public class SysDevTask extends BaseEntity
   private String groupCode;
 
   /**
-   * 工序编码（S3.5 加）。
-   * <p>
-   * 一条任务对应**一道工序** —— 靠它与 {@code DevLineEnum} 的工序定义对齐。
-   * 临时建的任务若不对应任何工序，留空。
+   * 工序编码；与 {@code DevLineEnum} 的工序定义对齐，临时任务留空。
    */
   private String processCode;
 
   /**
-   * 支线（S3.5 加）：{@code system} / {@code industrial_dev} / {@code industrial_test}。
-   * <p>
-   * 「本线的任务是否都完成」靠它判定 —— 那是线关闭的依据。
+   * 支线：{@code system} / {@code industrial_dev} / {@code industrial_test}。
    */
   private String lineType;
 
   /**
-   * 开发人员的**执行备注**（S3.5 加），随时可改。
+   * 开发人员的执行备注，执行期间可反复修改。
    * <p>
-   * 与 {@link #submitRemark} 分开：那个是提交完成时填的（过程留痕，一次），
-   * 这个是执行期间的沟通备注（可反复改）。工业化组明确要求"被派发人员页面有备注可写"。
+   * 与 {@link #submitRemark} 分开：那个是提交完成时填的。
    */
   private String workerRemark;
 
-    /**
-     * 来源需求（可空）。
-     * <p>
-     * 常规派发：审核派到系统组时自动建任务，这里填需求ID；
-     * **临时派单产生的任务不填**。
-     */
+    /** 来源需求ID（可空）；临时派单产生的任务不填 */
     private String sourceFileId;
 
-    /** 来源派发记录（可空）。**幂等判据** —— 同一需求重复派发到系统组时靠它防重复建任务 */
+    /** 来源派发记录ID（可空），同一需求重复派发时靠它防重复建任务 */
     private String sourceAssignId;
 
     /** 开发人员接受任务的时间 */
     private Date acceptTime;
 
-    // ---- 提交物与验收（S1.6 加列） ----
+    // ---- 提交物与验收 ----
 
     /** 开发人员上传的成果：物理/相对路径 */
     private String attachPath;
@@ -174,22 +139,14 @@ public class SysDevTask extends BaseEntity
     private String statusIn;
 
     /**
-     * 工序清单（S3.5 第 2 项 / 2026-09-22）——**不是表字段**。
-     * <p>
-     * 一任务多工序之后，开发人员要按工序干活：任务本身只是「一条线的交付单元」，
-     * 真正派给谁、干到哪一步，看的是这下面的每道工序。
+     * 工序清单 —— 非表字段。
      */
     private java.util.List<com.ruoyi.file.domain.FileDevProcess> processes;
 
     /**
-     * 这条支线的工序是否**全部完结**（2026-10-08）——**不是表字段**。
-     *
-     * 「待我验收」的「关闭任务」拿它决定提示口径。判据是：支线定义里的
-     * 每一道工序都有记录且都已完结（'2' 验收通过 / '9' 已作废）。
+     * 这条支线的工序是否全部完结 —— 非表字段。
      * <p>
-     * 只看 processes 里已有的那几行是不够的 —— 工业化·开发线一共四道工序，
-     * 只派了一道并做完时，那一道是 '2'，但这条线离完成还差三道，
-     * 关闭它属于「强行收口」，不能报成「已全部验收通过」。
+     * 判据：支线定义里的每一道工序都有记录且都已完结（'2' 验收通过 / '9' 已作废）。
      */
     private Boolean lineAllDone;
 }

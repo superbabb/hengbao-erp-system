@@ -29,10 +29,7 @@ public class FileReqLockServiceImpl implements IFileReqLockService
     @Override
     public AjaxResult checkUnlocked(String fileId)
     {
-        // ⚠ 过渡期后门（2026-09-17）：管理员不受归档锁限制。
-        // 项目下载页与版本管理弹窗的所有按钮均对其放开。
-        // 恢复时删掉下面这两行即可（前端 isArchivedLocked 需同步恢复）。
-        // 详见 doc/过渡期-管理员后门清单.md
+        // 管理员不受归档锁限制
         if (SecurityUtils.isAdmin())
         {
             return null;
@@ -66,7 +63,7 @@ public class FileReqLockServiceImpl implements IFileReqLockService
     @Override
     public AjaxResult checkFolderUnlocked(String folderId)
     {
-        // 过渡期后门：同 checkUnlocked —— 管理员不受限
+        // 管理员不受归档锁限制
         if (SecurityUtils.isAdmin())
         {
             return null;
@@ -124,14 +121,7 @@ public class FileReqLockServiceImpl implements IFileReqLockService
     }
 
     /**
-     * 单条记录的锁定判定。
-     * <p>
-     * 以下三类直接放行，由调用方各自负责：
-     * <ul>
-     *     <li>记录不存在 —— 各接口有自己的「文件不存在」提示；</li>
-     *     <li>文件夹 —— 无流转状态，且文件夹删除已由 checkFolderUnlocked 单独把关；</li>
-     *     <li>状态低于 40 —— 未归档，可正常修改。</li>
-     * </ul>
+     * 单条记录的锁定判定：记录不存在、文件夹、状态低于 40 三类直接放行。
      *
      * @param fileManage 文件记录
      * @return 锁定时返回错误结果；否则返回 null
@@ -146,7 +136,7 @@ public class FileReqLockServiceImpl implements IFileReqLockService
         {
             return null;
         }
-        // 历史数据兜底：与 FileReqFlowServiceImpl 的口径一致，无状态视为已归档
+        // 无状态时视为已归档
         String status = StringUtils.isEmpty(fileManage.getAuditStatus())
                 ? ReqStatusEnum.ARCHIVED.getCode()
                 : fileManage.getAuditStatus();

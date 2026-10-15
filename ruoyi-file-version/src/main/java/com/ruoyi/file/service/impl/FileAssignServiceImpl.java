@@ -50,11 +50,11 @@ import java.util.Map;
 public class FileAssignServiceImpl implements IFileAssignService
 {
     /**
-     * S10（2026-09-23）：数据组线的「待收取 / 已收取」。
+     * 数据组线的「待收取 / 已收取」列表。
      * <p>
-     * 口径：{@code line_type='data'} 的工序，{@code status='2'} 视为已收取，
-     * 其余为待收取（已用根目录 report.rpt 验证：现状 2 条需求、工序均为 '0'）。
-     * 数据组不建台账，这两张列表完全由工序状态推导，不新增表。
+     * {@code line_type='data'} 的工序中 {@code status='2'} 视为已收取，其余为待收取。
+     *
+     * @param done 非 "0" 时取已收取
      */
     @Override
     public java.util.List<java.util.Map<String, Object>> listDataGroupLines(String done)
@@ -62,11 +62,7 @@ public class FileAssignServiceImpl implements IFileAssignService
         return fileAssignMapper.selectDataGroupLines(done == null ? "0" : done);
     }
 
-    /*
-     * 线路编码（system / data / industrial）统一由 DevLineEnum 维护，
-     * 组编码与层级统一由 DevGroupEnum 维护，不在这里再放一份常量 ——
-     * 这种“双份定义”最容易不一致（isValidLine / lineLabel 曾因此把数据组错叫成系统线）。
-     */
+    // 线路编码由 DevLineEnum 维护，组编码与层级由 DevGroupEnum 维护，此处不重复定义常量
 
     /** 派发层级：组级（第 1、2 层都是派到「组」，用 group_code 区分是哪一层） */
     private static final String LEVEL_GROUP = "group";
@@ -74,7 +70,7 @@ public class FileAssignServiceImpl implements IFileAssignService
     /** 派发层级：人员级（第 3 层） */
     private static final String LEVEL_STAFF = "staff";
 
-    /** 派发层级：返工级（T25 临时派单开出来的线） */
+    /** 派发层级：返工级（临时派单开出来的线） */
     private static final String LEVEL_REWORK = "rework";
 
     /** 过程状态：未开始（驳回退回后也回到这里） */
@@ -86,7 +82,7 @@ public class FileAssignServiceImpl implements IFileAssignService
     /** 过程状态：已完成（派发人员验收通过） */
     private static final String PROCESS_FINISHED = "2";
 
-    /** 任务已结单（sys_dev_task.task_status，与 SysDevTaskServiceImpl.TASK_CLOSED 同一口径） */
+    /** 任务已结单（sys_dev_task.task_status） */
     private static final String TASK_CLOSED = "40";
 
     @Autowired
@@ -110,7 +106,7 @@ public class FileAssignServiceImpl implements IFileAssignService
     @Autowired
     private IFileOperLogService fileOperLogService;
 
-    /** S3.5 第 2 项：工序验收完之后要把所属任务推到「待结单」 */
+    /** 工序验收完后推进所属任务状态 */
     @Autowired
     private SysDevTaskMapper sysDevTaskMapper;
 
@@ -126,11 +122,7 @@ public class FileAssignServiceImpl implements IFileAssignService
     }
 
     /**
-     * 「派发到组」的实现。
-     * <p>
-     * <b>2026-09-29</b>：原先第 1 层（审核 → 数据组 / 开发组）与第 2 层
-     * （开发组派发组长 → 系统组 / 工业化组）共用这个方法，靠 {@code topLevel} 区分。
-     * 去掉开发组层之后只剩第 1 层，参数随之去掉 —— 去向变为三个平级组。
+     * 「派发到组」的实现：把需求派到数据组 / 系统组 / 工业化组。
      */
     private AjaxResult assignToGroupInternal(String fileId, List<String> groupCodes, String remark)
     {
@@ -145,12 +137,10 @@ public class FileAssignServiceImpl implements IFileAssignService
             return AjaxResult.error("请至少选择一个派发去向（数据组 / 系统组 / 工业化组）");
         }
 
-        // 1. 去重（前端多选框理论上不会重复，但接口不应依赖调用方守规矩）
+        // 1. 组编码去重
         List<String> distinct = new ArrayList<>(new LinkedHashSet<>(groupCodes));
 
-        // 2. 逐条校验：组合法 + 层级正确。
-        //    任一条不合法就整个请求失败，不做“部分成功”——
-        //    一次提交的几个组是一个整体意图，半途而废比直接报错更难收拾。
+        // 2. 逐条校验：组编码合法且为顶层组；任一条不合法则整个请求失败
         List<DevGroupEnum> groups = new ArrayList<>();
         for (String groupCode : distinct)
         {
@@ -180,8 +170,7 @@ public class FileAssignServiceImpl implements IFileAssignService
 
         String versionId = currentVersionId(fileId);
 
-        // 4. 同一组不可重复派发（返工走临时派单，不占用本条判定）。
-        //    判重带版本：需求按版本跟踪，同需求 V2 派发时不能拿 V1 的记录挡。
+        // 4. 同一组 + 同一版本不可重复派发
         for (DevGroupEnum group : groups)
         {
             if (findGroupAssign(fileId, versionId, group.getCode()) != null)
@@ -190,9 +179,7 @@ public class FileAssignServiceImpl implements IFileAssignService
             }
         }
 
-        // 5. 状态处理：40 已归档 → 50 开发中；已是 50（还有别的线在跑）则不再流转。
-        // 60 已完成说明所有线都结束了，此时要新开线路应先走「临时派单」（T25），
-        // 否则主线得从 60 退回 50，那是一个独立的动作，不该藏在派发里。
+        // 5. 状态处理：40 已归档 → 50 开发中；已是 50 保持不动；60 已完成拒绝派发
         String currentStatus = fileReqFlowService.getStatus(fileId);
         if (ReqStatusEnum.FINISHED.getCode().equals(currentStatus))
         {
@@ -219,13 +206,13 @@ public class FileAssignServiceImpl implements IFileAssignService
             FileAssign assign = new FileAssign();
             assign.setAssignId(String.valueOf(IdUtil.getSnowflake().nextId()));
             assign.setFileId(fileId);
-            // 派到组时**不写 line_type**：工业化组一条组级记录对应两条支线，
-            // 支线要等第 3 层派人时才定。
+            // 组级记录不写 line_type：工业化组一条组级记录对应两条支线，
+            // 支线到派人时才确定。
             assign.setLineType(null);
             assign.setGroupCode(group.getCode());
             assign.setVersionId(versionId);
             assign.setAssignLevel(LEVEL_GROUP);
-            // 2026-09-29：组级派发不再有上级（开发组层已去掉）
+            // 组级派发无上级记录
             assign.setParentAssignId(null);
             assign.setAssignBy(SecurityUtils.getUsername());
             assign.setAssignByName(currentNickName());
@@ -234,9 +221,7 @@ public class FileAssignServiceImpl implements IFileAssignService
             assign.setCreateBy(SecurityUtils.getUsername());
             fileAssignMapper.insertFileAssign(assign);
 
-            // 自助式的组（数据组）：派到组即开工 ——
-            // 没有「派人」这一步，但要把这条「线」与它的过程先建出来，
-            // 否则组内成员看不到待办、整单完成也判不出来。
+            // 自助式的组（数据组）：派到组即开工，当场建线与过程
             if (!group.requiresStaff())
             {
                 autoOpenLine(fileId, versionId, group, assign, remark);
@@ -249,15 +234,9 @@ public class FileAssignServiceImpl implements IFileAssignService
     }
 
     /**
-     * 为**自助式**的组（数据组）自动开线。
+     * 为自助式的组（数据组）自动开线。
      * <p>
-     * 审核派到数据组后，不需要谁来「派人」：这条线当场就建出来，
-     * 只是**不指定人**（{@code dev_user_id} 为空）——
-     * 组内任何成员都能在「我的任务」里看到它并完成，完成即结束，不经验收。
-     * <p>
-     * 用户 2026-09-20 的原话：
-     * 「数据组所有成员都能看到需求；随便一个数据组成员点击完成，
-     *   不需要验收，这条线直接算作结束。」
+     * 建的线与过程不指定人（{@code dev_user_id} 为空），组内成员均可认领完成，不经验收。
      */
     private void autoOpenLine(String fileId, String versionId, DevGroupEnum group,
                               FileAssign groupAssign, String remark)
@@ -294,7 +273,7 @@ public class FileAssignServiceImpl implements IFileAssignService
                 process.setSeqNo(seq++);
                 process.setNeedAttach(def.isNeedAttach() ? "1" : "0");
                 process.setStatus(PROCESS_NOT_STARTED);
-                // dev_user_id 留空：这条线没有指定人，组内任何成员都能完成
+                // 不指定人：组内任何成员都能认领完成
                 process.setDevUserId(null);
                 process.setDevUserName(null);
                 process.setCreateBy(SecurityUtils.getUsername());
@@ -304,20 +283,14 @@ public class FileAssignServiceImpl implements IFileAssignService
         }
     }
 
-    /**
-     * 这条线是否是**自助式**（不需要派人 / 验收）。
-     * <p>
-     * 判据是它所属的组：{@code requiresStaff()} 为 false 的组（目前只有数据组）。
-     */
+    /** 这条线是否自助式（不需要派人 / 验收）：所属组的 requiresStaff() 为 false */
     private boolean isSelfServiceLine(FileDevProcess process)
     {
         DevGroupEnum group = groupOfLine(DevLineEnum.of(process.getLineType()));
         return group != null && !group.requiresStaff();
     }
 
-    /**
-     * 未指定人的过程能不能由当前用户认领 —— 必须是他所在组的过程。
-     */
+    /** 未指定人的过程能否由当前用户认领：必须是其所在组的过程 */
     private boolean canClaimProcess(FileDevProcess process)
     {
         if (SecurityUtils.isAdmin())
@@ -329,9 +302,7 @@ public class FileAssignServiceImpl implements IFileAssignService
                 && SecurityUtils.hasRole(group.getMemberRole());
     }
 
-    /**
-     * 当前用户所在的组（成员角色对应的），用于认领自助式组的过程。
-     */
+    /** 当前用户所属的组（按成员角色），用于认领自助式组的过程 */
     private List<String> myMemberGroupCodes()
     {
         List<String> codes = new ArrayList<>();
@@ -366,9 +337,7 @@ public class FileAssignServiceImpl implements IFileAssignService
             log.warn("[AssignSvc] listDevUsers 「{}」是中间层（有子组），不直接派人，返回空", group.getLabel());
             return new ArrayList<>();
         }
-        // 组权限：只要本组的**派发人员**能取人。
-        // 注意两个角色是两回事：查权限用 dispatcherRole（谁能派人），
-        // 取人用 memberRole（可以被派的人）—— 后者是全体开发人员。
+        // 组权限：查权限用 dispatcherRole（派发人员角色），取人用 memberRole（成员角色）
         boolean isAdmin = SecurityUtils.isAdmin();
         boolean hasRole = SecurityUtils.hasRole(group.getDispatcherRole());
         log.info("[AssignSvc] listDevUsers 权限：isAdmin={} hasRole({})={}",
@@ -387,8 +356,7 @@ public class FileAssignServiceImpl implements IFileAssignService
         List<SysUser> users = fileAssignMapper.selectUsersByRoleKey(memberRole);
         log.info("[AssignSvc] listDevUsers 按成员角色「{}」取到 {} 条：{}",
                 memberRole, users == null ? 0 : users.size(), briefUsers(users));
-        // 兜底：把 null 元素挡在这里，别让它走到前端 ——
-        // 前端 v-for 读 u.userId 会抛异常，整个组件渲染都会被打断。
+        // 过滤 null 元素，避免前端读取时报错
         if (users != null)
         {
             users.removeIf(u -> u == null);
@@ -416,40 +384,26 @@ public class FileAssignServiceImpl implements IFileAssignService
             log.warn("[AssignSvc] listMyTasks 取不到当前用户ID，返回空");
             return new ArrayList<>();
         }
-        // 除「派给本人的」之外，还要带上「未指定人、属于我所在组」的过程 ——
-        // 自助式的数据组线就是这个形态：组内谁都能看到、谁都能认领完成。
+        // 除派给本人的过程外，一并带上「未指定人、属于我所在组」的过程
         List<MyTaskVo> rows = fileDevProcessMapper.selectMyTasks(userId, status, myMemberGroupCodes());
         log.info("[AssignSvc] listMyTasks 查到 {} 条（status={}）", rows == null ? 0 : rows.size(), status);
         return rows;
     }
 
     /**
-     * 「我的任务」页的**派发人员待办**（T27 / 2026-09-20）。
+     * 「我的任务」页的派发人员待办，按当前用户的派发人员角色汇总。
      * <p>
-     * 按当前用户实际持有的派发人员角色汇总：
-     *
-     * <pre>
-     *   叶子组派发人员（system_leader / industrial_leader / data_leader）
-     *     pendingAssign     —— 待派人（本组已派到、还没派人）
-     *     reassignable      —— 已派人、还能换人的线
-     *     reworkable        —— 已跑完、可返工的线（临时派单）
-     * </pre>
-     *
-     * <p>2026-09-29：去掉开发组层后，返回的 {@code pendingSubAssign} 恒为空集合
-     * （key 保留，是为了前端取值结构不变 —— 读到空集合而不是 undefined）。
-     *
-     * <p>2026-10-14：原先还返回 {@code processes}（待验收过程）与 {@code lines}
-     * （待验收线）两个 key，前端在改版后已不消费，已删除 —— 连带省掉一次
-     * {@code selectPendingVerifyProcesses} 查询。
+     * 返回 key：pendingAssign（待派人）、pendingSubAssign（恒为空集合）、
+     * reassignable（可换人的线）、reworkable（可返工的线）、myGroups。
      */
     @Override
     public Map<String, Object> listMyDispatcherTasks()
     {
         List<DevAssignVo> pendingAssign = new ArrayList<>();
         List<DevAssignVo> pendingSubAssign = new ArrayList<>();
-        // T13：已派人、还能换人的线（「待派人」页签的第二个列表）
+        // 已派人、还能换人的线
         List<DevAssignVo> reassignable = new ArrayList<>();
-        // T25：已经跑完、可以返工的线（临时派单）
+        // 已经跑完、可以返工的线
         List<DevAssignVo> reworkable = new ArrayList<>();
         boolean isAdmin = SecurityUtils.isAdmin();
         log.info("[AssignSvc] listMyDispatcherTasks 开始，当前用户：{}", curUserBrief());
@@ -465,8 +419,7 @@ public class FileAssignServiceImpl implements IFileAssignService
             }
             if (group.subGroups().isEmpty())
             {
-                // 自助式的组（数据组）**不需要派人** —— 审核派到组即开工，
-                // 所以它不会出现在「待派人」里（2026-09-20）
+                // 自助式的组（数据组）不需要派人，不进「待派人」
                 if (group.requiresStaff())
                 {
                     List<DevAssignVo> rows = fileAssignMapper.selectPendingStaffGroups(group.getCode());
@@ -474,10 +427,7 @@ public class FileAssignServiceImpl implements IFileAssignService
                             group.getCode(), rows == null ? 0 : rows.size(), rows);
                     pendingAssign.addAll(rows);
 
-                    // T13：已派人但还能换人的工序。
-                    // 2026-09-23 修：数据源从 sys_file_assign 改为工序表（见 XML 注释），
-                    // 粒度下沉到工序 —— 与 reassignProcess 的入参对齐。
-                    // 组编码不在工序表里，查完由这里补上。
+                    // 可换人的工序：数据源为工序表，组编码查完后由这里补上
                     List<DevAssignVo> reassignRows =
                             fileAssignMapper.selectReassignableStaffLines(
                                     DevGroupEnum.lineCodesOf(group.getCode()));
@@ -492,7 +442,7 @@ public class FileAssignServiceImpl implements IFileAssignService
                             group.getCode(), reassignRows == null ? 0 : reassignRows.size(), reassignRows);
                     reassignable.addAll(reassignRows);
 
-                   // T25：已经跑完、可以返工的线
+                   // 可返工的线（临时派单）
                     List<DevAssignVo> reworkRows = fileAssignMapper.selectReworkableLines(group.getCode());
                     log.info("[AssignSvc]     {} 可返工（临时派单）的线 {} 条：{}",
                             group.getCode(), reworkRows == null ? 0 : reworkRows.size(), reworkRows);
@@ -502,18 +452,10 @@ public class FileAssignServiceImpl implements IFileAssignService
                 {
                     log.info("[AssignSvc]     {} requiresStaff=false（自助式），不进待派人", group.getCode());
                 }
-                // 2026-10-14：原先这里还查一次「待验收过程」并回传，
-                // 但前端改版后已不消费该 key，故删除（连带省一次 DB 查询）。
             }
             else
             {
-                /*
-                 * 2026-09-29：这一段原先给「开发组派发组长」用
-                 * （待分派 + 待上级验收的线 + 下辖两个子组的返工）。
-                 * 去掉开发组层之后 subGroups() 恒为空，本分支不会再进入。
-                 * 外壳与 pendingSubAssign / lines 两个返回值保留，
-                 * 是为了让前端的取值结构不变（读到的是空集合，不是 undefined）。
-                 */
+                // 中间层组（有子组）不参与派人汇总，正常不会进入本分支
                 log.warn("[AssignSvc] 组 {} 竟有子组 —— 去掉开发组层后不应发生", group.getCode());
             }
         }
@@ -531,14 +473,9 @@ public class FileAssignServiceImpl implements IFileAssignService
     }
 
     /**
-     * 当前用户**实际管辖的叶子组**（派发人员身份）。
-     * <p>
-     * 前端用它把派人弹窗里的「开发组」固定下来 —— 派发人员本就只能派
-     * 自己那一组，给一个能选到别组的单选框只会诱发误操作
-     * （用户 2026-09-20 反馈：工业化组派发人员看到了三个组的选项）。
-     * 一个人真的同时管两个组时，前端才需要让他选。
+     * 当前用户实际管辖的叶子组（派发人员身份），供前端固定派人弹窗的可选组。
      *
-     * @param isAdmin 管理员在此列出全部可派人的组（便于调试）
+     * @param isAdmin 管理员列出全部可派人的组
      * @return [{groupCode, groupLabel}, ...]
      */
     private List<Map<String, String>> myLeafGroups(boolean isAdmin)
@@ -546,7 +483,7 @@ public class FileAssignServiceImpl implements IFileAssignService
         List<Map<String, String>> groups = new ArrayList<>();
         for (DevGroupEnum group : DevGroupEnum.values())
         {
-            // 只要「需要派人」的叶子组（开发组是中间层、数据组是自助式，都不算）
+            // 只要「需要派人」的叶子组
             if (!group.subGroups().isEmpty() || !group.requiresStaff())
             {
                 continue;
@@ -577,7 +514,7 @@ public class FileAssignServiceImpl implements IFileAssignService
     }
 
     /* ================================================================
-       开发人员：提交过程完成（T15）
+       开发人员：提交过程完成
        ================================================================ */
 
     @Override
@@ -595,8 +532,7 @@ public class FileAssignServiceImpl implements IFileAssignService
         {
             return AjaxResult.error("过程不存在");
         }
-        // 归属校验：可以是派给本人的过程，也可以是**未指定人**的过程
-        // （自助式的数据组线：审核派到组即开工，组内任何成员都能认领完成）
+        // 归属校验：过程可以派给本人，也可以未指定人（由本组成员认领）
         boolean unassigned = process.getDevUserId() == null;
         if (unassigned)
         {
@@ -618,7 +554,7 @@ public class FileAssignServiceImpl implements IFileAssignService
         }
 
         boolean hasNewFile = attachFile != null && !attachFile.isEmpty();
-        // 过程要求附件：本次没传、之前也没存过，就不让提交
+        // 要求附件的过程：本次未传且此前未存过附件时不允许提交
         if ("1".equals(process.getNeedAttach()) && !hasNewFile
                 && StringUtils.isEmpty(process.getAttachPath()))
         {
@@ -669,15 +605,10 @@ public class FileAssignServiceImpl implements IFileAssignService
     }
 
     /* ================================================================
-       派发人员：验收过程（T27，2026-09-20 本次实现）
+       派发人员：验收过程
        ================================================================ */
 
-    /**
-     * 某任务下的全部工序（2026-09-28）。
-     * <p>
-     * 直接复用 fileDevProcessMapper.selectByTaskId —— 与「我的任务」展开工序
-     * 用的是同一个查询，不另立一套口径。
-     */
+    /** 某任务下的全部工序（复用 fileDevProcessMapper.selectByTaskId） */
     @Override
     public java.util.List<FileDevProcess> listProcessesByTask(Long taskId)
     {
@@ -720,7 +651,7 @@ public class FileAssignServiceImpl implements IFileAssignService
         {
             return AjaxResult.error("支线「" + line.getLabel() + "」没有对应的组");
         }
-        // 自助式的组（数据组）不需要验收：组内成员点完成即结束（2026-09-20）
+        // 自助式的组（数据组）不需要验收：组内成员点完成即结束
         if (!group.requiresStaff())
         {
             return AjaxResult.error("「" + group.getLabel() + "」的线不需要验收 —— 组内成员点完成即结束");
@@ -755,8 +686,7 @@ public class FileAssignServiceImpl implements IFileAssignService
                     + "」的派发组长验收";
         }
 
-        // S3.5 第 2 项：这道工序验完了，看它所属任务的工序是不是也都验完了 ——
-        // 是的话把任务推到「待结单」，它才会出现在开发组派发组长的「待我验收」里
+        // 该工序验收后，检查所属任务的工序是否已全部完结并推进任务状态
         advanceTaskIfProcessesDone(process);
 
         // 整单完成 → 50 → 60（由流转服务 CAS 保证幂等）
@@ -769,13 +699,8 @@ public class FileAssignServiceImpl implements IFileAssignService
     }
 
     /**
-     * 工序验收通过后推进所属任务（S3.5 第 2 项 / 2026-09-22）。
-     * <p>
-     * 任务下的工序全部 '2' → 任务 **20 → 40 直接结单**（2026-09-29 改；原先只推到 30）。
-     * <p>
-     * 为何需要这一步：以前 {@code finishTask} 只改任务、压根不碰工序，
-     * 而验收盯的是工序（status='1' 待验收、全部 '2' 才算完）——
-     * 两边各说各话，任务就卡在中间。现在统一到「逐工序提交 → 逐工序验收」这一条口径上。
+     * 工序验收通过后推进所属任务：该支线工序全部完结（'2' 或 '9'）时
+     * 把任务 20 → 40 直接结单。
      */
     private void advanceTaskIfProcessesDone(FileDevProcess process)
     {
@@ -787,22 +712,14 @@ public class FileAssignServiceImpl implements IFileAssignService
         }
 
         /*
-         * 2026-09-30 修（串行派发的连带 bug —— 重要）。
-         *
-         * 原来只看「任务下还有没有未完成的工序记录」（countUnfinishedByTaskId）。
-         * 串行派发之后，**未派的工序还没有记录**：工业化开发支线四道工序，
-         * 只派了第一道，它验收通过后未完成数就是 0 —— 任务被误判「全部完成」，
-         * 直接自动结单（40），于是从「待我验收」里消失，而后面三道根本还没派。
-         *（已实测复现：本地库任务 IN260930-01 被自动置成了 40。）
-         *
-         * 现在改成与**支线定义**比：该支线一共几道工序，就要求几道都已完结。
-         * 「完结」= status '2'（验收通过）或 '9'（已作废，终态）。
+         * 与支线定义比对：该支线共几道工序，就要求几道均已完结
+         * （'2' 验收通过 / '9' 已作废）。
          */
         com.ruoyi.file.domain.SysDevTask task = sysDevTaskMapper.selectSysDevTaskById(taskId);
         DevLineEnum line = task == null ? null : DevLineEnum.of(task.getLineType());
         if (line == null)
         {
-            // 拿不到支线定义（历史脏数据）：退回旧口径，至少不比原来更糟
+            // 支线定义无法识别时，退回「任务下无未完成工序」判定
             log.warn("[AssignSvc] 任务 {} 的支线无法识别，按旧口径判定：{}",
                     taskId, task == null ? "<任务不存在>" : task.getLineType());
             if (sysDevTaskMapper.countUnfinishedByTaskId(taskId) > 0)
@@ -823,30 +740,20 @@ public class FileAssignServiceImpl implements IFileAssignService
             return;
         }
 
-        /*
-         * 2026-09-29：工序全部验收完毕 → 任务**直接结单**（40），不再停在 30 等人点。
-         * 「一切正常」的情况自动收尾；要人工介入仍有「完成」与「关闭任务」两条路。
-         * 收口由调用方接着走（tryFinish）。
-         */
+        // 工序全部完结 → 任务直接结单（40）；需求收口由调用方接着走 tryFinish
         int rows = sysDevTaskMapper.markTaskClosed(taskId, SecurityUtils.getUsername());
         log.info("[AssignSvc] 任务 {} 的支线「{}」{} 道工序已全部完结 → 自动结单（影响行数={}）",
                 taskId, line.getLabel(), total, rows);
     }
 
     /* ================================================================
-       T13 更换开发人员（2026-09-21）
+       更换开发人员
        ================================================================ */
 
     /**
-     * 把一条线上的人**原地换掉**。
+     * 更换一条线上的人员：原地更新派发记录，并把未开始的过程改派给新人。
      * <p>
-     * 为什么不「删掉派发再新建一条」：过程记录挂在 {@code assign_id} 上，
-     * 删记录会让过程变孤儿；而且已完成的工作会失去归属。
-     * 原地换人既能达到「换个人做」的效果，又保住了历史。
-     * <p>
-     * 用户 2026-09-21 的原话：
-     * 「底层派发人员派发到个人的时候，可以删除派发，再次派发给另一个人（记录到日志）。
-     *   用来处理需要更换开发人员的情况。」
+     * 派发记录与过程记录都保留，已提交 / 已完成的过程仍记在原人员名下。
      */
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -941,8 +848,7 @@ public class FileAssignServiceImpl implements IFileAssignService
             return AjaxResult.error("开发人员「" + newDev.getNickName() + "」已停用，无法派发");
         }
 
-        // 6.1 非管理员只能换成本组成员 —— 与「派人」时的可选范围保持一致，
-        //     否则等于给派发人员开了一个跨组调人的口子
+        // 6.1 非管理员只能换成本组成员
         String memberRole = group.getMemberRole();
         if (memberRole != null && !SecurityUtils.isAdmin())
         {
@@ -978,7 +884,7 @@ public class FileAssignServiceImpl implements IFileAssignService
         log.info("[AssignSvc]   已更换：{} → {}，改派未开始过程 {} 个",
                 assign.getDevUserNickName(), newDev.getNickName(), moved);
 
-        // 8. 写业务日志 —— 需求时间线要能看到「谁把谁换成了谁」
+        // 8. 写业务日志（需求时间线）
         FileManage fileManage = fileManageMapper.selectFileManageById(assign.getFileId());
         if (fileManage != null)
         {
@@ -1001,17 +907,13 @@ public class FileAssignServiceImpl implements IFileAssignService
     }
 
     /* ================================================================
-       T25 临时派单（返工，2026-09-21）
+       临时派单（返工）
        ================================================================ */
 
     /**
-     * 临时派单：把一条**已经跑完**的线重开一轮。
+     * 临时派单：把一条已跑完的线从指定过程起重开一轮。
      * <p>
-     * 用户 2026-09-21 的口径：「开发组线跑完后再开新线」——
-     * 原先代码只会在派发时拦截并提示"请走临时派单"，而那个功能并不存在。
-     * <p>
-     * 只适用于开发组线（系统组 / 工业化组）：
-     * 数据组线是自助式的，派到组即开工、完成即结束，没有返工机制。
+     * 只适用于需要派人的线（系统组 / 工业化组）。
      */
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -1106,7 +1008,7 @@ public class FileAssignServiceImpl implements IFileAssignService
         log.info("[AssignSvc]   返工点：{}（第 {} / {} 个过程）—— 它及之后要重做",
                 fromProcess.getProcessName(), fromIndex + 1, oldProcesses.size());
 
-        // 6. 返工后派给谁：不传就还是原来那个人
+        // 6. 返工后派给谁：不传时沿用原派发人员
         Long devUserId = newDevUserId == null ? origin.getDevUserId() : newDevUserId;
         if (devUserId == null)
         {
@@ -1122,7 +1024,7 @@ public class FileAssignServiceImpl implements IFileAssignService
             return AjaxResult.error("开发人员「" + devUser.getNickName() + "」已停用，无法派发");
         }
 
-        // 7. 新建 rework 记录（原记录原样保留 —— 界面看得出这条线跑过一轮）
+        // 7. 新建 rework 记录，原记录原样保留
         String batchId = String.valueOf(IdUtil.getSnowflake().nextId());
         FileAssign groupAssign = findGroupAssign(origin.getFileId(), origin.getVersionId(), group.getCode());
         String newAssignId = String.valueOf(IdUtil.getSnowflake().nextId());
@@ -1161,7 +1063,7 @@ public class FileAssignServiceImpl implements IFileAssignService
             p.setNeedAttach(oldP.getNeedAttach());
             if (i < fromIndex)
             {
-                // 返工点之前：这部分不用重做，连同附件与开发说明一起继承下来
+                // 序号小于返工点的工序：不用重做，连同附件与开发说明一并继承
                 p.setStatus(PROCESS_FINISHED);
                 p.setDevUserId(oldP.getDevUserId());
                 p.setDevUserName(oldP.getDevUserName());
@@ -1196,7 +1098,7 @@ public class FileAssignServiceImpl implements IFileAssignService
             }
         }
 
-        // 10. 业务日志 —— 需求时间线要看得出「从哪个过程重走、派给了谁」
+        // 10. 写业务日志（需求时间线）
         FileManage fileManage = fileManageMapper.selectFileManageById(origin.getFileId());
         if (fileManage != null)
         {
@@ -1215,14 +1117,11 @@ public class FileAssignServiceImpl implements IFileAssignService
     }
 
    /* ================================================================
-       T26 报告汇总视图（2026-09-21）
+       报告汇总视图
       ================================================================ */
 
   /**
-   * 把一个需求下所有线的过程与附件汇总起来。
-   * <p>
-   * 只做组装，不新增 SQL：过程用 {@code selectByFileId} 一次捞出、
-   * 派发记录用 {@code selectFileAssignList} 一次捞出，在内存里按 assignId 归位。
+   * 汇总一个需求下所有线的过程与附件；传入 taskId 时只汇总该任务。
    */
   @Override
   public ReqReportVo getReqReport(String fileId, String taskId)
@@ -1247,28 +1146,14 @@ public class FileAssignServiceImpl implements IFileAssignService
       vo.setCurrentPath(fm.getCurrentPath());
       vo.setAuditStatus(fm.getAuditStatus());
 
-      /*
-       * 带 taskId → **只汇总这一个任务**（2026-09-29）。
-       *
-       * 「我的任务」里点某道工序的「汇总」走这条：用户要看的是**这条线这一段活**。
-       * 原先无论从哪个任务点进去，都把整个需求的所有线拼在一起 ——
-       * 而系统线 / 工业化线根本没有 staff 派发记录，列出来只剩数据组那一条，
-       * 于是「系统组点汇总，看到的却是数据组的过程」。
-       */
+      // 带 taskId → 只汇总该任务这一段活
       if (StringUtils.isNotEmpty(taskId))
       {
           return buildTaskReport(vo, taskId);
       }
 
       /*
-       * 过程：一次查出。归位**优先按任务**（2026-09-29 修）。
-       *
-       * 新体系的工序只挂 task_id、**不写 assign_id**（见 SysDevTaskServiceImpl.dispatchTasks），
-       * 所以按 assign_id 归位的话，系统线 / 工业化线的过程全落到 null 分组里 ——
-       * 表现为「无论看哪条支线，汇总里只有数据组那一个过程，附件也下不了」。
-       * 数据组的线（autoOpenLine 建的）带 assign_id，所以只有它显示得出来。
-       *
-       * 现在：有 task_id 的按任务归位，没有的（数据组 / 过渡期老数据）按派发记录归位。
+       * 有 task_id 的过程按任务归位，没有的（数据组 / 过渡期老数据）按派发记录归位。
        */
       List<FileDevProcess> processes = fileDevProcessMapper.selectByFileId(fileId);
       Map<Long, List<FileDevProcess>> byTask = new HashMap<>();
@@ -1301,7 +1186,7 @@ public class FileAssignServiceImpl implements IFileAssignService
           }
       }
 
-      // 线：人员级（staff）与返工级（rework）都算 —— 与整单完成判定同一口径
+      // 线：人员级（staff）与返工级（rework）都算
       FileAssign query = new FileAssign();
       query.setFileId(fileId);
       List<FileAssign> assigns = fileAssignMapper.selectFileAssignList(query);
@@ -1325,7 +1210,7 @@ public class FileAssignServiceImpl implements IFileAssignService
           line.setUpperVerifyName(a.getUpperVerifyName());
           line.setDone(isLineDone(a));
 
-          // 先按**任务**取（新体系），取不到再回退按派发记录取（数据组 / 老数据）
+          // 先按任务取，取不到再回退按派发记录取
           List<FileDevProcess> ps = new ArrayList<>();
           List<com.ruoyi.file.domain.SysDevTask> myTasks = tasksByAssign.get(a.getAssignId());
           if (myTasks != null)
@@ -1389,11 +1274,9 @@ public class FileAssignServiceImpl implements IFileAssignService
   }
 
   /**
-   * 只汇总**一个任务**的过程与附件（2026-09-29）。
+   * 只汇总一个任务的过程与附件。
    * <p>
-   * 「我的任务」里点某道工序的「汇总」走这条 —— 用户要看的就是**这条线这一段活**，
-   * 不是整个需求里所有线的拼盘（那样系统组点进去会看到数据组的过程）。
-   * 返回结构沿用 {@link ReqReportVo}：只装一条“线”，就是当前任务。
+   * 返回结构沿用 {@link ReqReportVo}：只装一条「线」，即当前任务。
    */
   private ReqReportVo buildTaskReport(ReqReportVo vo, String taskId)
   {
@@ -1472,26 +1355,14 @@ public class FileAssignServiceImpl implements IFileAssignService
   }
 
   /* ================================================================
-      整单完成判定（T27）
+      整单完成判定
      ================================================================ */
 
     /**
-     * 尝试把需求置为「已完成」（50 → 60）—— **需求收口的唯一入口**。
+     * 尝试把需求置为「已完成」（50 → 60）—— 需求收口的唯一入口。
      * <p>
-     * <b>判据</b>：所有**已派到组**的组都已做完 ——
-     * 每个组名下的每条线都完成（线完成 = 该线的过程全部验收完）。
-     * <p>
-     * <b>2026-09-29 两处改动</b>：
-     * <ol>
-     *   <li><b>先加行锁</b>：判定与推进之间不能被另一个收口请求插进来，
-     *       否则两组同时关线会「谁都不推进」（见 {@code lockRowByFileId}）。</li>
-     *   <li><b>并发下已收口 = 成功</b>：{@code changeStatus} 的 CAS 失败时，
-     *       若需求其实已经是 60，说明另一次收口已经把它推上去了 ——
-     *       对收口而言这就是成功，不该把「状态已被他人变更」抛给用户。</li>
-     * </ol>
-     * <p>
-     * 任务侧原先另有一套收口（{@code tryFinishFile}，判据是「任务全部已结单」）——
-     * 那套已废掉，需求收口只走这里，避免两套口径给出不同答案。
+     * 判据：所有已派到组的组都已做完（组下每条线的过程均验收完）。
+     * 先锁需求行使并发收口串行化；状态已被他人改为 60 时按成功处理。
      *
      * @return 已流转则返回结果；未满足完成条件返回 {@code null}
      */
@@ -1499,7 +1370,7 @@ public class FileAssignServiceImpl implements IFileAssignService
     @Transactional(rollbackFor = Exception.class)
     public AjaxResult tryFinish(String fileId, String remark)
     {
-        // 先锁需求行 —— 让并发的收口请求串行化（必须在事务内，调用方已保证）
+        // 锁需求行，使并发收口请求串行化
         fileManageMapper.lockRowByFileId(fileId);
 
         if (!canFinish(fileId))
@@ -1509,7 +1380,7 @@ public class FileAssignServiceImpl implements IFileAssignService
         AjaxResult flowResult = fileReqFlowService.changeStatus(fileId, ReqActionEnum.FINISH, remark);
         if (!isSuccess(flowResult))
         {
-            // 并发下已被另一次收口推成 60 —— 对收口而言这就是成功
+            // 已被另一次收口推成 60，按成功处理
             String now = fileReqFlowService.getStatus(fileId);
             if (ReqStatusEnum.FINISHED.getCode().equals(now))
             {
@@ -1546,27 +1417,15 @@ public class FileAssignServiceImpl implements IFileAssignService
     }
 
     /**
-     * 某个**组级派发**是否已完成。
+     * 某个组级派发是否已完成。
      * <p>
-     * 两条口径：
-     * <ol>
-     *   <li>组名下有 <b>staff 派发记录</b>（数据组自助式线）→ 逐条看线是否完成；</li>
-     *   <li>组名下有 <b>开发任务</b>（系统组 / 工业化组）→ 任务全部已结单才算完成。</li>
-     * </ol>
-     * ⚠ 2026-09-28 修：原来「已派到组、但一个子组都没派」也算完成，
-     * 导致「审核同时派了数据组 + 开发组，开发组还未往下派」时，
-     * 数据组一点完成就把整个需求推到 60。现与「派到了组却还没派人」同口径 ——
-     * 活还没开工，不算完成。
-     * <p>
-     * 2026-09-29：中间组（开发组）分支已随该层删除；
-     * 并补上任务口径（否则系统组 / 工业化组永远算未完成）—— 详见方法体内注释。
+     * 组下有 staff 派发记录（数据组自助式线）→ 逐条看线是否完成；
+     * 组下有开发任务（系统组 / 工业化组）→ 任务全部已结单才算完成；
+     * 该组一条任务都没有时算未完成。
      */
     private boolean isGroupDone(String fileId, FileAssign groupAssign)
     {
-        /*
-         * ① 该组名下的 staff 派发记录 —— **数据组的自助式线**走这条
-         *    （数据组由 autoOpenLine 建线，工序带 assign_id）。
-         */
+        // ① 该组名下的 staff 派发记录（数据组自助式线）：逐条看线是否完成
         List<FileAssign> staffs = findStaffAssigns(fileId, groupAssign.getAssignId());
         if (!staffs.isEmpty())
         {
@@ -1581,22 +1440,8 @@ public class FileAssignServiceImpl implements IFileAssignService
         }
 
         /*
-         * ② 该组名下的**开发任务** —— 系统组 / 工业化组走这条。
-         *
-         * 2026-09-29 修（重要）：新体系的「派人」只建任务（sys_dev_task）与工序，
-         * **不建 staff 级 sys_file_assign 记录**，且工序挂 task_id、**不写 assign_id**。
-         * 所以①对这两组恒为空 —— 若在①之后直接 return false，
-         * 这两组永远算「未完成」，需求永远收不了口。
-         *
-         * 判据：该组名下有任务，且任务**全部已结单**（40）。
-         * 一条任务都没有 = 派到了组却还没往下派，活还没开工 —— 不算完成
-         * （与数据组那条「派到组却还没派人」同一口径）。
-         *
-         * 2026-10-14（阶段 2.5）：统计口径从「来源组派发记录」改为「文件 + 组」。
-         * 多表派发时（系统线一次覆盖项目下 N 张表）任务只引用**主表**的组记录，
-         * 其余表的组记录名下永远是 0 个任务 → 判据恒 false →
-         * 那张表停在 50、且从「待分派」也消失（两处都进不去）。
-         * 改后经中间表查覆盖该文件的全部任务，单表场景结果不变。
+         * ② 该组名下的开发任务（系统组 / 工业化组）：经中间表统计覆盖该文件的
+         * 全部任务，全部已结单（40）才算完成；没有任务算未完成。
          */
         String groupCode = groupAssign.getGroupCode();
         int total = sysDevTaskMapper.countTaskByFileAndGroup(fileId, groupCode);
@@ -1610,17 +1455,12 @@ public class FileAssignServiceImpl implements IFileAssignService
     /** 某个组级记录名下的全部人员级派发（每条对应一条支线） */
     private List<FileAssign> findStaffAssigns(String fileId, String groupAssignId)
     {
-        // 必须把返工线（rework）也算进来 —— 否则返工那条线做完了，
-        // 「这组做完了吗」仍然只看到原本的 staff 线，需求回不到 60。
+        // 查询包含返工线（rework）与人员级（staff）派发记录
         List<FileAssign> list = fileAssignMapper.selectLineAssigns(fileId, groupAssignId);
         return list == null ? new ArrayList<>() : list;
     }
 
-    /**
-     * 一条线是否完成。
-     * <p>
-     * 两个条件：过程全部被组派发人员验收完 + （子组的线）已被上级验收。
-     */
+    /** 一条线是否完成：过程全部验收完，且（子组的线）已被上级验收 */
     private boolean isLineDone(FileAssign staffAssign)
     {
         if (fileDevProcessMapper.countUnfinishedByAssignId(staffAssign.getAssignId()) > 0)
@@ -1641,21 +1481,9 @@ public class FileAssignServiceImpl implements IFileAssignService
        ================================================================ */
 
     /**
-     * 组级派发（第 2 层）的权限校验。
-     * <p>
-     * <b>2026-09-20（方案 A）改</b>：查的是**该组派发人员的角色**，
-     * 而不再是被派发方的线路标记角色。
+     * 派发权限校验：当前用户须为管理员或该组的派发人员角色。
      *
-     * <p>原实现（{@code checkLinePermission}）要求「有该线路角色标记才能派发」，
-     * 而销级派发是**审核**的职责 —— 于是审核要派发就得挂着业务组的角色，
-     * 语义错位，实际效果是把审核直接拦住。
-     *
-     * <p>现在三个组各有**独立的派发人员角色**
-     * （{@code system_leader} / {@code industrial_leader} / {@code data_leader}），
-     * 与「开发人员池」的角色（{@code system} / {@code industrial} / {@code data}）分开。
-     * 第 1 层由 Controller 的 {@code assign:group} 把关；这里管第 2 层。
-     *
-     * @param group 派出方所属的组（第 2 层即开发组）
+     * @param group 派出方所属的组
      * @return 无权限时返回错误结果；有权限返回 null
      */
     private AjaxResult checkDispatcherPermission(DevGroupEnum group)
@@ -1681,11 +1509,7 @@ public class FileAssignServiceImpl implements IFileAssignService
         return AjaxResult.error("无权操作「" + group.getLabel() + "」的需求，仅限该组的派发人员操作");
     }
 
-    /**
-     * 当前登录用户 + 角色的一行摘要（调试用）。
-     * <p>
-     * 派发类问题大多能从此看出：没有那个角色，后面所有分支都会返回空集合。
-     */
+    /** 当前登录用户 + 角色的一行摘要（调试用） */
     private String curUserBrief()
     {
         try
@@ -1716,7 +1540,7 @@ public class FileAssignServiceImpl implements IFileAssignService
         }
     }
 
-    /** 用户列表压成 name(id) 形式 —— SysUser 没有可读的 toString，直接打会是一串地址 */
+    /** 用户列表压成 name(id) 形式；SysUser 无可读的 toString */
     private List<String> briefUsers(List<SysUser> users)
     {
         List<String> brief = new ArrayList<>();
@@ -1727,9 +1551,7 @@ public class FileAssignServiceImpl implements IFileAssignService
         int nulls = 0;
         for (SysUser u : users)
         {
-            // 列表里可能出现 null：MyBatis 对「整行没有任何列能映射到属性」的结果
-            // 会塞一个 null 进 List（典型成因是 resultType + 下划线列名 + 未开驼峰映射）。
-            // 日志本身不该因此崩掉，顺便把这个信号显式打出来。
+            // MyBatis 可能向列表塞入 null 元素，此处跳过并计数
             if (u == null)
             {
                 nulls++;
@@ -1749,13 +1571,9 @@ public class FileAssignServiceImpl implements IFileAssignService
        ================================================================ */
 
     /**
-     * 取当前版本ID。
+     * 取当前版本 ID（最新已归档版本）。
      * <p>
-     * 「当前版本」= 最新已归档版本（归档时由 {@code setCurrentVersion} 置位，
-     * 见实施方案 §3.11），所以审核期间不会被未归档的新版本影响。
-     * <p>
-     * 取不到时返回 null —— 判重按 {@code version_id is null} 精确匹配，
-     * 不会退化成「任意版本都算已派」。
+     * 取不到时返回 null；判重按 {@code version_id is null} 精确匹配。
      */
     private String currentVersionId(String fileId)
     {
@@ -1772,7 +1590,7 @@ public class FileAssignServiceImpl implements IFileAssignService
     }
 
     /**
-     * 查某需求在**某个组 + 某个版本**上的最新组级派发记录。
+     * 查某需求在某个组 + 某个版本上的最新组级派发记录。
      *
      * @return 找到返回记录；没有返回 null
      */
@@ -1786,16 +1604,13 @@ public class FileAssignServiceImpl implements IFileAssignService
     }
 
     /**
-     * 由支线反查它所属的组。
-     * <p>
-     * 映射靠 {@code roleKey}：{@code industrial_dev} / {@code industrial_test}
-     * 两条支线共用 {@code industrial} 角色，因此都归工业化组。
+     * 由支线反查所属的组（按 roleKey 匹配成员角色）。
      *
      * @return 对应的组；无匹配返回 null
      */
     private DevGroupEnum groupOfLine(DevLineEnum line)
     {
-        // 用**成员角色**反查：industrial_dev / industrial_test 两条支线共用 industrial
+        // 用成员角色反查
         return line == null ? null : DevGroupEnum.ofMemberRole(line.getRoleKey());
     }
 
@@ -1817,9 +1632,7 @@ public class FileAssignServiceImpl implements IFileAssignService
         }
     }
 
-    /**
-     * 判断流转服务返回的结果是否成功
-     */
+    /** 流转服务返回的结果是否成功（code == 200） */
     private boolean isSuccess(AjaxResult result)
     {
         if (result == null)

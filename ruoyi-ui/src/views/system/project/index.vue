@@ -125,8 +125,7 @@ export default {
       })
     },
     /**
-     * 展开行时按需拉取项目下的需求表。
-     * 加载失败也写空数组进缓存，避免每次展开都重试打后端。
+     * 展开行时按需拉取项目下的需求表。加载失败写空数组进缓存，避免重复请求。
      */
     onExpand(row, expandedRows) {
       if (!row || !row.projectId) return
@@ -157,9 +156,7 @@ export default {
       this.handleQuery()
     },
     /**
-     * 状态码 → 中文。
-     * 与「我的任务」页 reqStatusLabel 同一套口径（完整 6 态）。
-     * 项目状态是派生的，取值域与此相同。
+     * 状态码 → 中文（需求 6 态）；项目状态是派生的，取值域相同。
      */
     statusLabel(s) {
       return {

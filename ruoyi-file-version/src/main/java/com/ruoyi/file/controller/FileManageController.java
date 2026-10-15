@@ -39,10 +39,7 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
 /**
- * FileManage 控制器
- *
- * <p>由 FileManageController 按业务域拆分而来（2026-09-19）。
- * 前缀仍为 {@code /system/file}，前端路径不受影响。
+ * FileManage 控制器，请求前缀 {@code /system/file}。
  *
  * @author ruoyi
  */
@@ -52,7 +49,7 @@ public class FileManageController extends BaseController
 {
     private static final Logger log = LoggerFactory.getLogger(FileManageController.class);
 
-    // 本类需要的服务（@Autowired 字段由拆分脚本按组注入）
+    // 本类需要的服务
     @Autowired
     private IFileManageService fileManageService;
 
@@ -89,12 +86,11 @@ public class FileManageController extends BaseController
         if (fileManage.getParams() == null) {
             fileManage.setParams(new HashMap<>());
         }
-        // 上传文件夹/批量上传：前端已在上传任务开始前统一做过同名冲突预检查，
-        // 这里跳过逐级同名检查，避免同一任务的后续批次把前一批刚创建的目录误判为“已存在”
+        // 跳过逐级同名检查
         if (Boolean.TRUE.equals(skipDuplicateCheck)) {
             fileManage.getParams().put("skipDuplicateCheck", Boolean.TRUE);
         }
-        // 请求级失败后的自动重试批次：内容相同的“已存在”说明上一次请求已成功，按跳过处理
+        // 自动重试批次：内容相同的“已存在”按跳过处理
         if (Boolean.TRUE.equals(retryUpload)) {
             fileManage.getParams().put("retryUpload", Boolean.TRUE);
         }
@@ -133,11 +129,11 @@ public class FileManageController extends BaseController
         }
         fileManage.getParams().put("parentPath", parentPath);
 
-        // 同上：前端已做过同名冲突预检查，后续批次跳过逐级同名检查以复用本次任务已创建的目录
+        // 同上：跳过逐级同名检查
         if (Boolean.TRUE.equals(skipDuplicateCheck)) {
             fileManage.getParams().put("skipDuplicateCheck", Boolean.TRUE);
         }
-        // 请求级失败后的自动重试批次：内容相同的“已存在”说明上一次请求已成功，按跳过处理
+        // 自动重试批次：内容相同的“已存在”按跳过处理
         if (Boolean.TRUE.equals(retryUpload)) {
             fileManage.getParams().put("retryUpload", Boolean.TRUE);
         }
@@ -168,9 +164,7 @@ public class FileManageController extends BaseController
 
 
     /**
-     * ⚠ 本方法与另一个 Controller 里同名的一份保持一致（当前版本名取值）。
-     * 两处共用是为了避免为这点逻辑单建工具类；改一处请同步另一处。
-     * 操作日志里指代某个版本时用文件名，不再用 versionName。
+     * 版本展示名：优先 originalName，其次 fileName。
      */
     private static String versionLabel(FileVersion v) {
         if (v == null) {
@@ -190,7 +184,7 @@ public class FileManageController extends BaseController
         {
             FileManage fileManage = fileManageService.selectFileManageById(fileId);
             if (fileManage == null) {
-                // 文件不存在，返回明确错误，避免空响应导致前端下载空文件
+                // 文件不存在
                 writeDownloadError(response, "文件不存在或已被删除");
                 return;
             }
@@ -217,7 +211,7 @@ public class FileManageController extends BaseController
                 return;
             }
 
-            // 下载前校验物理文件是否存在，避免因路径错误/文件被删导致返回空文件
+            // 下载前校验物理文件是否存在
             File physicalFile = new File(fileManage.getFilePath());
             if (!physicalFile.exists() || !physicalFile.isFile()) {
                 writeDownloadError(response, "物理文件缺失，无法下载");
@@ -225,7 +219,7 @@ public class FileManageController extends BaseController
             }
 
             /*
-             * 当前版本的 original_name 才是准确的那个。
+             * 下载名取当前版本的 originalName。
              */
             String downloadName = (currentVersion != null
                     && StringUtils.isNotEmpty(currentVersion.getOriginalName()))
@@ -289,7 +283,7 @@ public class FileManageController extends BaseController
             return;
         }
 
-        // 打包下载（T20：同一个已归档需求时命名成「需求编号-需求名称.zip」）
+        // 打包下载：同一个已归档需求时命名成「需求编号-需求名称.zip」
         String zipName = resolveBatchZipName(entries);
         response.setContentType("application/zip");
         try {
@@ -317,7 +311,7 @@ public class FileManageController extends BaseController
                 reqCode = code;
                 displayName = fm.getFileName();
             } else if (!reqCode.equals(code)) {
-                // 跨需求：用任何一个的名字都会误导
+                // 跨需求：回退兜底命名
                 return genericBatchZipName();
             }
         }
@@ -328,7 +322,7 @@ public class FileManageController extends BaseController
         return StringUtils.isEmpty(safe) ? reqCode + ".zip" : reqCode + "-" + safe + ".zip";
     }
 
-    /** 兜底命名：不满足 T20 口径时沿用原来的时间戳名 */
+    /** 兜底命名：不满足归档需求命名规则时用时间戳名 */
     private String genericBatchZipName() {
         return "文件打包下载_" + System.currentTimeMillis() + ".zip";
     }
@@ -387,8 +381,7 @@ public class FileManageController extends BaseController
     @Log(title = "文件管理", businessType = BusinessType.UPDATE)
     @PutMapping("/move/{fileId}")
     public AjaxResult moveFile(@PathVariable String fileId, @RequestParam String targetPath) {
-        // 归档不锁「修改路径」：仅调整目录归属，不改内容与附件。
-        // 可见性与可操作性交由菜单/按钮权限控制（目前限管理与审核）。
+        // 仅调整目录归属，不改内容与附件；可操作性由菜单/按钮权限控制
         AjaxResult result = fileManageService.moveFile(fileId, targetPath);
         if ((int) result.get("code") == 200) {
             FileManage fileManage = fileManageService.selectFileManageById(fileId);
@@ -417,8 +410,7 @@ public class FileManageController extends BaseController
     @Log(title = "文件管理", businessType = BusinessType.UPDATE)
     @PutMapping("/tag/{fileId}")
     public AjaxResult setFileTags(@PathVariable String fileId, @RequestBody Map<String, Object> body) {
-        // 归档不锁「设置标签」：标签是元数据，不触碰内容与附件。
-        // 可见性与可操作性交由菜单/按钮权限控制（目前限管理与审核）。
+        // 标签是元数据，不触碰内容与附件；可操作性由菜单/按钮权限控制
         List<String> tags = extractTags(body);
         FileManage fileManage = fileManageService.selectFileManageById(fileId);
         // 文件夹打标签：记在文件级并级联到所有子项（子文件写入各自当前版本的版本级标签）
@@ -458,7 +450,7 @@ public class FileManageController extends BaseController
     @PutMapping("/tag/version/{versionId}")
     public AjaxResult setVersionTags(@PathVariable String versionId, @RequestBody Map<String, Object> body) {
         List<String> tags = extractTags(body);
-        // 归档不锁「版本标签」：同为元数据，不触碰内容与附件
+        // 版本标签同为元数据，不触碰内容与附件
         FileVersion version = fileVersionService.selectFileVersionById(versionId);
         if (version == null) {
             return AjaxResult.error("版本不存在");
@@ -497,7 +489,7 @@ public class FileManageController extends BaseController
     @Log(title = "文件管理", businessType = BusinessType.DELETE)
     @DeleteMapping("{fileIds}")
     public AjaxResult remove(@PathVariable String[] fileIds) {
-        // 归档锁定：归档需求不可物理删除（需求级「作废」才是允许的软删除）。
+        // 归档锁定：归档需求不可物理删除
         AjaxResult lockGuard = fileReqLockService.checkUnlocked(fileIds);
         if (lockGuard != null) {
             return lockGuard;
@@ -568,7 +560,7 @@ public class FileManageController extends BaseController
                 try {
                     FileManage fm = fileManageService.selectFileManageById(fileId);
                     if (fm == null) {
-                        // 已被删除（可能被并发的另一次删除处理掉），静默跳过
+                        // 已被并发删除，静默跳过
                         done = true;
                         break;
                     }
@@ -587,7 +579,7 @@ public class FileManageController extends BaseController
                     }
                     done = true;
                 } catch (DeadlockLoserDataAccessException e) {
-                    // SQL Server 死锁牺牲品：等待片刻后自动重试（并发重复删除时的典型现象）
+                    // SQL Server 死锁牺牲品：等待片刻后重试
                     log.warn("批量删除遭遇死锁，第 {} 次重试，fileId={}", attempt, fileId);
                     if (attempt >= 3) {
                         log.error("批量删除死锁重试耗尽，fileId=" + fileId, e);
@@ -616,7 +608,7 @@ public class FileManageController extends BaseController
     @Log(title = "文件管理", businessType = BusinessType.DELETE)
     @DeleteMapping("folder/{folderId}")
     public AjaxResult removeFolder(@PathVariable String folderId) {
-        // 归档锁定：文件夹自身无状态，但级联删除会波及子孙中的归档需求
+        // 归档锁定：级联删除会波及子孙中的归档需求
         AjaxResult lockGuard = fileReqLockService.checkFolderUnlocked(folderId);
         if (lockGuard != null) {
             return lockGuard;
@@ -650,8 +642,7 @@ public class FileManageController extends BaseController
     //=======================================================查询文件=====================================================
 
     /**
-     * .全部目录（只含文件夹）—— 归档时选「目标路径」用。
-     * 归档时自动搜索
+     * 全部目录（只含文件夹），归档时选「目标路径」用。
      */
     @PreAuthorize("@ss.hasPermi('system:file:list')")
     @GetMapping("/dirTree")
@@ -661,8 +652,7 @@ public class FileManageController extends BaseController
 
 
     /**
-     * .查询文件管理列表
-     * 对所有用户开放，公示「已归档及以上」的需求**。
+     * 查询文件管理列表（只含已归档及以上的需求）。
      */
     @PreAuthorize("@ss.hasPermi('system:file:list')")
     @GetMapping("/list")
@@ -686,10 +676,7 @@ public class FileManageController extends BaseController
     }
 
     /**
-     * S7 归档信息区块（2026-09-22 / 按需求文档 §五 规则）。
-     * <p>
-     * 返回六项：预提交版本（预测值「文件名（版本 x+1）」）、归档版本、归档版本路径、
-     * 归档时间、提交人员、提交时间。全部实时算出，不落库。
+     * 归档信息区块：返回六项 —— 预提交版本、归档版本、归档版本路径、归档时间、提交人员、提交时间。
      */
     @PreAuthorize("@ss.hasPermi('system:file:list')")
     @GetMapping("/archiveInfo")

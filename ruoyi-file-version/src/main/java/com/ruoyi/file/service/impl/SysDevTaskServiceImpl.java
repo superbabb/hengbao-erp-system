@@ -29,6 +29,7 @@ import static com.ruoyi.common.core.text.Convert.toLong;
 import static com.ruoyi.common.utils.DateUtils.parseDate;
 
 /**
+ * 开发任务服务实现
  */
 @Slf4j
 @Service
@@ -50,7 +51,7 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
     /** 前缀：其余分类 */
     private static final String PREFIX_DEFAULT = "DS";
 
-    /** 工业化线的任务前缀（2026-09-22）：与系统线的 DS 分开，免得两边撞号 */
+    /** 工业化线的任务前缀 */
     private static final String PREFIX_INDUSTRIAL = "IN";
 
     /** 撞号重试上限 */
@@ -74,10 +75,7 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
   @Autowired
   private com.ruoyi.file.mapper.FileDevProcessMapper fileDevProcessMapper;
 
-  /**
-   * 需求收口（2026-09-29）：任务关闭后不再自己判定「任务是否全部结单」，
-   * 改为调 {@code IFileAssignService#tryFinish} —— 收口走**唯一**一套口径。
-   */
+  /** 需求收口服务：任务关闭时逐张推进需求状态 */
   @Autowired
   private com.ruoyi.file.service.IFileAssignService fileAssignService;
 
@@ -85,7 +83,7 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
   @Autowired
   private com.ruoyi.file.service.IFileOperLogService fileOperLogService;
 
-  /** 项目实体（C-b / 2026-10-13）：系统线派发时解析 / 新建项目 */
+  /** 项目实体：系统线派发时解析 / 新建项目 */
   @Autowired
   private com.ruoyi.file.service.ISysProjectService sysProjectService;
 
@@ -95,10 +93,7 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
   /** 工序记录初始状态：未开始 */
   private static final String PROCESS_NOT_STARTED = "0";
 
-  /**
-   * 工序**完结**的两个状态（阶段 3 / 2026-10-15）。
-   * '2' 验收通过；'9' 已作废 —— 作废是终态，与 FileAssignServiceImpl 同口径。
-   */
+  /** 工序完结状态：'2' 验收通过；'9' 已作废 */
   private static final String PROCESS_FINISHED = "2";
   private static final String PROCESS_VOID = "9";
 
@@ -127,16 +122,8 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
        ================================================================ */
 
     /**
-     * S11（2026-09-22）：工业化组的「删除重派」—— 把派错的任务整个撤掉，让该支线回到「待派发」。
-     * <p>
-     * 为什么工业化组用删除重派、系统组用换人（T13）：工业化线一个任务下挂多道工序、
-     * 工序之间有先后关系，中途换人会把「谁在哪一道上」搅乱，不如整单重来干净；
-     * 系统线通常是单人单工序，原地换人更省事，也保留历史。
-     * <p>
-     * 动作 = **物理删掉该任务下的工序** + 软删任务本身。
-     * 工序必须删：{@code sys_file_dev_process} 没有软删标记，而「待派发」的判据正是
-     * 查工序表（{@code selectAllProcessCodes}）—— 有过工序记录，这条支线就仍算「已派」，
-     * 页面上不会重新出现，也就无从重派。
+     * 删除工业化线的任务：物理删掉任务下的工序，再软删任务本身，使该支线回到「待派发」。
+     * 工序记录会让该支线仍算「已派」，故必须一并删除。
      */
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -146,7 +133,7 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
         {
             return AjaxResult.error("缺少参数：fileId / lineType");
         }
-        // 前端拿不到 taskId（「待派人」的行是 DevAssignVo）——按「一条线一个任务」反查
+        // 按「一条线一个任务」反查未结单的任务
         SysDevTask exist = sysDevTaskMapper.selectUnfinishedByFileAndLine(fileId, lineType);
         if (exist == null)
         {
@@ -185,30 +172,12 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
     }
 
     /**
-     * 找某条线**已有的任务**（2026-09-30；2026-10-14 阶段 1 改判据）。
+     * 找某条线已有的任务：一条线对应一个任务。
      * <p>
-     * 一条线只该有一个任务 —— 串行派发会多次调 {@code dispatchTasks}，
-     * 每次都新建就会攒出一堆任务（工业化开发派四道就出四个）。
-     * <p>
-     * <b>判据分两条（阶段 1）：</b>
-     * <ul>
-     *   <li><b>传了 projectId</b>（系统线）→ 按 {@code project_id + lineType} 找。
-     *       这是「一个项目一个任务」的落点 —— 从项目下任意一张表进来都找到同一个任务，
-     *       不会因为换了入口表就新建第二个编号。</li>
-     *   <li><b>没传</b>（工业化线 / 数据组线）→ 沿用原判据 {@code sourceAssignId + lineType}，
-     *       与改动前逐行等价。</li>
-     * </ul>
-     * <p>
-     * ⚠ 为何用 Java 层分叉、而不是在 SQL 里写
-     * {@code (project_id = ? or (project_id is null and ? is null))}：
-     * 工业化线的 project_id 恒为 NULL。若在 SQL 里无条件带 project_id 等值过滤，
-     * 所有工业化任务会因「NULL = NULL 不成立」而**互相匹配不到、连自己都找不到** ——
-     * 那会让每次串行派发都新建一个任务。分叉写更直白，也把「只有系统线走项目」
-     * 这条约束固定在代码里。
-     * <p>
-     * 历史遗留可能真有多条，取**任务号最小的**（先建的那个），后续都往它上面挂。
+     * 传了 projectId（系统线）时按 {@code project_id + lineType} 找；未传时按
+     * {@code sourceAssignId + lineType} 找。命中多条时取任务号最小的那条。
      *
-     * @param projectId      项目 ID；非空时优先按它找（仅系统线会传）
+     * @param projectId      项目 ID；非空时按它找（仅系统线会传）
      * @param sourceAssignId 来源组级派发记录 ID；无项目时用它
      * @param lineType       支线编码
      * @return 已有的任务；没有则返回 {@code null}（调用方据此新建）
@@ -223,12 +192,12 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
       q.setLineType(lineType);
       if (StringUtils.isNotEmpty(projectId))
       {
-          // 系统线：按项目定位（「一个项目一个任务」）
+          // 系统线：按项目定位
           q.setProjectId(projectId);
       }
       else
       {
-          // 工业化线 / 数据组线：原判据。sourceAssignId 为空时无法定位 → 视为（待）新建
+          // 工业化线 / 数据组线：按来源派发记录定位；为空时视为需新建
           if (StringUtils.isEmpty(sourceAssignId))
           {
               return null;
@@ -276,13 +245,7 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
   @Override
   public java.util.Map<String, Object> listAllForAdmin()
   {
-      /*
-       * 管理员专用页（2026-09-30）。
-       *
-       * 按用户要求**不建权限标识**（不占 sys_menu 的 perms），
-       * 所以卡口只能在这里 —— 非管理员一律返回 null，由 Controller 报错。
-       * 这是唯一的一道门，别在别处放宽。
-       */
+      // 管理员专用：非管理员返回 null，由 Controller 报错
       if (!SecurityUtils.isAdmin())
       {
           log.warn("[DevTask] 非管理员访问全部任务视图，已拒绝：{}", curUser());
@@ -323,57 +286,16 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
       java.util.Set<String> dispatched = new java.util.HashSet<>();
       java.util.Set<String> finished = new java.util.HashSet<>();
 
-      /*
-       * 阶段 3（2026-10-15）：任务视角的记录 —— 用于**补充**文件视角。
-       *
-       * 多表项目里工序只挂主表（甲），其余表（乙/丙）只经 task_file 关联 ——
-       * 不补充的话，乙的派发页会把「已派」显示成「待派发」。
-       *
-       * ⚠ 它不是文件视角的「超集」：返工行（{@code reworkLine} 写的）
-       * 不带 task_id，不在任务视角里。所以不能只用它 —— 必须与文件视角取并集
-       * （见下方两段填充）。
-       *
-       * 数据组自助线（工序无 task_id）/ 临时建任务 / 无任务关联的历史数据
-       * → 返回 null，此时只有文件视角，与改动前一致。
-       */
+      // 任务视角的工序记录：用于补充文件视角（多表项目里工序只挂主表）；无任务关联时为 null
       java.util.List<FileDevProcess> scopedRecords = resolveTaskScopedProcesses(fileId, lineType);
       /*
-       * 这条支线是不是**已经结单**。
-       *
-       * 一条支线可能在**一道工序都没建**的情况下就已经结单 ——
-       * 工业化线二选一时，没被选中的那条线做完就结束了，工序表里什么痕迹都没有：
-       * 上面两个集合都是空的，每一道工序看上去都「没派过、可以派」。
-       * 光看工序记录判断不出这条线已经关了，所以要拿任务表来把关。
-       *
-       * 判据：本需求 + 本支线已有 '40' 的任务 → 整条线不再可派。
-       * 注意只卡 '40'：进行中('20')的任务还要继续派后面的工序，不能一起卡死。
+       * 该支线是否已结单：本需求 + 本支线存在 '40' 任务 → 整条线不可再派。
+       * 只卡 '40'，进行中('20')的任务仍需继续派后续工序。
        */
       boolean lineClosed = false;
       if (StringUtils.isNotEmpty(fileId))
       {
-          /*
-           * 2026-10-08 修：改用 selectAllProcessCodes —— **只要有过记录就算派过**。
-           *
-           * 原先走的是「只看在办」的口径（status in ('0','1')）。
-           * 于是已经验收通过('2')的工序从集合里消失，
-           * isDispatched 变成 false，派发人员又能把同一道工序再派一次。
-           * IN261008-07 任务下出现两条同为「工业化开发」的工序就是这么来的。
-           *
-           * 重做不走这里 —— 要重做走「临时派单」（返工）。
-           */
-          /*
-           * 阶段 3（2026-10-15）：这里**保持原逻辑**（按文件查），不跳过。
-           *
-           * 为何不只用任务视角（初版设计有缺陷，复核指出）：
-           *   1. 返工（{@code reworkLine}）写的工序行**不带 task_id** ——
-           *      只用任务视角会把它漏掉；
-           *   2. 同一 (file_id, line_type) 理论上可能有多个任务，
-           *      取 {@code tasks.get(0)} 未必是承载该文件工序的那个。
-           * 两者都会让「已派」显示成「待派发」（前端直接信任这些标记）。
-           *
-           * 所以改为**并集**：这里先取文件视角（不丢任何本表行），
-           * 下面再加任务视角补充（见 recordByCode 之后那段）。
-           */
+          // 文件视角：只要有过工序记录就算已派（含已完成 '2'），不看是否在办
           java.util.List<String> dc = sysDevTaskMapper.selectAllProcessCodes(fileId, lineType);
           if (dc != null)
           {
@@ -388,19 +310,8 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
       }
 
       /*
-       * 工序记录：谁在做、做到哪、什么时候完成的、备注（2026-10-09 加）。
-       *
-       * 上面两个集合只有**编码**，不够 —— 逐工序派发页的「工序明细表」
-       * 要显示承接人与完成时间。记录在 sys_file_dev_process 里，按 processCode 索引。
-       *
-       * 阶段 3（2026-10-15）：两个视角取**并集**。
-       *   · 先文件视角（原逻辑）—— 含本表所有行（含返工行，其 task_id 为空）；
-       *   · 再任务视角**补充** —— 多表项目里工序只挂主表，
-       *     乙/丙 靠这一步才能看到「已派」（否则显示成「待派发」）。
-       *
-       * Map 冲突时**文件视角优先**：工序真正挂在哪张表，就用哪条记录。
-       * 这样对「工序挂本表」的常规场景，结果与改动前**逐行相同**；
-       * 任务视角只补文件视角没有的 code。
+       * 工序明细记录，按 processCode 索引：先取文件视角的全部记录，
+       * 再用任务视角补充文件视角没有的 code（冲突时以文件视角为准）。
        */
       java.util.Map<String, FileDevProcess> recordByCode = new java.util.HashMap<>();
       if (StringUtils.isNotEmpty(fileId))
@@ -444,11 +355,7 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
           DevLineEnum.ProcessDef def = defs.get(i);
           boolean isDispatched = dispatched.contains(def.getCode());
           boolean isFinished = finished.contains(def.getCode());
-          /*
-           * 可派判定。
-           * 2026-10-08：**无需求表时全部可派** —— 那种任务是「一次把这条线的工序都建出来」，
-           * 没有「前序先做完」这回事（后端派发时也跳过了串行校验，两边口径要一致）。
-           */
+          // 可派判定：无需求表时全部可派；有需求表时要求未派过且前序工序均已完结
           boolean dispatchable;
           if (StringUtils.isEmpty(fileId))
           {
@@ -476,10 +383,10 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
           row.put("processName", def.getName());
           row.put("needAttach", def.isNeedAttach() ? "1" : "0");
           row.put("dispatched", isDispatched);
-          // 2026-09-30：已完结的工序前端要显示「已完成」而不是「已派」
+          // 已完结标记：前端据此显示「已完成」而非「已派」
           row.put("finished", isFinished);
           row.put("dispatchable", dispatchable);
-          // 2026-10-09：明细表要的字段（没记录时全为 null，前端显示 --）
+          // 明细表字段：无记录时均为 null，前端显示 --
           FileDevProcess rec = recordByCode.get(def.getCode());
           row.put("processId", rec == null ? null : rec.getProcessId());
           row.put("seqNo", rec == null ? null : rec.getSeqNo());
@@ -496,12 +403,11 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
 
     /**
      * 造下一个编号：{@code 前缀 + yyMMdd + "-" + 序号}，序号按天递增。
-     * <p>
-     * 纯预演，不占号 —— 真正的冲突由新增时的查重与唯一索引兜底。
+     * 仅预演，不占号。
      */
     private String buildNextTaskNo(String category, String lineType)
     {
-        // 前缀优先级：工业化线 → IN；其余按分类 QS / DS（2026-09-22）
+        // 前缀优先级：工业化线 → IN；其余按分类 QS / DS
         String prefix = isIndustrialLine(lineType)
                 ? PREFIX_INDUSTRIAL
                 : (CAT_BOXLABEL.equals(category) ? PREFIX_BOXLABEL : PREFIX_DEFAULT);
@@ -521,8 +427,7 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
                 }
                 catch (NumberFormatException e)
                 {
-                    // 历史脏数据（序号不是数字）：退化为按当天条数 + 1，
-                    // 保证总能给出一个号，而不是让新增整个失败。
+                    // 序号无法解析时按 1 处理
                     log.warn("[DevTask] 编号序号无法解析，按序 1 处理：{}", max);
                 }
             }
@@ -552,13 +457,7 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
         int affected = 0;
         if (finishAll)
         {
-            /*
-             * 「完成」（2026-09-29）：把未完结的工序一并**落成已完成**，再关掉任务。
-             *
-             * 与「关闭任务」（强行关闭）相对 —— 那个把未完结的置为「已作废」。
-             * 这里是「活算干完了，一并落账」：status 置 '2'，
-             * 并记下操作人与时间，便于回溯是谁批量标记的。
-             */
+            // 完成：未完结的工序一并置为 '2' 已完成，再关闭任务
             if (TASK_PENDING.equals(st))
             {
                 return AjaxResult.error("任务尚未派发，无法完成");
@@ -570,14 +469,7 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
         }
         else if (force)
         {
-            /*
-             * 强行关闭（2026-09-29）：不要求工序全部验收完。
-             *
-             * 未完结（0/1）的工序一并置为「已作废」(9)，让这条线在
-             * 「线是否完成」的判定里能收口；已完成的（2）不动。
-             * 时间线上会记一条需求级操作，说明这是强行终止 ——
-             * **不伪造验收记录**。
-             */
+            // 强行关闭：未完结（0/1）的工序一并置为 '9' 已作废，已完成的（'2'）不动
             if (TASK_PENDING.equals(st))
             {
                 return AjaxResult.error("任务尚未派发，无法关闭");
@@ -607,7 +499,7 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
         log.info("[DevTask] 任务关闭 taskId={} force={} finishAll={} 完成时间={} 关闭时间={}",
                 taskId, force, finishAll, exist.getRealFinishTime(), update.getCloseTime());
 
-        // 阶段 2（2026-10-14）：任务关联的全部需求表 —— 收口与日志都逐张处理。
+        // 任务关联的全部需求表：收口与日志逐张处理
         java.util.List<String> closeFileIds = resolveTaskFileIds(taskId, exist.getSourceFileId());
 
         if (affected > 0)
@@ -615,8 +507,7 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
             writeCloseLog(exist, closeFileIds, affected, remark, finishAll);
         }
 
-        // 需求收口：走唯一一套口径（IFileAssignService.tryFinish），逐张推进。
-        // 未满足条件的表返回 null（人工处理），不计入结果。
+        // 需求收口：逐张调 IFileAssignService.tryFinish；未满足条件的表返回 null
         AjaxResult finishResult = null;
         for (String fid : closeFileIds)
         {
@@ -646,10 +537,9 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
     }
 
     /**
-     * 任务关联的需求表 ID 列表（阶段 2 / 2026-10-14）。
+     * 任务关联的需求表 ID 列表。
      * <p>
-     * 取中间表 {@code sys_dev_task_file}；为空时（老数据 / 临时建任务）
-     * 回退为单个 {@code sourceFileId}。
+     * 取中间表 {@code sys_dev_task_file}；为空时回退为单个 {@code sourceFileId}。
      *
      * @param taskId         任务ID
      * @param fallbackFileId 中间表无记录时的回退值（主文件）
@@ -671,10 +561,9 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
     }
 
     /**
-     * 关闭任务时逐张写需求级操作记录（阶段 2 / 2026-10-14）。
+     * 关闭任务时逐张写需求级操作记录。
      * <p>
-     * 两种文案：finishAll → 「已完成，N 道工序一并标记完成」；
-     * 强行关闭 → 「被强行关闭，N 道未完成工序终止」。
+     * finishAll → 「已完成，N 道工序一并标记完成」；强行关闭 → 「被强行关闭，N 道未完成工序终止」。
      * 日志失败不影响关闭本身。
      */
     private void writeCloseLog(SysDevTask task, java.util.List<String> fileIds,
@@ -719,13 +608,12 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
   }
 
   /* ================================================================
-      S3.5：派发层 → 任务
+      派发层 → 任务
      ================================================================ */
 
   @Override
   @Transactional(rollbackFor = Exception.class)
-    // 并发派发会算出同一个编号（编号是「查当天最大号 + 1」算的），被 uk_sys_dev_task_no 挡下 ——
-  // 实测报过重复键 DS260922-01（前端一次派两条支线时并发调进来）。派发是低频操作，串行化无碍。
+    // 并发派发可能算出同一编号，故以 synchronized 串行化
   public synchronized AjaxResult dispatchTasks(String fileId, String assignId, String lineType,
                                   String projectType, String category, String orderNo,
                                   String projectName, String projectId, boolean createNewProject,
@@ -739,10 +627,7 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
       {
           return AjaxResult.error("支线不能为空");
       }
-      /*
-       * 2026-10-08：{@code fileId} **允许为空** —— 临时派单里新增了「无需求表直接建任务」入口。
-       * 那种任务的 source_file_id 就是 NULL，其余流程（编号、工序、验收）一模一样。
-       */
+      // fileId 允许为空（无需求表直接建任务），此时 source_file_id 为 NULL
       if (items == null || items.isEmpty())
       {
           return AjaxResult.error("请至少为一道工序选择开发人员");
@@ -765,27 +650,12 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
       }
 
       /*
-       * 工业化线二选一（2026-10-13）。
-       *
-       * 工业化组有两条支线（开发 / 测试），但同一需求只能走**一条** ——
-       * 一条被派发过，另一条就不能再派。
-       * 前端会把另一条支线锁住（不可选），但**这里是接口侧真闸门** ——
-       * 否则直接调接口照样能往另一条线派活。
-       *
-       * 判据：本需求 + 本组**另一条**支线是否已有任务（**不限状态**）。
-       * 只算「已被选过」，不管做完没 —— 二选一问的就是选没选。
-       * 临时建任务（无需求表）不涉及二选一，跳过。
+       * 工业化线二选一：本需求 + 本组另一条支线已有任务（不限状态）时拒绝派发。
+       * 无需求表的临时任务跳过此校验。
        */
       if (group == DevGroupEnum.INDUSTRIAL && StringUtils.isNotEmpty(fileId))
       {
-          /*
-           * 本线**已有任务**时不拦 —— 两种情形需要放行：
-           *   1. 同一支线串行派后续工序（派第二道时本线已有任务）
-           *   2. 历史数据：二选一规则之前两条线都建过任务，
-           *      若不加这一句，这些需求的两条线会互相把对方锁死，
-           *      未完成的工序再也派不出去。
-           * 真正要拦的只有「本线还没开工、另一条已经被选走」。
-           */
+          // 本线已有任务时放行，仅拦截「本线未开工而另一条已被选走」
           if (sysDevTaskMapper.countTaskByFileAndLine(fileId, lineType) == 0)
           {
               for (String sibling : DevGroupEnum.lineCodesOf(group.getCode()))
@@ -806,18 +676,9 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
       }
 
       /*
-       * C-d（2026-10-13）：本任务要关联的**全部**需求表。
-       *
-       * 系统线可以一次派发项目下的多张表（前端勾选后经 fileIds 传入），
-       * 它们共用同一个任务编号 —— 这就是「一次派发覆盖项目下全部表」。
-       *
-       * 其余线（工业化 / 数据）恒为单表：fileIds 不传，行为与改动前完全一致。
-       *
-       * 主文件（列表第一个）承载两件事：
-       *   1. sys_dev_task.source_file_id（展示/兼容字段）
-       *   2. 工序记录的 file_id（工序仍挂在代表性的一张表上；
-       *      系统线只有一道 sys_dev，无串行风险）
-       * 全部表则写入中间表 sys_dev_task_file，供读路径使用（C-c）。
+       * 本任务要关联的全部需求表：系统线可一次派发项目下多张表，共用同一任务编号；
+       * 其余线恒为单表。主文件（第一个）用于 source_file_id 与工序记录的 file_id，
+       * 全部表写入中间表 sys_dev_task_file。
        */
       java.util.List<String> targetFileIds = new java.util.ArrayList<>();
       if (DevLineEnum.SYSTEM == line && fileIds != null && !fileIds.isEmpty())
@@ -834,23 +695,14 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
       {
           targetFileIds.add(fileId);
       }
-      // 参数降级为「主文件」—— 下面所有原有用到 fileId 的逻辑（串行校验、
-      // 工序挂载、source_file_id、来源派发记录）自动跟随主文件，不必逐处改
+      // 后续逻辑统一使用主文件（targetFileIds 的第一个）
       if (!targetFileIds.isEmpty())
       {
           fileId = targetFileIds.get(0);
       }
       log.info("[DevTask]   本次关联需求表 {} 张，主文件={}", targetFileIds.size(), fileId);
 
-      /*
-       * 项目类型 / 分类（2026-09-30）。
-       *
-       * 计划里这两个字段是必填（ver2-开发方案与计划.md:70-71），
-       * 而且 category 决定任务编号前缀（箱盒贴 QS、其余四种 DS）。
-       *
-       * 只有**系统线**要填 —— 工业化线的编号走 IN 前缀、与分类无关
-       * （同文档 :604），所以对它不强制。
-       */
+      // 项目类型 / 分类：非工业化线必填（category 决定编号前缀 QS / DS）
       if (!isIndustrialLine(lineType))
       {
           if (StringUtils.isEmpty(projectType))
@@ -864,52 +716,21 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
       }
 
       /*
-       * 项目名称（C-b / 2026-10-13）。
-       *
-       * 只有**系统线**处理 —— 其他线一律忽略，保证「非系统线完全透明」。
-       * 前端已在系统线的「派发信息」区加了可模糊检索的输入框，这里负责落库：
-       *   - 传了 projectId  → 归入已有项目（名称以库里的为准）
-       *   - 只传了名称       → 新建项目（允许重名，不拦截）
-       *   - 都没传           → 不涉及项目，任务名称回退文件名（与改动前一致）
-       *
-       * 名字算出来存进 effectiveProjectName，下面建任务时用它快照到任务上。
+       * 项目名称 / 项目 ID：仅系统线处理。
+       * 传了 projectId → 归入已有项目（名称以库里的为准）；只传名称 → 新建项目（允许重名）；
+       * 都没传 → 不涉及项目，任务名称回退文件名。
        */
       String effectiveProjectName = null;
-      /*
-       * 阶段 1（2026-10-14）：项目 ID 同样提到方法级 —— 建任务 / 复用任务时都要用它。
-       * 为什么不像 proj 那样留在块内：proj 声明在下面的 if 块里，块外拿不到。
-       * 工业化线 / 数据组线恒为 null（赋值只在 `SYSTEM == line` 的块里），
-       * 所以「仅系统组进项目体系」这条约束由作用域本身保证。
-       */
+      // 项目 ID 提到方法级：建任务 / 复用任务时都要用；非系统线恒为 null
       String effectiveProjectId = null;
-      /*
-       * 2026-10-15：进入条件从「名称非空」改为「**名称非空 或 勾选新建**」。
-       *
-       * 以前只要填了名称就往项目体系里走，由 resolveOrCreate 自己判断
-       * 「归入还是新建」—— 于是「未勾选新建、却敲了个新名字」会静默建档。
-       * 现在意图由复选框显式给出（createNewProject），这里只负责把
-       * 「本次是否涉及项目」筛出来：
-       *   · 勾选新建 → 必须有名称（否则无从命名，resolveOrCreate 返回 null）
-       *   · 未勾选   → 必须有名称（对应选中项目名），resolveOrCreate 只归入
-       */
+      /* 系统线且项目名非空时，解析或新建项目 */
       if (DevLineEnum.SYSTEM == line && StringUtils.isNotEmpty(fileId)
               && StringUtils.isNotEmpty(projectName))
       {
           SysProject proj = sysProjectService.resolveOrCreate(projectId, projectName, createNewProject);
           if (proj != null)
           {
-              /*
-               * 2026-10-15：**跨项目搬家护栏**（复核提出，确认成立）。
-               *
-               * 「同时派发的其他需求表」清单来自本组待派列表，系统线是按项目归并的 ——
-               * 其中可能含**别的项目**的代表表。旧代码无条件把 targetFileIds
-               * 全部回写成本项目的 project_id，等于静默把表从别项目搬走；
-               * 而项目管理页面是只读的，搬错了没有界面能搬回去。
-               *
-               * 前端已过滤（otherFiles），这里是后端兜底（防止绕过界面直调接口）：
-               * 目标表已有 project_id 且不等于本次项目 → 拒绝整单。
-               * 首次归并不受影响（那时表还没归属，project_id 为空）。
-               */
+              // 目标表已归属其他项目时拒绝整单派发；首次归并（project_id 为空）不受影响
               java.util.List<String> foreign = new java.util.ArrayList<>();
               for (String fid : targetFileIds)
               {
@@ -930,8 +751,7 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
 
               effectiveProjectName = proj.getProjectName();
               effectiveProjectId = proj.getProjectId();
-              // 写回**每一张**表：project_id 是关联键，project_name 是展示冗余。
-              // C-d：多表派发时它们同属一个项目，要一起回写。
+              // 逐张回写 project_id（关联键）与 project_name（展示冗余）
               for (String fid : targetFileIds)
               {
                   FileManage fileUpd = new FileManage();
@@ -947,33 +767,17 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
           }
       }
 
-      // 已经派过人的工序 —— 真相在**工序表**里：一任务多工序之后，
-      // 工序编码不再存在任务表的 process_code 列上（2026-09-22）
-      // 2026-10-08：无需求表时 fileId 为空，这两项按空的算（新任务下本来也没有既存工序）
+      // 已派过的工序编码取自工序表；无需求表（fileId 为空）时按空集合处理
       java.util.Set<String> dispatched = new java.util.HashSet<>();
       if (StringUtils.isNotEmpty(fileId))
       {
-          /*
-           * 2026-10-08 修：改用 selectAllProcessCodes —— **只要有过记录就算派过**。
-           *
-           * 旧口径 status in ('0','1') 漏掉已完成的工序（'2'），下面那道
-           * dispatched.contains(...) 的重复派拦截就形同虚设，同一道工序能被再派一次
-           * —— IN261008-07 任务下堆出两条「工业化开发」就是这么来的。
-           */
+          // 只要有过工序记录就算已派（含已完成 '2'），用于拦截重复派发
           java.util.List<String> dispatchedCodes = sysDevTaskMapper.selectAllProcessCodes(fileId, lineType);
           if (dispatchedCodes != null)
           {
               dispatched.addAll(dispatchedCodes);
           }
-          /*
-           * 这条支线**已经结单** → 拒绝派发。
-           *
-           * 结单的支线可能一道工序都没建，光看工序表看不出这条线已经关了，
-           * 前端那边的 dispatchable 只是一个展示态；这里是接口侧的真闸门 ——
-           * 否则直接调接口照样能往已结单的支线上派活（PPT测试那条就是这么漏的）。
-           *
-           * 只卡 '40'：进行中('20')的任务还要继续派后面的工序（串行派发靠这个）。
-           */
+          // 本支线已有 '40' 结单任务 → 拒绝派发（只卡 '40'，进行中仍需继续派工序）
           if (sysDevTaskMapper.countClosedTaskByLine(fileId, lineType) > 0)
           {
               return AjaxResult.error("支线「" + line.getLabel() + "」已经结单，不能再派工序");
@@ -981,18 +785,8 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
       }
 
       /*
-       * 工序**串行**校验（2026-09-30）。
-       *
-       * 计划口径：同一支线内按 seq_no 顺序推进（上传审核与任务流转-实施方案.md:622 / Q22）。
-       * 用户 2026-09-30 明确为**派发期**串行 —— 「完成并确认前面一个工序，才能派发下一个工序」。
-       *
-       * 判据：本次要派的每一道工序，它在 DevLineEnum 里**前面**的那些工序必须都已完结。
-       * 「已完结」= 工序记录 status='2'（验收通过）或 '9'（已作废）——
-       * 作废是终态，不该把后面的活卡死。
-       * 未派过的工序在表里根本没有记录，自然不算完结 —— 这正是要的效果：
-       * 一次只能派出「前序都做完」的那一道。
-       *
-       * ⚠ 返工（reworkLine）不走这里，不受串行约束。
+       * 工序串行校验：本次要派的每道工序，其在 DevLineEnum 里前面的工序必须已完结
+       * （'2' 验收通过 / '9' 已作废；未派过的工序不算完结）。返工不走这里。
        */
       java.util.Set<String> finished = new java.util.HashSet<>();
       if (StringUtils.isNotEmpty(fileId))
@@ -1003,11 +797,7 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
               finished.addAll(finishedCodes);
           }
       }
-      /*
-       * 2026-10-08：**无需求表的任务不做串行校验**。
-       * 那种任务本来就是「一次把这条线要做的工序都建出来」——
-       * 没有前面那几次派发可依，卡串行只会让第一道之后的全派不出去。
-       */
+      // fileId 为空（无需求表）时不做串行校验
       java.util.List<DevLineEnum.ProcessDef> defs = line.getProcesses();
       if (StringUtils.isNotEmpty(fileId))
       {
@@ -1043,8 +833,7 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
           }
       }
 
-      // 找来源派发记录（组级那条）—— 用作幂等判据
-      // 2026-10-08：无需求表时 fileId 为空，跳过（source_assign_id 留空）
+      // 取组级来源派发记录作为幂等判据；fileId 为空时留空
       String sourceAssignId = assignId;
       if (StringUtils.isEmpty(sourceAssignId) && StringUtils.isNotEmpty(fileId))
       {
@@ -1061,42 +850,13 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
       log.info("[DevTask]   来源派发记录 sourceAssignId={} 已派工序={}", sourceAssignId, dispatched);
 
       java.util.List<String> done = new java.util.ArrayList<>();
-      /*
-       * 2026-09-30 修：**一条线只有一个任务**（串行派发后必须复用）。
-       *
-       * 原来这里无条件 nextId()、末尾无条件 insert —— 那适合「一次派完整条线」。
-       * 改成串行派发（一次一道）之后，工业化开发支线派四道就会攒出四个任务，
-       * 「待我验收」里一行变四行，工序这个概念也就白设了。
-       *
-       * 现在先找这条线已有的任务：找到就复用（把新工序挂上去），没有才新建。
-       */
+      // 一条线只有一个任务：找到已有任务则复用（挂上新工序），没有才新建
       SysDevTask existTask = findTaskByLine(effectiveProjectId, sourceAssignId, lineType);
       Long taskId = existTask != null ? existTask.getTaskId() : IdUtil.getSnowflake().nextId();
 
       /*
-       * 阶段 1 补（2026-10-14）：去重口径与任务口径对齐。
-       *
-       * 上面 dispatched 是按**入口表**查的（selectAllProcessCodes(fileId, ...)），
-       * 而任务自阶段 1 起按**项目**复用：从项目下另一张表进来时查不到主表的工序记录，
-       * 同一道工序会被重复派到同一个任务上。
-       *
-       * 后果：advanceTaskIfProcessesDone 拿「已完结数 >= 支线工序数」判定，
-       * 系统线只有 1 道 sys_dev，任务下却有 N 条 —— 任一条验收通过
-       * 就到达 1 >= 1，任务被自动结单，其余工序因「支线已结单」再派不出去。
-       *
-       * 所以复用任务时，把它名下本支线已有的工序编码一并算作「已派」。
-       * 工业化线 / 数据线入口表即唯一表，此处为无操作，行为不变。
-       */
-      /*
-       * 2026-10-15（阶段 4.5）：拆成两个集合，语义不同 ——
-       *
-       *   dispatched    ：【**本表**】在这条支线已有工序 → 拒派（真重复）
-       *   taskDispatched：【**任务下**】已有工序（可能是同项目别的表承载的）
-       *                   → 允许加入，但不重复建工序（「共享工序」语义）
-       *
-       * 为何要拆：多表派发后，同一道工序只挂主表。
-       * 项目下新增表 D 要加入时，任务下已有 sys_dev（甲表承载）——
-       * 若沿用单一集合，D 会被当作「重复派」拒掉，而它实际只是**建立关联**。
+       * taskDispatched：任务下本支线已有的工序编码（可能由同项目别的表承载）。
+       * 与 dispatched（本表已派）区分，命中时只建文件关联、不重复建工序。
        */
       java.util.Set<String> taskDispatched = new java.util.HashSet<>();
       if (existTask != null)
@@ -1153,15 +913,7 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
               return AjaxResult.error("开发人员「" + dev.getNickName() + "」已停用");
           }
 
-          /*
-           * 阶段 4.5（2026-10-15）：任务下已有这道工序（同项目别的表承载）
-           * → 只建立**文件关联**，不重复建工序。
-           *
-           * 为何安全：到达这里说明 ownDispatched（本表已派）未命中 ——
-           * 所以 taskDispatched 命中必然是「别的表承载的」，不是本表重复。
-           * 关联由调用方（复用分支的 insertTaskFile）写入。
-           * 工业化线 / 数据线单表，taskDispatched 与 dispatched 等价，不会走到这里。
-           */
+          // 任务下已有该工序（别的表承载）→ 只建文件关联，不重复建工序
           if (taskDispatched.contains(processCode))
           {
               dispatched.add(processCode);
@@ -1169,8 +921,7 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
               continue;
           }
 
-          // ── S3.5 第 2 项：这里**不再**为每道工序建一个任务，只收集工序，
-          //    循环外统一建任务再批量挂上去（工序的状态流转沿用第一阶段那套，不动）
+          // 只收集工序，循环外统一建任务后再批量挂载
           FileDevProcess process = new FileDevProcess();
           process.setProcessId(String.valueOf(IdUtil.getSnowflake().nextId()));
           process.setFileId(fileId);
@@ -1186,8 +937,7 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
           process.setCreateBy(SecurityUtils.getUsername());
           newProcesses.add(process);
 
-          // 任务级的负责人：只有一道工序时才填得上；多道工序各有各的人，
-          // 就以工序为准，任务的 develop_user_id 留空（前端显示「多人」）。
+          // 任务级负责人：仅单工序时填写，多工序时任务的 develop_user_id 留空
           processCount++;
           soleDevUserId = dev.getUserId();
           soleDevUserName = dev.getUserName();
@@ -1205,11 +955,8 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
       if (existTask != null)
       {
           /*
-           * 复用已有任务：只更新「期望完成时间」（取更晚的那个，它是整条线交付的最后期限）。
-           * 编号、创建时间、派发人都不动 —— 任务本来就是早先建的。
-           *
-           * 再防一手：万一它已经被结单（历史误判留下的 40），现在又要往它下面挂新工序，
-           * 就把它重新打开。
+           * 复用已有任务：只更新期望完成时间（取更晚的那个，即整条线交付的最后期限）；
+           * 任务已结单时，因追加新工序重新打开为进行中。
            */
           SysDevTask upd = new SysDevTask();
           upd.setTaskId(taskId);
@@ -1224,14 +971,7 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
               upd.setTaskStatus(TASK_DOING);
               log.warn("[DevTask] 任务 {} 已结单，因追加新工序重新打开", existTask.getTaskNo());
           }
-          /*
-           * 阶段 1（2026-10-14）：项目关联键也补一次 —— 只在任务当前为空、
-           * 且本次算出了项目时才写。两种情形需要它：
-           *   1. 老任务是项目机制之前建的（project_id 为 NULL），现在被项目接管；
-           *   2. 从项目下新增的表进来、复用了已有任务。
-           * 不覆盖已有值：一个项目一个任务成立时两边必然相同；不同反而是异常，
-           * 静默改掉会掩盖问题，留原值更容易被发现。
-           */
+          // 任务 project_id 为空且本次算出项目时才补写，不覆盖已有值
           if (StringUtils.isNotEmpty(effectiveProjectId)
                   && StringUtils.isEmpty(existTask.getProjectId()))
           {
@@ -1239,15 +979,12 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
           }
           upd.setUpdateBy(SecurityUtils.getUsername());
           sysDevTaskMapper.updateSysDevTask(upd);
-          // C-d：复用已有任务时也要把本次的表补进关联（可能是项目下新增的表；
-          // insertTaskFile 幂等，重复的不会插）
+          // 把本次的需求表补进任务关联（insertTaskFile 幂等）
           for (String fid : targetFileIds)
           {
               sysDevTaskMapper.insertTaskFile(existTask.getTaskId(), fid, SecurityUtils.getUsername());
           }
-          // 阶段 4.5（2026-10-15）：newProcesses 可能为空 —— 本次工序全由任务下
-          // 别的表承载（只建关联、不新建工序）。
-          // batchInsertFileDevProcess 用的是 <foreach>，空列表会生成非法 SQL，必须跳过。
+          // newProcesses 为空时跳过批量插入（<foreach> 不接受空列表）
           if (!newProcesses.isEmpty())
           {
               fileDevProcessMapper.batchInsertFileDevProcess(newProcesses);
@@ -1257,26 +994,14 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
           return AjaxResult.success("已派发：" + String.join("；", done));
       }
 
-      // 这条线还没有任务 → 新建（原逻辑）
+      // 该线还没有任务 → 新建
       String taskNo = buildNextTaskNo(category, lineType);   // 分类→前缀（箱盒贴 QS，其余 DS）；工业化线 IN
       SysDevTask task = new SysDevTask();
       task.setTaskId(taskId);
       task.setTaskNo(taskNo);
-      // C-b（2026-10-13）：系统线带项目名时用它快照；否则沿用旧口径（回退文件名）
-      /*
-       * 2026-10-15 修：**非系统线不读 sys_file.project_name**。
-       *
-       * 那是系统线**专属**字段（口径：「项目名称只在系统组派发环节使用」）。
-       * 同一张表先走系统线（派发时把 project_name 写进 sys_file）、
-       * 后走工业化线时，旧逻辑会读到系统线那个项目名，
-       * 于是工业化任务的「需求」列显示的是项目名而不是文件名。
-       *
-       * 实测：REQ-20261014-0004 先派系统线（写入「D2.5验证」），
-       * 再派工业化线 → IN261015-01 的 project_name 被写成「D2.5验证」。
-       */
+      // 任务名称：系统线用项目名（无则回退文件名），非系统线只用文件名
       task.setProjectName(resolveTaskProjectName(line, fileId, effectiveProjectName));
-      // 阶段 1（2026-10-14）：项目关联键。非系统线恒为 null（effectiveProjectId
-      // 只在上面 `SYSTEM == line` 的块里赋值），工业化线 / 数据线行为一字不变。
+      // 项目关联键：非系统线恒为 null
       task.setProjectId(effectiveProjectId);
       task.setGroupCode(group.getCode());
       task.setLineType(lineType);
@@ -1291,23 +1016,17 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
           task.setDevelopUserNickName(soleDevNickName);
       }
       task.setOrderTime(DateUtils.getNowDate());
-      // 项目类型 / 分类（2026-09-30）：项目类型只落库；分类还决定编号前缀（见 buildNextTaskNo）
+      // 项目类型只落库；分类还决定编号前缀（见 buildNextTaskNo）
       task.setProjectType(projectType);
       task.setCategory(category);
-      // 施工单号（2026-09-30）：手工录入、**可选**，目前不做任何校验，原样落到 order_no
+      // 施工单号：手工录入、可选，原样落到 order_no
       task.setOrderNo(orderNo);
       task.setSourceFileId(fileId);
       task.setSourceAssignId(sourceAssignId);
       task.setRemark(remark);
       task.setCreateBy(SecurityUtils.getUsername());
       sysDevTaskMapper.insertSysDevTask(task);
-      /*
-       * C-c（2026-10-13）：写「任务↔需求表」关联。
-       *
-       * 三条线**统一**走这里 —— 工业化线 / 数据线写 1 条，与改动前等价；
-       * 系统线将来按项目写 N 条（C-d 扩展此处）。
-       * 无需求表的临时任务（fileId 为空）不写，那种任务本就不该有关联。
-       */
+      // 写「任务↔需求表」关联；无需求表的临时任务（fileId 为空）不写
       if (StringUtils.isNotEmpty(fileId))
       {
           for (String fid : targetFileIds)
@@ -1315,7 +1034,7 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
               sysDevTaskMapper.insertTaskFile(task.getTaskId(), fid, task.getCreateBy());
           }
       }
-      // 阶段 4.5（2026-10-15）：防空 —— 同复用分支（<foreach> 不接受空列表）
+      // 空列表跳过（<foreach> 不接受空列表）
       if (!newProcesses.isEmpty())
       {
           fileDevProcessMapper.batchInsertFileDevProcess(newProcesses);
@@ -1332,22 +1051,7 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
       java.util.List<com.ruoyi.file.domain.vo.DevAssignVo> all = new java.util.ArrayList<>();
       for (DevGroupEnum g : DevGroupEnum.values())
       {
-          /*
-           * 2026-10-15：**不再跳过数据组**。
-           *
-           * 数据组是自助式（requiresStaff=false），本来不进「待派人」；
-           * 但待分派页现在要把它单列一块做监看 —— 没有这一查，
-           * 前端第三块永远为空。
-           *
-           * ⚠ **实际可见性**：本接口的入口是 `assign:staff`
-           * （`SysDevTaskController:234`），而 `data_leader` 在权限体系里
-           * 是**闲置角色**（实测 0 条菜单）—— 所以目前**只有管理员**拿到数据组的行，
-           * 其余角色被下面的 hasRole 过滤掉（返回空集，不报错）。
-           * 这一块的定位是「让管理员做全局监看」。
-           *
-           * 若今后要让数据组的人自己看到，需同时授 `assign:staff`
-           * （否则过不了接口入口的 @PreAuthorize）。
-           */
+          // 数据组（自助式）也一并列出，供管理员全局监看；其余角色按派发人员角色过滤
           if (StringUtils.isNotEmpty(groupCode) && !groupCode.equals(g.getCode()))
           {
               continue;
@@ -1364,9 +1068,7 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
   }
 
   @Override
-      /**
-     * 我的任务（S3.5 第 2 项 / 2026-09-22）：按**工序负责人**筛，附带工序清单。
-     */
+      /** 我的任务：按工序负责人筛选，附带工序清单 */
     public java.util.List<SysDevTask> listMyDevTasks(String tab)
     {
         Long me = SecurityUtils.getUserId();
@@ -1406,11 +1108,7 @@ public java.util.List<com.ruoyi.file.domain.vo.DevAssignVo> searchDispatchableFi
     @Override
     public java.util.List<SysDevTask> listPendingUpperVerify()
   {
-      /*
-       * 2026-09-29：原先是「只有开发组派发组长（或管理员）能看」。
-       * 去掉开发组层后，改为「各组派发人员看**本组**的待验收任务」——
-       * 系统组派发人员看系统线的，工业化组看工业化线的，互相不串。
-       */
+      // 各组派发人员看本组的待验收任务；数据组自助式，无待验收
       boolean admin = SecurityUtils.isAdmin();
       java.util.List<String> myGroups = new java.util.ArrayList<>();
       for (DevGroupEnum group : DevGroupEnum.values())
@@ -1429,18 +1127,7 @@ public java.util.List<com.ruoyi.file.domain.vo.DevAssignVo> searchDispatchableFi
           return new java.util.ArrayList<>();
       }
       java.util.List<SysDevTask> tasks = sysDevTaskMapper.selectPendingUpperVerifyTasks(myGroups);
-      /*
-       * 带上工序明细（2026-09-28）。
-       *
-       * 派发人员要能展开任务看到每一道工序：下载附件逐个比对，以及
-       * 决定哪些工序该作废（强行关闭时）。一个任务通常只有几道工序，
-       * 一次查完比让前端按行懒加载省事。写法与 listMyDevTasks 的装配保持一致。
-       *
-       * 2026-10-08：顺带算 lineAllDone（这条支线是不是全部完结）。
-       * 判据不能只看上面这批工序 —— 没派过的工序压根不在表里，
-       * 只派了一道并做完的工业化·开发线会被误判成「已全部验收通过」，
-       * 关闭它时给的提示就反了。
-       */
+      // 装配工序明细，并算出该支线是否已全部完结（lineAllDone）
       for (SysDevTask t : tasks)
       {
           List<FileDevProcess> ps = fileDevProcessMapper.selectByTaskId(t.getTaskId());
@@ -1451,17 +1138,14 @@ public java.util.List<com.ruoyi.file.domain.vo.DevAssignVo> searchDispatchableFi
   }
 
   /**
-   * 某条支线是不是**全部工序都已完结**（2026-10-08）。
+   * 某条支线是否全部工序都已完结。
    * <p>
-   * 以支线定义（{@link DevLineEnum}）为准逐道比对：**没有记录的工序算未完成** ——
-   * 这正是上面说的坑。完结的口径与 selectFinishedProcessCodes 一致：
-   * '2' 验收通过 / '9' 已作废（作废是终态，不该把后面的活卡死）。
-   * <p>
-   * 支线编码认不出来时返回 null —— 前端拿不到标记会退回原来的行内判定，
-   * 不至于因为取不到定义就报错。
+   * 以支线定义（{@link DevLineEnum}）逐道比对，没有记录的工序算未完成；
+   * 完结 = '2' 验收通过或 '9' 已作废。
    *
    * @param lineType  支线编码
    * @param processes 该任务下已有的工序
+   * @return 支线编码无法识别时返回 null
    */
   private Boolean isLineAllDone(String lineType, List<FileDevProcess> processes)
   {
@@ -1494,13 +1178,9 @@ public java.util.List<com.ruoyi.file.domain.vo.DevAssignVo> searchDispatchableFi
 
 
       /**
-     * 工序级换人（S3.5 第 2 项 / 2026-09-22）。
+     * 工序级换人：只换这一道工序的开发人员，同任务下其它工序不受影响。
      * <p>
-     * 换的是**这一道工序的开发人员**，同任务下其它工序不受影响
-     * （线级换人是 T13 的 reassignReqStaff，那是整条线一起换）。
-     * <p>
-     * 只允许换**还没开始**的工序：已经提交待验收('1')或已验收('2')的，
-     * 背后挂着附件与验收记录，直接换人会让那些记录对不上人 —— 先退回再换。
+     * 仅允许状态为「未开始」('0') 的工序换人。
      */
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -1551,7 +1231,7 @@ public java.util.List<com.ruoyi.file.domain.vo.DevAssignVo> searchDispatchableFi
         return AjaxResult.success("已把「" + process.getProcessName() + "」改派给 " + dev.getNickName());
     }
 
-    /** 由支线找组（与第一阶段同一套口径） */
+    /** 由支线找组 */
   private DevGroupEnum groupOfLine(DevLineEnum line)
   {
       return line == null ? null : DevGroupEnum.ofMemberRole(line.getRoleKey());
@@ -1586,25 +1266,9 @@ public java.util.List<com.ruoyi.file.domain.vo.DevAssignVo> searchDispatchableFi
   }
 
   /**
-   * 取「**覆盖该文件的任务**」下的工序记录（阶段 3 / 2026-10-15）。
+   * 取覆盖该文件的任务下的工序记录，供派发页补充文件视角。
    * <p>
-   * 用途：多表项目里工序只挂主表（甲），其余表（乙/丙）只经
-   * {@code sys_dev_task_file} 关联 —— 派发页若只按 {@code file_id} 查，
-   * 乙 会把「已派」显示成「待派发」。
-   * <p>
-   * 调用方必须把它与**文件视角取并集**，不能单独使用：
-   * 返工行（{@code reworkLine}）的 {@code task_id} 为空，不在这里。
-   * <p>
-   * 找任务的查询走 {@code selectSysDevTaskList} 的 {@code sourceFileId} 条件，
-   * 那个条件在 C-c 已改成查中间表（不是 {@code sys_dev_task.source_file_id}），
-   * 所以能命中「乙在该任务里」的情形。
-   * <p>
-   * 返回 {@code null} 的三种情形（调用方据此只看文件视角）：
-   * <ul>
-   *   <li>{@code fileId} 或 {@code lineType} 为空；</li>
-   *   <li>该文件不属于任何任务（数据组自助线、临时建任务）；</li>
-   *   <li>任务下没有工序记录。</li>
-   * </ul>
+   * fileId 或 lineType 为空、文件不属于任何任务、任务下无工序记录时返回 {@code null}。
    *
    * @param fileId   需求表 ID
    * @param lineType 支线编码
@@ -1624,11 +1288,7 @@ public java.util.List<com.ruoyi.file.domain.vo.DevAssignVo> searchDispatchableFi
       {
           return null;
       }
-      /*
-       * 同支线同文件理论上只有一个任务（阶段 1 的「一个项目一个任务」保证）。
-       * 万一有历史脏数据多条，取第一条 —— 与 selectSysDevTaskList 的默认排序一致，
-       * 不额外做「任务号最小」的挑选（那是 findTaskByLine 的职责，用于建任务时）。
-       */
+      // 多条命中时取第一条（与 selectSysDevTaskList 的默认排序一致）
       java.util.List<FileDevProcess> rows =
               fileDevProcessMapper.selectByTaskId(tasks.get(0).getTaskId());
       if (rows == null || rows.isEmpty())
@@ -1639,12 +1299,7 @@ public java.util.List<com.ruoyi.file.domain.vo.DevAssignVo> searchDispatchableFi
   }
 
   /**
-   * 工序显示名（提示文案用）。
-   * <p>
-   * {@code sys_dev}（系统线那道工序）的 {@code name} 在 {@code DevLineEnum} 里是空串
-   * —— 系统线只有一道工序，定义时未给名字。直接用 {@code def.getName()} 会让提示
-   * 变成「已派发：（沿用已有工序）」、「 → 开发_系统组」，缺主体。
-   * 空名时回退到支线名。
+   * 工序显示名（提示文案用）：工序名为空时回退到支线名。
    */
   private String processLabel(DevLineEnum.ProcessDef def, DevLineEnum line)
   {
@@ -1657,16 +1312,10 @@ public java.util.List<com.ruoyi.file.domain.vo.DevAssignVo> searchDispatchableFi
   }
 
   /**
-   * 任务上要落的名称（2026-10-15 重构，取代原 {@code projectNameOf}）。
+   * 任务上要落的名称。
    * <p>
-   * 两条口径：
-   * <ul>
-   *   <li><b>系统线</b>：项目名优先（本次算出的 → {@code sys_file.project_name}），
-   *       都没有才回退文件名。{@code project_name} 就是这个线的字段。</li>
-   *   <li><b>非系统线</b>（工业化 / 数据组）：<b>一律用文件名</b>。
-   *       {@code sys_file.project_name} 对它们无意义，读它会把系统线的项目名串进来。</li>
-   * </ul>
-   * 无需求表的临时建任务（{@code fileId} 为空）返回 null。
+   * 系统线：项目名优先，其次 {@code sys_file.project_name}，最后文件名；
+   * 非系统线一律用文件名。{@code fileId} 为空时返回 null。
    */
   private String resolveTaskProjectName(DevLineEnum line, String fileId, String effectiveProjectName)
   {
@@ -1695,7 +1344,7 @@ public java.util.List<com.ruoyi.file.domain.vo.DevAssignVo> searchDispatchableFi
       }
       catch (Exception e)
       {
-          // 不抛：任务名取不到不该阻断派发；但要留线索便于排查
+          // 取名称失败不抛异常，回落为 null
           log.warn("[DevTask] 解析任务名称失败，回落为 null：fileId={} 支线={}", fileId, line, e);
           return null;
       }

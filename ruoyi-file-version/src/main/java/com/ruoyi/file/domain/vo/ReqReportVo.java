@@ -7,17 +7,7 @@ import java.util.Date;
 import java.util.List;
 
 /**
- * 「报告汇总」视图（T26，2026-09-21）。
- *
- * <p>把一个需求下**所有线**的过程与附件汇总在一处 ——
- * 原先这些附件分散在各条线的过程记录里，验收时得逐个点开看。
- *
- * <p>覆盖全部三条线（数据组 / 系统组 / 工业化组的开发与测试支线），
- * 以及返工（{@code assign_level='rework'}）开出来的线。
- *
- * <p>为什么单独做 VO：一条线要显示开发人员、上级验收情况，
- * 过程要显示附件与状态，这些都是「组装」出来的，
- * 在 {@code FileAssign} / {@code FileDevProcess} 实体上无处安放。
+ * 「报告汇总」视图：把一个需求下所有线的过程与附件汇总在一处。
  *
  * @author ruoyi
  */
@@ -45,7 +35,7 @@ public class ReqReportVo
     /** 过程总数 */
     private int processCount;
 
-    /** 有附件的过分数 */
+    /** 有附件的过程数 */
     private int attachCount;
 
     /** 全部线（按派发时间排序） */

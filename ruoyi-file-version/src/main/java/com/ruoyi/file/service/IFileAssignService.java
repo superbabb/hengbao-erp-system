@@ -12,45 +12,16 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 需求派发服务
- * <p>
- * 承载**派发到组**（V1.6）：
- *
- * <pre>
- *   审核 → 数据组 / 系统组 / 工业化组     {@link #assignToGroups}
- * </pre>
- *
- * <p><b>2026-09-29</b>：原先由审核派到「数据组 / 开发组」，再由开发组派发组长
- * 分派到系统组 / 工业化组，最后才派人（第 3 层）。现在<b>去掉开发组层</b>，
- * 审核直接派向三个平级组。
- *
- * <p><b>2026-10-14</b>：原「派人到具体开发者」（写人员级派发记录的方法）
- * 已被「逐工序派发」统一取代，接口删除。
- *
- * <p>流程原文（{@code doc/新建 文本文档.txt}）：审核（E2）派向
- * {@code F1 数据组用户} 或 {@code G1 开发组用户}；开发组（G2）再派向
- * {@code H1 系统组} 或 {@code I1 工业化组}；最后各组派发人员派人到具体开发者。
- * 本次变更等于去掉 G1/G2 那一层。
- *
- * <p>主线状态变化：40 已归档 → 50 开发中，经
- * {@code IFileReqFlowService.changeStatus} 完成，自动写流转日志。
- * 该流转只由第 1 层触发，第 2 层要求已是 50。
- *
- * <p>权限：第 1 层 {@code system:file:assign:group}（审核）、
- * 第 2 层 {@code system:file:assign:staff}（各组派发人员）。
+ * 需求派发服务（派发到组、逐工序派人、验收与收口）。
  *
  * @author ruoyi
  */
 public interface IFileAssignService
 {
     /**
-     * **第 1 层**：审核派发到组（40 已归档 → 50 开发中）——可一次多选。
+     * 审核派发到组（40 已归档 → 50 开发中），可一次多选。
      * <p>
-     * <b>2026-09-29</b>：去向是三个**平级**组 —— {@code data}（数据组）/
-     * {@code system}（系统组）/ {@code industrial}（工业化组）。
-     * 原先审核只能派到「数据组 / 开发组」，再往下分派的那一层已经去掉。
-     * <p>
-     * 同一需求的**同一个组、同一个版本**不允许重复派发。
+     * 同一需求的同一个组、同一个版本不允许重复派发。
      *
      * @param fileId     需求ID
      * @param groupCodes 组编码列表：{@code data} / {@code system} / {@code industrial}
@@ -60,11 +31,7 @@ public interface IFileAssignService
     AjaxResult assignToGroups(String fileId, List<String> groupCodes, String remark);
 
     /**
-     * 按**组**查询可派发的开发人员
-     * <p>
-     * <b>后端过滤</b>：只返回持有该组角色标记（{@code system} / {@code data} /
-     * {@code industrial}）且启用、未删除的用户，不依赖前端筛选。
-     * 派发人员只能看到本人所属组的开发人员；管理员不受限。
+     * 按组查询可派发的开发人员（只含该组角色且启用、未删除的用户）。
      *
      * @param groupCode 组编码：{@code system} / {@code data} / {@code industrial}
      * @return 开发人员列表（仅含 userId / userName / nickName）；无权限或组不合法时返回空集合
@@ -96,10 +63,7 @@ public interface IFileAssignService
     List<MyTaskVo> listMyTasks(String status);
 
     /**
-     * 开发人员标记过程完成（提交验收）。
-     * <p>
-     * 只能完成派给本人的过程；需附件的过程必须先传附件。
-     * 完成后状态为「待验收」（1），**不代表流程结束** —— 还要派发人员验收。
+     * 开发人员标记过程完成（提交验收，状态置「待验收」）；需附件的过程必须先传附件。
      *
      * @param processId  过程ID
      * @param attachFile 附件（过程要求附件时必传）
@@ -109,14 +73,9 @@ public interface IFileAssignService
     AjaxResult completeProcess(String processId, MultipartFile attachFile, String remark);
 
     /**
-     * 派发人员验收过程（T27，2026-09-19 本次一并实现）。
+     * 派发人员验收过程：通过置「已完成」(2) 并记录验收信息，不通过退回「未开始」(0)。
      * <p>
-     * 开发人员提交完成后过程处于「待验收」(1)，**不代表流程结束** ——
-     * 还要派发人员点确定。验收通过置「已完成」(2)并带验收信息；
-     * 不通过则退回「未开始」(0)，开发人员可重新提交。
-     * <p>
-     * 只有该需求所属组的派发人员（或管理员）能验收。
-     * 全部支线的过程都到「已完成」(2) 时，主线由 50 流转到 60。
+     * 仅该需求所属组的派发人员（或管理员）可操作；全部工序完成后主线由 50 流转到 60。
      *
      * @param processId 过程ID
      * @param pass      是否通过
@@ -126,11 +85,7 @@ public interface IFileAssignService
     AjaxResult verifyProcess(String processId, boolean pass, String remark);
 
     /**
-     * **需求收口**：所有已派的组都完成 → 需求 50 → 60。
-     * <p>
-     * 这是需求收口的**唯一入口**（2026-09-29 统一）：
-     * 原先任务侧另有一套判据（「该需求的开发任务是否全部结单」），
-     * 两套口径在「强行关闭」等场景下会给出不同答案，现已废掉那套。
+     * 需求收口：所有已派的组都完成 → 需求 50 → 60。
      * <p>
      * 判定前先锁需求行，把并发的收口请求串行化。
      *
@@ -141,11 +96,7 @@ public interface IFileAssignService
     AjaxResult tryFinish(String fileId, String remark);
 
     /**
-     * 某任务下的全部工序（2026-09-28）。
-     * <p>
-     * 给「组长打包下载该任务附件」用 —— 与 {@code listProcesses(fileId)}
-     * 的区别是按**任务**而不是按需求：一个需求可能同时派给多条线，
-     * 组长只该拿到自己这条任务的附件。
+     * 某任务下的全部工序，供组长打包下载该任务附件用。
      *
      * @param taskId 任务ID
      * @return 工序列表（无工序时返回空表，不返回 null）
@@ -153,40 +104,16 @@ public interface IFileAssignService
     java.util.List<com.ruoyi.file.domain.FileDevProcess> listProcessesByTask(Long taskId);
 
     /**
-     * 「我的任务」页的**派发人员待办**（T27，2026-09-20 扩充）。
-     * <p>
-     * 按当前登录用户实际持有的派发人员角色，返回两类东西：
-     * <ul>
-     *     <li>{@code pendingAssign} —— **待派人**（本组已派到、还没派人）；</li>
-     *     <li>{@code processes} —— 待验收的**过程**。</li>
-     * </ul>
-     * 派发人员的全部操作因此都在「我的任务」页完成，不必再进需求中心。
-     * <p>
-     * 2026-09-29：去掉开发组层后，{@code pendingSubAssign} / {@code lines}
-     * 恒为空集合（key 保留，前端取值结构不变）。
+     * 「我的任务」页的派发人员待办（按当前登录用户实际持有的派发人员角色返回）。
      *
      * @return {@code {pendingAssign: [], pendingSubAssign: [], processes: [], lines: []}}
      */
     Map<String, Object> listMyDispatcherTasks();
 
     /**
-     * **T13 更换开发人员**（2026-09-21）。
+     * 更换开发人员：把一条线的人员原地替换给新开发者，不删除、不新建记录。
      * <p>
-     * 底层派发人员（系统组 / 工业化组的 {@code *_leader}）派错了人、
-     * 或那个人临时不在时，把这条线换成另一个开发者 —— 用来处理
-     * 「需要更换开发人员」的情况。
-     *
-     * <p><b>换法</b>：这条线的人员**原地替换**，不删除记录、不新建记录。
-     * 过程记录挂在 {@code assign_id} 上，删掉派发记录会让过程变孤儿、
-     * 也会丢掉已经做过的工作。具体地：
-     * <ul>
-     *     <li>未开始（0）的过程 → 改派给新人；</li>
-     *     <li>已提交（1）/ 已完成（2）的过程 → **保持原样**，仍记在旧人名下；</li>
-     *     <li>整件事写一条 {@code reassign_staff} 业务日志，需求时间线可见。</li>
-     * </ul>
-     *
-     * <p><b>不允许换的情形</b>：该线已被上级验收、主线不在 50 开发中、
-     * 该线已没有未开始的过程（全部提交或完成）、新人不是本组成员。
+     * 未开始(0) 的工序改派给新人；已提交(1) / 已完成(2) 的工序保持原样。
      *
      * @param assignId     人员级派发记录ID（一条线）
      * @param newDevUserId 新开发人员ID
@@ -196,24 +123,10 @@ public interface IFileAssignService
     AjaxResult reassignStaff(String assignId, Long newDevUserId, String remark);
 
     /**
-     * **T25 临时派单（返工）**（2026-09-21）。
+     * 临时派单（返工）：线级验收发现问题或需求已完成(60) 后重开某条线（仅开发组线）。
      * <p>
-     * 用在「一条线已经跑完、但需要重做」的场合：线级验收发现问题、
-     * 或需求已全部完成（60）后又要重开某条线。
-     *
-     * <p><b>只适用于开发组线</b>（系统组 / 工业化组）—— 数据组线是自助式的，
-     * 派到组即开工、完成即结束，没有返工机制。
-     *
-     * <p><b>做法</b>（历史不删）：
-     * <ol>
-     *     <li>新建一条 {@code assign_level='rework'} 记录（带 {@code temp_assign_id} 批次号），
-     *         原记录原样保留 —— 界面看得出这条线此前跑过一轮；</li>
-     *     <li>按返工点复制过程：**返工点之前**的过程直接算已完成（连同附件与说明继承），
-     *         **返工点及之后**的归零重做；</li>
-     *     <li>主线 60 已完成 → 50 开发中（走 {@code ReqActionEnum.REWORK}）；
-     *         若本来就还在 50（线级返工），则不流转；</li>
-     *     <li>写一条 {@code rework} 业务日志，需求时间线可见。</li>
-     * </ol>
+     * 新建一条 {@code assign_level='rework'} 记录并保留原记录；返工点之前的过程算已完成，
+     * 返工点及之后的过程归零重做。
      *
      * @param assignId      要返工的线（人员级 / 返工级记录ID）
      * @param fromProcessId 返工点（从哪个过程开始重做）；为空则从第一个过程开始
@@ -224,20 +137,13 @@ public interface IFileAssignService
     AjaxResult reworkLine(String assignId, String fromProcessId, Long newDevUserId, String remark);
 
     /**
-     * **T26 报告汇总视图**（2026-09-21）。
-     * <p>
-     * 把一个需求下**所有线**的过程与附件汇总成一个视图：
-     * 三条线（数据组 / 系统组 / 工业化线的开发与测试支线）+ 返工开出来的线。
-     * 原先这些附件分散在各条线的过程记录里，验收时得逐个点开看。
+     * 报告汇总视图：把一个需求下所有线的过程与附件汇总成一个视图。
      *
      * @param fileId 需求ID
      * @return 汇总视图；需求不存在时返回 null
      */
     /**
-     * 报告汇总（T26）。
-     * <p>
-     * {@code taskId} 为空 → 汇总**整个需求**的全部线；
-     * 非空 → **只汇总该任务**（「我的任务」里点工序行的「汇总」走这条）。
+     * 报告汇总：{@code taskId} 为空时汇总整个需求的全部线，非空时只汇总该任务。
      *
      * @param fileId 需求ID
      * @param taskId 任务ID；为空表示按需求汇总
@@ -246,7 +152,7 @@ public interface IFileAssignService
     ReqReportVo getReqReport(String fileId, String taskId);
 
     /**
-     * T26：按过程ID取一条过程记录（下载该过程附件时要用）。
+     * 按过程ID取一条过程记录（下载该过程附件时用）。
      *
      * @param processId 过程ID
      * @return 过程记录；不存在返回 null
@@ -254,10 +160,8 @@ public interface IFileAssignService
     FileDevProcess getProcessById(String processId);
 
     /**
-     * S10（2026-09-23）：数据组线的「待收取 / 已收取」。
-     * <p>
-     * 数据组不建台账（方案 §三），这两张列表完全由工序状态推导：
-     * {@code line_type='data'} 的工序，{@code status='2'} 视为已收取，其余为待收取。
+     * 数据组线的「待收取 / 已收取」列表，由工序状态推导
+     * （{@code line_type='data'} 的工序，{@code status='2'} 视为已收取）。
      *
      * @param done '1' 只看已收取；'0' 只看待收取
      * @return 需求行（Map，字段为驼峰别名）

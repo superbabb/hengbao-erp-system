@@ -44,7 +44,7 @@ public class FileOperLogController extends BaseController
     }
 
     /**
-     * .删除文件操作记录
+     * 删除文件操作记录
      */
     @PreAuthorize("@ss.hasPermi('system:file:operlog:remove')")
     @Log(title = "文件操作记录", businessType = BusinessType.DELETE)
@@ -55,12 +55,7 @@ public class FileOperLogController extends BaseController
     }
 
     /**
-     * .查询文件操作记录列表
-     * <p>
-     * 2026-10-13：权限从单一 {@code system:file:operlog:list} 改为**任一即可**。
-     * 原因：「逐工序派发」页要把该需求的历史操作展示在时间线上，
-     * 而派发人员只有 {@code system:file:assign:staff}，拿不到 {@code operlog:list} → 403。
-     * <p>
+     * 查询文件操作记录列表。
      */
     @PreAuthorize("@ss.hasAnyPermi('system:file:operlog:list,system:file:assign:staff')")
     @GetMapping("/list")
@@ -82,7 +77,7 @@ public class FileOperLogController extends BaseController
     }
 
     /**
-     * .导出文件操作记录列表
+     * 导出文件操作记录列表
      */
     @PreAuthorize("@ss.hasPermi('system:file:operlog:export')")
     @Log(title = "文件操作记录", businessType = BusinessType.EXPORT)

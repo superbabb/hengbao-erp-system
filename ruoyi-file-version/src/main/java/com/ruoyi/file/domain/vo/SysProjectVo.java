@@ -7,11 +7,9 @@ import lombok.EqualsAndHashCode;
 import java.util.Date;
 
 /**
- * 项目候选（派发页面模糊检索用）
+ * 项目候选（派发页面模糊检索用）。
  * <p>
- * C-b（2026-10-13）：项目允许重名，派发时命中多个同名项目必须能区分。
- * 区分用的旁证**不额外存字段**，都由现成数据拼出来：
- * 已挂需求表数 + 最近派发时间。
+ * 项目允许重名，区分用的是派生出来的旁证：已挂需求表数 + 最近派发时间。
  *
  * @author ruoyi
  */
@@ -37,23 +35,12 @@ public class SysProjectVo extends SysProject
     private Integer unknownCount;
 
     /**
-     * 项目状态（派生，非存储列）。
-     * <p>
-     * 口径与 {@code selectProjectStatus} 一致：全部 60 → '60'；
-     * 最落后（NULL 按 '40' 参与比较）已在 50/60 → '50'；否则取最落后的原状态。
-     * <p>
-     * 项目下无表时为 {@code null}。
+     * 项目状态（派生，非存储列），口径见 {@code selectProjectStatus}；项目下无表时为 {@code null}。
      */
     private String projectStatus;
 
     /**
-     * 该项目「最近一个任务」的项目类型。
-     * <p>
-     * 2026-10-15：派发页面选定已有项目时，用它自动回填表单（避免重名项目选错）。
-     * 这三个字段**不在 sys_project 表**（表只有 id/name/remark/审计列），
-     * 而是从该项目名下的任务带出来的 —— 项目类型/分类/施工单号本就是任务的属性。
-     * <p>
-     * 项目下无任务（尚未派发过）时为 null。
+     * 该项目「最近一个任务」的项目类型，派发页选定已有项目时用它回填表单；无任务时为 null。
      */
     private String projectType;
 

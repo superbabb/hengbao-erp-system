@@ -20,8 +20,7 @@ public interface FileVersionMapper {
     public FileVersion selectFileVersionById(String versionId);
 
     /**
-     * 统计某需求下处于「待审核」的版本数
-     * 已作废的版本不计入。
+     * 统计某需求下处于「待审核」的版本数（不含已作废的版本）。
      *
      * @param fileId 文件ID
      * @return 待审核版本数
@@ -53,10 +52,7 @@ public interface FileVersionMapper {
     public int updateFileVersion(FileVersion fileVersion);
 
     /**
-     * 替换需求附件时更新当前版本的文件信息（文件名、原始名、路径、大小）
-     * <p>
-     * 与 {@link #updateFileVersion} 分开：后者的 set 子句不含文件名与原始名，
-     * 直接扩展它会影响现有调用方。
+     * 替换需求附件时更新当前版本的文件信息（文件名、原始名、路径、大小）。
      *
      * @param version 版本信息（需含 versionId）
      * @return 结果
@@ -96,10 +92,7 @@ public interface FileVersionMapper {
     public int deleteFileVersionByFileId(String fileId);
 
     /**
-     * 把版本改挂到另一个需求下（方案 A：并入已有需求）。
-     * <p>
-     * 同时重排版本号：目标需求的版本号是独立递增的，直接沿用新文件那边的
-     * “版本1”会与目标需求已有的版本号撞车。同时置为当前版本。
+     * 把版本改挂到另一个需求下（并入已有需求），并按目标需求重排版本号、置为当前版本。
      *
      * @param versionId     版本ID
      * @param fileId        目标需求ID
@@ -126,19 +119,19 @@ public interface FileVersionMapper {
     public FileVersion selectCurrentVersionByFileId(String fileId);
 
     /**
-     * 2026-09-24：查该需求下是否已有同名版本（忽略大小写）。
-     * <p>
-     * 归档「并入已有需求」时用它拦重复上传：返回命中的 original_name，无则 null。
-     * 已作废（delete_flag=1）的版本也纳入比对，防止「删了再传」绕过。
+     * 查该需求下是否已有同名版本（忽略大小写，含已作废版本）；无则返回 null。
+     *
+     * @param fileId       文件ID
+     * @param originalName 原始文件名
+     * @return 命中的 original_name；无则 null
      */
     public String findDuplicateOriginalName(@Param("fileId") String fileId,
                                             @Param("originalName") String originalName);
 
     /**
-     * 查询文件**待审核**的版本列表（T28：已归档需求提交的新版本）
+     * 查询文件待审核的版本列表。
      * <p>
-     * 同一需求同时最多只有一个待审核版本；返回 List 是为了在 XML 里
-     * 复用公共列片段（无法在 include 前插 top 1），调用方取第一条即可。
+     * 同一需求同时最多只有一个待审核版本；返回 List 是为了在 XML 里复用公共列片段。
      *
      * @param fileId 文件ID
      * @return 待审核版本列表（按创建时间倒序）
@@ -146,7 +139,7 @@ public interface FileVersionMapper {
     public List<FileVersion> selectPendingVersionListByFileId(String fileId);
 
     /**
-     * 查询**审核通过待归档**的版本列表（T28）
+     * 查询审核通过待归档的版本列表。
      *
      * @param fileId 文件ID
      * @return 状态为 30 的版本列表（按创建时间倒序）

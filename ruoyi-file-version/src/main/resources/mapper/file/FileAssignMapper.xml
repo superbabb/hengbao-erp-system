@@ -91,12 +91,8 @@
     </select>
 
     <!--
-        取某需求在**某个组 + 某个版本**上的最新组级派发记录。
-
-        2026-09-19 改：判重口径由「线路」改为「组 + 版本」。
-
-        · 按组判：工业化组一条组级记录对应两条支线，用 line_type 判会漏；
-        · 带版本：需求按版本跟踪，同需求 V2 派发时不能拿 V1 的记录挡。
+        取某需求在某个组 + 某个版本上的最新组级派发记录（判重按「组 + 版本」）。
+        工业化组一条组级记录对应两条支线，所以不按 line_type 判。
     -->
     <select id="selectLatestGroupAssign" parameterType="com.ruoyi.file.domain.FileAssign" resultMap="FileAssignResult">
         select top 1 assign_id, file_id, dev_user_id, dev_user_name, dev_user_nick_name,
@@ -111,11 +107,7 @@
           <if test="groupCode != null and groupCode != ''">
               and group_code = #{groupCode}
           </if>
-          <!--
-              versionId 用 choose 而不是 if：
-              不传时若跳过条件，会退化成「返回任意版本的记录」——
-              判重就会拿 V1 的记录挡住 V2。查不到当前版本时按 is null 精确匹配。
-          -->
+          <!-- versionId 用 choose：不传时按 is null 精确匹配，避免退化成返回任意版本 -->
           <choose>
               <when test="versionId != null and versionId != ''">
                   and version_id = #{versionId}
@@ -128,7 +120,7 @@
     </select>
 
     <!-- ================================================================
-         「开发组派发」页（V1.6 第 2 层派发）
+         「开发组派发」页（组级派发）
          ================================================================ -->
 
     <resultMap type="com.ruoyi.file.domain.vo.DevAssignVo" id="DevAssignResult">
@@ -143,7 +135,7 @@
         <result property="reqCode"        column="req_code"         />
         <result property="projectName"    column="project_name"     />
        <result property="currentPath"    column="current_path"     />
-        <!-- T13 更换开发人员：人员级记录才有值的几列 -->
+        <!-- 更换开发人员：人员级记录才有值的几列 -->
         <result property="lineType"        column="line_type"           />
         <result property="devUserId"       column="dev_user_id"         />
         <result property="devUserName"     column="dev_user_name"       />
@@ -151,17 +143,8 @@
     </resultMap>
 
     <!--
-        记录上级验收（T27）：开发组派发组长验收整条线。
-        where 带 upper_verify_time is null —— 并发下只有一次生效，
-        也避免把已验收的线重复改掉。
-    -->
-
-    <!--
-        待派人（2026-09-20）：组已派到、但还没派人。
-
-        判据是「没有以该组级记录为 parent 的 staff 记录」——
-        不能用「没有 staff 记录」笼统判定，因为工业化组一条组级记录下
-        可能先派了开发线，测试线还没派（那种情况不应再出现在「待派人」里）。
+        待派人：已派到组、但还没有以该组级记录为 parent 的 staff 记录。
+        工业化组一条组级记录下可能只派了部分支线，不能用「没有 staff 记录」笼统判定。
     -->
     <select id="selectPendingStaffGroups" resultMap="DevAssignResult">
         select a.assign_id, a.file_id, a.version_id, a.group_code, a.assign_by_name, a.assign_time,
@@ -191,20 +174,10 @@
     </select>
 
     <!--
-        按角色标识查用户：用于「派人」时按线路过滤开发人员（后端过滤，不依赖前端）。
-
-        ⚠ 列名必须写成**驼峰别名**（as userId / as userName / as nickName）。
-        mybatis-config.xml 里 mapUnderscoreToCamelCase 是**关闭**的（那一行被注释掉），
-        所以 `select u.user_id` 这类下划线列名一个都映射不到 SysUser 的
-        userId / userName / nickName。MyBatis 在「整行没有任何列可映射」时不报错，
-        而是返回 null 并把它塞进 List —— 调用方拿到的是 [null, null, null]。
-
-        2026-09-20 的故障就出在这里：派人下拉框的数据源全是 null，
-        前端 v-for 读 u.userId 抛异常打断组件渲染，表现为「点哪儿都不对劲、
-        取消按钮没反应」。同一原因也会让 briefUsers 直接 NPE。
-
-        项目里其它用 resultType 的查询（FileDictMapper / FileOperLogMapper）
-        都规规矩矩写了别名，唯独这一处漏了。
+        按角色标识查启用用户，供「派人」时按线路过滤开发人员。
+        列名必须写成驼峰别名（as userId / as userName / as nickName）：
+        mybatis-config.xml 关闭了 mapUnderscoreToCamelCase，
+        下划线列名映射不到 SysUser 的字段，整行会变成 null。
     -->
     <select id="selectUsersByRoleKey" resultType="com.ruoyi.common.core.domain.entity.SysUser">
         select distinct u.user_id as userId, u.user_name as userName, u.nick_name as nickName
@@ -219,25 +192,13 @@
     </select>
 
     <!-- ================================================================
-        T13 更换开发人员（2026-09-21）
+        更换开发人员
        ================================================================ -->
 
     <!--
-        已派人、但**还没开工**的工序 —— 「待派人」页下方那张「已派人（可更换开发人员）」表。
-
-        2026-09-23 大修。旧口径是：
-          · 主表 sys_file_assign(assign_level in ('staff','rework'))
-          · 四个过滤条件（已指定人 / 未上级验收 / 主线 50 / 还有 status='0' 的工序）
-        但新任务体系的“派人”只写 sys_file_dev_process.dev_user_id
-        （全项目 insertFileAssign 只在 FileAssignServiceImpl 调得到，
-         SysDevTaskServiceImpl 一次都没有），sys_file_assign 里根本没有 staff 行，
-        所以那张表恒为空。
-
-        现在直接读工序表，粒度从“线”下沉到“工序”：
-        「更换人员」走的 reassignProcess 本来就是按 process_id 改的，
-        两边粒度这下对齐了。
-        工业化线不换人、走「删除重派」，那条路径用 fileId + lineType，
-        本查询同样给得出，所以前端不用分叉。
+        已派人、还没开工（status='0'）的工序 —— 「已派人（可更换开发人员）」表。
+        直接读工序表 sys_file_dev_process：派人只写该表的 dev_user_id，
+        sys_file_assign 里没有 staff 行。粒度与 reassignProcess 对齐（按 process_id）。
     -->
     <resultMap type="com.ruoyi.file.domain.vo.DevAssignVo" id="ReassignProcResult">
         <id     property="processId"   column="process_id"     />
@@ -275,10 +236,7 @@
         order by p.create_time desc
     </select>
 
-    <!--
-        T13：换人。where 带旧人ID 做乐观锁 ——
-        并发下只有第一次生效，也避免两个人同时换时后写的把先写的覆盖掉。
-    -->
+    <!-- 换人：where 带旧人 ID 做乐观锁，并发下只有第一次生效 -->
     <update id="updateStaffAssignee">
         update sys_file_assign
         set dev_user_id = #{newDevUserId},
@@ -289,14 +247,12 @@
     </update>
 
    <!-- ================================================================
-       T25 临时派单（返工，2026-09-21）
+       临时派单（返工）
        ================================================================ -->
 
   <!--
-      某叶子组下**可以返工**的线：这条线已经跑完（名下过程全部 '2'）、
-      且主线在 50 / 60。没跑完的线不需要返工。
-
-      只认子组（system / industrial）：数据组是自助式、没有返工机制。
+      可返工的线：该线名下过程全部 '2' 且主线在 50 / 60。
+      只认子组（system / industrial），数据组无返工机制。
   -->
   <select id="selectReworkableLines" resultMap="DevAssignResult">
       select a.assign_id, a.file_id, a.version_id, a.group_code, a.line_type,
@@ -327,8 +283,7 @@
   </select>
 
   <!--
-      某个组级记录名下的全部「线」：常规派人（staff）与返工开出来的（rework）都算。
-      整单完成判定用它 —— 只认 staff 的话，返工线做完需求也回不到 60。
+      某组级记录名下的全部线：staff 与 rework 都算。供整单完成判定使用。
   -->
   <select id="selectLineAssigns" resultMap="FileAssignResult">
       <include refid="selectFileAssignVo"/>
@@ -338,10 +293,8 @@
       order by assign_time
   </select>
 
-<!-- S10（2026-09-23）：数据组线的「待收取 / 已收取」。
-         口径：line_type='data' 的工序，status='2' 为已收取，其余为待收取。
-         显示名沿用全库惯例：coalesce(版本原始名, 文件名)。
-         返回 Map，别名直接写驼峰，前端拿到就能用，不绕 VO。 -->
+<!-- 数据组线的「待收取 / 已收取」：line_type='data' 的工序，status='2' 为已收取。
+         显示名取 coalesce(版本原始名, 文件名)；返回 Map，别名直接写驼峰。 -->
     <select id="selectDataGroupLines" resultType="java.util.Map">
         select p.file_id                              as fileId,
                p.assign_id                            as assignId,

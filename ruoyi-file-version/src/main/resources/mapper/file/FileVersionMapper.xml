@@ -173,17 +173,9 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     </select>
 
     <!--
-        查当前版本。
-
-        ⚠ 必须限制行数（2026-09-28 修）。
-        历史数据里出现过同一个 file_id 有**两条** is_current='1' 的情况，
-        而这里原来是裸的 selectOne，于是直接抛 TooManyResultsException，
-        把「修改 / 重新提交」页面整个打不开 ——
-        一个数据层面的脏记录，不该让功能不可用。
-
-        取 create_time 最新那条，与 selectSeriesByOriginalNamePrefix、
-        selectArchivedFilesByParentId 取「最新版本」的口径保持一致。
-        （SQL Server 2012+ 支持 OFFSET/FETCH）
+        查当前版本（is_current='1'）：按 create_time 倒序取第一条，限制单行，
+        避免同一 file_id 存在多条 is_current='1' 时抛 TooManyResultsException。
+        与其它取「最新版本」的查询保持一致。
     -->
     <select id="selectCurrentVersionByFileId" parameterType="String" resultMap="FileVersionResult">
         <include refid="selectFileVersionVo" />
@@ -193,10 +185,8 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     </select>
 
     <!--
-        2026-09-24：查该需求下是否已有同名版本（忽略大小写），
-        用于归档「并入已有需求」时拦重复上传。
-        注意：**不排除 delete_flag** —— 已作废的版本也要纳入，
-        否则「删掉旧版本再传同一份」就能绕过检查。
+        查该需求下是否已有同名版本（忽略大小写），归档「并入已有需求」时拦重复上传。
+        不排除 delete_flag：已作废的版本也纳入比较。
     -->
     <select id="findDuplicateOriginalName" resultType="java.lang.String">
         select top 1 original_name
@@ -206,21 +196,21 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
            and upper(original_name) = upper(#{originalName})
     </select>
 
-    <!-- T28：待审核版本（已归档需求提交的新版本），按创建时间倒序 -->
+    <!-- 待审核版本（已归档需求提交的新版本），按创建时间倒序 -->
     <select id="selectPendingVersionListByFileId" parameterType="String" resultMap="FileVersionResult">
         <include refid="selectFileVersionVo" />
         where file_id = #{fileId} and audit_status = '10'
         order by create_time desc
     </select>
 
-    <!-- T28：审核通过待归档的版本 -->
+    <!-- 审核通过待归档的版本（audit_status = '30'） -->
     <select id="selectPassedVersionListByFileId" parameterType="String" resultMap="FileVersionResult">
         <include refid="selectFileVersionVo" />
         where file_id = #{fileId} and audit_status = '30'
         order by create_time desc
     </select>
 
-    <!-- T28：将指定版本设为当前版本，同时清掉同文件其它版本的当前标记（单条 SQL，避免多语句兼容问题） -->
+    <!-- 将指定版本设为当前版本，同时清掉同文件其它版本的当前标记（单条 SQL） -->
     <update id="setVersionCurrent">
         update sys_file_version
         set is_current = case when version_id = #{versionId} then '1' else '0' end,
@@ -228,7 +218,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         where file_id = #{fileId}
     </update>
 
-    <!-- T28：更新版本的审核状态（仅改 audit_status） -->
+    <!-- 更新指定版本的审核状态（仅改 audit_status） -->
     <update id="updateVersionAuditStatus">
         update sys_file_version
         set audit_status = #{auditStatus}, update_time = GETDATE()
@@ -239,7 +229,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         select count(*) from sys_file_version where file_id = #{fileId} 
     </select>
 
-    <!-- T28-C2：待审核版本计数（不含已作废）。同一需求只允许存在一个待审核版本 -->
+    <!-- 待审核版本计数（不含已作废）；同一需求只允许存在一个待审核版本 -->
     <select id="countPendingVersionByFileId" parameterType="String" resultType="int">
         select count(*) from sys_file_version
         where file_id = #{fileId}

@@ -75,24 +75,13 @@ public class FileReqEditServiceImpl implements IFileReqEditService
         boolean needResubmit = ReqStatusEnum.REJECTED.getCode().equals(status);
         boolean hasFile = file != null && !file.isEmpty();
 
-        // 已驳回必须换附件：驳回时物理文件已被删除（T7 设计），
-        // 不换附件就提交会得到「状态可下载但文件不存在」的记录
+        // 已驳回必须换附件：驳回时物理文件已删除
         if (needResubmit && !hasFile)
         {
             return AjaxResult.error("该需求已被驳回，请重新选择文件并上传替换后再提交");
         }
 
-        /*
-         * 同系列版本查重（2026-09-28）：与「流程发起」走**同一个方法**。
-         *
-         * 重新提交是最容易把同一个版本再塞一遍的入口 —— 被驳回后重传、
-         * 或者别人已经传过同名的同一版本。两个入口各写一份判定的话，
-         * 迟早变成「发起时拦得住、重新提交时拦不住」。
-         *
-         * 第二个参数传 **fileId 自己**：重新提交时文件名根本不会变，
-         * 不排除自己就会命中自身，一提交就被拒。
-         * 放在替换附件**之前**：被拦时一行数据都不用动。
-         */
+        /* 同系列版本查重：与流程发起使用同一方法，并排除自身记录 */
         AjaxResult duplicated = fileManageService.checkSeriesDuplicate(fileManage.getFileName(), fileId);
         if (duplicated != null)
         {
@@ -108,7 +97,7 @@ public class FileReqEditServiceImpl implements IFileReqEditService
                     "修改需求标签：" + (tags.isEmpty() ? "（清空）" : String.join(",", tags)));
         }
 
-        // 2. 附件（物理文件写入在事务内，旧文件删除延后到提交后）
+        // 2. 附件（物理文件写入在事务内，原文件删除延后到提交后）
         if (hasFile)
         {
             AjaxResult replaceResult = replaceFile(file, fileId);
@@ -130,16 +119,7 @@ public class FileReqEditServiceImpl implements IFileReqEditService
             return AjaxResult.success("已提交，需求回到「待审核」状态");
         }
 
-        /*
-         * 待审核态的修改（2026-09-28 补）：
-         * 这条路径没有状态流转，也就不会经过 changeStatus ——
-         * 于是 remark 原本会在这里被**静默丢弃**（前端填了、后端收下了、然后没人用）。
-         * 补一条操作日志：修改备注与「换了附件」这件事都留在时间线上，
-         * 审核处理时能看到提交人这次到底改了什么。
-         *
-         * oper_type 用 edit_req（非状态机动作，所以不用 ReqActionEnum）；
-         * 时间线已把它纳入非公共范围的白名单。
-         */
+        /* 待审核态修改：无状态流转，单独写一条 edit_req 操作日志 */
         fileOperLogService.insertFileOperLog(fileManage, "edit_req", null, null,
                 StringUtils.isNotEmpty(remark) ? remark : (hasFile ? "替换附件" : "修改需求"),
                 null, null);
@@ -170,7 +150,7 @@ public class FileReqEditServiceImpl implements IFileReqEditService
                 return AjaxResult.error("当前文件没有可用版本，无法替换附件");
             }
 
-            // 1. 上传新物理文件。沿用原文件所在目录，避免因目录规则变化导致新旧位置不一致
+            // 1. 上传新物理文件，沿用原文件所在目录
             FileInfo fileInfo = FileInfo.fromMultipartFile(file);
             String oldPath = StringUtils.isNotEmpty(currentVersion.getFilePath())
                     ? currentVersion.getFilePath()
@@ -188,15 +168,10 @@ public class FileReqEditServiceImpl implements IFileReqEditService
                     ? uploadDirPath : uploadDirPath + "/";
             String newFilePath = dir + newFileName;
 
-            // 2. 旧物理文件的删除【延后到事务提交后】。
-            //    若在事务内删除而后续步骤失败回滚，数据库会指回旧路径、
-            //    但旧文件已不在 —— 现有可用附件直接丢失。
-            //    改为提交成功后删：回滚时旧文件完好，最坏只残留一个新文件（孤儿）。
+            // 2. 原物理文件删除延后到事务提交后；回滚时删除新写入的文件
             registerPhysicalFileSwap(oldPath, newFilePath);
 
-            // 3. 更新版本记录（当前版本才是列表展示与下载的依据）
-            //    注意：这里必须用 updateVersionFileInfo —— 通用的 updateFileVersion
-            //    的 set 子句不含 file_name / original_name，用它改名不会生效。
+            // 3. 更新版本记录；需用 updateVersionFileInfo（通用 updateFileVersion 不含 file_name / original_name）
             currentVersion.setFileName(newFileName);
             currentVersion.setOriginalName(fileInfo.getFullFileName());
             currentVersion.setFilePath(newFilePath);
@@ -214,8 +189,7 @@ public class FileReqEditServiceImpl implements IFileReqEditService
             update.setUpdateTime(new Date());
             fileManageMapper.updateFileManage(update);
 
-            // 5. 写业务日志。日志需要完整展示信息，故在内存对象上补齐变更后的字段
-            //    （不直接传 update 对象 —— 它只有 fileId/文件名/大小/路径，缺项目名与目录）
+            // 5. 写业务日志：在内存对象上补齐变更后的文件名与大小
             fileManage.setFileName(fileInfo.getFullFileName());
             fileManage.setFileSize(fileInfo.getSize());
             fileOperLogService.insertFileOperLog(fileManage, "replace_file", currentVersion.getVersionId(),
@@ -241,7 +215,7 @@ public class FileReqEditServiceImpl implements IFileReqEditService
             return guard;
         }
         fileManageService.saveFileTags(fileId, tags);
-        // 写业务日志（标签为字典键，日志里保存原始值并与现有 set_tag 日志格式保持一致）
+        // 写业务日志，格式与 set_tag 保持一致
         fileManage.setTags(tags);
         fileOperLogService.insertFileOperLog(fileManage, "set_tag", null, null,
                 "修改需求标签：" + (tags == null || tags.isEmpty() ? "（清空）" : String.join(",", tags)));
@@ -334,15 +308,8 @@ public class FileReqEditServiceImpl implements IFileReqEditService
     }
 
     /**
-     * 登记「新文件已写入、旧文件延后删除」的物理文件替换。
-     * <p>
-     * 数据库能随事务回滚，文件系统不能。这里的取舍是：
-     * <ul>
-     *     <li><b>提交成功</b> → 删除旧文件；</li>
-     *     <li><b>事务回滚</b> → 删除新写入的文件，旧文件保持不动。</li>
-     * </ul>
-     * 两个分支都是 best-effort：删除失败只记日志，不影响业务流程。
-     * 最坏情况是残留一个孤儿文件（浪费磁盘），而不是丢失可用附件。
+     * 登记物理文件替换：事务提交后删除原文件，回滚时删除新写入的文件；
+     * 删除失败只记日志。
      *
      * @param oldPath 替换前的物理路径
      * @param newPath 替换后的物理路径
@@ -355,7 +322,7 @@ public class FileReqEditServiceImpl implements IFileReqEditService
         }
         if (!TransactionSynchronizationManager.isSynchronizationActive())
         {
-            // 没有事务上下文（理论上不会走到），退化为立即删除，保持原有行为
+            // 无事务上下文时立即删除
             removePhysicalFileQuietly(oldPath);
             return;
         }

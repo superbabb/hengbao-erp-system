@@ -16,14 +16,8 @@ import org.springframework.stereotype.Service;
 /**
  * 需求状态流转服务实现
  * <p>
- * 设计要点：
- * <ol>
- *     <li><b>单一入口</b>：只暴露 {@link #changeStatus}，不提供"直接设置状态"的方法，
- *         调用方无法绕过校验；</li>
- *     <li><b>CAS 更新</b>：以当前状态为条件更新（{@code where file_id = ? and audit_status = ?}），
- *         并发下只有一方能成功，另一方拿到"状态已变更"提示，天然幂等；</li>
- *     <li><b>日志容错</b>：业务日志写入失败不影响流转结果，仅记录错误日志。</li>
- * </ol>
+ * 状态更新以当前状态为条件（{@code where file_id = ? and audit_status = ?}），
+ * 并发下只有一方成功；业务日志写入失败不影响流转结果。
  *
  * @author ruoyi
  */
@@ -32,10 +26,7 @@ public class FileReqFlowServiceImpl implements IFileReqFlowService {
 
     private static final Logger log = LoggerFactory.getLogger(FileReqFlowServiceImpl.class);
 
-    /**
-     * 历史数据缺少流转状态时的兜底值。
-     * 与数据库变更脚本第 5 节的数据迁移口径保持一致 —— 存量文件均视为「已归档」。
-     */
+    /** 缺少流转状态时的兜底值：视为已归档 */
     private static final String FALLBACK_STATUS = ReqStatusEnum.ARCHIVED.getCode();
 
     @Autowired
@@ -87,15 +78,7 @@ public class FileReqFlowServiceImpl implements IFileReqFlowService {
             return AjaxResult.error("操作失败：状态已被他人变更，请刷新后重试");
         }
 
-        /*
-         * T28 补丁（2026-09-23）：同步「最新版本」的审核状态。
-         *
-         * 审核与归档在各自服务里已经双写过，但其余流转（RESUBMIT / ASSIGN /
-         * FINISH / REWORK）只经过这里，只改了文件级 —— 于是 RESUBMIT 之后
-         * 文件级是 10 而版本级仍是 20，表现为「重新提交后仍列在已驳回池里」。
-         *
-         * 在这里统一补齐：对已经双写过的动作是幂等的（值相同，不会覆盖成错值）。
-         */
+        /* 同步最新版本的审核状态，使版本级与文件级状态一致 */
         fileManageMapper.updateLatestVersionAuditStatus(fileId, to.getCode());
 
         writeFlowLog(fileManage, action, currentStatus, to.getCode(), remark);
@@ -103,8 +86,7 @@ public class FileReqFlowServiceImpl implements IFileReqFlowService {
     }
 
     /**
-     * 读取流转状态。
-     * 历史数据若缺少 audit_status（未执行数据迁移），按「已归档」兜底并告警，避免流程整体不可用。
+     * 读取流转状态，缺少 audit_status 时按「已归档」兜底并记录告警。
      */
     private String normalizeStatus(FileManage fileManage) {
         String status = fileManage.getAuditStatus();

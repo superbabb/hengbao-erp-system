@@ -20,13 +20,9 @@ public interface FileManageMapper {
     public FileManage selectFileManageById(String fileId);
 
     /**
-     * 把需求行**锁住**（SQL Server 的 UPDLOCK）。
+     * 把需求行锁住（SQL Server 的 UPDLOCK），用于把并发的收口请求串行化。
      * <p>
-     * 2026-09-29 加：自动收口是「先判定、再推进」，两个组的派发人员同时关线时，
-     * 双方都可能读到对方还没关，于是**谁都不推进**，需求卡在 50。
-     * 收口前先取这把行锁，把并发的两个请求串行化。
-     * <p>
-     * ⚠ 必须在事务里调用（调用方都带 {@code @Transactional}），否则锁立即释放。
+     * 必须在事务里调用，否则锁立即释放。
      *
      * @param fileId 文件管理ID
      * @return 主键行数（0 表示需求不存在）
@@ -42,20 +38,16 @@ public interface FileManageMapper {
     public List<FileManage> selectFileManageList(FileManage fileManage);
 
     /**
-     * 查询需求中心列表（扁平分页，不含文件夹）
-     * <p>
-     * 可见状态集合与数据范围由 Service 层按登录角色解析后经 {@code params} 注入：
-     * {@code statusList}（本次允许的状态集合）、{@code onlyMine}（仅本人上传时传登录名）。
+     * 查询需求中心列表（扁平分页，不含文件夹）；
+     * 可见状态集合与数据范围由 Service 层经 {@code params.statusList} / {@code params.onlyMine} 注入。
      *
      * @param fileManage 查询条件
      * @return 需求集合
      */
     /**
-     * 审核中心列表：查与当前审核人员相关的需求
+     * 审核中心列表：查与当前审核人员相关的需求，不做状态可见性过滤。
      * <p>
-     * 通过 {@code params.auditTab} 区分：
-     * {@code pending} 待审核 / {@code checked} 我审核过的 / {@code assigned} 我派发的。
-     * 与需求中心不同：本查询不做状态可见性过滤，审核能看到相关需求的全部状态。
+     * 通过 {@code params.auditTab} 区分：{@code pending} 待审核 / {@code checked} 我审核过的 / {@code assigned} 我派发的。
      *
      * @param fileManage 查询条件（需设 params.auditTab、params.currentUser）
      * @return 需求集合
@@ -64,14 +56,9 @@ public interface FileManageMapper {
 
 
     /**
-     * 我的提交：查「本人上传」的需求（扁平分页，不含文件夹）
+     * 我的提交：查本人上传的需求（扁平分页，不含文件夹，不做状态可见性过滤）。
      * <p>
-     * 与需求中心的区别：<b>不做状态可见性过滤</b>，本人能看到自己需求的全部状态
-     * （含 40 已归档）—— 这正是本页面存在的理由：商务在需求中心看不到已归档池，
-     * 但对自己的提交物应当一览无余。
-     * <p>
-     * 数据范围由 Service 层注入：{@code params.onlyMine}（登录名；管理员不注入即看全部）、
-     * {@code params.statusList}（本次筛选的状态；不传表示全部）。
+     * 数据范围由 Service 层注入：{@code params.onlyMine}、{@code params.statusList}。
      *
      * @param fileManage 查询条件
      * @return 需求集合
@@ -79,19 +66,10 @@ public interface FileManageMapper {
     public List<FileManage> selectMySubmitList(FileManage fileManage);
 
     /**
-     * 首页统计：提交方（商务 / 技术）视角
+     * 首页统计：提交方（商务 / 技术）视角，仅统计本人上传的需求，按最新版本状态计数。
      * <p>
-     * 仅统计本人上传的需求。
-     * <p>
-     * <b>过渡期</b>：四类口径一律按**最新版本**状态统计，不再看文件级
-     * （一个需求可挂多个版本，文件级只能表达一个）。
-     * <ul>
-     *     <li>{@code auditing} 审核中 —— 最新版本 = 10</li>
-     *     <li>{@code rejected} 已驳回 —— 最新版本 = 20</li>
-     *     <li>{@code archived} 已归档 —— 最新版本 ∈ 30/40/50。
-     *         <b>三者在提交方视角下无区别</b>，合并呈现（用户 2026-09-16 确认）</li>
-     *     <li>{@code finished} 已完成 —— 最新版本 = 60</li>
-     * </ul>
+     * {@code auditing} 最新版本 = 10；{@code rejected} = 20；
+     * {@code archived} ∈ 30/40/50（合并呈现）；{@code finished} = 60。
      *
      * @param fileManage 查询条件（需设 params.onlyMine）
      * @return 统计结果（auditing / rejected / archived / finished）
@@ -99,15 +77,10 @@ public interface FileManageMapper {
     public Map<String, Object> countSubmitterSummary(FileManage fileManage);
 
     /**
-     * 首页统计：审核方视角（全局待办池，不限本人）
+     * 首页统计：审核方视角（全局待办池，不限本人），按最新版本状态计数。
      * <p>
-     * 同样按最新版本状态统计：
-     * <ul>
-     *     <li>{@code pending} 待审核 —— 最新版本 = 10</li>
-     *     <li>{@code toAssign} 待派发 —— 文件级 = 40 且 最新版本 = 40
-     *         （两个条件都要，与审核中心同口径）</li>
-     * </ul>
-     * 2026-09-30：{@code toArchive}（待归档）已删除 —— 首页与审核中心都早已不展示它。
+     * {@code pending} 待审核 —— 最新版本 = 10；
+     * {@code toAssign} 待派发 —— 文件级 = 40 且 最新版本 = 40。
      *
      * @return 统计结果
      */
@@ -124,10 +97,7 @@ public interface FileManageMapper {
     /**
      * 按「原始文件名前缀」找同系列文档 —— 归档时自动定位目录用。
      * <p>
-     * 前缀由文件名中**最后一个「V/v + 数字」之前**的部分截出，
-     * 例如 {@code ...（自建）V1.1.docx → ...（自建）}。
-     * 只比较**当前版本**的原始展示名（{@code sys_file_version.original_name}）——
-     * 那才是用户看到的名字；主表的 file_name 会被改名等操作影响。
+     * 只比较当前版本的原始展示名（{@code sys_file_version.original_name}）。
      *
      * @param prefix        文件名前缀（不含版本号部分）
      * @param excludeFileId 排除的文件ID（通常是被归档那个自身）
@@ -137,16 +107,10 @@ public interface FileManageMapper {
                                                        @Param("excludeFileId") String excludeFileId);
 
     /**
-     * 按「原始文件名前缀」查同系列文件 —— 流程发起页的「以前上传过的相关文件」与版本查重用。
+     * 按「原始文件名前缀」查同系列文件 —— 流程发起页的同系列展示与版本查重用。
      * <p>
-     * 与 {@link #selectByOriginalNamePrefix} 的三点差别（那个是归档填路径专用，不动它）：
-     * <ul>
-     *   <li><b>不限制 audit_status</b>：那边只认已归档（大于等于 40），
-     *       于是「正在审核中」的同系列版本反而看不见 —— 而那恰恰是最该提醒用户的情况；</li>
-     *   <li>加了 {@code createBy} 过滤：传 null / 空串时不限人（用于查重），
-     *       传登录名时只返回本人的（用于展示）；</li>
-     *   <li>按创建时间倒序返回，不排除任何文件。</li>
-     * </ul>
+     * 与 {@link #selectByOriginalNamePrefix} 的差别：不限制 audit_status；
+     * {@code createBy} 非空时只返回本人的；按创建时间倒序返回。
      *
      * @param prefix   文件名前缀（不含版本号部分，由 extractNamePrefix 截出）
      * @param createBy 上传人（null / 空 = 不限）
@@ -156,16 +120,7 @@ public interface FileManageMapper {
                                                              @Param("createBy") String createBy);
 
     /**
-     * 列出某个目录下的文件 —— 归档时选「并入需求」的候选。
-     * <p>
-     * 不复用 {@code selectFileManageList}：那条路会先过 {@code resolveParentId}
-     * （只认 params.parentPath）再过 {@code minAuditStatus}（看的是 sf.audit_status，
-     * 而过渡期起状态以版本级为准）。两个前置条件都不是本场景需要的，
-     * 而它们都把“为什么查不到”变成了黑盒。这里直接按 parentId 查。
-     * <p>
-     * **不过滤 req_code**（2026-09-18 改）：过渡期许多旧数据是直接上传的、
-     * 没有需求编号，之前把它们藏掉，结果列表看上去总是空的。
-     * 现在全部返回，编号为空时前端显示「---」。
+     * 列出某个目录下的文件 —— 归档时选「并入需求」的候选（直接按 parentId 查，不过滤 req_code）。
      *
      * @param parentId 目录ID
      * @return 该目录下的文件（含需求名；req_code 可能为空）
@@ -173,11 +128,7 @@ public interface FileManageMapper {
     public List<FileManage> selectArchivedFilesByParentId(@Param("parentId") String parentId);
 
     /**
-     * 全部目录（只含文件夹）。
-     * <p>
-     * 供归档时选「目标路径」用：前端要把它组装成树并支持全局模糊搜索，
-     * 所以不分页、不带状态过滤 —— 分页会使搜索只能碰到当前页的目录。
-     * 只取组装树所需的 4 列，不 join 版本表（那是列表页才需要的开销）。
+     * 全部目录（只含文件夹），供归档时选「目标路径」用；不分页、不带状态过滤。
      *
      * @return 目录列表（含 root 的直接子目录）
      */
@@ -286,23 +237,14 @@ public interface FileManageMapper {
     List<FileManage> selectFileManageDescendants(FileManage fileManage);
 
     /**
-     * S7 归档信息区块（2026-09-22）：一次取齐提交页区块 3 要的六项。
+     * 取归档信息区块要的六项。
      */
     Map<String, Object> selectArchiveInfo(@Param("fileId") String fileId);
 
     /**
-     * T28 补丁（2026-09-23）：把**最新版本**的审核状态同步成文件级的新状态。
+     * 把最新版本的审核状态同步成文件级的新状态。
      * <p>
-     * 背景：{@code sys_file_version.audit_status}（版本级）与
-     * {@code sys_file.audit_status}（文件级）是两级状态，而列表与首页统计
-     * 一律按**最新版本**筛选（见 {@code latestVersionStatus}）。
-     * 审核与归档在各自服务里已双写，但其余流转（RESUBMIT / ASSIGN / FINISH /
-     * REWORK）只经 changeStatus 改文件级 —— 于是 RESUBMIT 之后文件级是 10、
-     * 版本级仍是 20，表现为「重新提交后仍列在已驳回池里」。
-     * <p>
-     * 「最新版本」的口径必须与读取端一致：按 {@code create_time} 倒序、
-     * 跳过已作废（{@code delete_flag='1'}）—— 否则同步的那一行和列表读到的
-     * 那一行可能不是同一个版本。
+     * 「最新版本」的口径：按 {@code create_time} 倒序、跳过已作废（{@code delete_flag='1'}）。
      *
      * @param fileId   需求ID
      * @param toStatus 目标状态（与文件级同步后的值）

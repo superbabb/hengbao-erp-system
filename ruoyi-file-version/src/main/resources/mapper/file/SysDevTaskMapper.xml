@@ -9,7 +9,7 @@
         <result property="taskNo"              column="task_no"                 />
         <result property="orderNo"             column="order_no"                />
         <result property="projectName"         column="project_name"           />
-        <!-- 阶段 1（2026-10-14）：项目关联键。仅系统线有值，其余线为 null -->
+        <!-- 项目关联键：仅系统线有值、其余线为 null，映射同名驼峰字段 -->
         <result property="projectId"           column="project_id"             />
         <result property="projectType"         column="project_type"           />
         <result property="category"            column="category"               />
@@ -64,14 +64,8 @@
     </select>
 
     <!--
-        列表查询。
-
-        排序：**按期望完成时间的先后**（需求第六节明确要求），
-        NULL 排最后 —— SQL Server 没有 NULLS LAST，用 CASE 模拟。
-        这与「待结单页按期望完成时间排序」是同一口径，两个页面不必各写一套。
-
-        筛选：状态支持单值(taskStatus)与多值(statusIn)两种；
-        statusIn 由 Service 按角色拼（如"本组待办"= 10,20,30）。
+        任务列表：按期望完成时间升序，NULL 排最后（用 CASE 模拟，SQL Server 无 NULLS LAST）。
+        状态支持单值 taskStatus 与多值 statusIn，statusIn 由 Service 按角色拼接。
     -->
     <select id="selectSysDevTaskList" parameterType="com.ruoyi.file.domain.SysDevTask" resultMap="SysDevTaskResult">
         <include refid="selectSysDevTaskVo"/>
@@ -86,11 +80,7 @@
             <if test="projectName != null and projectName != ''">
                 and project_name like concat('%', #{projectName}, '%')
             </if>
-            <!--
-              阶段 1（2026-10-14）：按项目精确过滤。
-              用等值而不是 like —— project_id 是关联键（雪花/UUID 串），不给人看。
-              工业化线 project_id 为 null，这个条件对它们与改动前等价（不会被选中）。
-            -->
+            <!-- 按项目精确过滤（等值）：project_id 是关联键；工业化线该列为 null，不会被选中 -->
             <if test="projectId != null and projectId != ''">
                 and project_id = #{projectId}
             </if>
@@ -109,11 +99,7 @@
             <if test="developUserId != null">
                 and develop_user_id = #{developUserId}
             </if>
-            <!--
-              C-c（2026-10-13）：按需求表过滤任务，改查中间表。
-              三条线同一表达式 —— 「这张表在不在这个任务里」是个统一问题。
-              （本就无别名，故用表名限定。）
-            -->
+            <!-- 按需求表过滤任务：经中间表 sys_dev_task_file 关联，用表名限定列 -->
             <if test="sourceFileId != null and sourceFileId != ''">
                 and exists (select 1 from sys_dev_task_file tf
                              where tf.task_id = sys_dev_task.task_id
@@ -122,7 +108,7 @@
             <if test="sourceAssignId != null and sourceAssignId != ''">
                 and source_assign_id = #{sourceAssignId}
             </if>
-            <!-- 2026-09-30：按支线过滤（找某条线已有的任务用） -->
+            <!-- 按支线过滤（查某条线已有的任务） -->
             <if test="lineType != null and lineType != ''">
                 and line_type = #{lineType}
             </if>
@@ -173,13 +159,8 @@
     </insert>
 
     <!--
-      C-c（2026-10-13）：写「任务↔需求表」关联。
-
-      为什么要有这张表：系统线一次派发覆盖项目下多张需求表（1:N），
-      而同一张表也会先后进入不同任务（N:1），合起来是 N-N，
-      sys_dev_task.source_file_id 单列表达不了。
-
-      幂等靠 insert ... select ... where not exists（SQL Server 语法）。
+      写「任务↔需求表」关联：一个任务可覆盖多张需求表，一张表也可先后进入多个任务。
+      幂等：insert ... select ... where not exists。
     -->
     <insert id="insertTaskFile">
         insert into sys_dev_task_file (task_id, file_id, create_by, create_time)
@@ -189,9 +170,8 @@
     </insert>
 
     <!--
-      阶段 2（2026-10-14）：某任务关联的全部需求表 ID。
-      结单时按它逐张推进需求状态，并逐张写结单日志。
-      排序固定 create_time 升序 —— 第一个元素即主文件（source_file_id）。
+      某任务关联的全部需求表 ID，结单时按它逐张推进需求状态并写结单日志。
+      按 create_time 升序，第一个元素即主文件（source_file_id）。
     -->
     <select id="selectFileIdsByTaskId" resultType="java.lang.String">
         select file_id from sys_dev_task_file
@@ -199,14 +179,14 @@
          order by create_time asc
     </select>
 
-    <!-- 只更新非空字段 —— 状态流转时只传要改的那几列，不必回填整行 -->
+    <!-- 只更新非空字段：状态流转时只传要改的那几列，不回填整行 -->
     <update id="updateSysDevTask" parameterType="com.ruoyi.file.domain.SysDevTask">
         update sys_dev_task
         <set>
             <if test="taskNo != null and taskNo != ''">task_no = #{taskNo},</if>
             <if test="orderNo != null">order_no = #{orderNo},</if>
             <if test="projectName != null">project_name = #{projectName},</if>
-            <!-- 阶段 1（2026-10-14）：项目关联键。只在派发时写入，后续流转不带它 -->
+            <!-- 项目关联键：只在派发时写入，后续流转不带它 -->
             <if test="projectId != null">project_id = #{projectId},</if>
             <if test="projectType != null">project_type = #{projectType},</if>
             <if test="category != null">category = #{category},</if>
@@ -241,12 +221,9 @@
         where task_id = #{taskId}
     </update>
 
-    <!-- 软删：任务上挂着验收与结单痕迹，物理删了历史就断了 -->
-        <!-- S11（2026-09-22）：删除重派时清掉该任务下的全部工序。
-         工序表没有软删标记，而「待派发」的判据是查工序表 —— 只有真删掉了，
-         这条支线才会重新出现在待派发列表里。
-         用 delete 而非 update：这一步的语义就是「抹掉重来」，且 task_id 外键指向的任务
-         同一事务内会被软删，不会留孤儿。 -->
+    <!-- 软删：任务上挂着验收与结单痕迹，保留历史 -->
+        <!-- 删除重派时清掉该任务下的全部工序：工序表无软删标记，
+             物理删除后该支线才会重新出现在待派发列表里。 -->
     <delete id="deleteProcessesByTaskId" parameterType="Long">
         delete from sys_file_dev_process where task_id = #{taskId}
     </delete>
@@ -258,8 +235,8 @@
     </update>
 
     <!--
-        编号生成器的取号：当天该前缀下的最大编号。
-        编号形如 DS180907-02，按字符串降序取第一条即可（同长度、同前缀，字典序 = 数值序）。
+        编号生成器取号：该前缀下的最大编号。
+        编号形如 DS180907-02（同长度、同前缀，字典序即数值序）。
     -->
     <select id="selectMaxTaskNoByPrefix" resultType="String">
         select max(task_no)
@@ -274,7 +251,7 @@
           and (del_flag is null or del_flag = '0')
     </select>
 
-  <!-- 派发任务时的人员下拉：按角色标记取启用用户。列名必须写驼峰别名（见 Mapper 注释） -->
+  <!-- 派发任务时的人员下拉：按角色标记取启用用户，列名写驼峰别名 -->
   <select id="selectUsersByRoleKey" resultType="com.ruoyi.common.core.domain.entity.SysUser">
       select distinct u.user_id as userId, u.user_name as userName, u.nick_name as nickName
       from sys_user u
@@ -288,7 +265,7 @@
   </select>
 
  <!-- ================================================================
-     S3.5：派发 / 验收 / 关闭判定
+    派发 / 验收 / 关闭判定
     ================================================================ -->
 
  <resultMap type="com.ruoyi.file.domain.vo.DevAssignVo" id="PendingDispatchResult">
@@ -310,22 +287,13 @@
  </resultMap>
 
  <!--
-     待派发：已派到本组、但还没建过任何任务的需求。
-     「派发过来、还没有在本线关联任务的需求表」就是它们。
+     待派发：已派到本组、还没有在本组建过任务的需求表。
  -->
  <select id="selectPendingDispatchFiles" resultMap="PendingDispatchResult">
      <!--
-       2026-10-15：只留一条 —— 同一「分组」内按 part_key 去重。
-       分组键：
-         · 系统线且 project_id 非空 → 按**项目**归并（一次派发覆盖项目下多张表，
-           它们会各出一条组记录，不归并就重复 N 行）；
-         · 其余（工业化 / 数据组 / 无项目的系统线）→ 按**需求表**，各自独立一条，
-           与改动前逐行等价。
-       保留 assign_time 最早的那条（项目下第一张被派的表）。
-
-       为何用 CTE 而不是一层子查询：`project_file_count` 必须数**不同的需求表**，
-       而 SQL Server 不允许 `count(distinct …) over (…)`；用 CTE 把基础集抽出来，
-       再 join 一个按 part_key 聚合的派生表就行了。
+       同一 part_key 内只保留一行：分组键 = 系统线且 project_id 非空时按项目，其余按需求表；
+       取 assign_time 最早的那条（项目下第一张被派的表）。
+       project_file_count 需数不同的需求表，用 CTE 抽出基础集再 join 聚合派生表。
      -->
      with base as (
          select a.assign_id, a.file_id, a.version_id, a.group_code, a.line_type,
@@ -333,8 +301,7 @@
                 sf.req_code, sf.project_name, sf.current_path, sf.project_id,
                 coalesce(fv.original_name, sf.file_name) as show_file_name,
                 '' as assigned_groups,
-                <!-- S3.5（2026-09-22）：该需求在本组已建任务的支线（逗号拼接），
-                     前端据此把已派的支线从派人弹窗里去掉 -->
+                <!-- 该需求在本组已建任务的支线（逗号拼接），前端据此把已派支线从派人弹窗去掉 -->
                 stuff((select ',' + t.line_type
                          from sys_dev_task t
                         where exists (select 1 from sys_dev_task_file tf
@@ -359,26 +326,11 @@
             and a.group_code = #{groupCode}
             and sf.audit_status = '50'
             <!--
-              2026-10-09 重写，2026-10-15 再改（条件②加「进行中工序」排除）。
-              出现判据：
-                ① 本组一条支线都还没派 → 出现（可以开始派）
-                ② 本组还有没结单的任务 且 **没有工序卡在进行中** → 出现（可以继续派后续工序）
-                其余 → 消失
-
-              条件②不能省：它是「派了第一道、还剩几道没派」的需求的入口，
-              少了它后续工序就无处可派（IN261008-07 卡死就是这个原因）。
-
-              2026-10-15 新增的后半句解决另一个问题：
-              「已经派给开发人员、还没完成 / 还没验收」的需求不该再出现在待派发表里。
-              任务结单的条件是它名下工序全部完成，所以「有未结单任务」
-              已经蕴含「还有工序没做」—— 再加上「无进行中工序」
-              就精确表达了「只显示已派工序都已了结、但整条线还没派完」的那几行。
-
-              工序判断走 **task_id 关联**（经 sys_dev_task_file），不用 p.file_id 直接匹配：
-              系统线一次派发覆盖项目下多张表，工序可能只挂在其中一张
-              （实测早期数据就是这样），按表匹配会漏判。
-              '9'（作废）与 '2'（完成）同为终结态，与 SysDevTaskServiceImpl 的
-              PROCESS_FINISHED / PROCESS_VOID 口径一致。
+              出现条件（满足其一）：
+                ① 本组一条支线都还没派；
+                ② 本组还有未结单任务，且没有处于进行中的工序（可继续派后续工序）。
+              工序经 task_id（sys_dev_task_file）关联判断，不按 file_id 直接匹配；
+              '2' 完成与 '9' 作废同为终结态。
             -->
             and (
                   not exists (select 1 from sys_dev_task t
@@ -422,11 +374,9 @@
  </select>
 
  <!--
-   临时派单的可选需求（S3.5 / 2026-09-22）
-   已归档(40)、未删除、不是文件夹；关键词模糊匹配需求名 / 项目名 / 需求编号。
-   限制 50 条 —— 这是给人挑的短名单，不是列表页。
-   注意：assign_id / group_code 等派发字段这里没有，所以统一给空值 /
-   NULL（DevAssignVo 对应字段是 String/Date，NULL 能装下）。
+   临时派单的可选需求：已归档或已完成（40 / 60）、未删除、不是文件夹；
+   关键词模糊匹配需求名 / 项目名 / 需求编号，最多返回 50 条。
+   派发字段一律给空值 / NULL（DevAssignVo 对应字段可装下）。
  -->
  <select id="searchDispatchableFiles" resultMap="PendingDispatchResult">
      select top 50
@@ -455,28 +405,17 @@
       order by sf.update_time desc
  </select>
 
- <!--
-   S3.5 第 2 项（2026-09-22）：工序验收完了，任务才该进「待结单」。
-
-   背景：以前这条链是断的 —— finishTask 只把任务推到 30、压根不碰工序，
-   而两级验收都盯的是工序状态（一级看 status='1'、二级要求全部 '2'）。
-   于是任务要么卡在 30 出不去，要么根本进不来。
-   现在统一：**开发人员逐工序提交、派发人员逐工序验收**，
-   等这个任务下的工序全部 '2' 了，再把它推上去交给组长关。
- -->
+ <!-- 某任务下未完结的工序数（'2' 完成 / '9' 作废都算完结） -->
  <select id="countUnfinishedByTaskId" resultType="int">
      select count(1) from sys_file_dev_process
       where task_id = #{taskId}
-        <!-- 2026-09-29：'9'（已作废）是终态，不算未完成，见 FileDevProcessMapper 的同名注释 -->
+        <!-- '9'（已作废）是终态，不算未完成 -->
         and (status is null or status not in ('2', '9'))
  </select>
 
  <!--
-     某任务下**已完结**的工序数（2026-09-30）。
-
-     与支线定义的总工序数比较，判断任务能不能自动结单。
-     不能用「未完成数 = 0」反推 —— 串行派发时未派的工序还没有记录，
-     未完成数会假报 0，任务被误判完成（已实测复现过）。
+     某任务下已完结的工序数（'2' 完成 / '9' 作废），
+     与支线定义的总工序数比较，判断任务能否自动结单。
  -->
  <select id="countFinishedByTaskId" resultType="int">
      select count(1) from sys_file_dev_process
@@ -485,15 +424,8 @@
  </select>
 
  <!--
-   S3.5 第 2 项：任务级「一次性提交完成」
-   = 把该任务下还没开始的工序都置为「待验收」(1)。
-   只动 status='0' 的：已经提交或已验收的不受影响。
- -->
-
- <!--
-   我的任务（S3.5 第 2 项 / 2026-09-22）：按**工序负责人**筛。
-   一任务多工序之后，任务上的 develop_user_id 多工序时是空的，拿它筛会漏掉活。
-   processStatus：'0' 待完成 / '1' 待验收（为空不限）。
+   我的任务：按工序负责人（sys_file_dev_process.dev_user_id）筛选。
+   processStatus：'0' 待完成 / '1' 待验收（为空则不限）。
  -->
  <select id="selectMyTasksByProcess" resultMap="SysDevTaskResult">
      <include refid="selectSysDevTaskVo"/>
@@ -517,14 +449,8 @@
 
 
  <!--
-     2026-09-29：工序全部验收完毕 → 任务**直接结单**（40）。
-
-     原先只推到 30（待结单），等派发人员再点一次「关闭任务」；
-     现在「一切正常」的情况自动收尾 —— 最后一道工序验收通过时就把任务关掉，
-     派发人员不必为「没出问题」多做一步。
-     （需要人工介入的场景仍有「完成」与「关闭任务」两个按钮。）
-
-     where 只放行 20：已经是 30 / 40 的不动，避免重复改写结单时间。
+     工序全部验收完毕时，把任务直接结单（置 40）。
+     where 只放行 task_status = '20'，已是 30 / 40 的不改动。
  -->
  <update id="markTaskClosed">
      update sys_dev_task
@@ -538,11 +464,8 @@
  </update>
 
  <!--
-   某需求 + 某支线下**已完结**的工序编码（2026-09-30）。
-
-   用途：工序串行派发的判据。'2' 验收通过、'9' 已作废 —— 作废是终态，
-   不该把后面的活卡死，所以两个都算「完结」。
-   未派过的工序在表里没有记录，自然不在结果里。
+   某需求 + 某支线下已完结的工序编码：'2' 验收通过、'9' 已作废都算已完结。
+   供工序串行派发判断；未派过的工序无记录，不在结果里。
  -->
  <select id="selectFinishedProcessCodes" resultType="String">
      select distinct process_code
@@ -554,10 +477,8 @@
  </select>
 
  <!--
-   某需求 + 某支线下**已建过工序记录**的工序编码（不分状态，2026-10-08）。
-   只要有过记录就算「派过」—— 已完成的、已作废的都算。
-   用途：算「这条支线还有几道工序没派」（逐工序派人的可派判定），
-   以及挡重复派人（dispatchTasks 里那道校验）。
+   某需求 + 某支线下有过程序记录的工序编码（不分状态）。
+   供「这条支线还有几道工序没派」与挡重复派人使用。
  -->
  <select id="selectAllProcessCodes" resultType="String">
      select distinct process_code
@@ -568,14 +489,8 @@
  </select>
 
  <!--
-   某需求 + 某支线**已结单**的任务数（2026-10-08）。
-
-   用于「这条支线还该不该继续派工序」的判据：> 0 说明已经结单，谁都不该再派。
-
-   为什么不能只看工序表：一条支线可能在**一道工序都没建**的情况下就已结单
-   （工业化线二选一时，没被选中的那条线做完就结束了），
-   工序表里一点痕迹都没有 —— 于是 listProcessDefs 会把已结单的支线
-   （典型是 PPT测试）又列成可派。所以判据得落在任务表上。
+   某需求 + 某支线已结单（40）的任务数；> 0 表示该支线已结单，不应再派工序。
+   判据落在任务表上：支线可能一道工序都没建就已结单。
  -->
  <select id="countClosedTaskByLine" resultType="int">
      select count(1) from sys_dev_task
@@ -588,12 +503,8 @@
  </select>
 
  <!--
-   本需求 + 本支线是否**已有任务**（不限状态）（2026-10-13）。
-
-   用于工业化线二选一：一条线被派发过，另一条就不能再派。
-   与 countClosedTaskByLine 的区别：后者只数已结单('40')，
-   本查询只要任务存在就算 —— 二选一要的是「这条线被选过了吗」，
-   而不是「它做完了吗」。
+   本需求 + 本支线已有任务数（不限状态），用于工业化线二选一。
+   与 countClosedTaskByLine 的区别：本查询只要求任务存在，不要求已结单。
  -->
  <select id="countTaskByFileAndLine" resultType="int">
      select count(1) from sys_dev_task
@@ -605,23 +516,13 @@
  </select>
 
  <!--
-   待验收 / 待处理任务（各组派发人员的「待我验收」）。
-
-   2026-09-29 改：**不再要求「工序已完成」**。
-   原先条件是 `task_status = '30'`（工序全部验完才会到的状态）+「至少一道工序已完成」，
-   于是只有全做完的任务才出现，派发人员想在中途看进度、提前接手都做不到。
-   现在：**只要任务已派人、且还没结单，就出现在这里**
-   （'20' 进行中 / '30' 待结单；排除 '10' 待派发与 '40' 已结单），
-   打包下载、关闭任务（含强行关闭）都能做。
+   「待我验收」列表：task_status in ('20','30')，排除 '10' 待派发与 '40' 已结单。
  -->
  <select id="selectPendingUpperVerifyTasks" resultMap="SysDevTaskResult">
      <include refid="selectSysDevTaskVo"/>
      where task_status in ('20', '30')
        and (del_flag is null or del_flag = '0')
-      <!--
-        2026-09-29：按组过滤。原先只有「开发组派发组长」一个人看这张列表，
-        所以不分组；现在系统组 / 工业化组的派发人员各看各的，必须分组。
-      -->
+      <!-- 按组过滤：各组派发人员只看本组的任务 -->
       <if test="groupCodes != null and groupCodes.size() > 0">
         and group_code in
         <foreach collection="groupCodes" item="gc" open="(" separator="," close=")">#{gc}</foreach>
@@ -630,36 +531,14 @@
  </select>
 
  <!--
-   「待我验收」页签**实际显示的行数**（2026-10-15）。
-
-   口径与页签渲染严格一致：
-     · 系统线 —— 页签按工序平铺（一行一道工序）→ 数任务名下的待验收工序数；
-     · 工业化线 —— 页签按任务成行（一行一个任务）→ 每个任务计 1。
-
-   外层过滤 c.pending_cnt > 0 滤掉「名下没有待验收工序」的任务 ——
-   与页签 2026-10-15 新增的过滤同一口径（防误操作）。
-   它同时替代了原先的 exists：二者是同一次 count，不必算两遍。
-
-   【为何要套一层派生表】
-   最初写成一句：
-       sum(case when t.group_code = 'system'
-                then (select count(1) from sys_file_dev_process p where ...)
-                else 1 end)
-   SQL Server 报「错误 130：不能对包含聚合或子查询的表达式执行聚合函数」——
-   sum 的直接参数里含子查询，这是被禁止的（已实测复现）。
-   把每行的取值改成标量列（cross apply 算好），外层 sum 作用于普通列，即合法；
-   语义一字未变。
-
-   isnull 包一层：无匹配行时 sum 返回 NULL，统一转 0。
+   「待我验收」页签实际显示的行数。口径：系统线数待验收工序行、其余线每任务计 1；
+   外层过滤 c.pending_cnt > 0，只保留有待验收工序的任务。
+   isnull 兜底无匹配行时 sum 返回的 NULL。
  -->
  <select id="countUpperVerifyRows" resultType="int">
      select isnull(sum(x.row_cnt), 0)
        from (
-           /*
-             每行先算好「该计几行」：
-               系统线 → 待验收工序数（一行一道工序）
-               其余线 → 1（一行一个任务）
-           */
+           /* 每行先算好该计几行：系统线取待验收工序数，其余线计 1 */
            select case when t.group_code = 'system' then c.pending_cnt else 1 end as row_cnt
              from sys_dev_task t
              cross apply (
@@ -682,10 +561,8 @@
        and (del_flag is null or del_flag = '0')
  </select>
 
- <!-- S11：按「需求 + 支线」找未结单的任务（删除重派用）。
-         显式列出字段而不是 include 片段 —— selectSysDevTaskVo 自带 "select ... from"，
-         没法在中间插 top 1。
-         一条线一个任务；取最新的那条，防历史上残留多条时取错。 -->
+ <!-- 按「需求 + 支线」取未结单的最新任务（删除重派用）。
+         显式列出字段：selectSysDevTaskVo 自带 "select ... from"，无法在中间插 top 1。 -->
     <select id="selectUnfinishedByFileAndLine" resultMap="SysDevTaskResult">
         select top 1
                task_id, task_no, order_no, project_name, project_type, category,
@@ -708,14 +585,7 @@
     </select>
 
   <!--
-    阶段 2.5（2026-10-14）：某需求表在某组名下的任务数。
-
-    为何不用 countBySourceAssignId：那个按「来源组派发记录」算，
-    而多表任务只引用**主表**的组记录 —— 项目下其余表的组记录名下永远是 0，
-    导致它们永远收不了口（停 50 且从待分派消失）。
-
-    这个按「文件 + 组」算：凡经中间表覆盖该文件的任务都算在内。
-    单表场景下与 countBySourceAssignId 结果相同（已用真实数据逐行核对）。
+    某需求表在某组名下的任务数：凡经中间表 sys_dev_task_file 覆盖该文件的任务均计入。
   -->
   <select id="countTaskByFileAndGroup" resultType="int">
       select count(1)
@@ -726,7 +596,7 @@
          and (t.del_flag is null or t.del_flag = '0')
   </select>
 
-  <!-- 阶段 2.5：同上的「未结单」版本，与 countTaskByFileAndGroup 配对 -->
+  <!-- 同上的未结单版本，与 countTaskByFileAndGroup 配对 -->
   <select id="countUnfinishedTaskByFileAndGroup" resultType="int">
       select count(1)
         from sys_dev_task t

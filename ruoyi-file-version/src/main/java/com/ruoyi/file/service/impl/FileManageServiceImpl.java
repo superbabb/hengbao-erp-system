@@ -55,7 +55,7 @@ public class FileManageServiceImpl implements IFileManageService {
     @Autowired
     private IFileOperLogService fileOperLogService;
 
-    /** S9-a（2026-09-22）：首页身份卡计数要用任务体系的已有查询（用全限定名，免动 import 区） */
+    /** 首页身份卡计数使用的任务体系查询 */
     @Autowired
     private com.ruoyi.file.mapper.SysDevTaskMapper sysDevTaskMapper;
 
@@ -71,7 +71,7 @@ public class FileManageServiceImpl implements IFileManageService {
     // 批量回填标签时单次 IN 查询的最大 fileId 数量（SQL Server 单语句参数上限 2100，留足余量）
     private static final int TAG_QUERY_BATCH = 1000;
 
-    // 定义日期格式（yyyyMMdd），用于搜索日期范围内存比较（与原 SQL CONVERT(varchar(10), create_time, 112) 一致）
+    // 定义日期格式（yyyyMMdd），用于搜索日期范围内的内存比较
     private static final SimpleDateFormat DATE_FORMAT = new SimpleDateFormat("yyyyMMdd");
 
     /**
@@ -216,8 +216,7 @@ public class FileManageServiceImpl implements IFileManageService {
     }
 
     /**
-     * 删除文件夹及其所有内容（包括子文件夹、文件、版本和物理文件）
-     * 删除文件 → 记录父文件夹路径 → 删除文件 → 检查文件夹是否为空 → 递归删除空文件夹及父空文件夹
+     * 删除文件夹及其所有内容（子文件夹、文件、版本和物理文件）
      *
      * @param folderId 文件夹ID
      * @return 结果
@@ -237,7 +236,7 @@ public class FileManageServiceImpl implements IFileManageService {
     private int deleteFolderRecursively(String folderId) {
         int count = 0;
 
-        // 幂等：文件夹已不存在（可能被并发或重复删除），直接跳过，避免 NPE 与重复删除
+        // 文件夹不存在时直接返回 0
         FileManage folder = fileManageMapper.selectFileManageById(folderId);
         if (folder == null) {
             return 0;
@@ -248,10 +247,9 @@ public class FileManageServiceImpl implements IFileManageService {
         query.setParentId(folderId);
         List<FileManage> children = fileManageMapper.selectFileManageList(query);
 
-        //如果该文件夹下面查不到文件了，说明该文件夹为空，此时删除文件夹并且记录日志即可
+        // 无子项：删除物理目录及其记录
         if (children == null || children.isEmpty()) {
-            //删除空文件夹，如果非空则报错
-            // 删除物理文件夹（如果存在）
+            // 物理目录非空时返回 -1
             if (folder.getFilePath() != null && !folder.getFilePath().isEmpty()) {
                 File physicalFolder = new File(folder.getFilePath());
                 if (physicalFolder.exists() && physicalFolder.isDirectory()) {
@@ -394,26 +392,22 @@ public class FileManageServiceImpl implements IFileManageService {
      */
     @Override
     public FileManage selectFileManageById(String fileId) {
-        // 按 ID 查询不做创建者过滤：列表查询同样展示所有文件，具体操作权限由各接口的 @PreAuthorize 控制。
-        // 之前“非创建者返回 null”会导致有下载权限的用户下载他人文件时得到空响应（空文件）
+        // 按 ID 查询不做创建者过滤，操作权限由各接口的 @PreAuthorize 控制
         FileManage fileManage = fileManageMapper.selectFileManageById(fileId);
         fillEffectiveTags(fileManage == null ? null : Collections.singletonList(fileManage));
         return fileManage;
     }
 
     /**
-     * 按批回填文件当前版本的“有效标签”（当前版本有版本级标签则用版本级，否则回退文件级）。
+     * 批量回填文件当前版本的有效标签：版本级标签为空时取文件级标签。
      * <p>
-     * 替代原先 resultMap 里的嵌套 select collection —— 那种写法会让结果中每一条记录各查一次数据库，
-     * 一次列表请求就能执行几百上千条 SQL。这里改成对页内所有 fileId 做一次 IN 查询后在内存分组回填。
-     * <p>
-     * 注意：SQL Server 单条语句参数上限为 2100，所以按 {@link #TAG_QUERY_BATCH} 分批。
+     * 按 {@link #TAG_QUERY_BATCH} 分批做 IN 查询，再在内存中按 fileId 分组。
      */
     private void fillEffectiveTags(List<FileManage> list) {
         if (list == null || list.isEmpty()) {
             return;
         }
-        // 去重且保持顺序，避免重复 ID 造成无谓的参数
+        // 去重并保持顺序
         Set<String> idSet = new LinkedHashSet<>();
         for (FileManage f : list) {
             if (f != null && StringUtils.isNotEmpty(f.getFileId())) {
@@ -497,8 +491,7 @@ public class FileManageServiceImpl implements IFileManageService {
             return result;
         }
 
-        // 取「当前版本的原始展示名」—— 那是用户看到的名字；
-        // 主表 file_name 会被改名等操作影响，不适合拿来当匹配依据。
+        // 取当前版本的原始展示名作为匹配依据
         String displayName = self.getCurrentVersionOriginalName();
         if (StringUtils.isEmpty(displayName)) {
             displayName = self.getFileName();
@@ -514,7 +507,7 @@ public class FileManageServiceImpl implements IFileManageService {
             return result;
         }
 
-        // 取最近更新的一条 —— 同系列里最新传的那个，它的目录最可能是当前该用的
+        // 取最近更新的一条
         List<FileManage> usable = new ArrayList<>();
         for (FileManage h : hits) {
             String p = h.getCurrentPath();
@@ -532,23 +525,13 @@ public class FileManageServiceImpl implements IFileManageService {
         result.put("fileId", hit.getFileId());
         result.put("fileName", hit.getCurrentVersionOriginalName());
         result.put("targetPath", hit.getCurrentPath());
-        // 目录ID也带上：前端要用它去查「并入需求」候选（那个接口按 ID 查，不认路径）
+        // 目录ID：前端按 ID 查询「并入需求」候选
         result.put("targetDirId", hit.getParentId());
         result.put("projectName", hit.getProjectName());
         result.put("reqCode", hit.getReqCode());
         result.put("tags", selectFileTags(hit.getFileId()));
-        /*
-         * 2026-09-24：「本次将归档为第几版」。
-         * 命中同系列时，把命中那条的**当前最新版本号**与**下一版号**一并给出，
-         * 让审核在弹窗里直接看到「当前 V3 → 本次归档为 V4」，不必自己数。
-         * 只是锦上添花 —— 算不出就留空，前端不显示，不影响预填路径。
-         *
-         * 2026-10-08 改：版本号**以文件名为准**。
-         * 原来给的是 version_number（系统排的 1、2、3…），于是文件名明明写着 V11、
-         * 提示却说「已有最新版本 V1」。现在优先取**当前版本记录的 version_name**
-         * ——那是从原始文件名解析出来的（形如 V11）——去掉 V 前缀再交给前端
-         * （前端会自己补一个 V）；解析不出来（老数据 / 文件名没标版本）才退回系统序号。
-         */
+        /* 本次归档的版本号：优先取当前版本的 version_name（去掉 V 前缀），
+           无版本名时退回系统版本号；计算失败则留空 */
         try
         {
             String shown = null;
@@ -560,7 +543,7 @@ public class FileManageServiceImpl implements IFileManageService {
             }
             if (StringUtils.isEmpty(shown))
             {
-                // 回退：系统序号（老数据、或文件名没标版本）
+                // 退回系统版本号
                 shown = fileVersionMapper.getMaxVersionNumberByFileId(hit.getFileId());
             }
             if (StringUtils.isNotEmpty(shown))
@@ -579,7 +562,7 @@ public class FileManageServiceImpl implements IFileManageService {
         }
         catch (Exception e)
         {
-            // 版本提示失败不该影响预填路径，静默跳过
+            // 版本提示失败时静默跳过
         }
         return result;
     }
@@ -602,17 +585,13 @@ public class FileManageServiceImpl implements IFileManageService {
             return null;
         }
 
-        // 先按原样找：绝大多数情况目录已存在，不必走创建流程
+        // 目录已存在时直接返回其 ID
         String existing = resolveDirectoryPath(normalized, SecurityUtils.getUsername());
         if (existing != null) {
             return existing;
         }
 
-        /*
-         * 逐级向下：存在的复用、缺的创建。
-         * 不直接“按完整路径建一个”是因为中间层可能已存在 ——
-         * 那样会造出同名目录的重复记录。
-         */
+        /* 逐级解析路径：已存在的层级复用目录 ID，缺失的层级新建 */
         String[] parts = normalized.substring(1, normalized.length() - 1).split("/");
         String parentId = "root";
         String currentPath = "/";
@@ -637,7 +616,7 @@ public class FileManageServiceImpl implements IFileManageService {
                 dir.setFileSize(0L);
                 dir.setCurrentPath(childPath);
                 dir.setFilePath(childPath);
-                // 项目名随父目录级联 —— 新建出来的层级不能丢归属
+                // 项目名随父目录级联
                 if (parent != null) {
                     dir.setProjectName(parent.getProjectName());
                 }
@@ -685,12 +664,7 @@ public class FileManageServiceImpl implements IFileManageService {
     }
 
     /**
-     * 我的提交：查「本人上传」的需求。
-     * <p>
-     * 和需求中心不同 —— 这里<b>不看状态可见性权限</b>：
-     * 这是“我的提交物”，本人理应看到它们的全部状态（含 40 已归档）。
-     * 需求中心那套 {@code system:file:req:view:*} 权限只约束“别人的需求”的浏览范围，
-     * 不应反过来把自己的东西遮住。
+     * 我的提交：查询本人上传的需求，不做状态可见性权限过滤。
      */
     @Override
     public List<FileManage> selectMySubmitList(FileManage fileManage) {
@@ -699,11 +673,8 @@ public class FileManageServiceImpl implements IFileManageService {
             params = new HashMap<>();
             fileManage.setParams(params);
         }
-        // 状态筛选：不传（或传空）即不过滤，返回全部状态。
-        // 支持两个**语义值**（与前端 Tab 一一对应）：
-        //   auditing 审核中 —— 文件级 10，或存在待审核版本（T28 提交的新版本）
-        //   archived 已归档 —— 30/40/50 三者合并（对提交方而言无区别）
-        // 其余值按单状态处理；非法值会查不到数据，无害。
+        // 状态筛选：为空时不过滤；auditing 表示审核中，archived 表示 30/40/50，
+        // 其余值按单个状态码处理
         String selected = fileManage.getAuditStatus();
         params.remove("statusList");
         params.remove("auditingScope");
@@ -717,7 +688,7 @@ public class FileManageServiceImpl implements IFileManageService {
         } else if (StringUtils.isNotEmpty(selected)) {
             params.put("statusList", Collections.singletonList(selected));
         }
-        // 数据范围：非管理员只能看本人上传的；管理员不受限（与需求中心口径一致）
+        // 数据范围：非管理员只查本人上传的数据
         if (!SecurityUtils.isAdmin()) {
             params.put("onlyMine", SecurityUtils.getUsername());
         } else {
@@ -734,7 +705,7 @@ public class FileManageServiceImpl implements IFileManageService {
     private static final String HOME_ROLE_DEVELOPER = "developer";
     private static final String HOME_ROLE_NONE = "none";
 
-    /** 开发类角色：T23 把开发拆成了多条线，V1.4 又加了数据组，首页一律归入「开发」视角 */
+    /** 开发类角色（首页归入开发视角） */
     private static final List<String> HOME_DEV_ROLES =
             Arrays.asList("develop", "system", "industrial", "data");
 
@@ -748,7 +719,7 @@ public class FileManageServiceImpl implements IFileManageService {
         String role = resolveHomeRole();
         result.put("role", role);
         if (HOME_ROLE_SUBMITTER.equals(role)) {
-            // 提交方只看自己的：数据范围在 SQL 层用 create_by
+            // 提交方只统计本人数据，SQL 层按 create_by 过滤
             FileManage query = new FileManage();
             Map<String, Object> params = new HashMap<>();
             params.put("onlyMine", SecurityUtils.getUsername());
@@ -763,14 +734,8 @@ public class FileManageServiceImpl implements IFileManageService {
     }
 
     /**
-     * S9-a（2026-09-22）：当前用户在工作流里有哪些**身份**。
-     * <p>
-     * 与 {@link #resolveHomeRole()} 的区别：那个是**单值**（多角色取其一，
-     * 供提交方 / 审核方首页用）；这个是**数组**，因为一个人完全可能
-     * 既是系统线开发、又是系统线派发 —— 两张卡都该显示。
-     * <p>
-     * 只看角色，不看有没有数据：数字统一由 counts 给，
-     * 前端按 identities 决定渲染哪几张卡（数字 0 也照样显示）。
+     * 当前用户在工作流中的身份列表（与 {@link #resolveHomeRole()} 的单值视角不同，
+     * 此处返回数组，只看角色不看数据量）。
      */
     private List<String> resolveIdentities()
     {
@@ -793,7 +758,7 @@ public class FileManageServiceImpl implements IFileManageService {
     }
 
     /**
-     * S9-a：各身份的待办计数。
+     * 各身份的待办计数。
      */
     private Map<String, Object> buildIdentityCounts()
     {
@@ -804,7 +769,7 @@ public class FileManageServiceImpl implements IFileManageService {
             if ("devSystem".equals(id) || "devIndustrial".equals(id))
             {
                 Long uid = SecurityUtils.getUserId();
-                // '0' 未开始 + '1' 待验收 = 这个人手上还没交的活
+                // 工序状态：0 未开始、1 待验收
                 one.put("todo", listSize(sysDevTaskMapper.selectMyTasksByProcess(uid, "0", null)));
                 one.put("toVerify", listSize(sysDevTaskMapper.selectMyTasksByProcess(uid, "1", null)));
             }
@@ -812,27 +777,18 @@ public class FileManageServiceImpl implements IFileManageService {
             {
                 String group = "dispatchSystem".equals(id) ? "system" : "industrial";
                 one.put("toAssign", listSize(sysDevTaskMapper.selectPendingDispatchFiles(group)));
-                // 2026-09-29：待验收任务改成按组过滤（原先只有组长一人看，不分组）
+                // 待验收任务按组过滤
                 one.put("toClose", listSize(sysDevTaskMapper.selectPendingUpperVerifyTasks(
                         Collections.singletonList(group))));
-                /*
-                 * 待我验收（2026-10-15 改口径）。
-                 *
-                 * 原先用 selectPendingVerifyProcesses（只看工序 status='1' + line_type，
-                 * 不限定任务状态、也不要求工序挂在待验收任务下）——
-                 * 与「我的任务 → 待我验收」页签是**两套口径**，
-                 * 实测会分叉：工业化任务有两道待验收工序时，首页显 2、页签只显 1 行。
-                 *
-                 * 现改用 countUpperVerifyRows —— 与页签**实际渲染的行数**同源
-                 * （系统线数工序行、工业化线数任务行，并滤掉无待验收工序的任务）。
-                 */
+                /* 待我验收数量：与「我的任务 → 待我验收」页签同源，
+                   系统线按工序行计数、工业化线按任务行计数 */
                 one.put("toVerify", sysDevTaskMapper.countUpperVerifyRows(group));
             }
             else if ("data".equals(id))
             {
                 /*
-                 *   toReceive —— 还没做完的工序数（含已提交待验收的）
-                 *   received  —— 已经做完的工序数
+                 *   toReceive —— 未完成工序数（含已提交待验收的）
+                 *   received  —— 已完成工序数
                  */
                 String dataLine = com.ruoyi.file.domain.enums.DevLineEnum.DATA.getCode();
                 one.put("toReceive", fileDevProcessMapper.countUnfinishedByLineType(dataLine));
@@ -850,14 +806,8 @@ public class FileManageServiceImpl implements IFileManageService {
     }
 
     /**
-     * 解析首页展示视角。
-     * <p>
-     * 多角色时取其一，优先级：<b>开发 > 审核 > 提交</b> ——
-     * 这是工作重心顺序：一个既被派了开发任务、又有审核职责的人，
-     * 首页先告诉他手上的开发活。
-     * <p>
-     * 管理员归入审核视角（那三个是全局待办，对管理者最有用）；
-     * 游客等其他角色返回 none，首页不渲染入口区。
+     * 解析首页展示视角：多角色时按 开发 > 审核 > 提交 取其一；
+     * 管理员归入审核视角，其余角色返回 none。
      */
     private String resolveHomeRole() {
         if (SecurityUtils.isAdmin()) {
@@ -904,7 +854,7 @@ public class FileManageServiceImpl implements IFileManageService {
         if (all == null || all.isEmpty()) {
             return Collections.emptyList();
         }
-        // 标签筛选依赖 tags，必须在 matches() 之前按批回填（否则筛选结果为空）
+        // 标签筛选依赖 tags，需在 matches() 之前回填
         fillEffectiveTags(all);
         String currentDirId = query.getParentId();
 
@@ -959,7 +909,7 @@ public class FileManageServiceImpl implements IFileManageService {
     }
 
     /**
-     * 判断节点是否命中筛选条件（与原 SQL 筛选逻辑保持一致）
+     * 判断节点是否命中筛选条件（与 SQL 筛选条件保持一致）
      */
     private boolean matches(FileManage node, FileManage query) {
         if (StringUtils.isNotEmpty(query.getProjectName())
@@ -987,9 +937,8 @@ public class FileManageServiceImpl implements IFileManageService {
                 && !query.getIsFolder().equals(node.getIsFolder())) {
             return false;
         }
-        // 公开公示（项目下载页）：「已归档及以上」过滤。
-        // 浏览态由 SQL 的 params.minAuditStatus 处理，搜索态走内存判定，两处必须一致，
-        // 否则用户在项目下载页一旦触发搜索（带筛选条件）就会绕过限制。
+        // 「已归档及以上」过滤：浏览态由 SQL 的 params.minAuditStatus 处理，
+        // 搜索态走此处的内存判定，两者需保持一致
         Object minAuditStatus = query.getParams() == null ? null : query.getParams().get("minAuditStatus");
         if (minAuditStatus != null && StringUtils.isNotEmpty(String.valueOf(minAuditStatus))
                 && !"1".equals(node.getIsFolder())
@@ -1020,7 +969,7 @@ public class FileManageServiceImpl implements IFileManageService {
     }
 
     /**
-     * 判断节点创建时间是否落在筛选日期范围内（与原 SQL 的 CONVERT(varchar(10), create_time, 112) 比较一致）
+     * 判断节点创建时间是否落在筛选日期范围内（按 yyyyMMdd 比较）
      */
     private boolean inDateRange(FileManage node, FileManage query) {
         if (node.getCreateTime() == null) {
@@ -1108,13 +1057,13 @@ public class FileManageServiceImpl implements IFileManageService {
                 return AjaxResult.error("文件缺少所属文件夹，不能直接上传到根目录，请先进入目标文件夹后再上传");
             }
 
-            // 2. 处理相对路径（保持原路径，不再拼接项目名）
+            // 2. 处理相对路径
             processRelativePath(fileInfo, fileManage);
 
             // 3. 检查是否存在相同文件
             FileManage existingFile = findExistingFile(fileInfo, fileManage);
 
-            // 4. 同名文件不再自动创建新版本（版本更新请使用“上传新版本”），直接按重复上传处理
+            // 4. 已存在同名文件时按重复上传处理
             if (existingFile != null) {
                 return handleExistingFile(fileManage);
             }else {
@@ -1179,7 +1128,7 @@ public class FileManageServiceImpl implements IFileManageService {
             // 5. 检查是否存在相同文件
             FileManage existingFile = findExistingFile(fileInfo, fileManage);
 
-            // 6. 同名文件不再自动创建新版本（版本更新请使用“上传新版本”），直接按重复上传处理
+            // 6. 已存在同名文件时按重复上传处理
             if (existingFile != null) {
                 return handleExistingFile(fileManage);
             }
@@ -1194,14 +1143,14 @@ public class FileManageServiceImpl implements IFileManageService {
     }
 
     /**
-     * 1.4处理相对路径（保持原路径，不再拼接项目名）
+     * 1.4 处理相对路径，相对路径原样保留
      *
      * @param fileInfo   文件信息
      * @param fileManage 文件管理信息
      */
     private void processRelativePath(FileInfo fileInfo, FileManage fileManage) {
         String relativePath = fileInfo.getRelativePath();
-        // 项目名已有独立列（project_name）保存，不再拼接在文件夹名后，保持原相对路径
+        // 项目名有独立列 project_name 保存，相对路径原样保留
         fileInfo.setProcessedRelativePath(relativePath == null ? "" : relativePath);
     }
 
@@ -1226,9 +1175,8 @@ public class FileManageServiceImpl implements IFileManageService {
     }
 
     /**
-     * 1.6已存在同名文件时的处理。
-     * 这里不再自动创建新版本（版本更新统一走“上传新版本”功能），一律拒绝；
-     * 只有前端自动重试的批次例外 —— 那说明上一次请求其实已经成功，按“已存在跳过”处理。
+     * 1.6 同名文件已存在时的处理：前端自动重试的批次按“已存在跳过”返回，
+     * 其余一律返回重复上传错误。
      */
     private AjaxResult handleExistingFile(FileManage fileManage) {
         if (isRetryUpload(fileManage)) {
@@ -1240,17 +1188,8 @@ public class FileManageServiceImpl implements IFileManageService {
     }
 
     /**
-     * 同系列版本查重（2026-09-28）—— 流程发起用。
-     * <p>
-     * 与 {@link #findExistingFile} 的区别：那个比的是**完整文件名**且只在 {@code current_path = '/'}
-     * 范围内找，于是「V1.2」与「V1.3」永远不互相命中、已归档的文件也早就搬出 {@code /} 查不到。
-     * 这里改成：按**文件名前缀**（V 之前的部分）圈出同系列，再比**版本号**。
-     * <p>
-     * 判重范围是**所有人**（createBy 传 null）：即使别人传过同一个版本，
-     * 自己再传照样会产生同名冲突，只拦自己没意义。
-     * <p>
-     * 「已驳回(20)」<b>不拦</b>：被驳回本就意味着这版有问题、要重传，
-     * 拦掉会让人没法干活。它仍会出现在预检列表里（带状态标注）。
+     * 同系列版本查重：按文件名前缀（V 之前的部分）圈定同系列，再比较版本号；
+     * 判重范围是所有人，状态为已驳回(20)的记录跳过。
      *
      * @param prefix       文件名前缀，由 extractNamePrefix 截出
      * @param versionLabel 版本标签，由 extractVersionLabel 解析（如 1.3）
@@ -1260,8 +1199,7 @@ public class FileManageServiceImpl implements IFileManageService {
     {
         if (StringUtils.isEmpty(prefix) || StringUtils.isEmpty(versionLabel))
         {
-            // 没有版本号 → 不做版本判重。退化成「只有精确同名才算重复」，
-            // 那条路由 findExistingFile 负责，这里不越界。
+            // 无版本号时不判重
             return null;
         }
         List<FileManage> series = fileManageMapper.selectSeriesByOriginalNamePrefix(prefix, null);
@@ -1271,10 +1209,7 @@ public class FileManageServiceImpl implements IFileManageService {
         }
         for (FileManage f : series)
         {
-            /*
-             * 重新提交（submitChange）时文件名往往根本没改，
-             * 不把自己排除掉就会命中自己 —— 一改就报「你已上传过这个版本」。
-             */
+            /* 重新提交时文件名未变，需排除自身记录 */
             if (!StringUtils.isEmpty(excludeFileId) && excludeFileId.equals(f.getFileId()))
             {
                 continue;
@@ -1294,11 +1229,11 @@ public class FileManageServiceImpl implements IFileManageService {
     }
 
     /**
-     * 查重并组装拒绝提示 —— 供提交流程直接 return。
+     * 查重并组装拒绝提示。
      *
      * @param displayName   展示文件名
-     * @param excludeFileId 要排除的文件（重新提交时传自己那份；新建提交传 null）
-     * @return 命中重复时返回错误结果；无重复返回 null（调用方继续走）
+     * @param excludeFileId 要排除的文件（重新提交时传自身，新建提交传 null）
+     * @return 命中重复时返回错误结果；无重复返回 null
      */
     @Override
     public AjaxResult checkSeriesDuplicate(String displayName, String excludeFileId)
@@ -1316,12 +1251,8 @@ public class FileManageServiceImpl implements IFileManageService {
     }
 
     /**
-     * 对提交方展示的状态码（2026-09-28）。
-     * <p>
-     * 「已归档(40) / 开发中(50) / 已完成(60)」对提需求的人没有区别 ——
-     * 都是「我这文件已经进系统了」，而「开发中」这种说法他既看不懂也管不着。
-     * 所以 40 及以上统一归成「已归档」；30 及以下（待审核 / 已驳回 / 审核通过）保持原样，
-     * 因为那些他确实需要区分（比如已驳回代表要重传）。
+     * 对提交方展示的状态码：40 及以上（已归档 / 开发中 / 已完成）统一归为已归档，
+     * 30 及以下（待审核 / 已驳回 / 审核通过）原样返回。
      *
      * @param code 原始状态码
      * @return 用于展示的状态码
@@ -1334,13 +1265,9 @@ public class FileManageServiceImpl implements IFileManageService {
     }
 
     /**
-     * 流程发起页预检（2026-09-28）。
-     * <p>
-     * 一次返回两件事：本人上传过的同系列文件清单（展示）+ 这个版本是否已存在（判重）。
-     * 判重走的是 {@link #findVersionDuplicate}，与提交时的硬校验**同一个方法** ——
-     * 免得前端预检说没问题、提交却被后端拒绝（或反之）。
-     * <p>
-     * 上传人一律从登录态取，不接受前端传参，防止越权看到别人的文件。
+     * 流程发起页预检：返回同系列文件清单及该版本是否已存在
+     * （判重与提交时使用 {@link #findVersionDuplicate} 同一方法）；
+     * 上传人取自登录态，不接受前端传参。
      */
     @Override
     public AjaxResult checkReqSeries(String fileName)
@@ -1349,31 +1276,16 @@ public class FileManageServiceImpl implements IFileManageService {
         String versionLabel = IFileManageService.extractVersionLabel(fileName);
         String loginName = SecurityUtils.getUsername();
 
-        /*
-         * 返回结构：数据必须包在 AjaxResult 的 `data` 里（2026-09-28 修）。
-         *
-         * 第一版是直接把 series / duplicated 放在 AjaxResult **顶层**，
-         * 而前端按 RuoYi 惯例读 res.data —— 于是后端明明查到了数据，
-         * 页面却永远是空的（且不报错）。现在统一走 AjaxResult.success(dataMap)。
-         */
+        /* 数据放在 AjaxResult 的 data 中返回 */
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("prefix", prefix);
         data.put("versionLabel", versionLabel);
 
-        /*
-         * 展示范围：**所有人**（2026-09-28 改）。
-         *
-         * 原本只查本人（createBy = 登录名），把范围分成了两套：判重看所有人、展示只看本人。
-         * 这个组合立即暴露一个自相矛盾的体验：
-         *   提示「您已上传过 V1.0」→ 可列表里一条都看不到 → 用户不知道该拿什么去比对。
-         * 另外只要 create_by 存的值与登录名对不上（历史数据、代传、大小写敏感的排序规则），
-         * 本人范围的查询就会一个字都查不出来，而判重那边却是好的 —— 排查起来很费劲。
-         * 现在一律列全，并带出上传人，本人传的排前面。
-         */
+        /* 展示范围：所有上传人的同系列文件，并带出上传人 */
         List<FileManage> all = StringUtils.isEmpty(prefix)
                 ? new ArrayList<FileManage>()
                 : fileManageMapper.selectSeriesByOriginalNamePrefix(prefix, null);
-        // 本人传的排前面（SQL 已按时间倒序；稳定排序 + 返回 0 可保留同类的时间序）
+        // 本人上传的排在前面（SQL 已按时间倒序）
         if (all != null && !StringUtils.isEmpty(loginName))
         {
             all.sort((a, b) -> {
@@ -1427,8 +1339,7 @@ public class FileManageServiceImpl implements IFileManageService {
     }
 
     /**
-     * 是否为“请求级失败后前端自动重试”的批次（前端重试时带 retryUpload=true）。
-     * 重试时“文件已存在且内容相同”说明上一次请求其实已经成功，应视为跳过而不是失败。
+     * 是否为前端自动重试的批次（params.retryUpload = true）。
      */
     private boolean isRetryUpload(FileManage fileManage) {
         if (fileManage == null || fileManage.getParams() == null) {
@@ -1443,11 +1354,7 @@ public class FileManageServiceImpl implements IFileManageService {
     /**
      * 创建文件记录 + 版本记录，并落盘。
      *
-     * @param forcedAuditStatus 强制初始状态；传 {@code null} 时按
-     *                          {@link #resolveInitialAuditStatus()} 决定。
-     *                          「我的提交」页提交新需求时固定传 10（必进审核）。
-     * @since 2026-09-17：新增 forcedAuditStatus —— 之前初始状态只能取过渡期默认值，
-     *        “提交需求必须走审核”这个新流程需要能按下自己的口径。
+     * @param forcedAuditStatus 强制初始状态；为 null 时按 {@link #resolveInitialAuditStatus()} 决定
      */
     private AjaxResult createNewFile(MultipartFile file, FileInfo fileInfo, FileManage fileManage,
                                      String forcedAuditStatus) throws Exception {
@@ -1475,16 +1382,7 @@ public class FileManageServiceImpl implements IFileManageService {
      * 1.8保存文件管理信息
      */
     /**
-     * 过渡期：上传时的初始审核状态。
-     * <p>
-     * 管理员上传**不进入审核流程**，直接置「已完成」(60) ——
-     * 过渡阶段要用管理员账号把存量文件批量录进来，
-     * 每条都走一遍审核没有意义。
-     * <p>
-     * 非管理员维持原口径：待审核 (10)，经审核 → 归档后才进入需求库。
-     * <p>
-     * ⚠ <b>过渡期策略</b>。恢复正常审核流程时，删掉 admin 分支即可
-     * （连同 {@code uploadFileVersion} 里两处 admin 判断）。
+     * 上传时的初始审核状态：管理员为已完成(60)，非管理员为待审核(10)。
      */
     private String resolveInitialAuditStatus() {
         return SecurityUtils.isAdmin()
@@ -1507,7 +1405,7 @@ public class FileManageServiceImpl implements IFileManageService {
 
         // 设置文件基本信息
         fileManage.setFileId(fileId);
-        //重要：存当前文件的文件夹目录信息到数据库
+        // 保存文件所在目录信息
         // 仅“文件夹/批量上传”（relativePath 非空）需要检查同名文件夹；单文件上传（relativePath 空）复用目录即可
         boolean isFolderUpload = fileInfo.getRelativePath() != null && !fileInfo.getRelativePath().isEmpty();
         // 前端在上传任务开始前已统一预检查同名冲突；同一任务的后续批次跳过逐级检查，
@@ -1516,18 +1414,13 @@ public class FileManageServiceImpl implements IFileManageService {
         fileManage.setParentId(determineParentId(processedRelativePath, fileManage, isFolderUpload && !skipDuplicateCheck));
         fileManage.setFileName(fileInfo.getFullFileName());
         fileManage.setIsFolder("0");
-        // 新上传的文件进入「待审核」，经审核通过并归档后才进入需求库（见 ReqStatusEnum）。
-        // 过渡期例外：管理员上传直接置「已完成」(60)，见 resolveInitialAuditStatus()
-        // 新上传的文件进入「待审核」，经审核通过并归档后才进入需求库（见 ReqStatusEnum）。
-        // 过渡期例外：管理员上传直接置「已完成」(60)，见 resolveInitialAuditStatus()。
-        // forcedAuditStatus 不为空时以它为准（“我的提交”页提交需求：固定 10）。
+        // 初始审核状态：forcedAuditStatus 非空时以它为准，为空时取 resolveInitialAuditStatus()
         fileManage.setAuditStatus(forcedAuditStatus != null ? forcedAuditStatus : resolveInitialAuditStatus());
         fileManage.setFileType(fileType);
         fileManage.setFileSize(fileSize);
 
         fileManage.setCurrentPath(currentPath);
-        // 确保目录与文件名之间有分隔符：子目录单文件上传时 uploadDirPath 可能不含尾斜杠，
-        // 否则会生成 “.../目录文件名” 这类错误路径，导致下载找不到物理文件而返回空文件
+        // 目录与文件名之间补分隔符：uploadDirPath 可能不含尾斜杠
         String filePath = uploadDirPath;
         if (!filePath.endsWith("/") && !filePath.endsWith("\\")) {
             filePath = filePath + "/";
@@ -1555,10 +1448,10 @@ public class FileManageServiceImpl implements IFileManageService {
 
         String currentDirPath = processedRelativePath.startsWith("/") ? "" : "/";
         String[] pathParts = processedRelativePath.split("/");
-        // 如果fileManage已有parentId且不为root，则从该parentId开始；否则从root开始
+        // 起点目录：已有 parentId 时用它，其余情况用 root
         String startDirId = (fileManage.getParentId() != null && !fileManage.getParentId().isEmpty() && !"root".equals(fileManage.getParentId())) ? fileManage.getParentId() : "root";
         String parentId = startDirId;
-        // 本次上传（同一请求内多个文件）已创建的目录，用于区分“本次刚创建可复用”与“历史已存在应拒绝”
+        // 本次请求内已创建的目录，用于区分可复用目录与已存在目录
         Set<String> createdDirs = getCreatedDirs(fileManage);
 
         // 解析相对路径，逐级创建或查找目录
@@ -1650,8 +1543,8 @@ public class FileManageServiceImpl implements IFileManageService {
         dir.setFileSize(0L);
         dir.setCurrentPath(currentPath);
         dir.setRemark(fileManage.getRemark());
-        //为文件夹设置 filePath（使用 currentPath 或空字符串）
-        dir.setFilePath(currentPath);  // 或者 dir.setFilePath("");
+        // 文件夹的 filePath 使用 currentPath
+        dir.setFilePath(currentPath);
 
         dir.setCreateBy(SecurityUtils.getUsername());
         dir.setCreateTime(DateUtils.getNowDate());
@@ -1683,13 +1576,11 @@ public class FileManageServiceImpl implements IFileManageService {
         // 与主表保持一致：管理员上传直接已完成，其余待审核。
         version.setAuditStatus(forcedAuditStatus != null ? forcedAuditStatus : resolveInitialAuditStatus());
 
-        /*
-         * 从原始文件名里解析版本号，默认填充版本1。
-         */
+        /* 版本名从原始文件名解析，解析不到时用「版本1」 */
         String parsedName = parseVersionFromFileName(fileInfo.getFullFileName());
         version.setVersionName(StringUtils.isNotEmpty(parsedName) ? parsedName : "版本1");
         version.setVersionNumber("1");
-        // 2026-10-08：不再写死「文件初始版本」——用户要求清掉这个描述（留空）
+        // versionDesc 留空
 
         version.setFileSize(fileManage.getFileSize());
         version.setFilePath(fileManage.getFilePath());
@@ -1720,10 +1611,8 @@ public class FileManageServiceImpl implements IFileManageService {
         String originalExt = fileInfo.getExtension();
 
         /*
-         * 展示名与物理名分开取：
-         *   - 展示名（file_name / original_name）用**用户输入**的那个名字——用户有权改名；
-         *   - 物理文件后缀用**原文件**的扩展名——用户写错后缀不该让物理文件变成打不开的东西。
-         * 用户输入的名字若没带后缀，把原后缀补到展示名上，列表里才不会出现无后缀的怪名字。
+         * 展示名使用用户输入的名字（未带后缀时补上原文件扩展名），
+         * 物理文件后缀始终取原文件的扩展名。
          */
         String baseName = safeName;
         boolean submittedHasExt = false;
@@ -1737,21 +1626,14 @@ public class FileManageServiceImpl implements IFileManageService {
                 ? safeName
                 : safeName + "." + originalExt;
 
-        /*
-         * 同系列版本查重（2026-09-28）。
-         * 这条路原本**没有任何查重** —— 两个同名校验调用点都在别的上传入口
-         * （uploadFile / uploadFileInDirectory），于是「同一个版本被提两遍」
-         * 能一路走到归档才被发现，甚至发现不了。
-         * 前端预检可以被绕过（改请求 / 并发 / 页面缓存），所以这一道必须落在后端：
-         * 「错误的文件绝不进服务器和数据库」这个保证要由机制承担，不靠调用方守规矩。
-         */
+        /* 同系列版本查重：与其它上传入口一致，提交前做一次后端判重 */
         AjaxResult duplicated = checkSeriesDuplicate(displayName, null);
         if (duplicated != null)
         {
             return duplicated;
         }
 
-        // 单文件、无目录：挂在 root 下，由审核在归档时分配正式路径（本次需求已确认）。
+        // 单文件、无目录：挂在 root 下，归档时由审核分配正式路径
         fileInfo.setProcessedRelativePath("");
         fileInfo.setBaseName(baseName);
         fileInfo.setExtension(originalExt);
@@ -1759,14 +1641,12 @@ public class FileManageServiceImpl implements IFileManageService {
 
         FileManage fileManage = new FileManage();
         fileManage.setRemark(remark);
-        // 项目名与业务类型不在上传时填（用户只填文件名），归档时由审核补齐并强制校验
+        // 项目名与业务类型在上传时不填，归档时由审核补齐
         fileManage.setTags(new ArrayList<>());
 
         try
         {
-            // 固定置「待审核」(10)：这是提交需求的正式入口，必须走审核。
-            // 不取 resolveInitialAuditStatus() —— 那是过渡期给管理员批量录入用的例外，
-            // 若在这里生效，管理员自己提交的需求就绕过了审核，与“进入审核”的语义相悖。
+            // 固定置「待审核」(10)：提交需求入口固定走审核，不使用 resolveInitialAuditStatus()
             return createNewFile(file, fileInfo, fileManage, ReqStatusEnum.PENDING.getCode());
         }
         catch (Exception e)
@@ -1778,12 +1658,9 @@ public class FileManageServiceImpl implements IFileManageService {
 
     /**
      * 清理用户提交的文件名：剥掉路径部分，去掉文件系统非法字符。
-     * <p>
-     * 用户很可能把带路径的字符串直接粘进来（{@code C:\Users\x\报告.docx}）。
-     * 原样入库有两个后果：下游把路径当目录解析；物理文件名带上分隔符。
      *
      * @param raw 用户输入
-     * @return 清理后的文件名；完全不可用时返回 {@code null}
+     * @return 清理后的文件名；不可用时返回 {@code null}
      */
     private String cleanSubmittedFileName(String raw)
     {
@@ -1826,17 +1703,8 @@ public class FileManageServiceImpl implements IFileManageService {
     //=======================================================查询文件=====================================================
 
     /**
-     * 从**原始文件名**里解析版本号（2026-10-08）。
-     * <p>
-     * 规则：{@code [Vv] + 数字（可带 . 或 _ 分隔的多段）}，取**最后一个**匹配 ——
-     * 紧挨扩展名的那个通常才是最终版本
-     * （如 {@code ...PLUS V0293-V2.0 (2).docx} 取 {@code V2.0}，不是 V0293）。
-     * <p>
-     * 结果统一成**大写 V 前缀**：{@code V11} / {@code V1.241}；解析不到返回 {@code null}。
-     * <p>
-     * 背景：{@code sys_file_version.version_name} 这一列以前两条写入路径格式不一致
-     * （首次上传写死「版本1」、上传新版本用前端传的值而那值从来没传过，留下空括号），
-     * 现在统一从这里取。
+     * 从原始文件名解析版本号：{@code [Vv] + 数字（可带 . 或 _ 分隔的多段）}，
+     * 取最后一个匹配（紧挨扩展名的那个），统一为大写 V 前缀；解析不到返回 {@code null}。
      */
     private static String parseVersionFromFileName(String originalName)
     {
@@ -1885,13 +1753,11 @@ public class FileManageServiceImpl implements IFileManageService {
             }
 
             if (dirList == null || dirList.isEmpty()) {
-                // 目录不存在
                 return null;
             }else {
                 return dirList.get(0).getFileId();
             }
         } catch (Exception e) {
-            // 解析失败
             return null;
         }
     }
@@ -1918,37 +1784,16 @@ public class FileManageServiceImpl implements IFileManageService {
             }
 
             /*
-             * T28：区分两种「上传新版本」
-             *
-             * 甲）需求已归档及以上（>= 40）—— 提交新版本，需重走审核流程：
-             *     - 新版本状态 = 10 待审核
-             *     - **不**置为当前版本（旧版本仍是当前版本）
-             *     - **不**改主表的文件名与路径（否则下载会指向未审核的新文件）
-             *     效果：v2 待审核期间，项目下载页仍展示并下载 v1。
-             *
-             * 乙）需求仍在 10/20 —— 普通版本管理（改附件）：
-             *     保持原有行为，新版本立即成为当前版本，主表同步更新。
+             * 需求已归档及以上(40)：新版本置待审核(10)、不设为当前版本、不改主表；
+             * 需求仍在 10/20：普通版本管理，新版本立即生效并同步主表。
              */
             boolean reqNewVersion = ReqStatusEnum.isArchivedOrAbove(fileManage.getAuditStatus());
-            // 过渡期：管理员上传/提交视为不进入审核流程，直接置「已完成」(60)
+            // 管理员上传不进入审核流程，直接置已完成(60)
             boolean adminUpload = SecurityUtils.isAdmin();
-        /*
-         * 新版本是否**立即生效**（顶掉旧版本成为当前版本、主表指向它）—— 2026-09-22 加。
-         *
-         * 只有一种情形不立即生效：「已归档需求提交的新版本，且要正常走审核」。
-         * 那时旧版本继续对外展示与下载，等审完归档再切。
-         *
-         * 管理员上传不走审核、直接置 60 完成 —— 它已经算完成了，就不能再挂着
-         * 「当前版本还是旧版本」，否则出现「版本级 60、当前版本却指着旧版本」的自我矛盾。
-         */
+        /* 新版本是否立即生效：仅「已归档需求提交的新版本且走审核」为 false */
         boolean effectiveNow = !reqNewVersion || adminUpload;
 
-            /*
-             * T28 决策 C2：同一需求**不允许同时存在多个待审核版本**。
-             * 新版本提交后处于 10，在它被审核通过并归档（或被驳回）之前，
-             * 不允许再传。否则一个需求会挂着多个待审核版本，
-             * 审核员无法判断该审哪个，归档也失去唯一目标。
-             */
+            /* 同一需求只允许存在一个待审核版本 */
             if (reqNewVersion && fileVersionMapper.countPendingVersionByFileId(fileId) > 0) {
                 return AjaxResult.error("该需求已有待审核的新版本，请等待审核结果后再提交");
             }
@@ -1969,23 +1814,21 @@ public class FileManageServiceImpl implements IFileManageService {
             // 生成版本序号（4位数字，前面补0）
             int newVersionSeq = versionCount + 1;
             String versionSeq = String.format("%04d", newVersionSeq);
-            // 核心修改：重命名文件，拼接版本序号
+            // 重命名文件：拼接版本序号
             // 获取原文件的基本名称（不含后缀）和扩展名
             String originalFileName = file.getOriginalFilename();
             String baseName = FilenameUtils.getBaseName(originalFileName); // 比如"密码_20260106134906A003"
             String extension = FilenameUtils.getExtension(originalFileName); // 比如"txt"
             // 拼接版本序号生成新文件名（格式：原文件名_版本序号.后缀）
             // 示例：密码_20260106134906A003_0001.txt
-            // 生成当前时间戳（核心：补充你缺失的时间戳）
             String timestamp = TIMESTAMP_FORMAT.format(new Date()); // 输出示例：20260106134906
             String newFileName = baseName + "_" + timestamp + "_" + versionSeq + "." + extension;
             // 上传并返回新文件名称
 
             // 上传文件路径：按照 年/月/周 层级存储
-            // 上传文件路径：按照 年/月/周 层级存储
             // 2. 获取原有文件路径
             String oldFilePath = fileManage.getFilePath();
-            // 3. 核心逻辑：替换最后一个/之后的文件名
+            // 3. 替换最后一个 / 之后的文件名
             String newFilePath;
             if (StringUtils.hasText(oldFilePath)) {
                 // 找到最后一个/的位置
@@ -2005,8 +1848,7 @@ public class FileManageServiceImpl implements IFileManageService {
             }
             FileUploadUtils.upload(newFilePath, file, newFileName);
 
-            // 新版本的标签：优先使用前端上传页面传入的标签（前端默认已继承“上一个版本”的标签，上传前可修改）；
-            // tags 为 null 表示调用方未传（兼容旧调用），此时回退为继承文件级标签
+            // 新版本标签：tags 非空时按逗号拆分去重，为 null 时继承文件级标签
             List<String> inheritedTags;
             if (tags != null) {
                 inheritedTags = new ArrayList<>();
@@ -2018,12 +1860,12 @@ public class FileManageServiceImpl implements IFileManageService {
                 }
             }
             else {
-                // 取旧当前版本的有效标签（须在置旧版本为非当前之前取）
+                // 取当前版本的有效标签（需在置为非当前之前取）
                 inheritedTags = selectFileTags(fileId);
             }
 
-            // 所有旧版本设置为非当前版本
-            // 不生效的新版本（已归档 + 走审核）才跳过 —— 那时旧版本要继续作为当前版本对外展示与下载
+            // 将现有版本置为非当前版本
+            // 立即生效的新版本才置为非当前
             if (effectiveNow) {
                 fileVersionMapper.updateFileVersionToNonCurrent(fileId);
             }
@@ -2037,19 +1879,13 @@ public class FileManageServiceImpl implements IFileManageService {
             version.setFileName(newFileName);
             version.setOriginalName(file.getOriginalFilename());
             version.setIsCurrent(effectiveNow ? "1" : "0");
-            // 版本级审核状态：提交新版本走待审核；普通版本管理跟随文件当前状态。
-            // 过渡期例外：管理员直接置「已完成」(60)
+            // 版本级审核状态：管理员为已完成(60)，已归档需求提交的新版本为待审核(10)，其余为已归档(40)
             version.setAuditStatus(adminUpload
                     ? ReqStatusEnum.FINISHED.getCode()
                     : (reqNewVersion
                         ? ReqStatusEnum.PENDING.getCode()
                         : ReqStatusEnum.ARCHIVED.getCode()));
-            /*
-             * 2026-10-08：统一从**原始文件名**解析，不再用前端那个从来没传过的 versionName
-             *（它一直为 null，导致这里写出一堆「版本2()」）。
-             * ⚠ version_name 是 NOT NULL：解析不出来就退回「版本N」，
-             *   不能给 null。
-             */
+            /* 版本名从原始文件名解析；version_name 非空，解析不到时用「版本N」 */
             String parsedName = parseVersionFromFileName(file.getOriginalFilename());
             version.setVersionName(StringUtils.isNotEmpty(parsedName) ? parsedName : ("版本" + newVersionSeq));
             version.setVersionNumber(String.valueOf(newVersionSeq));
@@ -2059,23 +1895,20 @@ public class FileManageServiceImpl implements IFileManageService {
             version.setFilePath(newFilePath + newFileName);
             fileVersionService.insertFileVersion(version);
 
-            // 继承旧版本的标签到新版本
+            // 将标签写入新版本
             if (inheritedTags != null && !inheritedTags.isEmpty()) {
                 saveVersionTags(version.getVersionId(), fileId, inheritedTags);
             }
 
             // 更新文件的最新信息
             if (reqNewVersion && !adminUpload) {
-                // T28：**不**改文件名与物理路径 —— 它们必须继续指向已归档的当前版本，
-                // 否则未审核的新版本会被下载。仅更新时间戳。
+                // 不改文件名与物理路径，仅更新时间戳（主表仍指向已归档的当前版本）
                 FileManage touch = new FileManage();
                 touch.setFileId(fileId);
                 touch.setUpdateTime(DateUtils.getNowDate());
                 fileManageMapper.updateFileManage(touch);
             } else {
-                // 普通版本管理，或**管理员上传（立即生效）**：主表跟着指向新版本。
-                // 主表指向哪里，项目下载页就下载到哪里 —— 版本级说自己是当前版本，
-                // 主表却还指着旧文件，下载就会给错东西。
+                // 立即生效的版本：主表同步指向新版本（大小、路径、文件名）
                 fileManage.setFileSize(file.getSize());
                 fileManage.setFilePath(version.getFilePath());
                 if (adminUpload) {
@@ -2090,12 +1923,11 @@ public class FileManageServiceImpl implements IFileManageService {
                     ? "新版本已提交，等待审核"
                     : "新版本已上传并生效");
             result.put("versionNumber", version.getVersionNumber());
-            // 管理员上传不走审核 —— 别再告诉前端「等待审核」，那会让人以为还要审
+            // 是否仍需审核：管理员上传为 false
             result.put("requireAudit", reqNewVersion && !adminUpload);
             return result;
         } catch (Exception e) {
-            // 标记回滚：该方法内含多步数据库操作，且已捕获异常不外抛，
-            // 不手动标记的话事务会正常提交，留下不一致数据
+            // 手动标记事务回滚：异常已在本方法内捕获，不回滚会留下不一致数据
             org.springframework.transaction.interceptor.TransactionAspectSupport
                     .currentTransactionStatus().setRollbackOnly();
             log.error("上传新版本失败：fileId={}", fileId, e);
@@ -2251,7 +2083,7 @@ public class FileManageServiceImpl implements IFileManageService {
     }
 
     /**
-     * 查询文件“有效标签”：当前版本有版本级标签则用版本级，否则回退文件级
+     * 查询文件的有效标签：版本级标签为空时取文件级标签
      *
      * @param fileId 文件ID
      * @return 标签值列表
@@ -2260,7 +2092,7 @@ public class FileManageServiceImpl implements IFileManageService {
     public List<String> selectFileTags(String fileId) {
         List<String> tags = fileDictMapper.selectEffectiveTagsByFileId(fileId);
         if (tags == null || tags.isEmpty()) {
-            // 兼容：无当前版本时（如文件夹）取文件级标签
+            // 无当前版本时（如文件夹）取文件级标签
             tags = fileDictMapper.selectDictValuesByFileId(fileId);
         }
         return tags;
@@ -2287,7 +2119,7 @@ public class FileManageServiceImpl implements IFileManageService {
     @Override
     @Transactional
     public int saveFolderTagsWithCascade(String folderId, List<String> tags) {
-        // 1. 计算本次新增的标签（新标签 - 旧标签）
+        // 1. 计算本次新增的标签（与现有标签的差集）
         List<String> oldTags = fileDictMapper.selectDictValuesByFileId(folderId);
         Set<String> oldSet = oldTags == null ? new HashSet<>() : new HashSet<>(oldTags);
         List<String> addedTags = new ArrayList<>();
@@ -2467,11 +2299,8 @@ public class FileManageServiceImpl implements IFileManageService {
      */
     @Override
     /**
-     * S7 归档信息区块（2026-09-22）。
-     * <p>
-     * 六项里有一项是**算出来的**：预提交版本 = 「文件名（版本 x+1）」，
-     * x 是该需求目前已归档的最新版本号 —— 它是个预测值，
-     * 表示「若这次提交通过审核并归档，会变成第几版」。
+     * 归档信息区块：返回归档信息，并补上预提交版本标签
+     * 「文件名（版本 N+1）」，N 为已归档的最新版本号。
      */
     public Map<String, Object> getArchiveInfo(String fileId)
     {

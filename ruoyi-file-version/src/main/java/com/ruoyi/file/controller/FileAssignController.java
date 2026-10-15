@@ -40,8 +40,7 @@ public class FileAssignController extends BaseController
     private static final Logger log = LoggerFactory.getLogger(FileAssignController.class);
 
     /**
-     * 当前登录用户 + 其角色的一行摘要。
-     * 打日志用的方法。
+     * 当前登录用户 + 其角色的一行摘要（打日志用）。
      */
     private String curUser()
     {
@@ -80,7 +79,7 @@ public class FileAssignController extends BaseController
         log.info("[AssignAPI] <<< {} 返回：{}", api, result);
     }
 
-    // 本类需要的服务（@Autowired 字段由拆分脚本按组注入）
+    // 本类需要的服务
     @Autowired
     private IFileManageService fileManageService;
 
@@ -95,19 +94,9 @@ public class FileAssignController extends BaseController
        ================================================================ */
 
     /**
-     * .派发到组（40 已归档 → 50 开发中）——**可一次多选**
+     * 派发到组（40 已归档 → 50 开发中），可一次多选。
      * <p>
-     * 请求体：
-     * <pre>
-     * {
-     *   "fileId":     "...",
-     *   "groupCodes": ["data", "system", "industrial"],
-     *   "remark":     "可选"
-     * }
-     * </pre>
-     * <p>
-     * 一次提交的几个组在同一个事务里写入；任一条不合法（无权限 / 重复派发）
-     * 则整个请求失败，不做“部分成功”。
+     * 请求体：{@code {fileId, groupCodes[], remark}}；一次提交的几个组在同一事务里写入。
      */
     @PreAuthorize("@ss.hasPermi('system:file:check:audit')")
     @Log(title = "需求派发", businessType = BusinessType.UPDATE)
@@ -129,16 +118,9 @@ public class FileAssignController extends BaseController
        ================================================================ */
 
     /**
-     * 更换开发人员（2026-09-21 新增）
+     * 更换开发人员。
      * <p>
-     * 请求体：
-     * <pre>
-     * {
-     *   "assignId":     "...",   // 人员级派发记录ID（一条线）
-     *   "newDevUserId": 15,
-     *   "remark":       "可选"
-     * }
-     * </pre>
+     * 请求体：{@code {assignId, newDevUserId, remark}}
      */
     @PreAuthorize("@ss.hasPermi('system:file:assign:staff')")
     @Log(title = "需求派发", businessType = BusinessType.UPDATE)
@@ -170,19 +152,9 @@ public class FileAssignController extends BaseController
     }
 
     /**
-     * 临时派单（2026-09-21 新增）
+     * 临时派单：新建一条 {@code assign_level='rework'} 记录（原记录保留）。
      * <p>
-     * 请求体：
-     * <pre>
-     * {
-     *   "assignId":      "...",   // 要返工的线（人员级 / 返工级记录ID）
-     *   "fromProcessId": "...",   // 返工点，可空（空 = 从第一个过程整条重做）
-     *   "newDevUserId":  15,      // 派给谁，可空（空 = 仍派给原来那个人）
-     *   "remark":         "可选"
-     * }
-     * </pre>
-     * <p>
-     * 新建一条 {@code assign_level='rework'} 记录（原记录保留），
+     * 请求体：{@code {assignId, fromProcessId, newDevUserId, remark}}
      */
     @PreAuthorize("@ss.hasPermi('system:file:assign:staff') or @ss.hasPermi('system:file:assign:team')")
     @Log(title = "需求派发", businessType = BusinessType.UPDATE)
@@ -217,15 +189,11 @@ public class FileAssignController extends BaseController
     }
 
     /* ================================================================
-       T26 报告汇总视图（2026-09-21）
+       T26 报告汇总视图
       ================================================================ */
 
     /**
-     * 报告汇总（T26）。
-     * <p>
-     * <b>2026-09-29 改</b>：带 {@code taskId} 时**只汇总这一个任务** ——
-     * 这是「我的任务」里点工序行的「汇总」走的路（系统组 / 工业化组）。
-     * 不带 taskId 时才是整个需求（数据组自助式线、以及打包下载那条路在用）。
+     * 报告汇总；带 {@code taskId} 时只汇总该任务，否则汇总整个需求。
      */
     @PreAuthorize("@ss.hasPermi('system:file:list')")
     @GetMapping("/req/report/{fileId}")
@@ -245,7 +213,7 @@ public class FileAssignController extends BaseController
     }
 
     /**
-     * .下载某个过程的附件（T26）
+     * 下载某个过程的附件
      */
     @PreAuthorize("@ss.hasPermi('system:file:list')")
     @GetMapping("/req/report/attach/{processId}")
@@ -280,17 +248,14 @@ public class FileAssignController extends BaseController
     }
 
     /**
-     * .打包下载某需求全部过程的附件（T26）
-     * <p>
-     * zip 命名按 T20 的口径：{@code 需求编号-需求名称.zip}。
-     * 条目名带「序号.过程名」，避免不同线的同名附件互相覆盖。
+     * 打包下载某需求全部过程的附件：{@code 需求编号-需求名称.zip}，条目名带「序号.过程名」。
      */
     @PreAuthorize("@ss.hasPermi('system:file:list')")
     @GetMapping("/req/report/download/{fileId}")
     public void downloadReqReport(@PathVariable("fileId") String fileId,
                                   HttpServletResponse response) {
         log.info("[AssignAPI] >>> GET /req/report/download/{}（打包下载）当前用户：{}", fileId, curUser());
-        // 打包下载仍是**整个需求**的（按任务的打包走 /req/task/attachZip/{taskId}）
+        // 打包下载是整个需求的（按任务的打包走 /req/task/attachZip/{taskId}）
         ReqReportVo report = fileAssignService.getReqReport(fileId, null);
         if (report == null) {
             writeJsonError(response, "需求不存在");
@@ -340,9 +305,7 @@ public class FileAssignController extends BaseController
     }
 
     /**
-     * .打包下载某**任务**全部工序的附件
-     * {@code 工序名-开发人员-原文件名}
-     * 没有附件的工序跳过，不放占位文件；物理文件缺失的也跳过并告警。
+     * 打包下载某任务全部工序的附件，条目名为 {@code 工序名-开发人员-原文件名}；无附件的工序跳过。
      */
     @PreAuthorize("@ss.hasPermi('system:file:list')")
     @GetMapping("/req/task/attachZip/{taskId}")
@@ -429,11 +392,7 @@ public class FileAssignController extends BaseController
     }
 
     /**
-     * 附件路径 → 物理路径。
-     * <p>
-     * 过程附件存的是 {@code FileUploadUtils.upload()} 的返回值，形如
-     * {@code /profile/upload/process/xxx.doc}（**相对路径**），
-     * 而 {@code FileUtils.writeBytes} 要物理路径。已是物理路径的原样返回，两种都兼容。
+     * 附件路径 → 物理路径；相对路径按 {@code Constants.RESOURCE_PREFIX} 拼接，已是物理路径的原样返回。
      */
     private String toPhysicalPath(String path) {
         if (StringUtils.isEmpty(path)) {
@@ -445,7 +404,7 @@ public class FileAssignController extends BaseController
         return path;
     }
 
-    /** 下载类接口出错时回 JSON（照 FileManageController 的做法） */
+    /** 下载类接口出错时回 JSON */
     private void writeJsonError(HttpServletResponse response, String msg) {
         try {
             response.setContentType("application/json;charset=utf-8");
@@ -456,8 +415,7 @@ public class FileAssignController extends BaseController
     }
 
     /**
-     * .按组查询可派发的开发人员
-     * 只返回持有该组角色标记且启用、未删除的用户。
+     * 按组查询可派发的开发人员（持有该组角色标记且启用、未删除）。
      */
     @PreAuthorize("@ss.hasPermi('system:file:assign:staff')")
     @GetMapping("/req/devUsers/{groupCode}")
@@ -491,7 +449,7 @@ public class FileAssignController extends BaseController
        ================================================================ */
 
     /**
-     * .「我的任务」：当前登录用户的过程清单。
+     * 「我的任务」：当前登录用户的过程清单。
      * @param done '1' 已收取；'0'（默认）待收取
      */
     @PreAuthorize("@ss.hasPermi('system:file:task:list')")
@@ -521,11 +479,7 @@ public class FileAssignController extends BaseController
     }
 
     /**
-     * .开发人员标记过程完成（提交验收）。
-     * <p>
-     * 完成后状态为「待验收」(1)，**不代表流程结束** —— 要派发人员验收后才是完成。
-     * 需附件的过程必须一并上传附件。
-     * <p>
+     * 开发人员标记过程完成（提交验收）。完成后状态为「待验收」(1)，需附件的过程必须一并上传附件。
      */
     @PreAuthorize("@ss.hasPermi('system:file:dev:finish')")
     @Log(title = "开发任务", businessType = BusinessType.UPDATE)
@@ -544,16 +498,9 @@ public class FileAssignController extends BaseController
        ================================================================ */
 
     /**
-     * .派发人员验收过程（T27，2026-09-20 新增）
+     * 派发人员验收过程。
      * <p>
-     * 请求体：
-     * <pre>
-     * {
-     *   "processId": "...",
-     *   "pass":      true,        // true 通过 → 已完成；false 退回 → 未开始
-     *   "remark":    "验收意见（可选）"
-     * }
-     * </pre>
+     * 请求体：{@code {processId, pass, remark}}；pass=true 通过，false 退回。
      */
     @PreAuthorize("@ss.hasPermi('system:file:dev:verify')")
     @Log(title = "开发任务", businessType = BusinessType.UPDATE)
@@ -577,12 +524,7 @@ public class FileAssignController extends BaseController
        ================================================================ */
 
     /**
-     * .「我的任务」页的派发人员待办（T27）
-     * <p>
-     * 返回 {@code {pendingAssign, pendingSubAssign, reassignable, reworkable, myGroups}}：
-     * <p>
-     * 2026-10-14：原先还返回 {@code processes} / {@code lines}，
-     * 前端改版后已不消费，已随该方法一并删除。
+     * 「我的任务」页的派发人员待办，返回 {@code {pendingAssign, pendingSubAssign, reassignable, reworkable, myGroups}}。
      */
     @PreAuthorize("@ss.hasPermi('system:file:task:list')")
     @GetMapping("/req/dispatcher/tasks")
@@ -611,7 +553,7 @@ public class FileAssignController extends BaseController
     }
 
     /**
-     * .查询某需求的过程记录（按线路、序号排序）
+     * 查询某需求的过程记录（按线路、序号排序）
      */
     @PreAuthorize("@ss.hasPermi('system:file:list')")
     @GetMapping("/req/process/list/{fileId}")
@@ -626,7 +568,7 @@ public class FileAssignController extends BaseController
     }
 
     /**
-     * .查询某需求的派发记录（按派发时间倒序）
+     * 查询某需求的派发记录（按派发时间倒序）
      */
     @PreAuthorize("@ss.hasPermi('system:file:list')")
     @GetMapping("/req/assign/list/{fileId}")

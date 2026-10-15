@@ -14,10 +14,8 @@
     </el-card>
 
     <!--
-      流程发起（2026-09-24）：**整行入口**，位于欢迎横幅与快捷入口之间。
-      权限：「我的提交」页那个「流程发起」按钮用的是同一个 perms，
-            没有 req:submit 的角色（审核 / 开发 / 组长 / 数据组）看不到这一条。
-      落点：独立页面 /reqlaunch（组件 views/fileversion/mysubmit/launch.vue）。
+      流程发起入口（整行），位于欢迎横幅与快捷入口之间。
+      权限：system:file:req:submit；落点独立页面 /reqlaunch。
     -->
     <el-card v-hasPermi="['system:file:req:submit']" class="launch-bar" shadow="hover"
       @click.native="goLaunch">
@@ -111,14 +109,11 @@ export default {
     /**
      * 按角色生成快捷入口卡片。
      *
-     * 「已归档」对提交方是一个**合并口径**（30 审核通过 + 40 已归档 + 50 开发中）——
-     * 这三者对提需求的人没有区别，所以合并成一个数字、一并入口。
+     * 「已归档」对提交方是合并口径：30 审核通过 + 40 已归档 + 50 开发中。
      */
     entries() {
       const s = this.summary || {};
-      // S9-a（2026-09-22）：开发 / 派发 / 组长 / 数据组这几个**新身份**的卡片。
-      // 有身份卡就只显示身份卡 —— 原 submitter / auditor 两类角色的行为完全不变
-      // （管理员仍然归 auditor，走下面那条分支）。
+      // 有身份卡就只显示身份卡；否则走 submitter / auditor 两类角色分支
       const identityCards = this.buildIdentityEntries(s);
       if (identityCards.length) {
         return identityCards;
@@ -188,24 +183,18 @@ export default {
       return Number.isFinite(n) ? n : 0;
     },
     /**
-     * S9-a（2026-09-22）：按后端给的 identities / counts 生成身份卡。
-     * <p>
-     * 跳转落点统一是「我的任务」页的对应页签 —— 与审核卡跳 auditcenter + tab 同构。
-     * 所以「我的任务」页是**落地页**，不再是入口，不在此次删除范围内。
+     * 按后端给的 identities / counts 生成身份卡。跳转落点统一是「我的任务」页的对应页签。
      */
     buildIdentityEntries(s) {
       const ids = s.identities || [];
       const c = s.counts || {};
-      // 1137「我的任务」当前是**一级菜单**（parent_id=0，path=mytask）→ 路由就是 /mytask。
       const M = "/mytask";
       const devCards = [
         { k: "todo", n: "待完成", d: "派给我、还没提交的工序", i: "el-icon-edit-outline", q: { tab: "0" } },
         { k: "toVerify", n: "待验收", d: "我提交后等待验收", i: "el-icon-time", q: { tab: "1" } }
       ];
       const dispatchCards = [
-        // 待验收（2026-09-28 新增）：派发人员最常用的入口，放最前面
-        // 2026-10-15：数量改为与页签**实际行数**同源（系统线数工序行、工业化线数任务行）——
-        // 所以描述不再写「工序」，避免与实际显示对不上。
+        // 待我验收：数量与页签实际行数同源（系统线数工序行、工业化线数任务行）
         { k: "toVerify", n: "待我验收", d: "组内提交、还没验收的", i: "el-icon-s-check", q: { tab: "verify" } },
         { k: "toAssign", n: "待分派", d: "已派到本组、还没派发", i: "el-icon-s-promotion", q: { tab: "pendingAssign" } },
       ];
@@ -214,8 +203,7 @@ export default {
         devIndustrial: devCards,
         dispatchSystem: dispatchCards,
         dispatchIndustrial: dispatchCards,
-        // 数据组（2026-09-29 接上真实数字）：跳转目标改成数据组自己的两个页签 ——
-        // 数据组走的是「工序版」的 dataTodo / dataDone，而不是开发人员的 '0' / '2'。
+        // 数据组跳转到自己的两个页签（dataTodo / dataDone），不是开发人员的 '0' / '2'
         data: [
           { k: "toReceive", n: "待完成", d: "派到数据组、还没做完的工序", i: "el-icon-download", p: "/mytask", q: { tab: "dataTodo" } },
           { k: "received", n: "已完成", d: "数据组已做完的工序", i: "el-icon-folder-checked", p: "/mytask", q: { tab: "dataDone" } }
@@ -246,7 +234,7 @@ export default {
       this.$router.push({ path: item.path, query: item.query || {} }).catch(() => {});
     },
     /**
-     * 流程发起悬浮入口（2026-09-24）。
+     * 流程发起悬浮入口。
      */
     goLaunch() {
       this.$router.push("/reqlaunch").catch(() => {});

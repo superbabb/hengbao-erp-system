@@ -67,7 +67,7 @@ public class FileCheckServiceImpl implements IFileCheckService
         {
             return AjaxResult.error("审核结果不合法");
         }
-        // 审核意见必填：前端会校验，后端再兜底一次（需求文档明确要求）
+        // 审核意见必填，后端兜底校验
         if (StringUtils.isEmpty(remark))
         {
             return AjaxResult.error("审核意见不能为空");
@@ -77,21 +77,7 @@ public class FileCheckServiceImpl implements IFileCheckService
                 ? ReqActionEnum.CHECK_PASS
                 : ReqActionEnum.CHECK_REJECT;
 
-        /*
-         * T28：先判断是否存在「待审核的**版本**」—— 但**仅限文件级已归档的情况**。
-         *
-         * 已归档需求提交新版本后，新版本（audit_status = 10）承载审核状态，
-         * 而文件级状态保持 40。此时必须审**版本**，不能走下面的文件级流转
-         * （文件级 CAS 要求当前为 10，而它现在是 40，会直接报「状态不符」）。
-         *
-         * 但不能只看「有没有待审核的版本」—— 首次提交的需求**也有一条版本记录**
-         * （saveFileVersion 建的，状态同样是 10）。之前的注释误以为
-         * “首次提交没有版本级待审核记录”，于是新需求被误当成“归档需求的新版本”
-         * 走入 checkVersion：**只改版本级、文件级停在 10**，后续归档也拦不住，
-         * 结果是审核中心显示已归档、项目下载列表却看不到、派发又报“文件待审核”。
-         *
-         * 判据改为：**文件级已归档** + 存在待审核版本 → 才是 T28 的新版本审核。
-         */
+        /* 文件级已归档且存在待审核版本时，走版本级审核 */
         FileManage currentFile = fileManageMapper.selectFileManageById(fileId);
         boolean fileAlreadyArchived = currentFile != null
                 && ReqStatusEnum.isArchivedOrAbove(currentFile.getAuditStatus());
@@ -102,22 +88,14 @@ public class FileCheckServiceImpl implements IFileCheckService
             return checkVersion(pendingVersions.get(0), checkResult, remark, action);
         }
 
-        // 状态流转：合法性校验（仅 10 待审核可审）、CAS 并发保护、业务日志，均在此完成。
-        // 若状态不符或已被并发修改，这里直接返回失败，不再写审核记录。
+        // 状态流转：合法性校验（仅 10 待审核可审）、CAS 并发保护、业务日志；失败则直接返回
         AjaxResult flowResult = fileReqFlowService.changeStatus(fileId, action, remark);
         if (!isSuccess(flowResult))
         {
             return flowResult;
         }
 
-        /*
-         * 版本级同步（2026-09-18 加）。
-         *
-         * 刚才上面把“新需求”从版本级分流里放回来了，但它的版本记录（saveFileVersion 建的）
-         * 状态还是 10 —— 不同步的话，审核中心的「待审核」Tab 会永远显示这张需求，
-         * 归档时也会被 selectPassedVersionListByFileId 再次误判成“新版本”。
-         * 文件级走到哪，它对应的版本就跟到哪。
-         */
+        /* 文件级流转后，将待审核版本同步为相同状态 */
         if (pendingVersions != null)
         {
             for (FileVersion pv : pendingVersions)
@@ -126,8 +104,7 @@ public class FileCheckServiceImpl implements IFileCheckService
             }
         }
 
-        // 追加一行审核记录。同一需求多轮审核会累积多行，历史不丢
-        // （驳回后修改并重新提交，再次审核时再追加新行）。
+        // 追加一行审核记录；同一需求多轮审核累积多行
         SysFileCheck record = new SysFileCheck();
         record.setCheckId(IdUtil.getSnowflakeNextIdStr());
         record.setFileId(fileId);
@@ -141,10 +118,7 @@ public class FileCheckServiceImpl implements IFileCheckService
         record.setCreateBy(SecurityUtils.getUsername());
         sysFileCheckMapper.insertCheck(record);
 
-        // 驳回：删除附件物理文件（需求文档要求）。
-        // 目的：① 未通过审核的内容不应继续留存于服务器；② 为 T8「修改需求」替换附件铺路，避免遗留孤儿文件。
-        // 注意：这**不能**解除重复上传校验 —— 该校验依据 sys_file 记录（findExistingFile），与磁盘无关；
-        // 「重新提交」由 T8 在 20 状态下替换附件完成，不走普通上传入口。
+        // 驳回时删除附件物理文件（不影响重复上传校验，该校验依据 sys_file 记录）
         if (RESULT_REJECT.equals(checkResult))
         {
             removePhysicalFiles(fileId);
@@ -160,15 +134,8 @@ public class FileCheckServiceImpl implements IFileCheckService
     }
 
     /**
-     * 审核「版本」——T28：已归档需求提交的新版本。
-     * <p>
-     * 与文件级审核的区别：
-     * <ul>
-     *     <li>状态流转发生在版本级（10 → 30 通过 / 10 → 20 驳回），
-     *         复用与文件级一致的取值，不再经 CAS（待审核版本由前面的查询确定）；</li>
-     *     <li><b>文件级状态不动</b> —— 归档需求保持 40，项目下载页仍展示旧版本；</li>
-     *     <li>新版本要成为当前版本，需等**归档**动作（见 T28-b 的归档分支）。</li>
-     * </ul>
+     * 审核版本：版本级状态置为 30 通过 / 20 驳回，文件级状态不变，
+     * 并写入审核记录与业务日志；驳回时删除该版本的物理文件。
      *
      * @param version     待审核的版本
      * @param checkResult 审核结果：1 通过 / 2 驳回
@@ -201,7 +168,7 @@ public class FileCheckServiceImpl implements IFileCheckService
         record.setCreateBy(SecurityUtils.getUsername());
         sysFileCheckMapper.insertCheck(record);
 
-        // 业务日志（文件级），保证时间线与操作记录不断链
+        // 业务日志（文件级）
         FileManage fileManage = fileManageMapper.selectFileManageById(version.getFileId());
         if (fileManage != null)
         {
@@ -211,7 +178,7 @@ public class FileCheckServiceImpl implements IFileCheckService
                     ReqStatusEnum.PENDING.getCode(), targetStatus);
         }
 
-        // 驳回：删除该版本的物理文件（与文件级驳回口径一致）
+        // 驳回时删除该版本的物理文件
         if (!pass)
         {
             removeFileQuietly(version.getFilePath());
@@ -281,10 +248,7 @@ public class FileCheckServiceImpl implements IFileCheckService
     }
 
     /**
-     * 删除某需求全部版本的物理文件。
-     * <p>
-     * 文件系统操作无法随数据库事务回滚，因此这里逐个吞掉异常只记日志：
-     * 即使删除失败，「已驳回」的状态流转也必须生效，残留文件留待后续清理。
+     * 删除某需求全部版本的物理文件；逐个吞掉异常只记日志。
      *
      * @param fileId 文件ID
      */

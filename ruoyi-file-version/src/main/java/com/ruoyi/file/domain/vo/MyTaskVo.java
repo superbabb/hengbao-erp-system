@@ -6,10 +6,6 @@ import java.util.Date;
 
 /**
  * 「我的任务」页的一行：一个开发过程 + 它所属需求的展示信息。
- * <p>
- * 为什么不直接返回 {@code FileDevProcess}：那是个纯过程记录，只有 file_id，
- * 而页面上要显示需求名与编号 —— 让前端再逐条去查需求是 N+1 次请求。
- * 这里由 SQL 一次 join 带出来。
  *
  * @author ruoyi
  */
@@ -58,16 +54,13 @@ public class MyTaskVo
     /** 验收意见（不通过时是原因） */
     private String verifyRemark;
 
-    /** 开发人员账号（验收时用来看是谁提交的）；T27 新增 */
+    /** 开发人员账号（验收时用来看是谁提交的） */
     private String devUserName;
 
     // ---- 以下来自 sys_file，用于列表展示 ----
 
     /**
-     * 需求展示名。
-     * <p>
-     * 取**最新版本**的原始名，而不是 {@code sys_file.file_name} ——
-     * 后者是最初上传那个名字，连续传几个版本它不会变。
+     * 需求展示名，取最新版本的原始名。
      */
     private String fileName;
 

@@ -56,7 +56,7 @@ public class FileReqController extends BaseController
 {
     private static final Logger log = LoggerFactory.getLogger(FileReqController.class);
 
-    // 本类需要的服务（@Autowired 字段由拆分脚本按组注入）
+    // 本类需要的服务
     @Autowired
     private IFileManageService fileManageService;
 
@@ -78,8 +78,7 @@ public class FileReqController extends BaseController
 
 
     /**
-     * .上传审核（通过 / 驳回）
-     * 仅「待审核」状态的需求可审；审核意见必填。每次审核追加一行 {@code sys_file_check}，
+     * 上传审核（通过 / 驳回）：仅「待审核」状态的需求可审，每次审核追加一行 {@code sys_file_check}。
      */
     @PreAuthorize("@ss.hasPermi('system:file:check:audit')")
     @Log(title = "上传审核", businessType = BusinessType.UPDATE)
@@ -93,14 +92,12 @@ public class FileReqController extends BaseController
         AjaxResult result = fileCheckService.check(fileId, checkResult, remark);
 
         /*
-         * S12（2026-09-23）：审核通过时顺带归档到审核时指定的路径。*/
+         * 审核通过时顺带归档到审核时指定的路径。*/
 
         String targetPath = body.get("targetPath") == null ? null : String.valueOf(body.get("targetPath"));
         boolean hasPath = targetPath != null && targetPath.trim().length() > 0;
         /*
-         * 2026-09-24：审核弹窗现在也能选「并入需求」（与归档弹窗口径一致）。
-         * 只选了并入目标没填路径时同样要归档 —— 目标需求所在目录就是落点，
-         * 所以判定条件从「有路径」放宽为「有路径或有并入目标」。
+         * 未填路径但选了并入目标时也要归档。
          */
         String mergeIntoFileId = body.get("mergeIntoFileId") == null ? null : String.valueOf(body.get("mergeIntoFileId"));
         boolean hasMerge = mergeIntoFileId != null && mergeIntoFileId.trim().length() > 0;
@@ -110,7 +107,7 @@ public class FileReqController extends BaseController
             ReqArchiveDTO dto = new ReqArchiveDTO();
             dto.setFileId(fileId);
             dto.setTargetPath(targetPath);
-            // 2026-09-24：并入目标一并透传（没选就是 null，归档服务据此判断是新建编号还是并入）
+            // 并入目标一并透传；没选为 null
             dto.setMergeIntoFileId(hasMerge ? mergeIntoFileId : null);
             dto.setProjectName(body.get("projectName") == null ? null : String.valueOf(body.get("projectName")));
             dto.setRemark("审核通过后自动归档");
@@ -142,7 +139,7 @@ public class FileReqController extends BaseController
 
 
     /**
-     * 提交需求（「我的提交」页顶端入口）——直接进审核。
+     * 提交需求（「我的提交」页顶端入口），直接进审核。
      */
     @PreAuthorize("@ss.hasPermi('system:file:req:submit')")
     @Log(title = "提交需求", businessType = BusinessType.INSERT)
@@ -152,15 +149,7 @@ public class FileReqController extends BaseController
     }
 
     /**
-     * 流程发起页预检（2026-09-28）。
-     * <p>
-     * 前端在用户填完文件名后调它，拿到两样东西：
-     * 「本人以前上传过的同系列文件」清单，以及「这个版本是否已经存在」的判定。
-     * <p>
-     * 判重口径与 {@code submitNewReq} 里的硬校验<b>共用同一个方法</b>，
-     * 所以这里说没问题、提交就不会被拒；这里说有重复，提交也一定过不去。
-     * <p>
-     * 权限与提交入口一致：能提交的人才有必要预检。
+     * 流程发起页预检：返回「本人上传过的同系列文件」清单与「该版本是否已存在」的判定。
      */
     @PreAuthorize("@ss.hasPermi('system:file:req:submit')")
     @GetMapping("/req/seriesCheck")
@@ -170,10 +159,7 @@ public class FileReqController extends BaseController
 
 
     /**
-     * .替换需求附件（仅 10 待审核 / 20 已驳回 状态）
-     * <p>
-     * 驳回后重新上传同名文件会被普通上传入口的同名校验拦截，因此「重新提交」
-     * 通过本接口替换原记录的附件完成。
+     * 替换需求附件（仅 10 待审核 / 20 已驳回 状态）。
      */
     @PreAuthorize("@ss.hasPermi('system:file:req:edit')")
     @Log(title = "需求修改", businessType = BusinessType.UPDATE)
@@ -195,14 +181,12 @@ public class FileReqController extends BaseController
 
 
     /**
-     * .审核中心列表（与当前审核人员相关的需求）
-     * 审核能看到相关需求的全部状态。
+     * 审核中心列表（与当前审核人员相关的需求）。
      */
     @PreAuthorize("@ss.hasPermi('system:file:audit:center')")
     @GetMapping("/req/auditCenter/list")
     public TableDataInfo auditCenterList(FileManage fileManage, String auditTab) {
-        // auditTab 不是 FileManage 的属性，Spring 不会自动绑到 params 里，
-        // 必须显式接收再放入 —— 否则 SQL 里的 <if> 全部跳过，三个 Tab 都返回全部数据
+        // auditTab 需显式接收再放入 params：它不是 FileManage 的属性，Spring 不会自动绑定
         fileManage.getParams().put("auditTab", auditTab);
         startPage();
         List<FileManage> list = fileManageService.selectAuditCenterList(fileManage);
@@ -211,9 +195,7 @@ public class FileReqController extends BaseController
 
 
     /**
-     * .我的提交列表（提交方视角）
-     * 查「本人上传」的需求，<b>不做状态可见性过滤</b> ——
-     * 提交方对自己的提交物应看到全部状态（含 40 已归档，
+     * 我的提交列表（提交方视角）：查「本人上传」的需求，不做状态可见性过滤。
      */
     @PreAuthorize("@ss.hasPermi('system:file:req:mysubmit')")
     @GetMapping("/req/mySubmit/list")
@@ -225,13 +207,7 @@ public class FileReqController extends BaseController
 
 
     /**
-     * .首页统计（快捷入口的数量一览）
-     * <p>
-     * 按登录角色返回**一组**数据，前端据此渲染卡片：
-     * <p>
-     * <b>不加权限注解</b>：首页是每个登录用户都会看到的，
-     * 不应要求某个业务权限。数据范围与角色判定均在 Service 层完成，
-     * 提交方只能拿到本人（create_by 锁死）的统计。
+     * 首页统计：按登录角色返回一组数据；不加权限注解，数据范围在 Service 层按角色收敛。
      */
     @GetMapping("/home/summary")
     public AjaxResult homeSummary() {
@@ -240,20 +216,13 @@ public class FileReqController extends BaseController
 
 
     /**
-     * .需求时间线（审核记录 + 操作日志）
-     * <p>
-     * 两个来源分开返回，由前端合并排序后展示：
-     * {@code checks} 是结构化审核记录（含审核意见），{@code logs} 是通用操作流水。
-     * <p>
-     * <b>去重</b>：审核动作两处都会写，时间线只保留 {@code checks} 那一条，
-     * 否则会出现「审核驳回」与「check_reject」两个重复节点。
+     * 需求时间线：{@code checks} 审核记录与 {@code logs} 操作流水分开返回，由前端合并排序。
      */
     @PreAuthorize("@ss.hasPermi('system:file:list')")
     @GetMapping("/req/timeline/{fileId}")
     public AjaxResult timeline(@PathVariable("fileId") String fileId,
                                @org.springframework.web.bind.annotation.RequestParam(value = "scope", required = false) String scope) {
-        // 2026-09-23：scope=public 时只下发公共可见的日志 ——
-        // 项目下载页面向**所有登录用户**，不能把派发/返工/完成这些内部动作暴露出去。
+        // scope=public 时只下发公共可见的日志
         boolean publicScope = "public".equals(scope);
         Map<String, Object> data = new LinkedHashMap<>();
         try {
@@ -266,11 +235,7 @@ public class FileReqController extends BaseController
             FileOperLog logQuery = new FileOperLog();
             logQuery.setFileId(fileId);
             List<FileOperLog> allLogs = fileOperLogService.selectFileOperLogList(logQuery);
-            // 审核动作会**同时**写两处：
-            //   sys_file_check    —— 结构化审核记录（含审核意见），信息更完整
-            //   sys_file_oper_log —— 通用操作流水（changeStatus 的职责）
-            // 两者都并入时间线会导致同一动作出现两个节点（一个中文、一个英文 oper_type）。
-            // 这里剔除操作日志中的审核类型，只保留 sys_file_check 那一条。
+            // 剔除操作日志中的审核类型：审核动作两处都会写，只保留 sys_file_check 那一条
             List<FileOperLog> logs = new ArrayList<>();
             if (allLogs != null) {
                 String passType = ReqActionEnum.CHECK_PASS.getOperType();
@@ -284,31 +249,20 @@ public class FileReqController extends BaseController
                 }
             }
             /*
-             * 2026-09-23：按 scope 决定日志可见范围。
-             *
-             * 公共（项目下载页）—— 只留 upload / archive。
-             *   下载、标签、移动、删除、作废、取消作废、返工、派发、完成统统不下发，
-             *   避免暴露给无关用户。
-             * 审核中心（不传 scope）—— 再加派发/返工/完成三类内部记录。
-             *
-             * 审核通过/驳回的 oper_log 在上面的循环里已经被剔除了（改由 sys_file_check
-             * 提供，信息更全），所以白名单里不需要它们。
+             * 按 scope 决定日志可见范围：公共范围只留 upload / archive，
+             * 非公共范围再加返工 / 完成等内部记录。
              */
             java.util.Set<String> allow = new java.util.HashSet<>();
             allow.add("upload");
             allow.add(ReqActionEnum.ARCHIVE.getOperType());
             if (!publicScope)
             {
-                // 派发**不在此放开**：sys_file_assign 的 assigns 才是权威来源
-                //（oper_log 没有目标组字段，只有文件路径）。
-                // 两处都下发会出现「派发」与「派发到X组」两个节点 ——
-                // 与审核通过/驳回同一类重复问题，处理方式也一致：只留信息更全的那个。
+                // 派发不在白名单：sys_file_assign 的 assigns 才是权威来源
                 allow.add(ReqActionEnum.REWORK.getOperType());
                 allow.add(ReqActionEnum.FINISH.getOperType());
-                // 2026-09-28：待审核态的「修改需求」备注（不是状态机动作，所以直接写字符串）
+                // 待审核态的「修改需求」备注
                 allow.add("edit_req");
-                // 2026-09-28：组长退回工序。放非公共范围 ——
-                // 项目下载页面所有登录用户，内部验收动作不该暴露在那里。
+                // 组长退回工序（内部验收动作，放非公共范围）
                 allow.add("verify_reject");
             }
             java.util.List<FileOperLog> filtered = new java.util.ArrayList<>();
@@ -321,17 +275,7 @@ public class FileReqController extends BaseController
             }
 
             /*
-             * 合成一条「上传」记录（2026-09-28）。
-             *
-             * 时间线早就把 upload 列进了白名单（见上面 allow.add("upload")），
-             * 但这个类型**从来没有被写入过** —— 上传入口不写 sys_file_oper_log，
-             * 于是那行白名单一直在空转，时间线上永远看不到
-             * 「谁、什么时候、带着什么备注传的这份文件」。
-             *
-             * 没有去补写日志，而是直接用 sys_file 上的落库信息合成：
-             *   1. **历史数据也能立刻显示** —— 补写日志救不了已经存在的文件；
-             *   2. 不动上传链路，少一处可能出错的地方。
-             * 仅在没有真实 upload 日志时合成，将来若真写了日志，这里会自动让位。
+             * 没有真实 upload 日志时，用 sys_file 上的落库信息合成一条「上传」记录。
              */
             boolean hasRealUpload = false;
             for (FileOperLog item : filtered)
@@ -356,14 +300,14 @@ public class FileReqController extends BaseController
                         up.setOperUserName(fm.getCreateBy());
                         up.setFileName(fm.getFileName());
                         up.setProjectName(fm.getProjectName());
-                        // 提交时填的备注，就是这条的「上传备注」
+                        // 提交时填的备注
                         up.setRemark(fm.getRemark());
                         filtered.add(up);
                     }
                 }
                 catch (Exception e)
                 {
-                    // 合成失败不该让整条时间线挂掉 —— 少了上传节点而已
+                    // 合成失败只少了上传节点，不影响整条时间线
                     log.warn("合成上传记录失败：fileId={}", fileId, e);
                 }
             }
@@ -373,7 +317,7 @@ public class FileReqController extends BaseController
             data.put("logs", new ArrayList<>());
         }
         /*
-         * 2026-09-23：派发的第 1 层 —— 审核 → 组（assign_level='group'）。
+         * 派发的第 1 层：审核 → 组（assign_level='group'）。
          */
         if (!publicScope) {
             try {
@@ -408,7 +352,7 @@ public class FileReqController extends BaseController
 
 
     /**
-     * .归档自动填路径：按文件名前缀（截断 V 之前）匹配库里已有的同系列文件。
+     * 归档自动填路径：按文件名前缀（截断 V 之前）匹配已有的同系列文件。
      */
     @PreAuthorize("@ss.hasPermi('system:file:check:audit')")
     @GetMapping("/req/matchByName/{fileId}")
@@ -418,8 +362,7 @@ public class FileReqController extends BaseController
 
 
     /**
-     * .需求归档
-     * 项目名称与业务类型继承targetPath目录（2026-09-18）：
+     * 需求归档；项目名称与业务类型继承 targetPath 目录。
      */
     @PreAuthorize("@ss.hasPermi('system:file:check:audit')")
     @Log(title = "需求归档", businessType = BusinessType.UPDATE)

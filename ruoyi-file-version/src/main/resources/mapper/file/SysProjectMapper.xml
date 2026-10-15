@@ -37,16 +37,8 @@
     </select>
 
     <!--
-      模糊检索候选 + 区分重名用的旁证统计。
-
-      旁证（已挂表数 / 最近派发时间）都由现成数据拼出，不额外存字段：
-        - file_count      ：sys_file 里挂了该项目 ID 的需求表数
-        - last_assign_time：这些需求表最近一次更新时间
-      按创建时间倒序 —— 越新建立的项目越可能正在用。
-
-      2026-10-15（阶段 4）：file_count 补上与 selectProjectStatus 相同的过滤
-      （排除目录、排除已删）—— 否则同一下拉里的「已挂 N 张」与
-      /project/status 的 fileCount 会给出**不同数字**，使用者会困惑。
+      项目检索候选：file_count = 挂在项目下的需求表数，last_assign_time = 这些表最近一次更新时间。
+      两个统计都排除目录、排除已删，与 selectProjectStatus 一致；按创建时间倒序。
     -->
     <select id="searchCandidates" resultMap="SysProjectVoResult">
         select p.project_id, p.project_name, p.del_flag, p.create_by, p.create_time,
@@ -57,24 +49,14 @@
                    and (f.is_folder is null or f.is_folder = '0')) as file_count,
                (select max(f.update_time) from sys_file f
                  where f.project_id = p.project_id
-                   /*
-                     2026-10-15：与上面 file_count 同口径 ——
-                     排除已删与目录。否则候选项里「已挂 N 张」与「最近派发」
-                     会基于不同的行集，对不上；已删表还会贡献最近派发时间。
-                   */
+                   /* 与上面 file_count 同样的过滤：排除已删与目录 */
                    and (f.delete_flag is null or f.delete_flag = '0')
                    and (f.is_folder is null or f.is_folder = '0')) as last_assign_time,
                lt.project_type, lt.category, lt.order_no
           from sys_project p
           /*
-            2026-10-15：带出该项目「最近一个任务」的项目类型 / 分类 / 施工单号。
-            这三个字段不在 sys_project 表（表只有 id/name/remark/审计列），
-            它们是**任务**的属性 —— 派发页选定已有项目时用它回填表单，
-            避免同名项目选错。
-
-            用 outer apply 一次取三列，而不是三个标量子查询。
-            top 1 + order by create_time desc：一个项目一个任务，取最新的即可
-            （历史上若残留多条，取最新的那条，与 findTaskByLine 的口径一致）。
+            取该项目最近一个任务（create_time 最新）的项目类型 / 分类 / 施工单号，
+            供派发页选定已有项目时回填表单。
           */
           outer apply (
               select top 1 t.project_type, t.category, t.order_no
@@ -96,16 +78,8 @@
     </insert>
 
     <!--
-      项目列表（系统管理 → 项目管理页面）。
-
-      统计口径与 selectProjectStatus / searchCandidates 完全对齐 ——
-      同一项目在不同页面必须给出相同数字：
-        · 需求表：排除目录、排除已删
-        · 项目状态：全部 60 → '60'；min（NULL 按 '40' 兼底）≥50 → '50'；否则取 min 原值
-        · 任务数：排除已逻辑删
-
-      用两个派生表按 project_id 聚合后 join，而不是 per-row 子查询 ——
-      列表会分页，逐行子查询会造成 N+1。
+      项目列表（系统管理 → 项目管理页面）：按 project_id 聚合后 join 需求表、任务两个派生表。
+      需求表与任务统计都排除目录、排除已删；project_status 算法与 selectProjectStatus 一致。
     -->
     <select id="selectProjectList" parameterType="SysProject" resultMap="SysProjectVoResult">
         select p.project_id, p.project_name, p.del_flag, p.create_by, p.create_time,
@@ -148,15 +122,9 @@
     </select>
 
     <!--
-      C-d（2026-10-13）：项目下的需求表清单。
-      dispatched 标记「本组是否已有任务」。
-
-      阶段 5（2026-10-15）：补 auditStatus —— 任务列表展开行要展示
-      「本项目下的需求表 + 各自状态」（「通过项目倒查需求」的落点）。
-      原先只标 dispatched，看不到状态。
-
-      ⚠ 状态是**文件级**（sf.audit_status）。需求库/审核中心那些页面以**版本级**为准
-      （见 FileManageMapper 的注释）—— 对**派发/开发**这个受众，文件级是正确口径。
+      项目下的需求表清单（排除目录、排除已删）。
+      dispatched 标记本组是否已有任务；auditStatus 取文件级 sf.audit_status
+      （需求库 / 审核中心按版本级为准，这里面向派发/开发，取文件级）。
     -->
     <select id="selectProjectFiles" resultType="java.util.Map">
         select f.file_id as fileId,
@@ -177,31 +145,8 @@
          order by f.create_time asc
     </select>
     <!--
-      阶段 4（2026-10-15）：项目状态聚合。
-
-      **不新增状态列** —— 项目状态永远是派生的，不存状态列。
-
-      口径：min 优先（取最落后的那张）。
-        · 全部 60                  → '60'
-        · 最落后（含 NULL 兜底）≥50  → '50'（都开工了）
-        · 其余                    → 最落后那张的原状态
-        · 无表                    → NULL（projectStatus 键不会出现在结果里）
-
-      为何不用「有任何 50/60 就报 50」：那样「一条 60 + 一条 10」会报「开发中」，
-      而实际那条还没开工 —— 会把派发人员引到错误的下一步。
-
-      ⚠ NULL 状态（2026-10-15 复核指出，已修）：
-         `min()` 会**忽略** NULL —— 若项目下有一行 audit_status 为 NULL，
-         它不计入 min，也不满足「全部 60」，于是只按其余非 NULL 行算，
-         结果是**过于乐观**（例：{NULL,'60'} 会得到 '50' 即「开发中」，
-         而实际有一张表连状态都没有）。
-         这与本项目拒绝「原口径」的理由是**同一类错误**。
-         所以用 coalesce 把 NULL 按**仓库约定**当 '40'（已归档）参与比较：
-         `FileReqFlowServiceImpl.normalizeStatus` 对缺失状态就是按已归档兜底并告警。
-         同时回传 unknownCount，让调用方知道「有几张表状态不完整」—— 不替它猜。
-
-      过滤：不含目录（is_folder=1）、不含已删 —— 与 selectProjectFiles 同口径。
-      目录的 audit_status 为 NULL，若算进去会让「全完成」判定永远不成立。
+      项目状态聚合（派生值，不存列）：全部 60 → '60'；最落后（NULL 按 '40' 兜底）≥50 → '50'；
+      否则取最落后的原状态；无表则为 NULL。过滤不含目录、不含已删，NULL 行数由 unknownCount 回传。
     -->
     <select id="selectProjectStatus" resultType="java.util.Map">
         select count(1) as fileCount,

@@ -4,13 +4,9 @@ import com.ruoyi.common.core.domain.BaseEntity;
 import lombok.Data;
 
 /**
- * 项目实体 sys_project
+ * 项目实体 sys_project。
  * <p>
- * C-b（2026-10-13）：系统线「按项目派发」的落点。
- * <p>
- * 名称**允许重名**（历史数据证明重名是常态）——
- * 所以 {@code project_id} 才是稳定标识，{@code project_name} 仅供展示与检索，
- * 且**不能**做唯一键，也不能拿来做关联（改名会漂移、重名无法区分）。
+ * projectName 允许重名，仅供展示与检索；稳定标识是 {@code project_id}。
  *
  * @author ruoyi
  */

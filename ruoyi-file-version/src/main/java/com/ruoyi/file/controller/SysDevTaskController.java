@@ -40,7 +40,7 @@ public class SysDevTaskController extends BaseController
        查询
        ================================================================ */
 
-    /** 任务列表（分页；排序口径：期望完成时间升序、空值最后） */
+    /** 任务列表（分页；按期望完成时间升序、空值最后） */
     @PreAuthorize("@ss.hasPermi('system:file:task:list')")
     @GetMapping("/list")
     public TableDataInfo list(SysDevTask query)
@@ -77,7 +77,7 @@ public class SysDevTaskController extends BaseController
   }
 
   /**
-   * **管理员专用**：全部任务 / 每个任务的工序 / 数据组工序（2026-09-30）。
+   * 管理员专用：全部任务 / 每个任务的工序 / 数据组工序。
    */
   @GetMapping("/admin/all")
   public AjaxResult allForAdmin()
@@ -162,24 +162,13 @@ public class SysDevTaskController extends BaseController
   }
 
   /* ================================================================
-      S3.5：派发层 → 任务
+      派发层 → 任务
      ================================================================ */
 
   /**
-   * .**按工序派人并建任务**
+   * 按工序派人并建任务。
    * <p>
-   * 请求体：
-   * <pre>
-   * {
-   *   "fileId":   "...",
-   *   "assignId": "...",            // 组级派发记录，用作幂等判据
-   *   "lineType": "system",         // system / industrial_dev / industrial_test
-   *   "items": [
-   *     { "processCode": "sys_xxx", "devUserId": 12, "expectFinishTime": "2026-10-01 18:00:00" }
-   *   ],
-   *   "remark": "可选"
-   * }
-   * </pre>
+   * 请求体：{@code {fileId, assignId, lineType, items[], remark}}
    */
   @PreAuthorize("@ss.hasPermi('system:file:assign:staff')")
   @Log(title = "开发任务", businessType = BusinessType.UPDATE)
@@ -191,26 +180,22 @@ public class SysDevTaskController extends BaseController
       String fileId = str(body.get("fileId"));
       String assignId = str(body.get("assignId"));
       String lineType = str(body.get("lineType"));
-      // 项目类型 / 分类（2026-09-30）：系统线必填，工业化线不用填（编号走 IN）
+      // 项目类型 / 分类：系统线必填，工业化线不用填（编号走 IN）
       String projectType = str(body.get("projectType"));
       String category = str(body.get("category"));
-      // 施工单号（2026-09-30）：手工录入、可选，不做校验
+      // 施工单号：手工录入、可选，不做校验
       String orderNo = str(body.get("orderNo"));
-      // 项目名称 / 项目 ID（C-b / 2026-10-13）：系统线派发时传入，其他线为 null
+      // 项目名称 / 项目 ID：系统线派发时传入，其他线为 null
       String projectName = str(body.get("projectName"));
       String projectId = str(body.get("projectId"));
       /*
-       * 是否**建档新项目**（2026-10-15）—— 即派发页「添加新项目」是否被勾选。
-       *
-       * 项目语义完全由它决定（旧口径是「没给 ID 但有名称就建新的」，已废）：
-       *   true  → 用 projectName 新建项目；
-       *   false → 只归入 projectId 指向的已有项目，归入不了就不建。
-       * 缺省 false：老前端未传时不至于凭空建档。
+       * 是否建档新项目 —— 即派发页「添加新项目」是否被勾选。
+       * true 用 projectName 新建项目；false 只归入 projectId 指向的已有项目。
+       * 缺省 false。
        */
       boolean createNewProject = "true".equalsIgnoreCase(str(body.get("createNewProject")));
       String remark = str(body.get("remark"));
-      // C-d（2026-10-13）：系统线可一次派发项目下多张表，经 fileIds 传入。
-      // 其余线不传 —— 走单表逻辑，行为与改动前完全一致。
+      // 系统线可一次派发项目下多张表，经 fileIds 传入；其余线不传。
       java.util.List<String> fileIds = new java.util.ArrayList<>();
       Object rawIds = body.get("fileIds");
       if (rawIds instanceof java.util.List)
@@ -240,7 +225,7 @@ public class SysDevTaskController extends BaseController
               fileIds, items, remark);
   }
 
-  /** .待派发：已派到本组、还没建过任务的需求 */
+  /** 待派发：已派到本组、还没建过任务的需求 */
   @PreAuthorize("@ss.hasPermi('system:file:assign:staff')")
   @GetMapping("/pendingDispatch")
   public AjaxResult pendingDispatch(String groupCode)
@@ -248,10 +233,7 @@ public class SysDevTaskController extends BaseController
       return AjaxResult.success(sysDevTaskService.listPendingDispatch(groupCode));
   }
 
-  /** .待二级验收的任务（状态 30 且工序全部完成）—— 开发组派发组长的「待我验收」 */
-  // 2026-09-22：派发人员用 dev:verify 进；**开发组派发组长**手里只有 assign:team
-  // （他的活是关任务、不是验工序），所以两个都放行 —— 否则组长的
-  // 「待我验收」第二块表永远 403（管理员因 isAdmin 绕过，所以只他看得到）
+  /** 待二级验收的任务（状态 30 且工序全部完成）—— 开发组派发组长的「待我验收」 */
   @PreAuthorize("@ss.hasPermi('system:file:dev:verify') or @ss.hasPermi('system:file:assign:team')")
   @GetMapping("/pendingUpperVerify")
   public AjaxResult pendingUpperVerify()
@@ -303,10 +285,7 @@ public class SysDevTaskController extends BaseController
        ================================================================ */
 
     /**
-     * S11（2026-09-22）：工业化组「删除重派」—— 撤掉整个任务（含其工序），
-     * 该支线随之回到「待派发」。系统线不走这里，用工序级换人。
-     * <p>
-     * 请求体：{@code { taskId }}
+     * 工业化组「删除重派」：撤掉整个任务（含其工序），该支线回到「待派发」。
      */
     @PreAuthorize("@ss.hasPermi('system:dev:task:assign')")
     @Log(title = "开发任务", businessType = BusinessType.DELETE)
@@ -322,12 +301,9 @@ public class SysDevTaskController extends BaseController
     /**
      * 关闭 / 完成任务（→ 40 已结单）。
      * <p>
-     * 2026-09-29：执行人由各组派发人员接手（权限点随之改）。body 里两个开关：
-     * <ul>
-     *   <li>{@code finishAll=true} —— **完成**：未完结的工序一并标记为已完成；</li>
-     *   <li>{@code force=true} —— **强行关闭**：未完结的工序一并置为已作废。</li>
-     * </ul>
-     * 两者都不传就是普通关闭（要求工序已全部验收完）。前端会做二次确认。
+     * {@code finishAll=true} 未完结的工序一并标记为已完成；
+     * {@code force=true} 未完结的工序一并置为已作废；
+     * 两者都不传就是普通关闭（要求工序已全部验收完）。
      */
     @PreAuthorize("@ss.hasPermi('system:file:assign:staff')")
     @Log(title = "开发任务", businessType = BusinessType.UPDATE)

@@ -46,10 +46,7 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
 /**
- * FileVersion 控制器
- *
- * <p>由 FileManageController 按业务域拆分而来（2026-09-19）。
- * 前缀仍为 {@code /system/file}，前端路径不受影响。
+ * FileVersion 控制器，请求前缀 {@code /system/file}。
  *
  * @author ruoyi
  */
@@ -59,7 +56,7 @@ public class FileVersionController extends BaseController
 {
     private static final Logger log = LoggerFactory.getLogger(FileVersionController.class);
 
-    // 本类需要的服务（@Autowired 字段由拆分脚本按组注入）
+    // 本类需要的服务
     @Autowired
     private IFileManageService fileManageService;
 
@@ -75,9 +72,7 @@ public class FileVersionController extends BaseController
 
 
     /**
-     * ⚠ 本方法与另一个 Controller 里同名的一份保持一致（当前版本名取值）。
-     * 两处共用是为了避免为这点逻辑单建工具类；改一处请同步另一处。
-     * 操作日志里指代某个版本时用文件名，不再用 versionName。
+     * 版本展示名：优先 originalName，其次 fileName。
      */
     private static String versionLabel(FileVersion v) {
         if (v == null) {
@@ -103,7 +98,7 @@ public class FileVersionController extends BaseController
 
 
     /**
-     * .根据文件ID查询版本列表
+     * 根据文件ID查询版本列表
      */
     @PreAuthorize("@ss.hasPermi('system:file:version:list')")
     @GetMapping("/version/list/{fileId}")
@@ -114,15 +109,14 @@ public class FileVersionController extends BaseController
 
     //=======================================================上传下载文件版本===============================================
     /**
-     * .上传文件新版本
+     * 上传文件新版本
      */
     @PreAuthorize("@ss.hasPermi('system:file:version')")
     @Log(title = "文件版本", businessType = BusinessType.INSERT)
     @PostMapping("/upload/version")
     public AjaxResult uploadFileVersion(MultipartFile file, String fileId, String versionName, String versionDesc,
                                         String tags) {
-        // T28：已归档需求允许提交新版本，但**限上传本人**（决策 B1：商务/技术都仅限本人）。
-        // 他人的需求不可追加版本。新版本会进入待审核，不影响归档内容的对外展示。
+        // 已归档需求允许提交新版本，但仅限上传本人；新版本进入待审核。
         FileManage target = fileManageService.selectFileManageById(fileId);
         if (target == null) {
             return AjaxResult.error("文件不存在");
@@ -145,7 +139,7 @@ public class FileVersionController extends BaseController
 
 
     /**
-     * .下载指定版本文件
+     * 下载指定版本文件
      */
     @PreAuthorize("@ss.hasPermi('system:file:version:download')")
     @GetMapping("/download/version/{versionId}")
@@ -160,13 +154,7 @@ public class FileVersionController extends BaseController
                     return;
                 }
                 /*
-                 * 下载给的文件名用 original_name（展示名），**不是 file_name**。
-                 *
-                 * sys_file_version.file_name 存的是物理文件名
-                 * （saveFileVersion 写的是 fileInfo.getNewFileName()，形如
-                 * xxx_20260917162924_0001.doc），把它当下载名发出去，
-                 * 用户下载后再上传时就会把带时间戳的那串当成展示名，
-                 * 于是又拼一层：xxx_20260917162924_0001_20260918134630_0001.doc。
+                 * 下载名用 originalName（展示名），不用 file_name（物理文件名）。
                  */
                 String downloadName = StringUtils.isNotEmpty(version.getOriginalName())
                         ? version.getOriginalName()
@@ -187,13 +175,13 @@ public class FileVersionController extends BaseController
 
 
     /**
-     * .设置当前版本
+     * 设置当前版本
      */
     @PreAuthorize("@ss.hasPermi('system:file:version:set')")
     @Log(title = "文件版本", businessType = BusinessType.UPDATE)
     @PutMapping("/version/set/{versionId}/{fileId}")
     public AjaxResult setCurrentVersion(@PathVariable String versionId, @PathVariable String fileId) {
-        // 归档锁定：切换当前版本会改变展示与下载内容，属于附件层面的变更
+        // 归档锁定：切换当前版本会改变展示与下载内容
         AjaxResult lockGuard = fileReqLockService.checkUnlocked(fileId);
         if (lockGuard != null) {
             return lockGuard;
@@ -203,7 +191,7 @@ public class FileVersionController extends BaseController
 
 
     /**
-     * .作废文件版本
+     * 作废文件版本
      */
     @PreAuthorize("@ss.hasPermi('system:file:version:invalid')")
     @Log(title = "文件版本", businessType = BusinessType.UPDATE)
@@ -270,7 +258,7 @@ public class FileVersionController extends BaseController
 
 
     /**
-     * .删除文件版本
+     * 删除文件版本
      */
     @PreAuthorize("@ss.hasPermi('system:file:version:remove')")
     @Log(title = "文件版本", businessType = BusinessType.DELETE)
