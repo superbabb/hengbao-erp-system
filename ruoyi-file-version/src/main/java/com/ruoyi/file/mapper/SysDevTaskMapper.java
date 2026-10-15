@@ -124,6 +124,23 @@ public interface SysDevTaskMapper
     int countUnfinishedByTaskId(@Param("taskId") Long taskId);
 
     /**
+     * 某任务在某支线上已完结的工序数（{@code '2'} 验收通过 / {@code '9'} 已作废）。
+     * <p>
+     * 结单判定用它：预期工序数 = 「任务关联表数 × 支线工序定义数」。
+     * 因为一次派发会为每张表各建一套工序，工业化线又是串行逐道派发，
+     * 只看「未完结 = 0」会把「只派了前半段」误判为可结单。
+     *
+     * @param taskId   任务ID
+     * @param lineType 支线编码
+     * @return 已完结工序数
+     */
+    int countFinishedByTaskIdAndLine(@Param("taskId") Long taskId,
+                                     @Param("lineType") String lineType);
+
+    /** 某任务关联的需求表数（结单判定里算预期工序数的乘数） */
+    int countFilesByTaskId(@Param("taskId") Long taskId);
+
+    /**
      * 某任务下已完结的工序数（{@code status='2'} 或 {@code '9'}），用于判断任务能否自动结单。
      */
     int countFinishedByTaskId(@Param("taskId") Long taskId);
@@ -140,6 +157,24 @@ public interface SysDevTaskMapper
      * 工序全部验收完毕 → 任务直接结单（40）。
      */
     int markTaskClosed(@Param("taskId") Long taskId, @Param("closeBy") String closeBy);
+
+    /**
+     * 临时派单（返工）：把已结单的任务重开为进行中（40 → 20），并清掉结单痕迹。
+     * <p>
+     * 任务上原本记了开发人员的（单工序任务），一并改记为返工后的人；
+     * 原本为空的（多工序任务，各自有人）保持为空。
+     *
+     * @param taskId          任务ID
+     * @param updateBy        操作人账号
+     * @param devUserId       返工后派给谁
+     * @param devUserName     开发人员账号
+     * @param devUserNickName 开发人员昵称
+     * @return 影响行数；只放行 task_status='40' 的任务
+     */
+    int reopenTask(@Param("taskId") Long taskId, @Param("updateBy") String updateBy,
+                   @Param("devUserId") Long devUserId,
+                   @Param("devUserName") String devUserName,
+                   @Param("devUserNickName") String devUserNickName);
 
     /**
      * 我的任务：按工序负责人筛，不是任务负责人。

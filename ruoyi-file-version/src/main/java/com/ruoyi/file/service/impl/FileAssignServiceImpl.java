@@ -447,6 +447,12 @@ public class FileAssignServiceImpl implements IFileAssignService
                     log.info("[AssignSvc]     {} 可返工（临时派单）的线 {} 条：{}",
                             group.getCode(), reworkRows == null ? 0 : reworkRows.size(), reworkRows);
                     reworkable.addAll(reworkRows);
+
+                    // 可返工的任务：新任务体系下返工以任务为单位，一次重开任务下全部表
+                    List<DevAssignVo> reworkTaskRows = fileAssignMapper.selectReworkableTasks(group.getCode());
+                    log.info("[AssignSvc]     {} 可返工（临时派单）的任务 {} 条",
+                            group.getCode(), reworkTaskRows == null ? 0 : reworkTaskRows.size());
+                    reworkable.addAll(reworkTaskRows);
                 }
                 else
                 {
@@ -580,10 +586,26 @@ public class FileAssignServiceImpl implements IFileAssignService
 
         // 自助式的线（数据组）：完成即结束，直接置「已完成」，不经过验收
         boolean selfService = isSelfServiceLine(process);
-        int rows = selfService
-                ? fileDevProcessMapper.markProcessFinishedDirectly(processId,
-                        SecurityUtils.getUserId(), currentNickName(), attachPath, attachName, remark)
-                : fileDevProcessMapper.markProcessFinished(processId, attachPath, attachName, remark);
+        int rows;
+        if (selfService)
+        {
+            rows = fileDevProcessMapper.markProcessFinishedDirectly(processId,
+                    SecurityUtils.getUserId(), currentNickName(), attachPath, attachName, remark);
+        }
+        else if (process.getTaskId() != null)
+        {
+            /*
+             * 一次派发为每张表各建一道工序（同任务 / 支线 / 编码），
+             * 开发侧只看到一个条目，提交一次即把本人名下的那批一起提交。
+             */
+            rows = fileDevProcessMapper.markProcessFinishedByScope(process.getTaskId(),
+                    process.getLineType(), process.getProcessCode(), SecurityUtils.getUserId(),
+                    attachPath, attachName, remark);
+        }
+        else
+        {
+            rows = fileDevProcessMapper.markProcessFinished(processId, attachPath, attachName, remark);
+        }
         if (rows == 0)
         {
             // 两个 update 的 where 都带 status='0'，走到这里说明并发下状态已被改过
@@ -664,8 +686,19 @@ public class FileAssignServiceImpl implements IFileAssignService
 
         // 通过 → '2' 已完成；不通过 → '0' 退回未开始，开发人员可重新提交
         String targetStatus = pass ? PROCESS_FINISHED : PROCESS_NOT_STARTED;
-        int rows = fileDevProcessMapper.markProcessVerified(processId, targetStatus,
-                SecurityUtils.getUsername(), currentNickName(), remark);
+        int rows;
+        if (process.getTaskId() != null)
+        {
+            // 同批次一起验收：一次派发为每张表各建一道工序，派发人员只看到一个条目
+            rows = fileDevProcessMapper.markProcessVerifiedByScope(process.getTaskId(),
+                    process.getLineType(), process.getProcessCode(), targetStatus,
+                    SecurityUtils.getUsername(), currentNickName(), remark);
+        }
+        else
+        {
+            rows = fileDevProcessMapper.markProcessVerified(processId, targetStatus,
+                    SecurityUtils.getUsername(), currentNickName(), remark);
+        }
         if (rows == 0)
         {
             // where 带 status='1'，走到这里说明并发下状态已被改过
@@ -731,19 +764,59 @@ public class FileAssignServiceImpl implements IFileAssignService
             return;
         }
 
-        int total = line.getProcesses().size();
-        int finished = sysDevTaskMapper.countFinishedByTaskId(taskId);
-        if (finished < total)
+        /*
+         * 结单判定：该支线在**每张关联表**上都已完成**每道工序定义**。
+         * 预期工序数 = 关联表数 × 支线工序定义数；
+         * 只看「未完结 = 0」会把「工业化线只派了前半段」误判为可结单。
+         */
+        int tableCount = sysDevTaskMapper.countFilesByTaskId(taskId);
+        if (tableCount <= 0)
         {
-            log.info("[AssignSvc] 任务 {} 的支线「{}」共 {} 道工序，已完结 {} 道（还有没派或没做完的），暂不结单",
-                    taskId, line.getLabel(), total, finished);
+            // 无关联表（无需求表的临时任务）退回按单表算
+            tableCount = 1;
+        }
+        int expected = tableCount * line.getProcesses().size();
+        int finished = sysDevTaskMapper.countFinishedByTaskIdAndLine(taskId, task.getLineType());
+        if (finished < expected)
+        {
+            log.info("[AssignSvc] 任务 {} 的支线「{}」预期 {} 道工序（{} 表 × {} 道），已完结 {} 道，暂不结单",
+                    taskId, line.getLabel(), expected, tableCount, line.getProcesses().size(), finished);
             return;
         }
 
-        // 工序全部完结 → 任务直接结单（40）；需求收口由调用方接着走 tryFinish
         int rows = sysDevTaskMapper.markTaskClosed(taskId, SecurityUtils.getUsername());
-        log.info("[AssignSvc] 任务 {} 的支线「{}」{} 道工序已全部完结 → 自动结单（影响行数={}）",
-                taskId, line.getLabel(), total, rows);
+        log.info("[AssignSvc] 任务 {} 的支线「{}」已全部完结（{} 道）→ 自动结单（影响行数={}）",
+                taskId, line.getLabel(), finished, rows);
+
+        // 结单后把任务覆盖的每一张需求表都收口（多表项目必须逐张处理）
+        finishAllFilesOfTask(taskId, task.getSourceFileId());
+    }
+
+    /**
+     * 任务结单后，把它覆盖的每一张需求表都尝试收口（50 → 60）。
+     * <p>
+     * 一次派发可为项目下多张表建同一个任务，结单时必须逐张收口；
+     * 只收口工序挂靠的那一张，会让其余表永久停在 50，项目状态也永远到不了 60。
+     *
+     * @param taskId         任务ID
+     * @param fallbackFileId 中间表无记录时的回退文件（主文件）
+     */
+    private void finishAllFilesOfTask(Long taskId, String fallbackFileId)
+    {
+        java.util.List<String> fileIds = sysDevTaskMapper.selectFileIdsByTaskId(taskId);
+        if (fileIds == null || fileIds.isEmpty())
+        {
+            fileIds = new java.util.ArrayList<>();
+            if (StringUtils.isNotEmpty(fallbackFileId))
+            {
+                fileIds.add(fallbackFileId);
+            }
+        }
+        for (String fid : fileIds)
+        {
+            tryFinish(fid, "开发任务已结单，自动标记需求已完成");
+        }
+        log.info("[AssignSvc] 任务 {} 结单后已逐张收口需求表 {} 张：{}", taskId, fileIds.size(), fileIds);
     }
 
     /* ================================================================
@@ -1114,6 +1187,188 @@ public class FileAssignServiceImpl implements IFileAssignService
 
         return AjaxResult.success("已返工：从「" + fromProcess.getProcessName() + "」重走，派给「"
                 + devUser.getNickName() + "」（" + (newProcesses.size() - fromIndex) + " 个过程重做）");
+    }
+
+    /**
+     * 标记当前事务只能回滚。
+     * <p>
+     * {@code @Transactional} 只在抛异常时回滚，方法以 {@code AjaxResult.error} 正常返回时
+     * 已执行的写操作会被提交；多张表循环中途失败时用它避免留下半成品。
+     */
+    private void markRollbackOnly()
+    {
+        try
+        {
+            org.springframework.transaction.interceptor.TransactionAspectSupport
+                    .currentTransactionStatus().setRollbackOnly();
+        }
+        catch (Exception e)
+        {
+            log.warn("[AssignSvc] 标记回滚失败（可能不在事务中）：{}", e.getMessage());
+        }
+    }
+
+    /**
+     * 临时派单（返工·任务级）：把一个已结单的任务整体重开。
+     * <p>
+     * 返工以任务为单位：任务覆盖的每张需求表一起重开 —— 从指定工序起（含）
+     * 的工序就地归零并改派给新开发人员，任务回到进行中，已完成的需求表退回开发中。
+     * 序号更小的工序保留原有完成结果。
+     *
+     * @param taskId          要返工的任务
+     * @param fromProcessCode 返工点（从哪道工序开始重做）；为空则从第一道工序开始
+     * @param newDevUserId    返工后派给谁；为空则沿用任务原开发人员
+     * @param remark          返工说明（可选，记入时间线）
+     * @return 结果
+     */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public AjaxResult reworkTask(Long taskId, String fromProcessCode, Long newDevUserId, String remark)
+    {
+        log.info("[AssignSvc] ===== reworkTask 临时派单（返工·任务级）开始 =====");
+        log.info("[AssignSvc] 入参 taskId={} fromProcessCode={} newDevUserId={} remark={}",
+                taskId, fromProcessCode, newDevUserId, remark);
+
+        if (taskId == null)
+        {
+            return AjaxResult.error("任务ID不能为空");
+        }
+        com.ruoyi.file.domain.SysDevTask task = sysDevTaskMapper.selectSysDevTaskById(taskId);
+        if (task == null)
+        {
+            return AjaxResult.error("任务不存在");
+        }
+
+        // 组 + 权限 + 数据组排除
+        DevGroupEnum group = DevGroupEnum.of(task.getGroupCode());
+        if (group == null)
+        {
+            return AjaxResult.error("该任务的组无效：" + task.getGroupCode());
+        }
+        if (!group.requiresStaff())
+        {
+            return AjaxResult.error("「" + group.getLabel() + "」是自助式线（派到组即开工、完成即结束），没有返工机制");
+        }
+        AjaxResult permCheck = checkDispatcherPermission(group);
+        if (permCheck != null)
+        {
+            return permCheck;
+        }
+
+        // 没结单的任务直接往下做，不需要返工
+        if (!"40".equals(task.getTaskStatus()))
+        {
+            return AjaxResult.error("该任务尚未结单，直接往下做即可，无需返工");
+        }
+
+        // 该任务下现有的工序（每张表各一道）
+        List<FileDevProcess> procs = fileDevProcessMapper.selectByTaskId(taskId);
+        if (procs == null || procs.isEmpty())
+        {
+            return AjaxResult.error("该任务没有工序记录，无法返工");
+        }
+
+        // 按工序编码归并出序号；同一编码在多张表上序号相同，取最小
+        java.util.LinkedHashMap<String, Integer> seqByCode = new java.util.LinkedHashMap<>();
+        for (FileDevProcess p : procs)
+        {
+            Integer s = p.getSeqNo() == null ? Integer.valueOf(0) : p.getSeqNo();
+            Integer old = seqByCode.get(p.getProcessCode());
+            if (old == null || s < old)
+            {
+                seqByCode.put(p.getProcessCode(), s);
+            }
+        }
+
+        // 返工点：不传就从第一道工序整条重做
+        String fromCode = fromProcessCode;
+        if (StringUtils.isEmpty(fromCode))
+        {
+            fromCode = seqByCode.keySet().iterator().next();
+        }
+        Integer fromSeq = seqByCode.get(fromCode);
+        if (fromSeq == null)
+        {
+            return AjaxResult.error("返工点不在该任务的工序清单里，请刷新后重试");
+        }
+
+        // 返工后派给谁：不传时沿用任务原开发人员
+        Long devUserId = newDevUserId == null ? task.getDevelopUserId() : newDevUserId;
+        if (devUserId == null)
+        {
+            return AjaxResult.error("请选择返工后的开发人员");
+        }
+        SysUser devUser = sysUserMapper.selectUserById(devUserId);
+        if (devUser == null)
+        {
+            return AjaxResult.error("开发人员不存在");
+        }
+        if (!"0".equals(devUser.getStatus()))
+        {
+            return AjaxResult.error("开发人员「" + devUser.getNickName() + "」已停用，无法派发");
+        }
+
+        // 任务覆盖的每张需求表：60 → 50（还在开发中的保持原状）
+        List<String> fileIds = sysDevTaskMapper.selectFileIdsByTaskId(taskId);
+        if (fileIds == null || fileIds.isEmpty())
+        {
+            fileIds = new java.util.ArrayList<>();
+            if (StringUtils.isNotEmpty(task.getSourceFileId()))
+            {
+                fileIds.add(task.getSourceFileId());
+            }
+        }
+        int reverted = 0;
+        for (String fid : fileIds)
+        {
+            if (ReqStatusEnum.FINISHED.getCode().equals(fileReqFlowService.getStatus(fid)))
+            {
+                AjaxResult flowResult = fileReqFlowService.changeStatus(fid, ReqActionEnum.REWORK, remark);
+                if (!isSuccess(flowResult))
+                {
+                    // 正常 return 不会触发回滚，显式标记，避免已改的表被提交
+                    markRollbackOnly();
+                    return flowResult;
+                }
+                reverted++;
+            }
+        }
+
+        // 从返工点起，该任务下每张表的工序一起归零并改派
+        int resetRows = fileDevProcessMapper.resetProcessesFromSeq(taskId, fromSeq,
+                devUser.getUserId(), devUser.getUserName());
+        if (resetRows == 0)
+        {
+            markRollbackOnly();
+            return AjaxResult.error("没有需要重做的工序，请刷新后重试");
+        }
+
+        // 任务回到进行中
+        int reopenRows = sysDevTaskMapper.reopenTask(taskId, SecurityUtils.getUsername(),
+                devUser.getUserId(), devUser.getUserName(), devUser.getNickName());
+        if (reopenRows == 0)
+        {
+            markRollbackOnly();
+            return AjaxResult.error("任务状态已变化，请刷新后重试");
+        }
+
+        // 业务日志（需求时间线）：逐张表记一条，保留返工记录
+        String desc = "临时派单（返工）：「" + DevLineEnum.labelOf(task.getLineType()) + "」任务 "
+                + task.getTaskNo() + " 从「" + fromCode + "」重走，派给 " + devUser.getNickName()
+                + "（" + resetRows + " 道工序重做，涉及 " + fileIds.size() + " 张表；原记录保留）"
+                + (StringUtils.isEmpty(remark) ? "" : "；说明：" + remark);
+        for (String fid : fileIds)
+        {
+            FileManage fm = fileManageMapper.selectFileManageById(fid);
+            if (fm != null)
+            {
+                fileOperLogService.insertFileOperLog(fm, "rework", null, null, desc, null,
+                        ReqStatusEnum.DEVELOPING.getCode());
+            }
+        }
+
+        return AjaxResult.success("已返工：任务 " + task.getTaskNo() + " 从「" + fromCode + "」重走，派给「"
+                + devUser.getNickName() + "」（" + resetRows + " 道工序重做，" + reverted + " 张表退回开发中）");
     }
 
    /* ================================================================

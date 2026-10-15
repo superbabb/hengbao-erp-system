@@ -168,6 +168,81 @@ public interface FileDevProcessMapper
                             @Param("verifyRemark") String verifyRemark);
 
     /**
+     * 取「同批次」的工序：同任务 + 同支线 + 同工序编码，且处于指定状态。
+     * <p>
+     * 一次派发 N 张表会建 N 道同编码工序（仅 file_id 不同），
+     * 它们构成一个批次，开发提交 / 派发人员验收都应一次作用于整批。
+     * 数据组的工序无 task_id，不适用本方法。
+     *
+     * @param taskId      任务ID
+     * @param lineType    支线编码
+     * @param processCode 工序编码
+     * @param status      工序状态（如 '0' 未开始 / '1' 待验收）
+     * @return 同批次工序
+     */
+    List<FileDevProcess> selectBatchByScope(@Param("taskId") Long taskId,
+                                            @Param("lineType") String lineType,
+                                            @Param("processCode") String processCode,
+                                            @Param("status") String status);
+
+    /**
+     * 按「任务 + 支线 + 工序编码」批量提交：'0' → '1'。
+     * <p>
+     * 附件由调用方为每道工序各写一条（同一物理文件），故本方法逐道更新。
+     *
+     * @param taskId      任务ID
+     * @param lineType    支线编码
+     * @param processCode 工序编码
+     * @param devUserId   提交人ID；只更新归该开发人员的工序，避免改到他人名下
+     * @param attachPath  附件物理路径（可空）
+     * @param attachName  附件原始名（可空）
+     * @param devRemark   开发说明（可空）
+     * @return 影响行数
+     */
+    int markProcessFinishedByScope(@Param("taskId") Long taskId,
+                                   @Param("lineType") String lineType,
+                                   @Param("processCode") String processCode,
+                                   @Param("devUserId") Long devUserId,
+                                   @Param("attachPath") String attachPath,
+                                   @Param("attachName") String attachName,
+                                   @Param("devRemark") String devRemark);
+
+    /**
+     * 临时派单（返工）：把某任务下从某道工序起（{@code seq_no >= }）的工序就地归零，
+     * 交回未开始状态并改派给指定开发人员，附件与验收痕迹一并清空。
+     *
+     * @param taskId      任务ID
+     * @param fromSeqNo   返工点工序序号（含它）
+     * @param devUserId   改派给谁
+     * @param devUserName 改派人的账号
+     * @return 影响行数
+     */
+    int resetProcessesFromSeq(@Param("taskId") Long taskId,
+                              @Param("fromSeqNo") Integer fromSeqNo,
+                              @Param("devUserId") Long devUserId,
+                              @Param("devUserName") String devUserName);
+
+    /**
+     * 按「任务 + 支线 + 工序编码」批量验收：'1' → 目标状态。
+     *
+     * @param taskId      任务ID
+     * @param lineType    支线编码
+     * @param processCode 工序编码
+     * @param status      目标状态：'2' 已完成 / '0' 退回
+     * @param verifyBy    验收人账号
+     * @param verifyName  验收人昵称
+     * @param verifyRemark 验收意见（可空）
+     * @return 影响行数
+     */
+    int markProcessVerifiedByScope(@Param("taskId") Long taskId,
+                                   @Param("lineType") String lineType,
+                                   @Param("processCode") String processCode,
+                                   @Param("status") String status,
+                                   @Param("verifyBy") String verifyBy,
+                                   @Param("verifyName") String verifyName,
+                                   @Param("verifyRemark") String verifyRemark);
+
+    /**
      * 派发人员点「完成」时，把该任务下未完结（'0' / '1'）的工序一并置为「已完成」(2)。
      *
      * @param taskId     任务ID

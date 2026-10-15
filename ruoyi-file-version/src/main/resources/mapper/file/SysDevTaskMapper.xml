@@ -414,6 +414,22 @@
  </select>
 
  <!--
+   某任务在某支线上已完结的工序数（'2' 完成 / '9' 作废）。
+   结单判定：预期 = 任务关联表数 × 支线工序定义数（每表一套）。
+ -->
+ <select id="countFinishedByTaskIdAndLine" resultType="int">
+     select count(1) from sys_file_dev_process
+      where task_id = #{taskId}
+        and line_type = #{lineType}
+        and status in ('2', '9')
+ </select>
+
+ <!-- 某任务关联的需求表数 -->
+ <select id="countFilesByTaskId" resultType="int">
+     select count(1) from sys_dev_task_file where task_id = #{taskId}
+ </select>
+
+ <!--
      某任务下已完结的工序数（'2' 完成 / '9' 作废），
      与支线定义的总工序数比较，判断任务能否自动结单。
  -->
@@ -461,6 +477,25 @@
             update_time = GETDATE()
       where task_id = #{taskId}
         and task_status = '20'
+ </update>
+
+ <!--
+   临时派单（返工）：已结单的任务重开为进行中，并清掉结单痕迹。
+   只放行 task_status = '40'；任务上原本记了人的，一并改记返工后的人。
+ -->
+ <update id="reopenTask">
+     update sys_dev_task
+        set task_status = '20',
+            close_by = null,
+            close_time = null,
+            real_finish_time = null,
+            develop_user_id = case when develop_user_id is null then null else #{devUserId} end,
+            develop_user_name = case when develop_user_id is null then null else #{devUserName} end,
+            develop_user_nick_name = case when develop_user_id is null then null else #{devUserNickName} end,
+            update_by = #{updateBy},
+            update_time = GETDATE()
+      where task_id = #{taskId}
+        and task_status = '40'
  </update>
 
  <!--

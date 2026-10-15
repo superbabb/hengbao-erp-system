@@ -98,6 +98,14 @@ public interface FileAssignMapper
     List<DevAssignVo> selectReworkableLines(@Param("groupCode") String groupCode);
 
     /**
+     * 某叶子组下可以返工的任务：任务已结单（{@code task_status='40'}）。
+     *
+     * @param groupCode 叶子组编码（system / industrial）
+     * @return 可返工的任务，任务级返工行
+     */
+    List<DevAssignVo> selectReworkableTasks(@Param("groupCode") String groupCode);
+
+    /**
      * 某个组级记录名下的全部线（人员级 + 返工级）。
      *
      * @param fileId          需求ID

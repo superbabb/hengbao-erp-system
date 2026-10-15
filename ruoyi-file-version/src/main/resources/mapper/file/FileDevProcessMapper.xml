@@ -269,6 +269,50 @@
           and status = '1'
     </update>
 
+    <!-- 同批次工序：同任务 + 同支线 + 同工序编码 + 指定状态 -->
+    <select id="selectBatchByScope" resultMap="FileDevProcessResult">
+        <include refid="selectDevProcessVo"/>
+        where task_id = #{taskId}
+          and line_type = #{lineType}
+          and process_code = #{processCode}
+          and status = #{status}
+        order by file_id
+    </select>
+
+    <!--
+        按「任务 + 支线 + 工序编码 + 开发人员」批量提交（'0' → '1'）。
+        一次派发 N 张表时，N 道同编码工序共用同一附件（同一物理文件）；
+        dev_user_id 必须参与限定：同一批工序可能先后派给不同的人，
+        不带该条件会把他人尚未开始的工序一并改成待验收并挂上本人的附件。
+    -->
+    <update id="markProcessFinishedByScope">
+        update sys_file_dev_process
+        set status = '1',
+            attach_path = #{attachPath},
+            attach_name = #{attachName},
+            dev_remark = #{devRemark},
+            dev_finish_time = GETDATE()
+        where task_id = #{taskId}
+          and line_type = #{lineType}
+          and process_code = #{processCode}
+          and dev_user_id = #{devUserId}
+          and status = '0'
+    </update>
+
+    <!-- 按「任务 + 支线 + 工序编码」批量验收（'1' → 目标状态） -->
+    <update id="markProcessVerifiedByScope">
+        update sys_file_dev_process
+        set status = #{status},
+            verify_by = #{verifyBy},
+            verify_name = #{verifyName},
+            verify_time = GETDATE(),
+            verify_remark = #{verifyRemark}
+        where task_id = #{taskId}
+          and line_type = #{lineType}
+          and process_code = #{processCode}
+          and status = '1'
+    </update>
+
     <!--
         任务「完成」时，把该任务下未完结（'0' / '1'）的工序一并置为「已完成」(2)，
         并记操作人与时间。
@@ -294,6 +338,30 @@
             verify_remark = #{remark}
         where task_id = #{taskId}
           and status in ('0', '1')
+    </update>
+
+    <!--
+        临时派单（返工）：把该任务下从某道工序起（seq_no >=）的工序就地归零，
+        交回未开始状态并改派给指定开发人员；附件与验收痕迹一并清空。
+        序号更小的工序不受影响，保留原有完成结果。
+    -->
+    <update id="resetProcessesFromSeq">
+        update sys_file_dev_process
+        set status = '0',
+            dev_user_id = #{devUserId},
+            dev_user_name = #{devUserName},
+            dev_finish_time = null,
+            dev_remark = null,
+            attach_path = null,
+            attach_name = null,
+            verify_by = null,
+            verify_name = null,
+            verify_time = null,
+            verify_remark = null
+        where task_id = #{taskId}
+          and seq_no &gt;= #{fromSeqNo}
+          <!-- '9'（已作废）是终态，不复活 -->
+          and (status is null or status &lt;&gt; '9')
     </update>
 
     <!--

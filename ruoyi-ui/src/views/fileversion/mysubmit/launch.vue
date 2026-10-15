@@ -1,20 +1,14 @@
 <template>
   <div class="app-container req-launch">
     <!--
-      流程发起独立页面（2026-09-24）。
-      原为「我的提交」页的 el-dialog，按 doc/design.txt 改为独立页面：
-      在列表页点「流程发起」按钮后路由跳转到本页，不再弹窗。
-      本页只负责「提交」；提交后进入审核，项目名称 / 业务类型 / 存放路径由审核在归档时补齐。
+      流程发起独立页面。
+      本页只负责提交；提交后进入审核，项目名称 / 业务类型 / 存放路径由审核在归档时补齐。
     -->
     <el-alert type="info" :closable="false" show-icon style="margin-bottom: 16px"
       title="提交后直接进入审核。项目名称、业务类型与存放路径由审核在归档时补齐。" />
 
     <!--
-      顶部：只留两个框，左右并排（2026-09-29 改）。
-      原先这里是「基本信息」＋「提交需求信息」两大块，现在：
-        · 基本信息（申请人 / 日期 / 身份 / 部门）整块去掉 —— 没必要占版面；
-        · 备注去掉（甩一个文件是常态，强制填写只会加门槛）；
-        · 剩下的「文件」「文件名」改成同一行两个框。
+      顶部只留「文件」与「文件名」两个框，左右并排。
     -->
     <el-form ref="launchForm" :model="launchForm" label-width="70px" size="small" class="launch-top">
       <el-row :gutter="16">
@@ -36,16 +30,11 @@
     </el-form>
 
     <!--
-      同系列文件与版本查重（2026-09-28；2026-09-29 改成表格展示）。
-
-      选完文件 / 改完文件名后自动查一次：
-        · series     —— 同系列的全部文件（含他人上传，带上传人与状态）
-        · duplicated —— 这个版本号是否已存在（判重范围同样是所有人）
-      展示与判重**同范围**，免得出现「提示有重复、列表里却一条也看不到」的矛盾。
-      命中重复时禁用「提交」，后端在提交时还会再校一道。
-
-      ⚠ 2026-09-29：**没有相关文件时整块不渲染** —— 页面就只剩上面那两个框。
-      版本重复的红色告警属于「有要说的」，单独渲染，不受这条约束。
+      同系列文件与版本查重。选完文件 / 改完文件名后自动查一次：
+        · series     同系列的全部文件（含他人上传，带上传人与状态）
+        · duplicated 该版本号是否已存在（判重范围同样是所有人）
+      命中重复时禁用「提交」，后端提交时再校一道。
+      没有相关文件时整块不渲染。
     -->
     <div v-if="dupInfo || (seriesChecked && seriesList.length)" class="form-section">
       <div class="form-section-title">
@@ -97,7 +86,7 @@
       </el-table>
     </div>
 
-    <!-- 底部操作区：取消 / 提交（暂存按 2026-09-24 拍板不做 —— 后端没有草稿态） -->
+    <!-- 底部操作区：取消 / 提交 -->
     <div class="form-footer">
       <el-button type="primary" :loading="submitting" :disabled="!!dupInfo" icon="el-icon-upload2"
         @click="handleSubmit">
@@ -120,7 +109,7 @@ export default {
       fileList: [],
       launchFile: null,
       launchForm: { fileName: '' },
-      // 同系列查重（2026-09-28）
+      // 同系列查重状态
       seriesList: [],          // 本人上传过的同系列文件
       seriesChecked: false,    // 是否已查过一次（控制「第一个文件」提示的显示）
       seriesLoading: false,
@@ -155,10 +144,8 @@ export default {
       this.fileList = []
       this.launchFile = null
       /*
-       * 文件清掉了，文件名也跟着清（2026-09-28 用户要求）。
-       * 否则会留下一个指向不存在文件的名字：用户以为还能提交，
-       * 点下去又被「请选择要上传的文件」拦住 —— 白填一次。
-       * 同系列提示也一并作废，免得还挂着上一个文件查出来的结果。
+       * 文件清掉了，文件名与同系列查重结果也一并清。
+       * 否则会留下指向不存在文件的名字，或上一个文件查出来的结果。
        */
       this.launchForm.fileName = ''
       if (this.seriesTimer) {
@@ -203,22 +190,20 @@ export default {
       })
     },
     /**
-     * 文件名变化 → 防抖查一次（2026-09-28）。
-     * 每敲一下就发请求太吵，500ms 静默后再查。
+     * 文件名变化 → 防抖 500ms 后再查一次。
      */
     onFileNameInput() {
       if (this.seriesTimer) {
         clearTimeout(this.seriesTimer)
       }
-      // 改名后旧的判重结果立刻作废，免得「改了名字按钮还灰着」
+      // 改名后旧的判重结果作废
       this.dupInfo = null
       this.seriesTimer = setTimeout(() => {
         this.checkSeries()
       }, 500)
     },
     /**
-     * 查同系列 + 版本判重。
-     * 判重口径由后端保证与提交时一致，所以这里的结果可以直接当事。
+     * 查同系列 + 版本判重。判重口径由后端保证与提交时一致。
      */
     checkSeries() {
       const name = (this.launchForm.fileName || '').trim()
@@ -243,7 +228,7 @@ export default {
         this.seriesLoading = false
       })
     },
-    /** 状态标签配色（与「我的提交」的版本弹窗同口径） */
+    /** 状态标签配色（与「我的提交」的版本列表同口径） */
     seriesTagType(status) {
       return {
         '10': 'warning', '20': 'danger', '30': 'primary',
@@ -281,7 +266,7 @@ export default {
   padding-left: 70px;
 }
 
-/* 同系列列表（2026-09-28，2026-09-29 改表格） */
+/* 同系列列表 */
 .req-launch .series-loading {
   margin-left: 8px;
   font-size: 12px;

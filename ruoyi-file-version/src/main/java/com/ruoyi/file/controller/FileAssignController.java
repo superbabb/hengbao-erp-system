@@ -188,6 +188,51 @@ public class FileAssignController extends BaseController
         return result;
     }
 
+    /**
+     * 临时派单（返工·任务级）：把一个已结单的任务整体重开，任务下各表一起重做。
+     * <p>
+     * 请求体：{@code {taskId, fromProcessCode, newDevUserId, remark}}
+     */
+    @PreAuthorize("@ss.hasPermi('system:file:assign:staff') or @ss.hasPermi('system:file:assign:team')")
+    @Log(title = "需求派发", businessType = BusinessType.UPDATE)
+    @PostMapping("/req/assign/reworkTask")
+    public AjaxResult reworkTask(@RequestBody Map<String, Object> body) {
+        log.info("[AssignAPI] >>> POST /req/assign/reworkTask（临时派单/返工·任务级）原始体={}", body);
+        log.info("[AssignAPI]     当前用户：{}", curUser());
+
+        Long taskId = null;
+        Object rawTask = body == null ? null : body.get("taskId");
+        if (rawTask != null && !StringUtils.isEmpty(String.valueOf(rawTask))) {
+            try {
+                taskId = Long.valueOf(String.valueOf(rawTask));
+            } catch (NumberFormatException e) {
+                log.warn("[AssignAPI]     taskId 格式不正确：{}", rawTask);
+                return AjaxResult.error("任务ID格式不正确：" + rawTask);
+            }
+        }
+        String fromProcessCode = body == null || body.get("fromProcessCode") == null
+                ? null : String.valueOf(body.get("fromProcessCode"));
+        String remark = body == null || body.get("remark") == null
+                ? null : String.valueOf(body.get("remark"));
+
+        Long newDevUserId = null;
+        Object rawNew = body == null ? null : body.get("newDevUserId");
+        if (rawNew != null && !StringUtils.isEmpty(String.valueOf(rawNew))) {
+            try {
+                newDevUserId = Long.valueOf(String.valueOf(rawNew));
+            } catch (NumberFormatException e) {
+                log.warn("[AssignAPI]     newDevUserId 格式不正确：{}", rawNew);
+                return AjaxResult.error("开发人员ID格式不正确：" + rawNew);
+            }
+        }
+
+        log.info("[AssignAPI]     解析后：taskId={} fromProcessCode={} newDevUserId={} remark={}",
+                taskId, fromProcessCode, newDevUserId, remark);
+        AjaxResult result = fileAssignService.reworkTask(taskId, fromProcessCode, newDevUserId, remark);
+        logOut("/req/assign/reworkTask", result);
+        return result;
+    }
+
     /* ================================================================
        T26 报告汇总视图
       ================================================================ */

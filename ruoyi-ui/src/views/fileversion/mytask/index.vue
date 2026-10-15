@@ -382,6 +382,9 @@
           <el-table-column label="需求名称" prop="fileName" min-width="220" show-overflow-tooltip>
             <template slot-scope="scope">{{ scope.row.fileName || '--' }}</template>
           </el-table-column>
+          <el-table-column label="任务编号" width="150" align="center">
+            <template slot-scope="scope">{{ scope.row.taskNo || '--' }}</template>
+          </el-table-column>
           <el-table-column label="需求编号" width="160" align="center">
             <template slot-scope="scope">{{ scope.row.reqCode || '---' }}</template>
           </el-table-column>
@@ -830,7 +833,8 @@
 </template>
 
 <script>
-import { listMyTasks, completeProcess, myDispatcherTasks, verifyProcess, reassignReqStaff, reworkReqLine,
+import { listMyTasks, completeProcess, myDispatcherTasks, verifyProcess, reassignReqStaff,
+  reworkReqLine, reworkReqTask,
   getReqReport, downloadReqReportBlob, downloadProcessAttachBlob } from '@/api/fileversion/mytask'
 import { listDevUsers, listReqProcess } from '@/api/fileversion/reqcenter'
 // 待结单页：与「开发任务」页共用同一套任务查询
@@ -944,6 +948,8 @@ export default {
       reworkVisible: false,
       reworkSubmitting: false,
       reworkForm: {
+        // 任务级返工用 taskId，线级返工用 assignId
+        taskId: null,
         assignId: null,
         fileId: null,
         fileName: '',
@@ -1282,27 +1288,46 @@ export default {
       }
 
       myDevTasks(this.activeTab).then(res => {
-        // 后端返回的是任务（各带工序清单），这里展开成工序行。
-        // 展开时须再按过程自身状态筛一道：后端 SQL 是任务级命中，
-        // 只取当前任务的过程，避免同任务其余过程混入当前池子。
+        /*
+         * 后端返回的是任务（各带工序清单），这里展开成工序行。
+         *
+         * 一次派发会为每张表各建一道同编码工序，开发侧应只看到一个条目，
+         * 所以再按「任务 + 支线 + 工序编码」聚合：代表行取最需关注的
+         * 那道（待验收 > 待完成 > 已完成 > 作废），它的 processId 供提交用
+         * （后端按批次整批处理）。
+         *
+         * 先按过程自身状态筛一道：后端 SQL 是任务级命中，
+         * 只取当前池子该要的过程，避免同任务其余过程混入。
+         */
         const st = String(this.activeTab)
         const filterByProcessStatus = st === '0' || st === '1' || st === '2'
+        const RANK = { '1': 3, '0': 2, '2': 1, '9': 0 }
         const tasks = res.data || []
         const rows = []
+        const slotOf = {}
         tasks.forEach(t => {
           (t.processes || []).forEach(p => {
             if (filterByProcessStatus && String(p.status) !== st) {
               return
             }
-            rows.push(Object.assign({}, p, {
+            const line = p.lineType || t.lineType
+            const row = Object.assign({}, p, {
               taskId: t.taskId,
               taskNo: t.taskNo,
               taskStatus: t.taskStatus,
               fileName: t.projectName,
-              lineType: p.lineType || t.lineType,
+              lineType: line,
               // 期望完成时间挂在任务上，过程行没有这个字段，展开时一并带下来
               expectFinishTime: t.expectFinishTime
-            }))
+            })
+            const key = t.taskId + '|' + line + '|' + p.processCode
+            const at = slotOf[key]
+            if (at === undefined) {
+              slotOf[key] = rows.length
+              rows.push(row)
+            } else if ((RANK[String(p.status)] || 0) > (RANK[String(rows[at].status)] || 0)) {
+              rows[at] = row
+            }
           })
         })
         this.list = rows
@@ -1819,11 +1844,14 @@ export default {
      * 过程清单接口返回的是**整个需求**的过程（跨线），所以按 assignId 过滤一道。
      */
     handleOpenRework(row) {
-      if (!row.assignId) {
+      // 任务级返工用 taskId，线级返工用 assignId
+      const isTask = !!row.taskId
+      if (!isTask && !row.assignId) {
         return
       }
       this.reworkForm = {
-        assignId: row.assignId,
+        taskId: isTask ? row.taskId : null,
+        assignId: isTask ? null : row.assignId,
         fileId: row.fileId,
         fileName: row.fileName,
         lineType: row.lineType,
@@ -1838,14 +1866,32 @@ export default {
       this.reworkVisible = true
       this.dumpOverlay('open-rework-dialog')
 
-      // 该线的过程清单（返工点下拉）
+      /*
+       * 返工点下拉：任务级按工序编码去重（N 张表各一道，取一道即可），
+       * 线级按派发记录过滤出这条线自己的过程。
+       */
       listReqProcess(row.fileId).then(res => {
         const all = res.data || []
-        const mine = all.filter(p => p && p.assignId === row.assignId)
-          .sort((a, b) => (a.seqNo || 0) - (b.seqNo || 0))
-        this.reworkForm.processes = mine
-        this.reworkForm.fromProcessId = mine.length ? mine[0].processId : null
-        if (!mine.length) {
+        if (isTask) {
+          const seen = {}
+          const mine = []
+          all.filter(p => p && String(p.taskId) === String(row.taskId))
+            .sort((a, b) => (a.seqNo || 0) - (b.seqNo || 0))
+            .forEach(p => {
+              if (!seen[p.processCode]) {
+                seen[p.processCode] = true
+                // 任务级返工点的标识是工序编码，借用 processId 字段承载
+                // 系统线工序没有中文名，回退用工序编码显示
+                mine.push({ processId: p.processCode, processName: p.processName || p.processCode, seqNo: p.seqNo })
+              }
+            })
+          this.reworkForm.processes = mine
+          this.reworkForm.fromProcessId = mine.length ? mine[0].processId : null
+        } else {
+          const mine = all.filter(p => p && p.assignId === row.assignId)
+            .sort((a, b) => (a.seqNo || 0) - (b.seqNo || 0))
+          this.reworkForm.processes = mine
+          this.reworkForm.fromProcessId = mine.length ? mine[0].processId : null
         }
       }).catch(err => {
       })
@@ -1865,10 +1911,15 @@ export default {
         return
       }
       const fromP = (f.processes || []).find(p => p.processId === f.fromProcessId)
-      this.$modal.confirm('确认发起临时派单？将从「' + ((fromP && fromP.processName) || '第一个过程')
-        + '」重做，主线回到开发中；原记录会保留。').then(() => {
+      const fromName = (fromP && fromP.processName) || (f.taskId ? '第一道工序' : '第一个过程')
+      const tip = f.taskId
+        ? '确认发起临时派单？任务下全部需求表将从「' + fromName + '」重做，主线回到开发中；原记录会保留。'
+        : '确认发起临时派单？将从「' + fromName + '」重做，主线回到开发中；原记录会保留。'
+      this.$modal.confirm(tip).then(() => {
         this.reworkSubmitting = true
-        return reworkReqLine(f.assignId, f.fromProcessId, f.newDevUserId, f.remark)
+        return f.taskId
+          ? reworkReqTask(f.taskId, f.fromProcessId, f.newDevUserId, f.remark)
+          : reworkReqLine(f.assignId, f.fromProcessId, f.newDevUserId, f.remark)
       }).then((res) => {
         this.$modal.msgSuccess((res && res.msg) || '已发起临时派单')
         this.reworkVisible = false

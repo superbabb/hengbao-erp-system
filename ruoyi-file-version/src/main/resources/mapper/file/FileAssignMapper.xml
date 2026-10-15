@@ -140,7 +140,43 @@
         <result property="devUserId"       column="dev_user_id"         />
         <result property="devUserName"     column="dev_user_name"       />
         <result property="devUserNickName" column="dev_user_nick_name"  />
+        <!-- 任务级「可返工」行才有值的几列 -->
+        <result property="taskId"          column="task_id"            />
+        <result property="taskNo"          column="task_no"            />
+        <result property="taskFileCount"   column="task_file_count"    />
     </resultMap>
+
+    <!--
+        可返工（临时派单）的任务：本组名下已结单的任务。
+        返工以任务为单位，任务覆盖的每张需求表一起重开。
+    -->
+    <select id="selectReworkableTasks" resultMap="DevAssignResult">
+        select t.task_id, t.task_no, t.line_type, t.group_code,
+               cast(null as varchar(64)) as assign_id,
+               t.source_file_id as file_id,
+               t.develop_user_id as dev_user_id,
+               t.develop_user_name as dev_user_name,
+               t.develop_user_nick_name as dev_user_nick_name,
+               sf.req_code, sf.project_name, sf.current_path,
+               coalesce(fv.original_name, sf.file_name) as show_file_name,
+               (select count(1) from sys_dev_task_file tf where tf.task_id = t.task_id)
+                   as task_file_count,
+               '' as assigned_groups
+        from sys_dev_task t
+        left join sys_file sf on sf.file_id = t.source_file_id
+        left join (
+            select file_id, original_name from (
+                select file_id, original_name,
+                       row_number() over (partition by file_id order by create_time desc) rn
+                  from sys_file_version
+                 where (delete_flag is null or delete_flag = '0')
+            ) t where t.rn = 1
+        ) fv on fv.file_id = t.source_file_id
+        where t.task_status = '40'
+          and (t.del_flag is null or t.del_flag = '0')
+          and t.group_code = #{groupCode}
+        order by t.close_time desc
+    </select>
 
     <!--
         待派人：已派到组、但还没有以该组级记录为 parent 的 staff 记录。
@@ -275,6 +311,11 @@
         and a.group_code = #{groupCode}
         and a.dev_user_id is not null
         and sf.audit_status in ('50', '60')
+        <!-- 新任务体系的工序不带 assign_id，无锚点的行不进本列表（由任务级返工处理） -->
+        and exists (
+            select 1 from sys_file_dev_process p2
+             where p2.assign_id = a.assign_id
+        )
         and not exists (
             select 1 from sys_file_dev_process p
              where p.assign_id = a.assign_id and p.status &lt;&gt; '2'

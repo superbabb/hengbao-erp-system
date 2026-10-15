@@ -137,6 +137,20 @@ public interface IFileAssignService
     AjaxResult reworkLine(String assignId, String fromProcessId, Long newDevUserId, String remark);
 
     /**
+     * 临时派单（返工·任务级）：把一个已结单的任务整体重开。
+     * <p>
+     * 返工以任务为单位：任务覆盖的每张需求表一起重开 —— 从指定工序起（含）
+     * 的工序就地归零并改派，任务回到进行中，已完成的需求表退回开发中。
+     *
+     * @param taskId          要返工的任务
+     * @param fromProcessCode 返工点（从哪道工序开始重做）；为空则从第一道工序开始
+     * @param newDevUserId    返工后派给谁；为空则沿用任务原开发人员
+     * @param remark          返工说明（可选，记入时间线）
+     * @return 结果
+     */
+    AjaxResult reworkTask(Long taskId, String fromProcessCode, Long newDevUserId, String remark);
+
+    /**
      * 报告汇总视图：把一个需求下所有线的过程与附件汇总成一个视图。
      *
      * @param fileId 需求ID

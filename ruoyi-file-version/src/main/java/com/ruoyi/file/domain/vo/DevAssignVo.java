@@ -38,6 +38,17 @@ public class DevAssignVo
      */
     private String assignedGroups;
 
+    // ---- 以下仅任务级「可返工」行用 ----
+
+    /** 任务ID；任务级返工行才有值 */
+    private Long taskId;
+
+    /** 任务编号（如 {@code DS261015-01}）；任务级返工行才有值 */
+    private String taskNo;
+
+    /** 该任务覆盖的需求表数 */
+    private Integer taskFileCount;
+
     /**
      * 该需求在本组已建过任务的支线（逗号拼接）。
      */

@@ -1,22 +1,15 @@
 <template>
   <div class="app-container audit-center">
-    <!--
-      分池 Tab：与首页快捷入口一一对应（待审核 / 待派发），
-      后两个是审核的往来记录（我审核过的 / 我派发的）。
-    -->
+    <!-- 分池 Tab：待审核 / 待派发 / 已派发，与首页快捷入口对应 -->
     <el-tabs v-model="activeTab" @tab-click="handleTabChange">
       <el-tab-pane label="待审核" name="pending" />
-      <!-- 待归档页签已移除（S12，2026-09-23）：审核通过即自动归档，不再单独一步 -->
+      <!-- 审核通过即自动归档，无单独的待归档页 -->
       <el-tab-pane label="待派发" name="toAssign" />
-      <!-- 「我审核的」页签已移除（2026-09-23）：审核员无需回看自己审过的；往来记录只保留「已派发」 -->
+      <!-- 往来记录只保留「已派发」 -->
       <el-tab-pane label="已派发" name="assigned" />
     </el-tabs>
 
-    <!--
-      查询区（S5 查询下沉；2026-09-28 从 Tag 上方移到这里）。
-      表单绑的是**当前分池自己的**条件对象，切 Tab 不会带上一条查询，
-      放 Tab 之下、表格之上后，搜索框在视觉上就归于当前那个 Tag。
-    -->
+    <!-- 查询区：表单绑当前分池自己的条件对象，切 Tab 不带上一条查询 -->
     <el-form :model="curQuery" ref="queryForm" size="small" :inline="true" v-show="showSearch"
       label-width="80px" style="margin-top: 4px">
       <el-form-item label="需求名称" prop="fileName">
@@ -65,19 +58,12 @@
       </el-table-column>
       <el-table-column label="操作" width="240" align="center" fixed="right">
         <template slot-scope="scope">
-          <!--
-            每个按钮都要 key（2026-09-17 修）。
-            这里是连续的 v-if 兄弟元素、又都是 el-button，不写 key 的话
-            Vue 会把它们当同一个元素复用 —— 上一行状态是 10 时「归档」不渲染，
-            切到待归档后该位置要换成「归档」，Vue 就把原来那个元素改个文字沿用。
-            单看功能还能用，但一旦元素被自定义指令动过 DOM（旧的 v-hasPermi
-            会 removeChild），复用就会错位；即使指令已修，显式 key 也更稳当。
-          -->
+          <!-- 相邻的 v-if 按钮须显式 key，避免 Vue 复用同一元素 -->
           <!-- 已驳回的附件已被物理删除，不提供下载入口 -->
           <el-button v-if="rowStatus(scope.row) !== '20'" key="btn-download" size="mini" type="text"
             icon="el-icon-download"
             @click="handleDownload(scope.row)" v-hasPermi="['system:file:download']">下载</el-button>
-          <!-- 过渡期：审核阶段的状态以**最新版本**为准；进入开发后由文件级接管（见 rowStatus） -->
+          <!-- 状态：审核阶段看最新版本级，进入开发后看文件级（见 rowStatus） -->
           <el-button
             v-if="rowStatus(scope.row) === '10'"
             key="btn-check"
@@ -87,7 +73,7 @@
           <el-button v-if="rowStatus(scope.row) === '30'" key="btn-archive" size="mini" type="text"
             icon="el-icon-folder-checked"
             @click="handleArchive(scope.row)" v-hasPermi="['system:file:check:audit']">归档</el-button>
-          <!-- 仅「已归档」可派发到组（40 → 50）；派发后文件级转为 50，本按钮随之消失（追加派发走「我派发的」详情） -->
+          <!-- 仅「已归档」可派发到组（40 → 50）；派发后本按钮消失 -->
           <el-button v-if="rowStatus(scope.row) === '40'" key="btn-assign" size="mini" type="text"
             icon="el-icon-s-promotion"
             @click="handleOpenAssign(scope.row)" v-hasPermi="['system:file:check:audit']">派发</el-button>
@@ -108,26 +94,15 @@
         <el-form-item label="需求名称">
           <span class="check-file-name">{{ checkForm.fileName }}</span>
         </el-form-item>
-        <!--
-          2026-09-30：删了「文件路径」与「并入需求」两行（用户要求）。
-          文件路径对审核决策没帮助；并入需求已不在这个流程里用。
-        -->
         <el-form-item label="审核结果" prop="checkResult">
           <el-radio-group v-model="checkForm.checkResult">
             <el-radio label="1">通过</el-radio>
             <el-radio label="2">驳回</el-radio>
           </el-radio-group>
         </el-form-item>
-                  <!-- S12（2026-09-23）：审核通过与归档已捆绑为一步，
-               归档信息必须在审核弹窗里一次填完（需求文档：项目名称、
-               业务类型、存放路径由审核在归档时补齐）。驳回时不需要。 -->
+          <!-- 审核通过与归档捆绑为一步，归档信息在此一次填完；驳回时不需要 -->
           <template v-if="checkForm.checkResult === '1'">
-            <!--
-              存放路径（2026-09-30 改）：
-                · **禁止手敲** —— 输入框只读，只能点右侧图标从目录树里搜、选中回填；
-                · 删了下面那行小字（它描述的是旧行为「不存在会自动创建」，已废弃）。
-              后端也不再自动建目录：路径不存在直接拒绝，让用户去项目管理页新建文件夹。
-            -->
+            <!-- 存放路径只读，只能从目录树搜索选中回填；路径不存在时后端直接拒绝 -->
             <el-form-item label="存放路径" required>
               <el-popover v-model="dirPopoverVisible" placement="bottom-start" :width="460" trigger="click">
                 <div class="dir-tree-panel">
@@ -145,11 +120,7 @@
               </el-popover>
             </el-form-item>
 
-            <!--
-              版本信息（2026-09-24）：自动检索到同系列旧文件时，
-              让审核看清楚「接的是哪一份、本次会成为第几版」，不必自己数。
-              没检索到就不显示，不影响正常归档。
-            -->
+            <!-- 版本信息：检索到同系列旧文件时提示本次归档将成为第几版；未命中不显示 -->
             <el-alert v-if="matchInfo && matchInfo.matched" type="info" :closable="false"
               show-icon style="margin-bottom:16px">
               <div slot="title">
@@ -178,11 +149,7 @@
       </div>
     </el-dialog>
 
-    <!--
-      归档弹窗。
-      与「修改路径」的交互保持一致（纯文本路径，目录必须已存在）。
-      归档说明会写进 sys_file_oper_log.remark，出现在需求时间线上。
-    -->
+    <!-- 归档弹窗：归档说明会写进 sys_file_oper_log.remark，出现在需求时间线上 -->
     <el-dialog title="归档需求" :visible.sync="archiveVisible" width="560px" append-to-body
       :close-on-click-modal="false">
       <el-form ref="archiveForm" :model="archiveForm" label-width="100px">
@@ -195,11 +162,8 @@
 
 
         <!--
-          目标路径：树形下拉。
-          - 逐层展开（三角箭头）+ 全量模糊搜索；
-          - 点击节点只选中不展开、也不关闭下拉，可继续选；点面板外才收起；
-          - 父文件夹默认收起，选中后自动展开其子文件夹；
-          - 根目录不入树，从源头禁止归档到「/」。
+          目标路径：树形下拉 —— 逐层展开 + 模糊搜索；
+          点节点只选中不展开、不收起；根目录不入树。
         -->
         <el-form-item label="目标路径" required>
           <el-popover v-model="dirPopoverVisible" placement="bottom-start" :width="420" trigger="click">
@@ -221,7 +185,7 @@
           </div>
         </el-form-item>
 
-        <!-- 归属信息不再手填：跟随所选目录自动继承（2026-09-18） -->
+        <!-- 归属信息跟随所选目录自动继承，不手填 -->
         <el-form-item v-if= false label="继承归属">
           <span class="check-file-path">
             项目：{{ inheritPreview.projectName || '--' }}　业务类型：{{ inheritPreview.tagsText || '跟随目录' }}
@@ -243,8 +207,6 @@
           </div>
         </el-form-item>
 
-        <!-- 归属信息已改为跟随目录继承，不再有项目名 / 业务类型输入项 -->
-
         <el-form-item label="归档说明">
           <el-input v-model="archiveForm.remark" type="textarea" :rows="3" maxlength="500" show-word-limit
             placeholder="可选。会记入需求时间线" />
@@ -264,7 +226,7 @@
           <span class="check-file-name">{{ assignForm.fileName }}</span>
         </el-form-item>
         <el-form-item label="派发去向">
-          <!-- 2026-09-29：三个**平级**组，审核直接派到具体组（开发组那一层已去掉） -->
+          <!-- 三个平级组，审核直接派到具体组 -->
           <el-checkbox-group v-model="assignForm.groupCodes">
             <el-checkbox label="data">数据组</el-checkbox>
             <el-checkbox label="system">系统组</el-checkbox>
@@ -317,8 +279,7 @@ export default {
       list: [],
       // 当前分池：pending 待我审核 / checked 我审核的 / assigned 我派发的
       activeTab: 'pending',
-      // S5 查询下沉（2026-09-22）：五个分池各持一份「条件 + 页码」。
-      // key = 分池名（pending / toAssign / checked / assigned），由 ensureQuery() 懒创建。
+      // 每个分池各持一份「条件 + 页码」，key = 分池名，由 ensureQuery() 懒创建
       queryMap: {},
       // 审核弹窗
       checkVisible: false,
@@ -327,7 +288,7 @@ export default {
         fileId: null, fileName: '', checkResult: '1', remark: '',
         // S12：审核通过即自动归档，归档路径随审核一起提交
         targetPath: '',
-        // 目标目录ID（目录树选中后回填）；2026-09-30 起不再用于查并入候选
+        // 目标目录 ID（目录树选中后回填）
         targetDirId: null
       },
       checkRules: {
@@ -341,16 +302,14 @@ export default {
       // 归档弹窗
       archiveVisible: false,
       archiveSubmitting: false,
-      // 目标路径（targetPath 为展示用路径，targetDirId 为对应目录ID）
-      // projectName / tags 在「作为新需求归档」时必填；
-      // 选了 mergeIntoFileId（并入已有需求）时它们被隐藏且忽略。
+      // targetPath 为展示用路径，targetDirId 为对应目录 ID
       archiveForm: {
         fileId: null,
         fileName: '',
         currentPath: '',
         targetPath: '',
         targetDirId: null,
-        // 项目名与业务类型不在这里 —— 2026-09-18 起改为从目标目录继承
+        // 项目名与业务类型从目标目录继承，不在此表单
         mergeIntoFileId: null,
         remark: ''
       },
@@ -359,14 +318,8 @@ export default {
       dirTreeData: [],
       dirFilter: '',
       /*
-       * “同名匹配自动填充”写进去的那个路径值。
-       *
-       * 作用：打开下拉时判断——路径还是自动填的那个，就**不**把它当搜索词。
-       * 因为用户打开下拉通常是想看看还有哪些别的目录可选，
-       * 而自动填的是完整路径，拿它的末段去过滤，整个树就只剩当前那一个，
-       * 连展开都是空的（子节点也被 filter 滤掉了）。
-       *
-       * 用户一旦手动改过路径或选过目录，就置空，恢复正常搜索。
+       * 「同名匹配自动填充」写入的路径值：下拉打开时若路径仍等于它就不当搜索词，
+       * 展示完整目录树；用户手动改动或选过目录后置空。
        */
       autoFilledPath: '',
       // 同名匹配结果（打开弹窗时自动查一次，用于预填目标路径）
@@ -387,16 +340,13 @@ export default {
     if (q.tab && valid.indexOf(q.tab) !== -1) {
       this.activeTab = q.tab
     }
-    // S5：先把这个分池的条件建好，再查（否则模板读不到 curQuery）
+    // 先建好当前分池的条件再查（模板依赖 curQuery）
     this.ensureQuery(this.activeTab)
     this.getList()
   },
   computed: {
     /**
-     * 当前分池的查询条件（S5 查询下沉）。
-     * <p>
-     * 返回的是 queryMap 里那个**对象本身**，模板 v-model 写进去的就是它。
-     * created 里已建好首个分池的条件，正常不会走到兵底分支。
+     * 当前分池的查询条件：返回 queryMap 里的对象本身，模板 v-model 直接写入它。
      */
     curQuery() {
       return this.queryMap[this.activeTab] || { pageNum: 1, pageSize: 10, fileName: null, projectName: null }
@@ -410,11 +360,8 @@ export default {
       return !!p && p !== '/'
     },
     /**
-     * 继承预览。
-     * <p>
-     * 优先取「同名匹配」的结果（那里带着目标文件的完整归属）；
-     * 否则从选中的目录节点取项目名。业务类型只有匹配命中时才知道，
-     * 手选目录时显示「跟随目录」—— 后端会去读目录标签，只是前端不预览。
+     * 继承预览：优先取同名匹配的结果，否则取所选目录节点的项目名；
+     * 业务类型仅在匹配命中时可见。
      */
     inheritPreview() {
       if (this.matchInfo && this.matchInfo.matched) {
@@ -440,25 +387,13 @@ export default {
       })
     },
     /**
-     * 下拉打开时，把输入框当前值同步成搜索词。
-     * <p>
-     * 路径框现在可编辑，用户往往先敲一半目录名再点开下拉 ——
-     * 这时应当按他敲的内容过滤，而不是翻开一个从头开始的列表。
-     * 同步后手动再跑一次 filter：新旧值相同时 dirFilter 的 watch 不会触发。
+     * 下拉打开时把输入框当前值同步成搜索词，并手动再跑一次 filter
+     * （新旧值相同时 dirFilter 的 watch 不会触发）。
      */
     dirPopoverVisible(val) {
       if (!val) return
       const cur = (this.archiveForm.targetPath || '').trim()
-      /*
-       * 路径还是自动填充的那个 → 不当搜索词，展示完整目录树。
-       *
-       * 自动填的是完整路径（如 /金融/借记卡-上海农商行/），拿末段去过滤，
-       * 树里就只剩当前那一个节点，展开也是空的 —— 用户根本没得选。
-       * 他打开下拉就是想看别的选项，这时过滤是反向作用。
-       *
-       * 手动敲字 / 选过目录后 autoFilledPath 已置空，下面照常搜索：
-       * 取路径最后一段作为搜索词（输入的通常是「/项目A/业务」，搜「业务」最有用）。
-       */
+      // 路径仍是自动填充值时展示完整目录树；否则取路径最后一段作为搜索词
       const seg = (cur && cur === this.autoFilledPath)
               ? ''
               : (cur.split('/').filter(Boolean).pop() || '')
@@ -472,13 +407,7 @@ export default {
   },
   methods: {
     /**
-     * 列表行的「状态」口径（2026-09-20 修）。
-     * <p>
-     * 过渡期口径原本一律看最新版本级状态，但**开发阶段的状态由文件级承载** ——
-     * 派发只把文件级 40→50，版本级仍是 40。只看版本级的话，
-     * 派发完的需求在列表里仍显示「已归档」、派发按钮也还在（用户报的 bug）。
-     * <p>
-     * 口径：开发中 / 已完成（50/60）看文件级；其余（审核流转 10/20/30/40）看最新版本级。
+     * 列表行的状态：开发中 / 已完成（50/60）取文件级，其余取最新版本级。
      */
     rowStatus(row) {
       if (!row) {
@@ -494,7 +423,7 @@ export default {
     getList() {
       const q = this.ensureQuery(this.activeTab)
       this.loading = true
-      // 分池永远以当前 Tab 为准（S5）
+      // 分池以当前 Tab 为准
       q.auditTab = this.activeTab
       listAuditCenter(q).then(res => {
         this.list = res.rows || []
@@ -506,11 +435,7 @@ export default {
         this.loading = false
       })
     },
-    /**
-     * 取（必要时创建）某个分池的查询条件。
-     * <p>
-     * 必须用 $set：Vue2 监听不到新增的 key，否则第一次切到该分池时模板读到 undefined。
-     */
+    /** 取（必要时创建）某个分池的查询条件（须用 $set） */
     ensureQuery(tab) {
       if (!this.queryMap[tab]) {
         this.$set(this.queryMap, tab, {
@@ -523,11 +448,7 @@ export default {
       }
       return this.queryMap[tab]
     },
-    /**
-     * 切换分池（S5 查询下沉）。
-     * <p>
-     * 不再重置页码：待审核翻到第 3 页、又去「我审核的」看一眼，切回来还在第 3 页。
-     */
+    /** 切换分池：各分池保留自己的页码与查询条件 */
     handleTabChange() {
       this.ensureQuery(this.activeTab)
       this.getList()
@@ -560,17 +481,16 @@ export default {
         remark: '',
         // S12：审核通过即自动归档，归档路径随审核一起提交
         targetPath: '',
-        // 2026-09-30：「并入需求」已从这个弹窗里删掉，不再有 mergeIntoFileId
+        // 目标目录 ID（目录树选中后回填）
         targetDirId: null
       }
       // 并入候选与匹配结果都是弹窗级状态，打开前先清掉上一次的残留
       this.mergeTargets = []
       this.matchInfo = { matched: false, prefix: '', fileName: '', projectName: '', tags: [] }
-      // S12：审核弹窗也要选归档路径，先把目录树加载好（与归档弹窗共用同一份数据）
+      // 审核弹窗也要选归档路径，先加载目录树（与归档弹窗共用同一份数据）
       this.loadDirTree()
       this.checkVisible = true
-      // 2026-09-24：与归档弹窗一致 —— 打开就自动检索同系列旧文件，
-      // 命中则预填路径、预选并入目标，让审核少点几下。
+      // 打开即自动检索同系列旧文件，命中则预填路径、预选并入目标
       this.autoMatchByName(row.fileId, this.checkForm, 'dirTreeCheck')
       this.$nextTick(() => {
         this.$refs.checkForm && this.$refs.checkForm.clearValidate()
@@ -581,10 +501,7 @@ export default {
       this.$refs.checkForm.validate(valid => {
         if (!valid) return
         this.checkLoading = true
-        // S12（2026-09-23）：审核通过与归档已捆绑为一步（后端一次完成），
-        // 所以点「通过」时必须先选好存放路径，否则归档没位置可去。
-        // 2026-09-30：存放路径改成只能从目录树选，不再有「可手敲」的余地，
-        // 也没有「并入需求」了（那一行已删）。
+        // 审核通过与归档一步完成，点「通过」须先选好存放路径
         const passed = this.checkForm.checkResult === '1'
         if (passed && !this.checkForm.targetPath) {
           this.$modal.msgError('请选择存放路径（点右侧图标搜索目录）')
@@ -632,9 +549,9 @@ export default {
      */
     autoMatchByName(fileId, form, treeRefName) {
       /*
-       * 2026-09-24：改为收参数 —— 与 loadMergeTargets 同理，这方法也被两个弹窗共用了。
-       *   form       ：往哪张表单写（归档传 archiveForm / 审核传 checkForm；不传则维持旧行为）
-       *   treeRefName：高亮哪棵树（归档 dirTree / 审核 dirTreeCheck）
+       * 归档 / 审核两个弹窗共用。
+       *   form       写入哪张表单（归档 archiveForm / 审核 checkForm），不传用 archiveForm
+       *   treeRefName 高亮哪棵树（归档 dirTree / 审核 dirTreeCheck）
        */
       const target = form || this.archiveForm
       const treeRef = treeRefName || 'dirTree'
@@ -652,9 +569,7 @@ export default {
           target.targetDirId = info.targetDirId
         }
         /*
-         * 命中同系列文档时，顺手把它设为**并入目标** ——
-         * 归档会变成「作为它的新版本」而不是新建一个编号。
-         * ⚠ 只是预选，审核可以清掉；弹窗里保留了「并入需求」下拉并显示选中的是哪一条。
+         * 命中同系列文档时顺手设为并入目标（作为它的新版本）。只是预选，审核可以清掉。
          */
         if (info.fileId) {
           target.mergeIntoFileId = info.fileId
@@ -694,12 +609,11 @@ export default {
     },
     /**
      * 并入候选的显示文案：需求名（编号）。
-     * 过渡期许多旧数据是直接上传的、没有需求编号，此时编号位显示 --- 而不是留空，
-     * 否则看上去像界面出了错。
+     * 旧数据可能没有需求编号，此时编号位显示 --- 而不是留空。
      */
     mergeOptionLabel(r) {
       const name = r.currentVersionOriginalName || r.fileName || '(未命名)'
-      // 2026-09-24：带上「当前最新版本」—— 选中后本次归档就是它的下一个版本，
+      // 带上「当前最新版本」：选中后本次归档就是它的下一个版本，
       // 审核据此判断会不会把重复版本并进去。
       const ver = r.currentVersionNumber ? '，当前 V' + r.currentVersionNumber : ''
       return name + '（' + (r.reqCode || '---') + ver + '）'
@@ -727,7 +641,7 @@ export default {
     /**
      * 加载全部目录并组装成树。
      * <p>
-     * 每次都重拉而不是缓存：归档前往往刚建完目录，用旧快照会让新目录选不到。
+     * 每次重拉：归档前往往刚建完目录，缓存会选不到新目录。
      * 目录数量不大，这次开销可以接受。
      */
     loadDirTree() {
@@ -769,16 +683,7 @@ export default {
       return roots
     },
     /**
-     * 目录树模糊过滤。
-     * <p>
-     * <b>2026-09-20 修</b>：**自身命中，或任一祖先命中，都保留**。
-     *
-     * 原实现只比节点自己的 label，于是搜「归档测试」时：
-     * 它自己留下了，但子文件夹「子文件夹1」不匹配，被 el-tree 整个隐藏 ——
-     * 展开箭头还在，点开却是空的（用户报的就是这个现象）。
-     * 而对目录搜索来说，「命中某个目录」的真实意图往往就是「想看它下面的结构」。
-     *
-     * 另一方向（子节点命中、父链保留）本来由 el-tree 自己保证，不需要在这里写。
+     * 目录树模糊过滤：自身命中或任一祖先命中都保留。
      */
     filterDirNode(value, data, node) {
       if (!value) return true
@@ -804,8 +709,7 @@ export default {
      * 用户仍要点一下才能看到子文件夹（他描述的就是「点了没反应」）。
      */
     expandFilteredNodes() {
-      // 2026-09-24：两棵树都要展开 —— 审核弹窗用的是 dirTreeCheck，
-      // 以前只翻 dirTree，于是在审核弹窗里搜索会出现「搜到了却看不到」。
+      // 两棵树都要展开（审核弹窗用 dirTreeCheck）
       this.expandTreeNodes(this.$refs.dirTree)
       this.expandTreeNodes(this.$refs.dirTreeCheck)
     },
@@ -828,7 +732,7 @@ export default {
     onDirPick(node) {
       if (!node || !node.id) return
       /*
-       * S12（2026-09-23）：这棵目录树现在被**两个弹窗共用** —— 归档弹窗和审核弹窗。
+       * 这棵目录树被两个弹窗共用：归档弹窗和审核弹窗。
        * 审核弹窗没有「并入需求」，选完路径就够；归档弹窗还要连带处理并入目标。
        * 用「哪个弹窗开着」分流，避开把路径写错对象。
        */
@@ -837,14 +741,12 @@ export default {
       if (toCheck)
       {
         /*
-         * 2026-09-24：补齐审核侧的三件事 —— 此前只写了路径，导致
-         *   ① targetDirId 始终为空 → 「并入需求」候选永远查不出来；
-         *   ② 换了目录后旧的并入目标还挂着 → 会带着失效选择提交。
+         * 审核侧：同步路径、目录 ID 与并入目标（旧选择一并清掉）。
          */
         this.checkForm.targetPath = pickedPath
         this.checkForm.targetDirId = node.id
         this.autoFilledPath = ''
-        // 2026-09-30：审核弹窗不再有「并入需求」，所以既不用查候选、也不用清并入目标
+        // 审核弹窗没有「并入需求」，既不用查候选、也不用清并入目标
       }
       else
       {
@@ -866,15 +768,12 @@ export default {
     /**
      * 列出目标目录下已归档的需求（并入候选）。
      * <p>
-     * 走专用接口 —— 之前复用 /list 查不到东西：它要先过 resolveParentId
-     * （认的是 params.parentPath）再过 minAuditStatus，两处都可能把它卡掉。
-     * 专用接口按 parentId 直查、只认 req_code 非空，没有中间环节。
+     * 走专用接口：/list 会先过 resolveParentId 与 minAuditStatus，两处都可能把它卡掉；
+     * 专用接口按 parentId 直查、只认 req_code 非空。
      */
     loadMergeTargets(targetDirId) {
       /*
-       * 2026-09-24：改为收参数 —— 这方法现在被两个弹窗共用（归档 / 审核）。
-       * 以前写死读 archiveForm.targetDirId，审核弹窗一调就会拿错对象；
-       * 不传参时退回归档弹窗的旧行为，确保既有调用点不受影响。
+       * 归档 / 审核两个弹窗共用；不传参时读 archiveForm.targetDirId。
        */
       const dirId = targetDirId === undefined ? this.archiveForm.targetDirId : targetDirId
       if (!dirId) {
@@ -891,16 +790,15 @@ export default {
       })
     },
     /**
-     * 提交归档（30 审核通过 → 40 已归档）。
-     * 二次确认后才动数据 —— 归档会生成唯一编号（或并入既有编号），是不可逆的节点。
-     * 项目名与业务类型不再由前端提交，改由后端从目标目录继承。
+     * 提交归档（30 审核通过 → 40 已归档）。二次确认后才动数据。
+     * 项目名与业务类型由后端从目标目录继承。
      */
     submitArchive() {
       const merging = !!this.archiveForm.mergeIntoFileId
       // 路径框可手动输入，统一成「/a/b/」后再提交（后端也容错，但先规整总是好的）
       const target = this.normalizePath(this.archiveForm.targetPath)
 
-      // 只剩路径需要拦 —— 项目名 / 业务类型已改为继承，不再校验
+      // 只需路径；项目名 / 业务类型由后端继承
       if (!merging && !target) {
         this.$message.warning('请指定存放路径')
         return
@@ -996,7 +894,7 @@ export default {
         })
       })
       /*
-       * 2026-09-23（甲方案）：派发节点（审核 → 组）。
+       * 派发节点（审核 → 组）。
        * 去向不在 sys_file_oper_log 里（该表无目标组字段），
        * 由后端从 sys_file_assign 单独下发，且只含第 1 层（group）。
        */
@@ -1015,9 +913,8 @@ export default {
       return items
     },
     /**
-     * 组编码 → 中文名。
-     * 与 mytask 页的 GROUP_LABELS 同一口径（那处是页面局部常量、未导出，所以这里内联一份）。
-     * 保留 develop 一项是为了历史数据仍能显示中文名。
+     * 组编码 → 中文名。与 mytask 页的 GROUP_LABELS 同一口径。
+     * 保留 develop 一项，历史数据仍能显示中文名。
      */
     groupLabel(code) {
       const map = { data: '数据组', develop: '开发组', system: '系统组', industrial: '工业化组' }
@@ -1045,7 +942,7 @@ export default {
   font-weight: 500;
 }
 
-/* 文件路径：可能很长，允许断行，否则会撑破弹窗 */
+/* 文件路径可能很长，允许断行 */
 .audit-center .check-file-path {
   color: #606266;
   word-break: break-all;

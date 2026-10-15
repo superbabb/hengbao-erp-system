@@ -937,11 +937,7 @@ export default {
       this.getList();
     },
     /**
-     * S8：重置 = 清空筛选 + **回到根目录**。
-     * <p>
-     * 以前只清筛选条件、保留浏览路径（parentPath），于是在子目录里点「重置」
-     * 会停在原地 —— 而重置的语义应当是「回到一切开始的地方」。
-     * getList 由 goToRoot 内部触发，这里不重复调。
+     * 重置 = 清空筛选 + 回到根目录。getList 由 goToRoot 内部触发。
      */
     resetQuery() {
       this.resetForm('queryForm');
@@ -1758,17 +1754,17 @@ export default {
     },
     /**
      * 需求是否已归档锁定（audit_status >= '40'）：内容与附件只读。
-     * 与后端 FileReqLockService 口径一致；文件夹无流转状态，不锁定。
+     * 文件夹无流转状态，不锁定。
      * 需求级「作废 / 取消作废」不受此限（方案 3.2：40 已归档允许作废）。
      */
     /**
      * 需求是否已归档锁定（audit_status >= '40'）：内容与附件只读。
-     * 与后端 FileReqLockService 口径一致；文件夹无流转状态，不锁定。
+     * 文件夹无流转状态，不锁定。
      * 需求级「作废 / 取消作废」不受此限（方案 3.2：40 已归档允许作废）。
      *
-     * ⚠ <b>过渡期后门</b>（2026-09-17）：**管理员不受锁限制**，
+     * 管理员不受锁限制，
      * 项目下载页与版本管理弹窗的所有按钮均对其放开。
-     * 后端 FileReqLockServiceImpl 有同样口径，必须同步恢复。
+     * 与后端 FileReqLockServiceImpl 口径一致。
      * 详见 doc/过渡期-管理员后门清单.md
      */
     isArchivedLocked(row) {
@@ -1782,7 +1778,7 @@ export default {
      * 能否删除该文件。
      * <p>
      * 归档需求（>= 40）默认锁住，只允许「作废」这类软删除；
-     * 管理员例外已在 {@link #isArchivedLocked} 里统一处理，这里不再重复判断。
+     * 管理员例外由 {@link #isArchivedLocked} 统一处理，此处不重复判断。
      */
     canRemoveFile(row) {
       return !this.isArchivedLocked(row);
@@ -1848,7 +1844,7 @@ export default {
       return true;
     },
     submitVersionUpload() {
-      // 只校验有没有选文件；版本名称/描述已不再要求用户填
+      // 只校验有没有选文件（版本名称/描述非必填）
       if (!this.versionFileList.length) return;
       this.$refs.versionUpload.submit()
     },
@@ -2768,7 +2764,7 @@ export default {
 
 .list-name {
   /* V1.4：让出约 5% 的富余宽给右侧四列（大小 / 上传人 / 时间 / 操作）。
-     原来是 flex: 2，即本列独吞全部富余宽；
+     原为 flex: 2，本列独吞全部富余宽；
      现与那四列按 76 : 1×4 分 —— 本列拿 95%，它们共拿 5%。
      注：只改富余宽的分配比例，各列基础宽度不受影响。 */
   flex: 76 1 0;
@@ -2853,7 +2849,7 @@ export default {
 
 .list-actions {
   width: 110px;
-  /* 原来是 flex-shrink: 0（只防缩、不参与分配），改为参与富余宽分配 */
+  /* flex-shrink: 0 改为参与富余宽分配 */
   flex: 1 0 110px;
   text-align: right;
 }
@@ -3291,7 +3287,7 @@ export default {
 }
 /*
     需求时间线弹窗（项目下载页）。
-    与审核中心的同名类保持一致的视觉口径，但这里是本页独立的 scoped 作用域。
+    与审核中心同名类视觉一致；本页独立 scoped 作用域。
   */
   .timeline-wrap {
     max-height: 420px;
@@ -3310,7 +3306,7 @@ export default {
     font-weight: 500;
   }
 
-  /* 备注可能很长，允许断行，否则会撑破弹窗 */
+  /* 备注可能很长，允许断行 */
   .timeline-detail {
     margin-top: 4px;
     color: #606266;

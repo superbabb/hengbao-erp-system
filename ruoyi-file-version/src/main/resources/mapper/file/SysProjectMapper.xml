@@ -66,6 +66,21 @@
                order by t.create_time desc
           ) lt
          where (p.del_flag is null or p.del_flag = '0')
+        <!--
+          排除已完成项目（其下需求表全部为 60）。
+          无表的项目（刚建档、还没挂表）保留，否则新项目一开始就选不到。
+        -->
+           and (
+                 not exists (select 1 from sys_file f
+                              where f.project_id = p.project_id
+                                and (f.delete_flag is null or f.delete_flag = '0')
+                                and (f.is_folder is null or f.is_folder = '0'))
+                 or exists (select 1 from sys_file f
+                             where f.project_id = p.project_id
+                               and (f.delete_flag is null or f.delete_flag = '0')
+                               and (f.is_folder is null or f.is_folder = '0')
+                               and (f.audit_status is null or f.audit_status &lt;&gt; '60'))
+               )
         <if test="keyword != null and keyword != ''">
            and p.project_name like concat('%', #{keyword}, '%')
         </if>

@@ -1,10 +1,8 @@
 import request from '@/utils/request'
 
-// ── 开发任务台账（第三阶段 S3，2026-09-22）────────────────────
+// ── 开发任务台账 ────────────────────────
 //
-// 与「需求」是两条线：
-//   需求 = 文件从上传到归档的流转
-//   任务 = 开发组有哪些活、给谁、什么时候要
+// 需求 = 文件从上传到归档的流转；任务 = 开发组有哪些活、给谁、什么时候要。
 //
 // 流程：建任务(10 待派发) → 派发(20 进行中) → 接受 → 提交完成(30 待结单)
 //         → 一级验收（底层派发人员，不占状态）→ 组长确认关闭(40 已结单)
@@ -22,7 +20,7 @@ export function listDevTask(query) {
 
 // 预演下一个任务编号（纯预演，不占号）
 // category：COMM / SOCIAL / FINANCE / BOXLABEL / OTHER
-// lineType：支线编码（2026-09-30 加）—— 工业化线固定 IN，其余按分类 QS / DS
+// lineType：支线编码 —— 工业化线固定 IN，其余按分类 QS / DS
 export function nextTaskNo(category, lineType) {
   console.log('[API] → GET /system/file/devtask/nextNo  category=' + category + ' lineType=' + lineType)
   return request({
@@ -35,8 +33,8 @@ export function nextTaskNo(category, lineType) {
   })
 }
 
-// 管理员专用：全部任务 + 每个任务的工序 + 数据组工序（2026-09-30）。
-// 后端**不挂权限标识**，靠 SecurityUtils.isAdmin() 卡 —— 非管理员返回错误。
+// 管理员专用：全部任务 + 每个任务的工序 + 数据组工序。
+// 后端不挂权限标识，靠 SecurityUtils.isAdmin() 卡。
 export function adminAllTasks() {
   return request({
     url: '/system/file/devtask/admin/all',
@@ -44,8 +42,7 @@ export function adminAllTasks() {
   })
 }
 
-// 关闭 / 完成任务（→ 40 已结单）。
-// 2026-09-29：执行人由各组派发人员接手。data 里两个开关（前端会做二次确认）：
+// 关闭 / 完成任务（→ 40 已结单）。data 里两个开关（前端会做二次确认）：
 //   finishAll=true —— 完成：未完结的工序一并标记为已完成；
 //   force=true     —— 关闭：未完结的工序一并置为已作废。
 export function closeDevTask(data) {
@@ -56,10 +53,9 @@ export function closeDevTask(data) {
   })
 }
 
-// ── S3.5：派发层 → 任务（2026-09-22）──────────────────────────
+// ── 派发层 → 任务 ──────────────────────
 //
 // 「待派发」页签的数据源：已派到本组、但还没建任务的需求。
-// 派发时按**工序**逐条选人，每道工序建一个任务。
 
 export function pendingDispatch(groupCode) {
   return request({
@@ -97,7 +93,7 @@ export function searchFiles(keyword) {
   })
 }
 
-// 我的任务（S3.5 第 2 项）：按工序负责人筛，每个任务带工序清单
+// 我的任务：按工序负责人筛，每个任务带工序清单
 // tab：'0' 待完成 / '1' 待验收 / '2' 已完成 / 其它 全部
 export function myDevTasks(tab) {
   return request({
@@ -107,7 +103,7 @@ export function myDevTasks(tab) {
   })
 }
 
-// 工序级换人（S3.5 第 2 项）：只换这一道工序的开发人员
+// 工序级换人：只换这一道工序的开发人员
 // data: { processId, devUserId, remark }
 export function reassignProcess(data) {
   return request({
@@ -117,8 +113,8 @@ export function reassignProcess(data) {
   })
 }
 
-// S11：工业化组的「删除重派」——撤掉这条线的整个任务（含其全部工序），
-// 该线随之回到「待派人」。传 fileId + lineType（不是 taskId：待派人那行是 DevAssignVo）
+// 工业化组的「删除重派」：撤掉这条线的整个任务（含其全部工序），该线随之回到「待派人」。
+// 传 fileId + lineType（不是 taskId：待派人那行是 DevAssignVo）
 export function deleteAndRedispatch(data) {
   return request({
     url: '/system/file/devtask/deleteAndRedispatch',
@@ -127,10 +123,10 @@ export function deleteAndRedispatch(data) {
   })
 }
 
-// 某条线的**工序定义清单**（S3.5：逐工序派人时要知道这条线有几道工序）
-// 来源是后端的 DevLineEnum，与建任务时用的是同一份定义，不会两边对不上
-// 2026-09-30：带 fileId 时每道工序会多出 dispatched / dispatchable 两个标记，
-//   前端据此只让「当前可派」的那一道能选人（工序串行）。
+// 某条线的工序定义清单（逐工序派人时要知道这条线有几道工序）。
+// 来源是后端的 DevLineEnum，与建任务时用的是同一份定义。
+// 带 fileId 时每道工序会多出 dispatched / dispatchable 两个标记，
+// 前端据此只让「当前可派」的那一道能选人（工序串行）。
 export function processDefs(lineType, fileId) {
   return request({
     url: '/system/file/devtask/processDefs',
@@ -139,9 +135,8 @@ export function processDefs(lineType, fileId) {
   })
 }
 
-// 打包下载某**任务**全部工序的附件（2026-09-28），直接返回 zip 二进制流。
-// 与 downloadDevTaskAttach 的区别：那个下**单个**附件，这个打**整包** ——
-// 派发人员验收的用法是下载回来逐个比对。
+// 打包下载某任务全部工序的附件（直接返回 zip 二进制流）。
+// 与 downloadDevTaskAttach 的区别：那个下单个附件，这个打整包。
 export function downloadTaskAttachZip(taskId) {
   console.log('[API] → GET /system/file/req/task/attachZip/' + taskId)
   return request({

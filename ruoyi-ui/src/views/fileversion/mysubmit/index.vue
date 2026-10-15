@@ -1,10 +1,8 @@
 <template>
   <div class="app-container my-submit">
     <!--
-      流程发起（S6 / 2026-09-22）。
-      位置：页面顶部、Tag 之上（原来是塞在查询表单里的「上传」按钮；
-      2026-09-28 查询区下沉到 Tab 之后，它就成了最上面那一行）。
-      改名理由：它发起的是「提交→审核→归档」整条流程，不只是传一个文件。
+      流程发起入口：位于页面顶部、Tag 之上。
+      发起的是「提交 → 审核 → 归档」整条流程。
     -->
     <div class="flow-launch-bar">
       <el-button type="success" icon="el-icon-upload2" size="small" @click="goLaunch"
@@ -12,21 +10,16 @@
     </div>
 
     <!--
-      状态 Tab：固定渲染全部状态，**不受需求中心状态可见性权限控制**。
-      理由：这是「本人提交的东西」，理应一览无余。
-      需求中心那套 system:file:req:view:* 约束的是「别人的需求」的浏览范围，
-      商务在需求中心看不到 40 已归档池（对其而言已归档与审核通过无区别），
-      但在自己的提交清单里必须能看到自己东西的完整状态。
+      状态 Tab：固定渲染全部状态，不受需求中心的状态可见性权限控制。
+      这是「本人提交的东西」，应能看到完整状态。
     -->
     <el-tabs v-model="activeStatus" @tab-click="handleStatusChange">
       <el-tab-pane v-for="t in statusTabs" :key="t.value" :label="t.label" :name="t.value" />
     </el-tabs>
 
     <!--
-      查询区（S5 查询下沉 2026-09-22；2026-09-28 从 Tag 上方移到这里）。
-      表单绑的是**当前 Tab 自己的**条件对象，切 Tab 不会把上一条查询带过去、
-      也不会把页码重置掉。位置改到 Tab 之下、表格之上后，
-      搜索框在视觉上就归于当前那个 Tab 了。
+      查询区：表单绑的是**当前 Tab 自己的**条件对象，切 Tab 不会带走上一条查询、
+      也不会重置页码。
     -->
     <el-form :model="curQuery" ref="queryForm" size="small" :inline="true" v-show="showSearch"
       label-width="80px" style="margin-top: 4px">
@@ -51,8 +44,7 @@
           <span v-else>--</span>
         </template>
       </el-table-column>
-      <!-- 需求名称：用 el-table 自带的 show-overflow-tooltip。
-           不再套自定义 el-tooltip —— 那会与表格内置的溢出提示撞车，出现两个提示框重叠。 -->
+      <!-- 需求名称：用 el-table 自带的 show-overflow-tooltip，不叠自定义 tooltip -->
       <el-table-column label="需求名称" prop="fileName" min-width="170"
         show-overflow-tooltip class-name="req-name-col">
         <template slot-scope="scope">
@@ -83,9 +75,8 @@
       <el-table-column label="操作" width="300" align="center" fixed="right">
         <template slot-scope="scope">
           <!--
-            ⚠ 连续 v-if 的 el-button 必须各带 key（2026-09-17）。
-            它们同标签、同父级，不写 key 会被 Vue 当作同一个元素复用；
-            配合 v-hasPermi 动过 DOM 时就可能错位。
+            连续 v-if 的 el-button 必须各带 key：同标签同父级，
+            不写 key 会被 Vue 当作同一元素复用，配合 v-hasPermi 动 DOM 时可能错位。
           -->
           <!-- 已驳回的附件已被物理删除（T7），不提供下载入口 -->
           <el-button v-if="scope.row.latestVersionAuditStatus !== '20'" key="btn-download" size="mini" type="text"
@@ -107,16 +98,9 @@
     <pagination v-show="total > 0" :total="total" :page.sync="curQuery.pageNum"
       :limit.sync="curQuery.pageSize" @pagination="getList" />
 
-    <!--
-      修改 / 重新提交弹窗已移除（2026-09-28）：改为跳转独立页面 reqedit.vue。
-      页面路由 /reqedit，带 fileId 与几个基础字段，见 handleOpenEdit。
-    -->
+    <!-- 修改 / 重新提交走独立页面 reqedit.vue（路由 /reqedit，带 fileId） -->
 
-    <!--
-      流程发起弹窗已移除（2026-09-24）：改为跳转独立页面。
-      页面组件：views/fileversion/mysubmit/launch.vue，路由 /reqlaunch。
-      见 doc/流程发起-独立页面改造方案.md
-    -->
+    <!-- 流程发起走独立页面 launch.vue（路由 /reqlaunch） -->
 
     <!-- 版本列表弹窗：各版本状态一览（T28 决策 C1） -->
     <el-dialog title="版本记录" :visible.sync="versionsVisible" width="820px" append-to-body>
@@ -187,20 +171,15 @@ export default {
       showSearch: true,
       total: 0,
       list: [],
-      // 与首页快捷入口对应（2026-09-18 调整）：只留审核中 / 已驳回 / 已归档。
-      // 「全部」与「已完成」已移除：提需求的人在这里分辨不出这两者与其它 Tab 的区别，
-      // 反而让默认落在「全部」上、一进页就是一大堆。
-      // 「已归档」仍是**合并口径**（30 审核通过 + 40 已归档 + 50 开发中）——
-      // 对提需求的人而言三者没有区别（用户 2026-09-16 确认）。
+      // 与首页快捷入口对应：审核中 / 已驳回 / 已归档。
+      // 「已归档」是合并口径：30 审核通过 + 40 已归档 + 50 开发中。
       statusTabs: [
         { value: 'auditing', label: '审核中' },
         { value: '20', label: '已驳回' },
         { value: 'archived', label: '已归档' }
       ],
       activeStatus: 'auditing',
-      // S5 查询下沉（2026-09-22）：每个 Tab 各持一份「条件 + 页码」。
-      // key = statusTabs 的 value；由 ensureQuery() 懒创建。
-      // 免得切 Tab 时把上一个池的搜索词带过去、还把页码冲成 1。
+      // 每个 Tab 各持一份「条件 + 页码」，key = statusTabs 的 value，由 ensureQuery() 懒创建
       queryMap: {},
       // 版本记录
       versionsVisible: false,
@@ -231,7 +210,7 @@ export default {
     if (q.status && this.statusTabs.some(t => t.value === q.status)) {
       this.activeStatus = q.status
     }
-    // S5：先把这个 Tab 的条件建好，再查（否则模板读不到 curQuery）
+    // 先把这个 Tab 的条件建好，再查（否则模板读不到 curQuery）
     this.ensureQuery(this.activeStatus)
     this.getList()
   },
@@ -268,9 +247,7 @@ export default {
       })
     },
     /**
-     * 取（必要时创建）某个 Tab 的查询条件。
-     * <p>
-     * 必须用 $set：Vue2 监听不到新增的 key，否则第一次切到该 Tab 时模板读到 undefined。
+     * 取（必要时创建）某个 Tab 的查询条件。必须用 $set：Vue2 监听不到新增的 key。
      */
     ensureQuery(status) {
       if (!this.queryMap[status]) {
@@ -285,9 +262,7 @@ export default {
       return this.queryMap[status]
     },
     /**
-     * 切换状态池（S5 查询下沉）。
-     * <p>
-     * 不再重置页码：每个 Tab 自己记着翻到第几页、筛了什么词，切回来还在原处。
+     * 切换状态池。不重置页码：每个 Tab 自己记着页码与筛选词。
      */
     handleStatusChange() {
       this.ensureQuery(this.activeStatus)
@@ -332,11 +307,8 @@ export default {
       }).catch(() => {})
     },
     /**
-     * 打开修改 / 重新提交**独立页面**（2026-09-28 从弹窗改成页面）。
-     * <p>
-     * 带 fileId 与几个基础字段过去；**提交时后端仍按 fileId 查真实记录**，
-     * 所以 query 里的值即便被改动也不影响写入结果。
-     * 没另开一个「查单条」接口，是因为只为填两个只读字段不值得。
+     * 打开修改 / 重新提交独立页面。带 fileId 与几个基础字段过去。
+     * 提交时后端按 fileId 查真实记录，query 里的值只用于填充只读字段。
      */
     handleOpenEdit(row) {
       this.$router.push({
@@ -465,7 +437,7 @@ export default {
   word-break: break-all;
 }
 
-/* S6 流程发起（2026-09-22）：位于搜索栏与 Tag 之间、靠左的那个按钮 */
+/* 流程发起按钮栏：位于搜索栏与 Tag 之间、靠左 */
 .my-submit .flow-launch-bar {
   margin: 0 0 10px 0;
   text-align: left;

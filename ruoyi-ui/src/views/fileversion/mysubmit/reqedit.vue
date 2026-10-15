@@ -1,13 +1,8 @@
 <template>
   <div class="app-container req-edit">
     <!--
-      修改 / 重新提交独立页面（2026-09-28）。
-      原为「我的提交」页的 el-dialog，按「流程发起」同样的模式改为独立页面：
-      列表页点「修改」/「重新提交」后带 fileId 跳到这里。
-
-      为什么带 query 而不是重新查一次接口：
-        列表页手上已有这份数据，再开一个「查单条」接口只为填两个只读字段不划算。
-        提交时后端仍然按 fileId 查真实记录，所以 query 里的值被改动也无实际影响。
+      修改 / 重新提交独立页面。列表页点「修改」/「重新提交」后带 fileId 跳到这里。
+      提交时后端按 fileId 查真实记录，query 里的值仅用于填充只读字段。
     -->
     <el-alert v-if="isRejected" type="warning" :closable="false" show-icon style="margin-bottom: 16px"
       title="该需求已被驳回，附件已删除，请重新选择文件并上传替换后再提交。" />
@@ -45,13 +40,9 @@
           <div class="edit-tip">仅支持单个文件。{{ isRejected ? '驳回后必须重新选择。' : '' }}</div>
         </el-form-item>
         <!--
-          修改备注（2026-09-28）：**选填**。
-          写进 sys_file_oper_log.remark —— 在时间线上就是「这次修改」那一条的说明。
-          不写 sys_file.remark：那是「上传备注」，覆盖它会让时间线里
-          最初的上传节点跟着变味。
-
-          标签编辑入口已移除（标签属待废弃功能，不再给新文件打标签）；
-          后端仍收 tags 参数，但这里**不传** —— 见 handleSubmit 的说明。
+          修改备注（选填）。写进 sys_file_oper_log.remark，
+          在时间线上就是「这次修改」那一条的说明；不写 sys_file.remark。
+          标签编辑入口已移除，此处不传 tags。
         -->
         <el-form-item label="修改备注">
           <el-input v-model="form.remark" type="textarea" :rows="3" maxlength="200" show-word-limit
@@ -150,10 +141,9 @@ export default {
   },
   methods: {
     /**
-     * 归档信息六项（S7 / 2026-09-22）。
-     * 「预提交版本」是后端算好的**预测值**：显示成「文件名（版本 x+1）」，
-     * x 是该需求目前已归档的最新版本号 —— 即「若这次通过审核并归档，会变成第几版」。
-     * 其余五项对未归档的需求会是空的，这是正常的。
+     * 归档信息六项。「预提交版本」是后端算好的预测值：
+     * 显示成「文件名（版本 x+1）」，x 是该需求目前已归档的最新版本号。
+     * 其余五项对未归档的需求会是空的。
      */
     loadArchiveInfo() {
       this.archiveInfo = {}
@@ -177,10 +167,8 @@ export default {
       this.editFileList = [{ name: files[0].name }]
     },
     /**
-     * 提交修改。
-     * 二次确认之前不动数据库与物理文件；已驳回状态必须已选附件。
-     * 后端在替换附件**之前**还会做一次同系列版本查重（与「流程发起」同一个方法），
-     * 命中重复会直接返回错误 —— 那一道才是保证。
+     * 提交修改。二次确认之前不动数据库与物理文件；已驳回状态必须已选附件。
+     * 后端在替换附件之前会再做一次同系列版本查重（与「流程发起」同一个方法）。
      */
     handleSubmit() {
       if (this.isRejected && !this.editFile) {
@@ -194,11 +182,8 @@ export default {
         const formData = new FormData()
         formData.append('fileId', this.fileId)
         /*
-         * **不传 tags**（2026-09-28）。
-         * 后端把 tags 的两种取值分得很清楚：null = 不改标签，空串 = 清空标签。
-         * 标签编辑入口撤掉后，前端能拿到的只有空值，一 append 就成了「清空」——
-         * 于是每次改个备注都会把该需求的历史标签全洗掉。
-         * 这里要的是「不改」，所以干脆不传。
+         * 不传 tags：后端约定 null = 不改标签、空串 = 清空标签。
+         * 标签编辑入口撤掉后前端只能拿到空值，append 会变成「清空」。
          */
         if (this.form.remark) {
           formData.append('remark', this.form.remark)

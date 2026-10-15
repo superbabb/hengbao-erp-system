@@ -730,6 +730,17 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
           SysProject proj = sysProjectService.resolveOrCreate(projectId, projectName, createNewProject);
           if (proj != null)
           {
+              /*
+               * 项目已完成（其下需求表全部 60）时拒绝本次派发。
+               * 需要重开请走临时派发（返工），它不经过这里。
+               */
+              java.util.Map<String, Object> projStatus = sysProjectService.statusOf(proj.getProjectId());
+              Object st = projStatus == null ? null : projStatus.get("projectStatus");
+              if ("60".equals(st))
+              {
+                  return AjaxResult.error("项目「" + proj.getProjectName()
+                          + "」已完成，不能再派发；如需重开请走临时派发");
+              }
               // 目标表已归属其他项目时拒绝整单派发；首次归并（project_id 为空）不受影响
               java.util.List<String> foreign = new java.util.ArrayList<>();
               for (String fid : targetFileIds)
@@ -855,8 +866,9 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
       Long taskId = existTask != null ? existTask.getTaskId() : IdUtil.getSnowflake().nextId();
 
       /*
-       * taskDispatched：任务下本支线已有的工序编码（可能由同项目别的表承载）。
-       * 与 dispatched（本表已派）区分，命中时只建文件关联、不重复建工序。
+       * taskDispatched：任务下本支线「已建过工序」的 (fileId|processCode) 组合。
+       * 一次派发会为每张表各建一道同编码工序，故判重必须带 file_id ——
+       * 否则同项目追加表时会被误判为「已派过」而漏建工序。
        */
       java.util.Set<String> taskDispatched = new java.util.HashSet<>();
       if (existTask != null)
@@ -867,9 +879,10 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
           {
               for (FileDevProcess ep : existProcesses)
               {
-                  if (lineType.equals(ep.getLineType()) && StringUtils.isNotEmpty(ep.getProcessCode()))
+                  if (lineType.equals(ep.getLineType()) && StringUtils.isNotEmpty(ep.getProcessCode())
+                          && StringUtils.isNotEmpty(ep.getFileId()))
                   {
-                      taskDispatched.add(ep.getProcessCode());
+                      taskDispatched.add(ep.getFileId() + "|" + ep.getProcessCode());
                   }
               }
           }
@@ -913,29 +926,32 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
               return AjaxResult.error("开发人员「" + dev.getNickName() + "」已停用");
           }
 
-          // 任务下已有该工序（别的表承载）→ 只建文件关联，不重复建工序
-          if (taskDispatched.contains(processCode))
+          /*
+           * 每张表各建一道工序：同 task_id / line_type / process_code，仅 file_id 不同。
+           * 该表在这条支线上已有这道工序时跳过（同项目追加表时其余表已建过，旧的保留）。
+           */
+          for (String fid : targetFileIds)
           {
-              dispatched.add(processCode);
-              done.add(processLabel(def, line) + "（沿用已有工序）");
-              continue;
+              if (taskDispatched.contains(fid + "|" + processCode))
+              {
+                  continue;
+              }
+              FileDevProcess process = new FileDevProcess();
+              process.setProcessId(String.valueOf(IdUtil.getSnowflake().nextId()));
+              process.setFileId(fid);
+              process.setTaskId(taskId);
+              process.setLineType(lineType);
+              process.setProcessCode(def.getCode());
+              process.setProcessName(def.getName());
+              process.setSeqNo(seqOf(line, processCode));
+              process.setNeedAttach(def.isNeedAttach() ? "1" : "0");
+              process.setStatus(PROCESS_NOT_STARTED);
+              process.setDevUserId(dev.getUserId());
+              process.setDevUserName(dev.getUserName());
+              process.setCreateBy(SecurityUtils.getUsername());
+              newProcesses.add(process);
+              taskDispatched.add(fid + "|" + processCode);
           }
-
-          // 只收集工序，循环外统一建任务后再批量挂载
-          FileDevProcess process = new FileDevProcess();
-          process.setProcessId(String.valueOf(IdUtil.getSnowflake().nextId()));
-          process.setFileId(fileId);
-          process.setTaskId(taskId);
-          process.setLineType(lineType);
-          process.setProcessCode(def.getCode());
-          process.setProcessName(def.getName());
-          process.setSeqNo(seqOf(line, processCode));
-          process.setNeedAttach(def.isNeedAttach() ? "1" : "0");
-          process.setStatus(PROCESS_NOT_STARTED);
-          process.setDevUserId(dev.getUserId());
-          process.setDevUserName(dev.getUserName());
-          process.setCreateBy(SecurityUtils.getUsername());
-          newProcesses.add(process);
 
           // 任务级负责人：仅单工序时填写，多工序时任务的 develop_user_id 留空
           processCount++;

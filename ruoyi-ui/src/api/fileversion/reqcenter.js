@@ -37,13 +37,10 @@ export function submitNewRequirement(formData) {
   })
 }
 
-// 流程发起页预检（2026-09-28）：按文件名圈出「同系列」，返回
-//   1) series         —— **本人**上传过的同系列文件（展示「以前上传过的相关文件」）
-//   2) duplicated     —— 这个版本是否已存在（判重，范围含**所有人**，
-//                        因为即使别人传过同一个版本，自己再传照样冲突）
-//   3) duplicatedWith —— 命中的那条（含版本号、状态、时间）
-// 判重口径与后端提交时的硬校验共用同一个方法，所以这里的结果可以直接信：
-// 预检说没问题，提交就不会被拒；预检说有重复，提交也一定过不去。
+// 流程发起页预检：按文件名圈出「同系列」。
+//   series         本人上传过的同系列文件
+//   duplicated     该版本是否已存在（范围含所有人）
+//   duplicatedWith 命中的那条（版本号、状态、时间）
 export function checkReqSeries(fileName) {
   return request({
     url: '/system/file/req/seriesCheck',
@@ -68,24 +65,15 @@ export function submitReqChange(formData) {
   })
 }
 
-// ── 派发到组（V1.6，2026-09-20）────────────────────────────
-//
-//   审核 → 数据组 / 系统组 / 工业化组     见下方 assignReqGroup
-//
-// 流程原文（doc/新建 文本文档.txt）：审核（E2）派向 F1 数据组用户 或
-// G1 开发组用户；开发组（G2）再派向 H1 系统组 或 I1 工业化组。
-//
-// 2026-10-14：原先这里还有一个 assignReqStaff（组派发人员→具体开发者）——
-// 它对应的后端 /req/assignStaff 已随「逐工序派发」统一而删除，
-// 派人现在走 devtask.js 的 dispatchTasks（POST /devtask/dispatch）。
+// ── 派发到组 ────────────────────────────
+// 派人（组派发人员 → 具体开发者）走 devtask.js 的 dispatchTasks。
 
-// 【审核派发】审核派发到组（40 已归档 → 50 开发中）——可一次多选
-// groupCodes：三个**平级**组的编码数组
+// 审核派发到组（40 已归档 → 50 开发中），可一次多选。
+// groupCodes：组编码数组
 //   data        数据组（派到即开工，组内任一人完成即结束）
 //   system      系统组
 //   industrial  工业化组
-//     同一个组、同一个版本不可重复派发。
-//     “已全部完成后再开新线要走临时派单”属于 T25 的范围。
+// 同一个组、同一个版本不可重复派发。
 export function assignReqGroup(fileId, groupCodes, remark) {
   return request({
     url: '/system/file/req/assignGroup',
@@ -94,10 +82,9 @@ export function assignReqGroup(fileId, groupCodes, remark) {
   })
 }
 
-// 【T27】派发人员验收过程
+// 派发人员验收过程。
 // pass=true 通过 → 已完成；false 退回 → 未开始（开发人员可重新提交）
 // 全部已派支线都通过后，主线由 50 流转到 60
-// 权限：dev:verify
 export function verifyReqProcess(processId, pass, remark) {
   return request({
     url: '/system/file/req/process/verify',
@@ -181,18 +168,15 @@ export function matchReqByName(fileId) {
   })
 }
 
-// 归档需求（30 审核通过 → 40 已归档），成功后生成需求编号 REQ-yyyyMMdd-0001
-// 2026-09-17 起归档必须落实归属：
-//   新需求：targetPath / projectName / tags 均必填
-//           （提交人在「我的提交」页上传时只填文件名，这些只有审核这一关能补）；
-//   并入已有需求：传 mergeIntoFileId，路径与归属继承目标需求，前三项忽略。
+// 归档需求（30 审核通过 → 40 已归档），成功后生成需求编号 REQ-yyyyMMdd-0001。
+// 新需求：targetPath / projectName / tags 均必填；
+// 并入已有需求：传 mergeIntoFileId，路径与归属继承目标需求，前三项忽略。
 // data: { fileId, remark, targetPath, projectName, tags[], mergeIntoFileId }
-// S7 归档信息区块（2026-09-22）：六项归档信息 + 预提交版本（后端算好的预测值）
+
+// 归档信息区块：六项归档信息 + 预提交版本（后端算好的预测值）
 export function getArchiveInfo(fileId) {
   return request({
-    // 注意：这个接口挂在 FileManageController（前缀 /system/file），
-    // 不是 FileReqController（那个才是 /req/...）—— 路径里**没有** /req，
-    // 早期写成 /system/file/req/archiveInfo 会 404（2026-09-23 修）。
+    // 挂在 FileManageController 下，路径里没有 /req
     url: '/system/file/archiveInfo',
     method: 'get',
     params: { fileId: fileId }
