@@ -149,4 +149,9 @@ public class SysDevTask extends BaseEntity
      * 判据：支线定义里的每一道工序都有记录且都已完结（'2' 验收通过 / '9' 已作废）。
      */
     private Boolean lineAllDone;
+
+    /**
+     * 该任务关联的需求表数（{@code sys_dev_task_file} 行数）—— 非表字段。
+     */
+    private Integer fileCount;
 }

@@ -29,6 +29,25 @@ public interface FileDevProcessMapper
             @Param("devUserName") String devUserName);
 
     /**
+     * 按「任务 + 支线 + 工序编码」整批换人：一次派发 N 张表产生的同编码工序一起换。
+     * <p>
+     * 不带旧人条件：追加表时同编码工序可能分属多人，只换匹配旧人的那部分会让
+     * 其余工序换不到且在本列表不可达。只作用于未开始（{@code status='0'}）的工序。
+     *
+     * @param taskId      任务ID
+     * @param lineType    支线编码
+     * @param processCode 工序编码
+     * @param devUserId   新开发人员ID
+     * @param devUserName 新开发人员账号
+     * @return 影响行数
+     */
+    int reassignProcessesByScope(@Param("taskId") Long taskId,
+                                 @Param("lineType") String lineType,
+                                 @Param("processCode") String processCode,
+                                 @Param("devUserId") Long devUserId,
+                                 @Param("devUserName") String devUserName);
+
+    /**
      * 某个任务下的工序清单，按顺序号排。
      */
     List<FileDevProcess> selectByTaskId(@Param("taskId") Long taskId);

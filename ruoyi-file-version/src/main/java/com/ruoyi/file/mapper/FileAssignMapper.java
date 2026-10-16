@@ -106,6 +106,17 @@ public interface FileAssignMapper
     List<DevAssignVo> selectReworkableTasks(@Param("groupCode") String groupCode);
 
     /**
+     * 系统组专用：可更换开发人员的任务（一行 = 一个任务）。
+     * <p>
+     * 系统线按项目派发，一次派 N 张表会建 N 道同编码工序，按任务聚合后
+     * 换人整批生效；返回行的 {@code processId} 是代表工序，供后端定位整批。
+     *
+     * @param groupCode 组编码
+     * @return 可更换人员的任务
+     */
+    List<DevAssignVo> selectReassignableTasks(@Param("groupCode") String groupCode);
+
+    /**
      * 某个组级记录名下的全部线（人员级 + 返工级）。
      *
      * @param fileId          需求ID

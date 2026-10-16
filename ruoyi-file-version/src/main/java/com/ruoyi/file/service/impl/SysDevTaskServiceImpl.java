@@ -982,7 +982,8 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
           {
               upd.setExpectFinishTime(latestExpect);
           }
-          if (TASK_CLOSED.equals(existTask.getTaskStatus()))
+          boolean reopening = TASK_CLOSED.equals(existTask.getTaskStatus());
+          if (reopening)
           {
               upd.setTaskStatus(TASK_DOING);
               log.warn("[DevTask] 任务 {} 已结单，因追加新工序重新打开", existTask.getTaskNo());
@@ -995,6 +996,11 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
           }
           upd.setUpdateBy(SecurityUtils.getUsername());
           sysDevTaskMapper.updateSysDevTask(upd);
+          // 重开的任务：清掉上次的结单痕迹（updateSysDevTask 的动态 SQL 置不了空）
+          if (reopening)
+          {
+              sysDevTaskMapper.clearCloseTrace(taskId, SecurityUtils.getUsername());
+          }
           // 把本次的需求表补进任务关联（insertTaskFile 幂等）
           for (String fid : targetFileIds)
           {
@@ -1156,8 +1162,14 @@ public java.util.List<com.ruoyi.file.domain.vo.DevAssignVo> searchDispatchableFi
   /**
    * 某条支线是否全部工序都已完结。
    * <p>
-   * 以支线定义（{@link DevLineEnum}）逐道比对，没有记录的工序算未完成；
-   * 完结 = '2' 验收通过或 '9' 已作废。
+   * 两条都要满足：
+   * <ol>
+   *   <li>任务下**每一道工序行**都已完结（一次派发 N 张表会建 N 道同编码工序，
+   *       不能只看编码出现过 —— 那样部分完成会被误判为全部完成）；</li>
+   *   <li>支线定义的**每道工序编码**都已派出（没派出去的算未完成，
+   *       避免工业化线只派前半段就判为完结）。</li>
+   * </ol>
+   * 完结 = {@code '2'} 验收通过或 {@code '9'} 已作废。
    *
    * @param lineType  支线编码
    * @param processes 该任务下已有的工序
@@ -1170,21 +1182,23 @@ public java.util.List<com.ruoyi.file.domain.vo.DevAssignVo> searchDispatchableFi
       {
           return null;
       }
-      java.util.Set<String> done = new java.util.HashSet<>();
+      java.util.Set<String> seen = new java.util.HashSet<>();
       if (processes != null)
       {
           for (FileDevProcess p : processes)
           {
               String st = p.getStatus();
-              if ("2".equals(st) || "9".equals(st))
+              if (!"2".equals(st) && !"9".equals(st))
               {
-                  done.add(p.getProcessCode());
+                  // 还有工序没完结
+                  return Boolean.FALSE;
               }
+              seen.add(p.getProcessCode());
           }
       }
       for (DevLineEnum.ProcessDef def : line.getProcesses())
       {
-          if (!done.contains(def.getCode()))
+          if (!seen.contains(def.getCode()))
           {
               return Boolean.FALSE;
           }
@@ -1236,15 +1250,34 @@ public java.util.List<com.ruoyi.file.domain.vo.DevAssignVo> searchDispatchableFi
         {
             return AjaxResult.error("开发人员「" + dev.getNickName() + "」已停用");
         }
-        int rows = fileDevProcessMapper.reassignProcessDevUser(processId, dev.getUserId(), dev.getUserName());
+        int rows;
+        if (process.getTaskId() != null)
+        {
+            /*
+             * 一次派发为每张表各建一道同编码工序（系统线按项目派发），整批一起换。
+             * 不带旧人条件：追加表时同编码工序可能分属多人，只换匹配旧人的那部分
+             * 会让其余工序换不到且在本列表不可达。
+             */
+            rows = fileDevProcessMapper.reassignProcessesByScope(process.getTaskId(),
+                    process.getLineType(), process.getProcessCode(),
+                    dev.getUserId(), dev.getUserName());
+        }
+        else
+        {
+            rows = fileDevProcessMapper.reassignProcessDevUser(processId, dev.getUserId(), dev.getUserName());
+        }
         if (rows == 0)
         {
             // where 带 status='0'，走到这里说明并发下状态已被改过
             return AjaxResult.error("换人失败：工序状态已变化，请刷新后重试");
         }
-        log.info("[DevTask] 工序换人：processId={} {} → {}（{}）",
-                processId, process.getDevUserName(), dev.getUserName(), remark);
-        return AjaxResult.success("已把「" + process.getProcessName() + "」改派给 " + dev.getNickName());
+        log.info("[DevTask] 工序换人：processId={} {} → {}（{}），影响 {} 道工序",
+                processId, process.getDevUserName(), dev.getUserName(), remark, rows);
+        // 系统线工序没有中文名，退回按道数描述
+        String what = StringUtils.isNotEmpty(process.getProcessName())
+                ? "「" + process.getProcessName() + "」"
+                : "该任务的 " + rows + " 道工序";
+        return AjaxResult.success("已把" + what + "改派给 " + dev.getNickName());
     }
 
     /** 由支线找组 */

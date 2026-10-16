@@ -43,6 +43,7 @@
         <result property="updateBy"            column="update_by"               />
         <result property="updateTime"          column="update_time"             />
         <result property="delFlag"             column="del_flag"                />
+        <result property="fileCount"           column="file_count"              />
     </resultMap>
 
     <sql id="selectSysDevTaskVo">
@@ -499,6 +500,21 @@
  </update>
 
  <!--
+   清掉任务上的结单痕迹。
+   追加表把已结单的任务重开为进行中时用：任务已回到进行中，
+   不该再带着结单人 / 结单时间（updateSysDevTask 的动态 SQL 无法置空）。
+ -->
+ <update id="clearCloseTrace">
+     update sys_dev_task
+        set close_by = null,
+            close_time = null,
+            real_finish_time = null,
+            update_by = #{updateBy},
+            update_time = GETDATE()
+      where task_id = #{taskId}
+ </update>
+
+ <!--
    某需求 + 某支线下已完结的工序编码：'2' 验收通过、'9' 已作废都算已完结。
    供工序串行派发判断；未派过的工序无记录，不在结果里。
  -->
@@ -552,9 +568,23 @@
 
  <!--
    「待我验收」列表：task_status in ('20','30')，排除 '10' 待派发与 '40' 已结单。
+   显式列出字段（不用 selectSysDevTaskVo）以便附带 file_count 子查询：
+   系统组表格的「需求表数」需要真实关联表数，不能用工序行数代替。
+   不按单表 audit_status 过滤：多表任务下个别表状态不代表任务状态。
  -->
  <select id="selectPendingUpperVerifyTasks" resultMap="SysDevTaskResult">
-     <include refid="selectSysDevTaskVo"/>
+     select task_id, task_no, order_no, project_name, project_id, project_type, category,
+            order_time, expect_finish_time, dispatch_expect_time, real_finish_time,
+            develop_user_id, develop_user_name, develop_user_nick_name,
+            task_status, group_code, process_code, line_type, worker_remark,
+            source_file_id, source_assign_id, accept_time,
+            attach_path, attach_name, submit_remark,
+            verify_by, verify_name, verify_time, verify_remark,
+            close_by, close_time, remark,
+            create_by, create_time, update_by, update_time, del_flag,
+            (select count(1) from sys_dev_task_file tf where tf.task_id = sys_dev_task.task_id)
+                as file_count
+       from sys_dev_task
      where task_status in ('20', '30')
        and (del_flag is null or del_flag = '0')
       <!-- 按组过滤：各组派发人员只看本组的任务 -->
@@ -566,27 +596,21 @@
  </select>
 
  <!--
-   「待我验收」页签实际显示的行数。口径：系统线数待验收工序行、其余线每任务计 1；
-   外层过滤 c.pending_cnt > 0，只保留有待验收工序的任务。
-   isnull 兜底无匹配行时 sum 返回的 NULL。
+   「待我验收」页签实际显示的行数：与两块表格同源，每个任务计 1 行。
+   系统组：任务级一行（有未完成工序即计入）；
+   工业化组：只留有工序待验收（status='1'）的任务。
  -->
  <select id="countUpperVerifyRows" resultType="int">
-     select isnull(sum(x.row_cnt), 0)
-       from (
-           /* 每行先算好该计几行：系统线取待验收工序数，其余线计 1 */
-           select case when t.group_code = 'system' then c.pending_cnt else 1 end as row_cnt
-             from sys_dev_task t
-             cross apply (
-                 select count(1) as pending_cnt
-                   from sys_file_dev_process p
-                  where p.task_id = t.task_id
-                    and p.status = '1'
-             ) c
-            where t.task_status in ('20', '30')
-              and (t.del_flag is null or t.del_flag = '0')
-              and t.group_code = #{groupCode}
-              and c.pending_cnt &gt; 0
-       ) x
+     select count(1)
+       from sys_dev_task t
+      where t.task_status in ('20', '30')
+        and (t.del_flag is null or t.del_flag = '0')
+        and t.group_code = #{groupCode}
+        and (
+            t.group_code = 'system'
+            or exists (select 1 from sys_file_dev_process p
+                        where p.task_id = t.task_id and p.status = '1')
+        )
  </select>
 
  <select id="countUnfinishedBySourceAssign" resultType="int">

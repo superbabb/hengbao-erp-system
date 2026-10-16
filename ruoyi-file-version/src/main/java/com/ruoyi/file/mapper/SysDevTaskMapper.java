@@ -146,6 +146,18 @@ public interface SysDevTaskMapper
     int countFinishedByTaskId(@Param("taskId") Long taskId);
 
     /**
+     * 清掉任务上的结单痕迹（结单人 / 结单时间 / 实际完成时间）。
+     * <p>
+     * {@code updateSysDevTask} 是动态 SQL，字段置 null 会被跳过，
+     * 所以重开任务时需用它单独清；与临时派单（返工）的重开口径一致。
+     *
+     * @param taskId   任务ID
+     * @param updateBy 操作人账号
+     * @return 影响行数
+     */
+    int clearCloseTrace(@Param("taskId") Long taskId, @Param("updateBy") String updateBy);
+
+    /**
      * 删除重派时清掉该任务下的全部工序（工序表无软删标记）。
      *
      * @param taskId 任务ID

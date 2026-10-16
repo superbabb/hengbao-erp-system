@@ -427,10 +427,20 @@ public class FileAssignServiceImpl implements IFileAssignService
                             group.getCode(), rows == null ? 0 : rows.size(), rows);
                     pendingAssign.addAll(rows);
 
-                    // 可换人的工序：数据源为工序表，组编码查完后由这里补上
-                    List<DevAssignVo> reassignRows =
-                            fileAssignMapper.selectReassignableStaffLines(
-                                    DevGroupEnum.lineCodesOf(group.getCode()));
+                    /*
+                     * 可换人的行：系统线按项目派发（一次 N 张表 → N 道同编码工序），
+                     * 走任务级查询，一行 = 一个任务；工业化线一表一派，仍按工序列。
+                     */
+                    List<DevAssignVo> reassignRows;
+                    if (DevGroupEnum.SYSTEM.getCode().equals(group.getCode()))
+                    {
+                        reassignRows = fileAssignMapper.selectReassignableTasks(group.getCode());
+                    }
+                    else
+                    {
+                        reassignRows = fileAssignMapper.selectReassignableStaffLines(
+                                DevGroupEnum.lineCodesOf(group.getCode()));
+                    }
                     if (reassignRows != null)
                     {
                         for (DevAssignVo r : reassignRows)

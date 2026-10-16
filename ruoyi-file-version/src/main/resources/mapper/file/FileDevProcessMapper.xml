@@ -51,6 +51,21 @@
            and status = '0'
     </update>
 
+    <!--
+        整批换人：一次派发 N 张表产生的同编码工序一起换（系统线按项目派发）。
+        不带旧人条件 —— 追加表时同编码工序可能分属多人，只换匹配旧人的那部分
+        会让其余工序换不到且在本列表不可达。只作用于未开始（status='0'）的工序。
+    -->
+    <update id="reassignProcessesByScope">
+        update sys_file_dev_process
+           set dev_user_id = #{devUserId},
+               dev_user_name = #{devUserName}
+         where task_id = #{taskId}
+           and line_type = #{lineType}
+           and process_code = #{processCode}
+           and status = '0'
+    </update>
+
     <insert id="batchInsertFileDevProcess">
         insert into sys_file_dev_process (
             process_id, file_id, assign_id, task_id, line_type, process_code, process_name,

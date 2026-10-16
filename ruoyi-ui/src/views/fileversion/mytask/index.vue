@@ -27,21 +27,16 @@
         </el-tag>
       </div>
 
-      <!-- 本站签并列两张表：系统组、工业化组各一张 -->
-      <div v-if="flt(upperVerifySystemRows).length" class="verify-group-block">
+      <!-- 本站签并列两张表：系统组（按任务）、工业化组（按任务展开工序） -->
+      <div v-if="flt(upperVerifySystemTasks).length" class="verify-group-block">
         <el-table v-loading="upperVerifyLoading"
-          :data="flt(upperVerifySystemRows)" size="small" border style="margin-top:10px">
+          :data="flt(upperVerifySystemTasks)" size="small" border style="margin-top:10px">
           <el-table-column label="任务编号" prop="taskNo" width="130" align="center">
             <template slot-scope="scope">{{ scope.row.taskNo || '--' }}</template>
           </el-table-column>
-          <!-- 本块只放系统线任务（groupCode === 'system'） -->
           <el-table-column label="项目"
             prop="projectName" min-width="200" show-overflow-tooltip>
-            <template slot-scope="scope">
-              {{ scope.row.projectName || '--' }}
-              <el-tag v-if="scope.row.lineType === 'system' && scope.row.projectId"
-                size="mini" type="info" effect="plain" style="margin-left:6px">项目</el-tag>
-            </template>
+            <template slot-scope="scope">{{ scope.row.projectName || '--' }}</template>
           </el-table-column>
           <el-table-column label="支线" width="110" align="center">
             <template slot-scope="scope">
@@ -51,25 +46,26 @@
               <span v-else>--</span>
             </template>
           </el-table-column>
-          <!-- 行按工序平铺（操作对象是工序），但不显示工序列 -->
-          <el-table-column label="开发人员" width="120" align="center">
-            <template slot-scope="scope">{{ scope.row.devUserName || '--' }}</template>
+          <el-table-column label="需求表数" width="100" align="center">
+            <template slot-scope="scope">{{ scope.row.fileCount == null ? '--' : scope.row.fileCount }}</template>
+          </el-table-column>
+          <el-table-column label="开发人员" width="150" align="center" show-overflow-tooltip>
+            <template slot-scope="scope">{{ scope.row.devNames || '--' }}</template>
           </el-table-column>
           <el-table-column label="状态" width="100" align="center">
             <template slot-scope="scope">
-              <el-tag size="mini" :type="statusType(scope.row.status)">{{ statusLabel(scope.row.status) }}</el-tag>
+              <el-tag size="mini" :type="verifiableProcessOf(scope.row) ? 'warning' : 'info'">
+                {{ verifiableProcessOf(scope.row) ? '待验收' : '进行中' }}
+              </el-tag>
             </template>
           </el-table-column>
           <el-table-column label="操作" width="230" align="center" class-name="op-col">
             <template slot-scope="scope">
-              <!--
-                通过 / 退回直接作用在工序行上（本表一行即一道工序），仅「待验收」(1) 可点，
-                另有「关闭任务」。
-              -->
-              <el-button v-if="scope.row.status === '1'" size="mini" type="primary"
-                @click="handleVerifyProcess(scope.row, true)">通过</el-button>
-              <el-button v-if="scope.row.status === '1'" size="mini"
-                @click="handleVerifyProcess(scope.row, false)">退回</el-button>
+              <!-- 通过 / 退回作用在该任务这一批工序上；无待验收工序时只留「关闭任务」 -->
+              <el-button v-if="verifiableProcessOf(scope.row)" size="mini" type="primary"
+                @click="handleVerifyProcess(verifiableProcessOf(scope.row), true)">通过</el-button>
+              <el-button v-if="verifiableProcessOf(scope.row)" size="mini"
+                @click="handleVerifyProcess(verifiableProcessOf(scope.row), false)">退回</el-button>
               <el-button size="mini"
                 :type="hasUnfinishedProcess(scope.row) ? 'danger' : 'warning'"
                 @click="handleCloseTask(scope.row)">关闭任务</el-button>
@@ -329,12 +325,46 @@
         <!-- 已派人（可更换开发人员）：只列出还有未开始过程、且尚未被上级验收的线 -->
         <div class="section-title" style="margin-top:20px">
           已派人（可更换开发人员）
-          <el-tag v-if="reassignable.length" size="mini" type="info" effect="plain">
-            {{ reassignable.length }} 条
+          <el-tag v-if="reassignableDisplayCount" size="mini" type="info" effect="plain">
+            {{ reassignableDisplayCount }} 条
           </el-tag>
         </div>
-        <el-table v-if="reassignable.length" v-loading="dispatcherLoading" :data="flt(reassignable)"
-          size="small" border>
+        <!-- 系统组：按任务派发，一行 = 一个任务（换人整批生效） -->
+        <el-table v-if="flt(reassignableSystemRows).length" v-loading="dispatcherLoading"
+          :data="flt(reassignableSystemRows)" size="small" border style="margin-top:10px">
+          <el-table-column label="任务编号" prop="taskNo" width="130" align="center">
+            <template slot-scope="scope">{{ scope.row.taskNo || '--' }}</template>
+          </el-table-column>
+          <el-table-column label="项目" prop="projectName" min-width="220" show-overflow-tooltip>
+            <template slot-scope="scope">{{ scope.row.projectName || scope.row.fileName || '--' }}</template>
+          </el-table-column>
+          <el-table-column label="支线" width="130" align="center">
+            <template slot-scope="scope">
+              <el-tag v-if="scope.row.lineType" size="mini" effect="plain">
+                {{ lineLabel(scope.row.lineType) }}
+              </el-tag>
+              <span v-else>--</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="需求表数" width="100" align="center">
+            <template slot-scope="scope">{{ scope.row.taskFileCount == null ? '--' : scope.row.taskFileCount }}</template>
+          </el-table-column>
+          <el-table-column label="当前开发人员" width="150" align="center" show-overflow-tooltip>
+            <template slot-scope="scope">
+              {{ scope.row.devUserNickName || scope.row.devUserName || '--' }}
+            </template>
+          </el-table-column>
+          <el-table-column label="操作" width="120" align="center" fixed="right">
+            <template slot-scope="scope">
+              <!-- 更换人员：整批工序一起换（同一任务下的同编码工序） -->
+              <el-button size="mini" type="warning"
+                @click="handleOpenReassign(scope.row)">更换人员</el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+        <!-- 工业化组：一表一派，一行 = 一道工序 -->
+        <el-table v-if="flt(reassignableIndustrialRows).length" v-loading="dispatcherLoading"
+          :data="flt(reassignableIndustrialRows)" size="small" border style="margin-top:10px">
           <el-table-column label="需求名称" prop="fileName" min-width="220" show-overflow-tooltip>
             <template slot-scope="scope">{{ scope.row.fileName || '--' }}</template>
           </el-table-column>
@@ -346,7 +376,6 @@
               <el-tag size="mini" effect="plain">{{ lineLabel(scope.row.lineType) }}</el-tag>
             </template>
           </el-table-column>
-          <!-- 数据源是工序表，一行 = 一道工序 -->
           <el-table-column label="工序" min-width="130" show-overflow-tooltip>
             <template slot-scope="scope">{{ scope.row.processName || '--' }}</template>
           </el-table-column>
@@ -357,13 +386,12 @@
           </el-table-column>
           <el-table-column label="操作" width="120" align="center" fixed="right">
             <template slot-scope="scope">
-              <!-- 更换人员：粒度到工序，原地换人 -->
               <el-button size="mini" type="warning"
                 @click="handleOpenReassign(scope.row)">更换人员</el-button>
             </template>
           </el-table-column>
         </el-table>
-        <div v-if="!dispatcherLoading && !reassignable.length" class="empty-tip">
+        <div v-if="!dispatcherLoading && !reassignableDisplayCount" class="empty-tip">
           当前没有数据
         </div>
     </div>
@@ -688,7 +716,7 @@
       @open="onDialogOpen('更换人员弹窗')" @opened="onDialogOpened('更换人员弹窗')"
       @close="onDialogClose('更换人员弹窗')" @closed="onDialogClosed('更换人员弹窗')">
       <el-form label-width="110px">
-        <el-form-item label="需求名称">
+        <el-form-item :label="isSystemReassign ? '项目名称' : '需求名称'">
           <span class="check-file-name">{{ reassignForm.fileName || '--' }}</span>
         </el-form-item>
         <el-form-item label="支线">
@@ -702,7 +730,7 @@
             style="width: 100%" :loading="devUserLoading">
             <el-option v-for="u in devUserOptions" :key="u.userId"
               :label="u.nickName ? (u.nickName + '（' + u.userName + '）') : u.userName"
-              :value="u.userId" :disabled="u.userId === reassignForm.oldDevUserId" />
+              :value="u.userId" :disabled="u.userId === reassignForm.oldDevUserId && !reassignMixed" />
           </el-select>
           <div class="tip-text">
             已提交/已完成的过程保留在原人员名下。<br>
@@ -922,11 +950,16 @@ export default {
       reassignSubmitting: false,
       reassignForm: {
         assignId: null,
+        // 任务级换人（系统线）才有值：带上它整批生效
+        taskId: null,
+        processId: null,
         fileName: '',
         lineType: '',
         groupCode: '',
         oldDevUserId: null,
         oldDevName: '',
+        // 该工序编码下未开始工序涉及的开发人员数；>1 为混合
+        oldDevCount: 1,
         newDevUserId: null,
         remark: ''
       },
@@ -1099,34 +1132,24 @@ export default {
       return (this.myGroups || []).some(g => (g.groupCode || '') === 'industrial')
     },
     /**
-     * 「待我验收」的工序行：把每道工序平铺成一行，任务层只提供上下文
-     * （任务编号 / 需求 / 支线）。供系统组块消费。
+     * 「待我验收」系统组的任务行：系统线按项目派发，一行 = 一个任务。
+     * 预算两个展示字段：开发人员（任务下工序去重）、需求表数（工序数，系统线一表一道）。
+     * 验收与退回作用于整个任务这一批工序，故行上不带单道工序的状态。
      */
-    upperVerifyProcessRows() {
-      const out = []
-      ;(this.upperVerifyTasks || []).forEach(t => {
-        const ps = t.processes || []
-        // 平铺后行上的操作拿不到任务层 processes，故预算「该任务是否还有未完结工序」；
-        // 以后端 lineAllDone 为准（按支线定义逐道比对，未派出的工序也算未完成）
-        const unfinished = (typeof t.lineAllDone === 'boolean')
-          ? !t.lineAllDone
-          : ps.some(p => String(p.status) !== '2' && String(p.status) !== '9')
-        ps.forEach(p => {
-          out.push(Object.assign({}, p, {
-            taskId: t.taskId,
-            taskNo: t.taskNo,
-            projectName: t.projectName,
-            lineType: p.lineType || t.lineType,
-            groupCode: t.groupCode,
-            taskUnfinished: unfinished
-          }))
+    upperVerifySystemTasks() {
+      return (this.upperVerifyTasks || [])
+        .filter(t => (t.groupCode || '') === 'system')
+        .map(t => {
+          const ps = t.processes || []
+          const names = []
+          ps.forEach(p => {
+            const n = p.devUserName || p.devUserNickName
+            if (n && names.indexOf(n) < 0) {
+              names.push(n)
+            }
+          })
+          return Object.assign({}, t, { devNames: names.join('、'), fileCount: t.fileCount })
         })
-      })
-      return out
-    },
-    /** 「待我验收」系统组的工序行：从平铺结果中按任务所属组筛出系统组 */
-    upperVerifySystemRows() {
-      return this.upperVerifyProcessRows.filter(r => (r.groupCode || '') === 'system')
     },
     /**
      * 「待我验收」工业化组的任务行：工业化线四道串行工序，保留任务级视图。
@@ -1140,8 +1163,34 @@ export default {
     },
     /** 「待我验收」标题旁的数量：等于两块表格实际渲染的行数（含搜索过滤后的结果） */
     upperVerifyDisplayCount() {
-      return this.flt(this.upperVerifySystemRows).length
+      return this.flt(this.upperVerifySystemTasks).length
         + this.flt(this.upperVerifyIndustrialTasks).length
+    },
+    /**
+     * 「已派人」系统组的行：任务级，一行 = 一个任务。
+     * 系统线按项目派发（一次 N 张表 → N 道同编码工序），列表不能按工序铺开。
+     */
+    reassignableSystemRows() {
+      return (this.reassignable || [])
+        .filter(r => (r.groupCode || '') === 'system')
+        .map(r => Object.assign({}, r, { fileName: r.projectName || r.fileName }))
+    },
+    /** 换人弹窗面对的是系统线（整批）还是工业化线（单道） */
+    isSystemReassign() {
+      return (this.reassignForm.groupCode || '') === 'system'
+    },
+    /** 该任务该工序编码下是否分属多个开发人员 */
+    reassignMixed() {
+      return (this.reassignForm.oldDevCount || 1) > 1
+    },
+    /** 「已派人」工业化组的行：一表一派，一行 = 一道工序 */
+    reassignableIndustrialRows() {
+      return (this.reassignable || []).filter(r => (r.groupCode || '') !== 'system')
+    },
+    /** 「已派人」标题旁的数量：两块表格实际渲染的行数 */
+    reassignableDisplayCount() {
+      return this.flt(this.reassignableSystemRows).length
+        + this.flt(this.reassignableIndustrialRows).length
     },
     /**
      * 「待分派」系统组的行：后端已按项目归并，一行 = 一个项目。
@@ -1461,12 +1510,8 @@ export default {
      * 任务下是否还有未完结的工序。有未完结工序时按钮显示为「强行关闭」并二次确认。
      */
     hasUnfinishedProcess(row) {
-      // 工序级表格传进来的是单道工序行：它身上没有 processes，用平铺时预算好的 taskUnfinished。
-      if (row && typeof row.taskUnfinished === 'boolean') {
-        return row.taskUnfinished
-      }
       /*
-       * 任务行（工业化组那张表）：以后端给的 lineAllDone 为准。
+       * 任务行：以后端给的 lineAllDone 为准。
        * 按**支线定义**逐道比对，没派出去的工序也算未完成。
        */
       if (row && typeof row.lineAllDone === 'boolean') {
@@ -1614,12 +1659,15 @@ export default {
         return
       }
       this.reassignForm = {
+        assignId: null,
+        taskId: row.taskId || null,
         processId: row.processId,
         fileName: row.fileName,
         lineType: row.lineType,
         groupCode: row.groupCode,
         oldDevUserId: row.devUserId,
         oldDevName: row.devUserNickName || row.devUserName || '',
+        oldDevCount: row.devUserCount || 1,
         newDevUserId: null,
         remark: ''
       }
@@ -1635,16 +1683,18 @@ export default {
         this.$message.warning('请选择新的开发人员')
         return
       }
-      if (f.newDevUserId === f.oldDevUserId) {
+      if (f.newDevUserId === f.oldDevUserId && !this.reassignMixed) {
         this.$message.warning('新人员与当前人员是同一个人，无需更换')
         return
       }
-      // 只改这一道工序
-      this.$modal.confirm('确认把这道工序改派给新的人员？')
+      // 系统线按任务整批换人，工业化线只换这一道工序
+      const tip = this.isSystemReassign
+        ? '确认把该任务下全部需求表的这道工序一起改派给新的人员？'
+        : '确认把这道工序改派给新的人员？'
+      this.$modal.confirm(tip)
         .then(() => {
           this.reassignSubmitting = true
-          // 走工序粒度的换人接口（按 assignId 换，
-          // 但新任务体系没有 sys_file_assign 记录，那条路走不通）。
+          // 工序粒度接口：后端在任务体系下按「任务+支线+工序编码」整批处理
           return reassignProcess({ processId: f.processId, devUserId: f.newDevUserId, remark: f.remark })
         }).then((res) => {
           this.$modal.msgSuccess((res && res.msg) || '已更换')

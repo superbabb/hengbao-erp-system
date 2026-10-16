@@ -780,8 +780,7 @@ public class FileManageServiceImpl implements IFileManageService {
                 // 待验收任务按组过滤
                 one.put("toClose", listSize(sysDevTaskMapper.selectPendingUpperVerifyTasks(
                         Collections.singletonList(group))));
-                /* 待我验收数量：与「我的任务 → 待我验收」页签同源，
-                   系统线按工序行计数、工业化线按任务行计数 */
+                /* 待我验收数量：与「我的任务 → 待我验收」页签同源（每任务计 1 行） */
                 one.put("toVerify", sysDevTaskMapper.countUpperVerifyRows(group));
             }
             else if ("data".equals(id))

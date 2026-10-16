@@ -50,6 +50,14 @@ public class DevAssignVo
     private Integer taskFileCount;
 
     /**
+     * 同一任务同一工序编码下未开始工序涉及的开发人员数。
+     * <p>
+     * 大于 1 表示混合（追加表时可另选人），此时不允许按「同人」拦截换人，
+     * 否则无法把整批归一到代表工序的人。
+     */
+    private Integer devUserCount;
+
+    /**
      * 该需求在本组已建过任务的支线（逗号拼接）。
      */
     private String dispatchedLines;

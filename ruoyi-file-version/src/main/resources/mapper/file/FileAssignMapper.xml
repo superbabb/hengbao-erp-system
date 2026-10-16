@@ -144,7 +144,67 @@
         <result property="taskId"          column="task_id"            />
         <result property="taskNo"          column="task_no"            />
         <result property="taskFileCount"   column="task_file_count"    />
+        <!-- 系统组「可更换人员」行：代表工序（换人时按任务整批生效） -->
+        <result property="processId"       column="process_id"         />
+        <result property="processName"     column="process_name"       />
+        <result property="devUserCount"    column="dev_user_count"     />
     </resultMap>
+
+    <!--
+        系统组专用：可更换开发人员的任务（一行 = 一个任务）。
+        系统线按项目派发，一次派 N 张表会建 N 道同编码工序，
+        故按任务聚合，换人时整批生效。
+        不按单表 audit_status 过滤：任务级列表以 task_status='20' 为准，
+        多表任务下个别表状态不代表任务状态。
+    -->
+    <select id="selectReassignableTasks" resultMap="DevAssignResult">
+        select t.task_id, t.task_no, t.group_code, t.line_type,
+               cast(null as varchar(64)) as assign_id,
+               t.source_file_id as file_id,
+               p.process_id, p.process_name, p.dev_user_id, p.dev_user_name,
+               /*
+                 该工序编码下所有未开始工序的开发人员。追加表时可为新表另选人，
+                 同一编码可能分属多人，全部列出以免混合状态看不出来。
+               */
+               stuff((select distinct N'、' + isnull(u2.nick_name, cast(p2.dev_user_name as nvarchar(64)))
+                        from sys_file_dev_process p2
+                        left join sys_user u2 on u2.user_id = p2.dev_user_id
+                       where p2.task_id = t.task_id
+                         and p2.process_code = p.process_code
+                         and p2.status = '0'
+                       for xml path(''), type).value('.', 'nvarchar(max)'), 1, 1, '') as dev_user_nick_name,
+               (select count(distinct p3.dev_user_id) from sys_file_dev_process p3
+                 where p3.task_id = t.task_id
+                   and p3.process_code = p.process_code
+                   and p3.status = '0') as dev_user_count,
+               sf.req_code, sf.project_name, sf.current_path,
+               coalesce(fv.original_name, sf.file_name) as show_file_name,
+               (select count(1) from sys_dev_task_file tf where tf.task_id = t.task_id)
+                   as task_file_count,
+               '' as assigned_groups
+        from sys_dev_task t
+        cross apply (
+            select top 1 p.process_id, p.process_name, p.process_code, p.dev_user_id, p.dev_user_name
+              from sys_file_dev_process p
+             where p.task_id = t.task_id
+               and p.status = '0'
+               and p.dev_user_id is not null
+             order by p.create_time, p.process_id
+        ) p
+        left join sys_file sf on sf.file_id = t.source_file_id
+        left join (
+            select file_id, original_name from (
+                select file_id, original_name,
+                       row_number() over (partition by file_id order by create_time desc) rn
+                  from sys_file_version
+                 where (delete_flag is null or delete_flag = '0')
+            ) v where v.rn = 1
+        ) fv on fv.file_id = t.source_file_id
+        where t.task_status = '20'
+          and (t.del_flag is null or t.del_flag = '0')
+          and t.group_code = #{groupCode}
+        order by t.create_time desc
+    </select>
 
     <!--
         可返工（临时派单）的任务：本组名下已结单的任务。
@@ -247,10 +307,13 @@
         <result property="reqCode"     column="req_code"       />
         <result property="projectName" column="project_name"   />
         <result property="currentPath" column="current_path"   />
+        <!-- 工序所属任务：有值时换人按任务整批生效，前端提示同步 -->
+        <result property="taskId"      column="task_id"        />
     </resultMap>
 
     <select id="selectReassignableStaffLines" resultMap="ReassignProcResult">
         select p.process_id, p.process_name, p.file_id, p.line_type,
+               p.task_id,
                p.dev_user_id, p.dev_user_name,
                sf.req_code, sf.project_name, sf.current_path,
                coalesce(fv.original_name, sf.file_name) as show_file_name
