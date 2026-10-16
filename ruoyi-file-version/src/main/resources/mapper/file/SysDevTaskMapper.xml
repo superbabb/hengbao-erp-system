@@ -135,6 +135,39 @@
                  task_id desc
     </select>
 
+    <!--
+      管理员全部任务：单页 + 关键字，走 OFFSET/FETCH 自行分页。
+      不用分页插件：SQL Server 2005 方言在有 ORDER BY 时会把 TOP N 取成任意 N 行。
+    -->
+    <select id="selectTaskPageForAdmin" parameterType="com.ruoyi.file.domain.SysDevTask" resultMap="SysDevTaskResult">
+        <include refid="selectSysDevTaskVo"/>
+        <where>
+            and (del_flag is null or del_flag = '0')
+            <if test="params.keyword != null and params.keyword != ''">
+                and (task_no like concat('%', #{params.keyword}, '%')
+                  or project_name like concat('%', #{params.keyword}, '%')
+                  or order_no like concat('%', #{params.keyword}, '%'))
+            </if>
+        </where>
+        order by expect_finish_time desc,
+                 task_id desc
+        offset #{params.offset} rows fetch next #{params.limit} rows only
+        option (min_grant_percent = 0)
+    </select>
+
+    <!-- 管理员全部任务：总条数（与 selectTaskPageForAdmin 同条件） -->
+    <select id="countTasksForAdmin" parameterType="com.ruoyi.file.domain.SysDevTask" resultType="long">
+        select count(1) from sys_dev_task
+        <where>
+            and (del_flag is null or del_flag = '0')
+            <if test="params.keyword != null and params.keyword != ''">
+                and (task_no like concat('%', #{params.keyword}, '%')
+                  or project_name like concat('%', #{params.keyword}, '%')
+                  or order_no like concat('%', #{params.keyword}, '%'))
+            </if>
+        </where>
+    </select>
+
     <insert id="insertSysDevTask" parameterType="com.ruoyi.file.domain.SysDevTask">
         insert into sys_dev_task (
             task_id, task_no, order_no, project_name, project_id, project_type, category,
@@ -428,6 +461,29 @@
  <!-- 某任务关联的需求表数 -->
  <select id="countFilesByTaskId" resultType="int">
      select count(1) from sys_dev_task_file where task_id = #{taskId}
+ </select>
+
+ <!--
+   某任务关联的需求表清单（「我的任务→待完成」的「详情」弹窗用）。
+   展示名取最新版本的原始名，与其它列表口径一致；状态取文件级 audit_status。
+ -->
+ <select id="selectTaskFiles" resultType="java.util.Map">
+     select sf.file_id as fileId,
+            coalesce(fv.original_name, sf.file_name) as fileName,
+            sf.req_code as reqCode,
+            sf.audit_status as auditStatus
+       from sys_dev_task_file tf
+       join sys_file sf on sf.file_id = tf.file_id
+       left join (
+           select file_id, original_name from (
+               select file_id, original_name,
+                      row_number() over (partition by file_id order by create_time desc) rn
+                 from sys_file_version
+                where (delete_flag is null or delete_flag = '0')
+           ) v where v.rn = 1
+       ) fv on fv.file_id = sf.file_id
+      where tf.task_id = #{taskId}
+      order by sf.create_time asc
  </select>
 
  <!--

@@ -232,13 +232,16 @@
           <span v-else>--</span>
         </template>
       </el-table-column>
-      <el-table-column label="操作" width="150" align="center" fixed="right">
+      <el-table-column label="操作" width="200" align="center" fixed="right">
         <template slot-scope="scope">
           <!-- 只有「未开始」能点；权限由后端 @PreAuthorize 把关 -->
           <el-button v-if="scope.row.status === '0'" key="btn-finish" size="mini" type="primary"
             icon="el-icon-check" @click="handleComplete(scope.row)">完成</el-button>
           <span v-else-if="scope.row.status === '1'" class="waiting-text">等待验收</span>
           <span v-else class="done-text">已完成</span>
+          <!-- 详情：看本任务关联的需求表（数据组无任务，不显示） -->
+          <el-button v-if="!isDataTab && scope.row.taskId" size="mini" type="text"
+            @click="handleOpenTaskDetail(scope.row)">详情</el-button>
         </template>
       </el-table-column>
     </el-table>
@@ -503,106 +506,62 @@
       <el-alert type="warning" :closable="false" show-icon style="margin-bottom:12px"
         title="仅管理员可见" />
 
-      <div class="section-title">
-        任务与工序
-        <el-tag v-if="adminTasks.length" size="mini" type="success" effect="plain">
-          {{ adminTasks.length }} 个任务
-        </el-tag>
+      <div class="section-title">任务与工序</div>
+
+      <div class="admin-search-bar">
+        <el-input v-model="adminKeyword" size="small" clearable
+          placeholder="搜索任务编号 / 需求名称 / 施工单号"
+          prefix-icon="el-icon-search"
+          @keyup.enter.native="getAdminAll()"
+          @clear="getAdminAll()" />
+        <el-button size="small" type="primary" @click="getAdminAll()">搜索</el-button>
       </div>
-      <el-table v-loading="adminLoading" :data="adminTasks" size="small" border
-        @expand-change="onTaskExpand">
-        <el-table-column label="任务编号" prop="taskNo" width="140" align="center">
-          <template slot-scope="scope">{{ scope.row.taskNo || '--' }}</template>
-        </el-table-column>
-        <el-table-column label="需求" prop="projectName" min-width="180" show-overflow-tooltip>
-          <template slot-scope="scope">
-            {{ scope.row.projectName || '--' }}
-            <el-tag v-if="scope.row.lineType === 'system' && scope.row.projectId"
-              size="mini" type="info" effect="plain" style="margin-left:6px">项目</el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column label="支线" width="130" align="center">
-          <template slot-scope="scope">
-            <el-tag v-if="scope.row.lineType" size="mini" effect="plain">{{ lineLabel(scope.row.lineType) }}</el-tag>
-            <span v-else>--</span>
-          </template>
-        </el-table-column>
-        <el-table-column label="项目类型" width="100" align="center">
-          <template slot-scope="scope">{{ scope.row.projectType || '--' }}</template>
-        </el-table-column>
-        <el-table-column label="分类" width="110" align="center">
-          <template slot-scope="scope">{{ categoryLabel(scope.row.category) }}</template>
-        </el-table-column>
-        <el-table-column label="开发人员" width="120" align="center">
-          <template slot-scope="scope">
-            {{ scope.row.developUserNickName || scope.row.developUserName || '--' }}
-          </template>
-        </el-table-column>
-        <el-table-column label="任务状态" width="100" align="center">
-          <template slot-scope="scope">
-            <el-tag size="mini" :type="taskStatusType(scope.row.taskStatus)">
-              {{ taskStatusLabel(scope.row.taskStatus) }}
-            </el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column label="期望完成时间" width="150" align="center">
-          <template slot-scope="scope">
-            {{ parseTime(scope.row.expectFinishTime, '{y}-{m}-{d} {h}:{i}') || '--' }}
-          </template>
-        </el-table-column>
-        <el-table-column type="expand" label="工序">
-          <template slot-scope="scope">
-            <!--
-              项目下的需求表：一次派发可能覆盖多张表，展开本任务才能看全。
-              只有系统线任务带 projectId，其余不渲染。
-            -->
-            <div v-if="scope.row.projectId" class="task-process-wrap" style="margin-bottom:10px">
-              <div style="font-size:12px;color:#909399;margin-bottom:6px">
-                本项目下的需求表（{{ projectFileCount(scope.row.projectId) }} 张<template
-                  v-if="projectDoneCount(scope.row.projectId) !== null">，已完成 {{ projectDoneCount(scope.row.projectId) }}</template>）
+
+      <!-- 虚拟滚动：只渲染可视行，触底自动取下一页 -->
+      <div class="admin-task-scroll" ref="adminScroll" @scroll="onAdminScroll">
+        <div class="admin-head">
+          <div>任务编号</div>
+          <div>需求</div>
+          <div>支线</div>
+          <div>项目类型</div>
+          <div>分类</div>
+          <div>开发人员</div>
+          <div>任务状态</div>
+          <div>期望完成时间</div>
+          <div>详情</div>
+        </div>
+        <div v-if="adminLoading" class="admin-more-tip">加载中…</div>
+        <div v-else-if="!adminTasks.length" class="empty-tip">当前没有任何任务</div>
+        <template v-else>
+          <div class="admin-virtual-inner" :style="{ height: adminTotalHeight + 'px' }">
+            <div class="admin-virtual-content" :style="{ transform: 'translateY(' + adminOffsetY + 'px)' }">
+              <div v-for="row in adminVisibleRows" :key="row.taskId" class="admin-row">
+                <div>{{ row.taskNo || '--' }}</div>
+                <div class="ac-req">
+                  <span class="ac-ellipsis" :title="row.projectName || ''">{{ row.projectName || '--' }}</span>
+                  <el-tag v-if="row.lineType === 'system' && row.projectId" size="mini" type="info" effect="plain">项目</el-tag>
+                </div>
+                <div>
+                  <el-tag v-if="row.lineType" size="mini" effect="plain">{{ lineLabel(row.lineType) }}</el-tag>
+                  <span v-else>--</span>
+                </div>
+                <div>{{ row.projectType || '--' }}</div>
+                <div>{{ categoryLabel(row.category) }}</div>
+                <div class="ac-ellipsis" :title="row.developUserNickName || row.developUserName || ''">{{ row.developUserNickName || row.developUserName || '--' }}</div>
+                <div>
+                  <el-tag size="mini" :type="taskStatusType(row.taskStatus)">{{ taskStatusLabel(row.taskStatus) }}</el-tag>
+                </div>
+                <div>{{ parseTime(row.expectFinishTime, '{y}-{m}-{d} {h}:{i}') || '--' }}</div>
+                <div>
+                  <el-button type="text" size="mini" @click="handleOpenTaskDetail(row)">详情</el-button>
+                </div>
               </div>
-              <el-table :data="projectFilesOf(scope.row.projectId)" size="mini" border>
-                <el-table-column label="需求表" min-width="240" show-overflow-tooltip>
-                  <template slot-scope="s">{{ s.row.fileName || '--' }}</template>
-                </el-table-column>
-                <el-table-column label="需求编号" width="150" align="center">
-                  <template slot-scope="s">{{ s.row.reqCode || '--' }}</template>
-                </el-table-column>
-                <el-table-column label="状态" width="100" align="center">
-                  <template slot-scope="s">{{ reqStatusLabel(s.row.auditStatus) }}</template>
-                </el-table-column>
-              </el-table>
             </div>
-            <div class="task-process-wrap">
-              <el-table :data="scope.row.processes || []" size="mini" border>
-                <el-table-column label="过程" min-width="180">
-                  <template slot-scope="s">{{ s.row.seqNo }}. {{ s.row.processName }}</template>
-                </el-table-column>
-                <el-table-column label="提交人" width="110" align="center">
-                  <template slot-scope="s">{{ s.row.devUserName || '--' }}</template>
-                </el-table-column>
-                <el-table-column label="状态" width="100" align="center">
-                  <template slot-scope="s">
-                    <el-tag size="mini" :type="statusType(s.row.status)">{{ statusLabel(s.row.status) }}</el-tag>
-                  </template>
-                </el-table-column>
-                <el-table-column label="开发完成时间" width="150" align="center">
-                  <template slot-scope="s">
-                    {{ parseTime(s.row.devFinishTime, '{y}-{m}-{d} {h}:{i}') || '--' }}
-                  </template>
-                </el-table-column>
-                <el-table-column label="验收人" width="110" align="center">
-                  <template slot-scope="s">{{ s.row.verifyName || '--' }}</template>
-                </el-table-column>
-                <el-table-column label="说明 / 意见" min-width="160" show-overflow-tooltip>
-                  <template slot-scope="s">{{ s.row.verifyRemark || s.row.devRemark || '--' }}</template>
-                </el-table-column>
-              </el-table>
-            </div>
-          </template>
-        </el-table-column>
-      </el-table>
-      <div v-if="!adminLoading && !adminTasks.length" class="empty-tip">当前没有任何任务</div>
+          </div>
+          <div v-if="adminLoadingMore" class="admin-more-tip">加载中…</div>
+          <div v-else-if="adminNoMore" class="admin-more-tip">没有更多了</div>
+        </template>
+      </div>
 
       <div class="section-title" style="margin-top:18px">
         数据组工序
@@ -857,6 +816,63 @@
       </div>
     </el-dialog>
 
+    <!-- 任务详情：本任务关联的需求表 -->
+    <el-dialog title="任务详情" :visible.sync="taskDetailVisible" width="620px" append-to-body>
+      <div v-loading="taskDetailLoading">
+        <el-form label-width="90px" size="small">
+          <el-form-item label="任务编号">
+            <span class="check-file-name">{{ taskDetail.taskNo || '--' }}</span>
+          </el-form-item>
+          <el-form-item label="线路">
+            <el-tag size="mini" effect="plain">{{ lineLabel(taskDetail.lineType) }}</el-tag>
+          </el-form-item>
+          <!-- 项目层：只有系统线任务有（工业化线不显示，避免非系统线出现「项目」字样） -->
+          <el-form-item v-if="taskDetail.projectName" label="项目">
+            <span class="check-file-name">{{ taskDetail.projectName }}</span>
+          </el-form-item>
+        </el-form>
+        <div style="font-size:12px;color:#909399;margin:4px 0 6px">
+          关联需求表（{{ (taskDetail.files || []).length }} 张）
+        </div>
+        <el-table :data="taskDetail.files || []" size="mini" border max-height="360">
+          <el-table-column label="需求表" min-width="220" show-overflow-tooltip>
+            <template slot-scope="s">{{ s.row.fileName || '--' }}</template>
+          </el-table-column>
+          <el-table-column label="需求编号" width="160" align="center">
+            <template slot-scope="s">{{ s.row.reqCode || '--' }}</template>
+          </el-table-column>
+          <el-table-column label="状态" width="100" align="center">
+            <template slot-scope="s">{{ reqStatusLabel(s.row.auditStatus) }}</template>
+          </el-table-column>
+        </el-table>
+        <!-- 全部任务列表去掉了展开行，工序在本弹窗查看 -->
+        <template v-if="(taskDetail.processes || []).length">
+          <div style="font-size:12px;color:#909399;margin:12px 0 6px">
+            工序（{{ taskDetail.processes.length }} 道）
+          </div>
+          <el-table :data="taskDetail.processes" size="mini" border max-height="300">
+            <el-table-column label="过程" min-width="180">
+              <template slot-scope="s">{{ s.row.seqNo }}. {{ s.row.processName }}</template>
+            </el-table-column>
+            <el-table-column label="提交人" width="100" align="center">
+              <template slot-scope="s">{{ s.row.devUserName || '--' }}</template>
+            </el-table-column>
+            <el-table-column label="状态" width="90" align="center">
+              <template slot-scope="s">
+                <el-tag size="mini" :type="statusType(s.row.status)">{{ statusLabel(s.row.status) }}</el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="开发完成时间" width="140" align="center">
+              <template slot-scope="s">{{ parseTime(s.row.devFinishTime, '{y}-{m}-{d} {h}:{i}') || '--' }}</template>
+            </el-table-column>
+          </el-table>
+        </template>
+      </div>
+      <div slot="footer">
+        <el-button @click="taskDetailVisible = false">关闭</el-button>
+      </div>
+    </el-dialog>
+
   </div>
 </template>
 
@@ -867,8 +883,7 @@ import { listMyTasks, completeProcess, myDispatcherTasks, verifyProcess, reassig
 import { listDevUsers, listReqProcess } from '@/api/fileversion/reqcenter'
 // 待结单页：与「开发任务」页共用同一套任务查询
 // 逐工序派人：待派发清单 + 按工序派人 + 工序定义
-import { listDevTask, pendingDispatch, pendingUpperVerify, closeDevTask, searchFiles, myDevTasks, reassignProcess, downloadTaskAttachZip, adminAllTasks } from '@/api/fileversion/devtask'
-import { listProjectFiles, projectStatus } from '@/api/fileversion/project'
+import { listDevTask, pendingDispatch, pendingUpperVerify, closeDevTask, searchFiles, myDevTasks, reassignProcess, downloadTaskAttachZip, adminAllTasks, taskFiles as fetchTaskFiles } from '@/api/fileversion/devtask'
 // 数据组「提交完成」里下载需求表
 import { downloadFile } from '@/api/fileversion/file'
 import { checkPermi } from '@/utils/permission'
@@ -904,6 +919,11 @@ const TASK_CATEGORIES = [
   { value: 'OTHER', label: '其它' }
 ]
 
+// 全部任务虚拟滚动：行高与表头高必须与 .admin-row / .admin-head 的 CSS 一致
+const ADMIN_ROW_H = 52
+const ADMIN_HEAD_H = 40
+const ADMIN_OVERSCAN = 8
+
 export default {
   name: 'MyTask',
   data() {
@@ -926,10 +946,20 @@ export default {
       dispatchList: [],
       // 管理员专用视图
       adminLoading: false,
+      // 虚拟滚动：已加载的任务累积在这里，渲染时只取可视行
       adminTasks: [],
+      adminPage: 1,
+      adminPageSize: 50,
+      adminLoadingMore: false,
+      adminNoMore: false,
+      adminKeyword: '',
+      // 当前列表结果对应的关键词：追加下一页时用它，避免用输入框里未回车的新词
+      adminLoadedKeyword: '',
+      adminScrollTop: 0,
+      adminViewportH: 480,
+      // 请求序号：只采纳最新一次请求的结果
+      adminReqSeq: 0,
       adminDataProcesses: [],
-      // 项目 ID → 该项目下的需求表清单；展开时按需加载并共享缓存
-      projectFilesMap: {},
       // 我管的叶子组（后端 dispatcher/tasks 给的）—— 待派发要按组查
       myGroups: [],
       // S3.5 第 4 项：临时派单（主动挑一个需求来派）
@@ -965,6 +995,10 @@ export default {
       },
       // 已经跑完、可以返工的线（临时派单）
       reworkable: [],
+      // 任务详情弹窗：本任务关联的需求表
+      taskDetailVisible: false,
+      taskDetailLoading: false,
+      taskDetail: { taskNo: '', lineType: '', projectName: '', files: [], processes: [] },
       // 报告汇总弹窗
       reportVisible: false,
       reportLoading: false,
@@ -1010,6 +1044,29 @@ export default {
     }
   },
   computed: {
+    /* ---------- 全部任务：虚拟滚动 ---------- */
+    /** 可视区首行下标（滚动量里扣掉表头占位） */
+    adminVisibleStart() {
+      const top = Math.max(0, this.adminScrollTop - ADMIN_HEAD_H)
+      return Math.max(0, Math.floor(top / ADMIN_ROW_H) - ADMIN_OVERSCAN)
+    },
+    /** 可视区末行下标（不含） */
+    adminVisibleEnd() {
+      const bottom = this.adminScrollTop + this.adminViewportH - ADMIN_HEAD_H
+      return Math.min(this.adminTasks.length, Math.ceil(Math.max(0, bottom) / ADMIN_ROW_H) + ADMIN_OVERSCAN)
+    },
+    /** 当前需要渲染的行 */
+    adminVisibleRows() {
+      return this.adminTasks.slice(this.adminVisibleStart, this.adminVisibleEnd)
+    },
+    /** 撑开滚动条的总高度 */
+    adminTotalHeight() {
+      return this.adminTasks.length * ADMIN_ROW_H
+    },
+    /** 渲染块相对列表顶部的偏移 */
+    adminOffsetY() {
+      return this.adminVisibleStart * ADMIN_ROW_H
+    },
     /** 开发人员（有 develop 的公共权限）—— 决定四个过程标签是否出现 */
     canDevFinish() {
       return checkPermi(['system:file:dev:process'])
@@ -1257,11 +1314,14 @@ export default {
     }
     document.addEventListener('click', this.logClickHandler, true)
     this.dumpOverlay('mounted')
+    // 窗口尺寸变化会影响虚拟滚动的可视区高度
+    window.addEventListener('resize', this.updateAdminViewport)
   },
   beforeDestroy() {
     if (this.logClickHandler) {
       document.removeEventListener('click', this.logClickHandler, true)
     }
+    window.removeEventListener('resize', this.updateAdminViewport)
   },
   methods: {
     // 以下四个是方法，必须放在 methods 里（模板按函数调用它们）
@@ -1712,21 +1772,81 @@ export default {
     /* ---------- 报告汇总 ---------- */
 
     /**
-     * 管理员专用：全部任务 + 每个任务的工序 + 数据组工序。
+     * 管理员专用：全部任务（分页，滚动加载） + 每个任务的工序 + 数据组工序。
      * 后端不挂权限标识，靠 {@code SecurityUtils.isAdmin()} 卡。
+     *
+     * @param append true 追加下一页，false 从第一页重新加载
      */
-    getAdminAll() {
-      this.adminLoading = true
-      adminAllTasks().then(res => {
-        const d = res.data || {}
-        this.adminTasks = d.tasks || []
-        this.adminDataProcesses = d.dataProcesses || []
-        this.adminLoading = false
-      }).catch(() => {
+    getAdminAll(append = false) {
+      const seq = ++this.adminReqSeq
+      if (append) {
+        this.adminLoadingMore = true
+      } else {
+        // 重置：清空累积结果，回到第一页与列表顶部
         this.adminTasks = []
-        this.adminDataProcesses = []
+        this.adminPage = 1
+        this.adminNoMore = false
+        this.adminScrollTop = 0
+        this.adminLoading = true
+        this.adminLoadingMore = false
+      }
+      const page = append ? this.adminPage + 1 : 1
+      // 追加时沿用当前列表的关键词：输入框里的新词未回车不应混入已有结果
+      const kw = append ? this.adminLoadedKeyword : this.adminKeyword
+      return adminAllTasks(page, this.adminPageSize, kw).then(res => {
+        if (seq !== this.adminReqSeq) {
+          return
+        }
+        const d = res.data || {}
+        const rows = d.tasks || []
+        this.adminTasks = append ? this.adminTasks.concat(rows) : rows
+        // 数据组工序只在第一页回传，避免追加时重复叠加
+        if (!append) {
+          this.adminDataProcesses = d.dataProcesses || []
+          this.adminLoadedKeyword = kw
+        }
+        this.adminPage = page
+        this.adminNoMore = !d.hasMore
+      }).catch(() => {
+        if (seq !== this.adminReqSeq) {
+          return
+        }
+        // 失败时不再自动重试，避免滚动到底反复报错；已有结果保留，不清空
+        this.adminNoMore = true
+      }).finally(() => {
+        if (seq !== this.adminReqSeq) {
+          return
+        }
         this.adminLoading = false
+        this.adminLoadingMore = false
+        this.$nextTick(() => {
+          this.updateAdminViewport()
+          if (!append) {
+            const el = this.$refs.adminScroll
+            if (el) {
+              el.scrollTop = 0
+            }
+            this.adminScrollTop = 0
+          }
+        })
       })
+    },
+    /** 全部任务：滚动时更新可视区，接近底部自动取下一页 */
+    onAdminScroll(e) {
+      const el = e.target
+      this.adminScrollTop = el.scrollTop
+      if (this.adminLoading || this.adminLoadingMore || this.adminNoMore) {
+        return
+      }
+      // 距底部不足两行时取下一页
+      if (el.scrollHeight - el.scrollTop - el.clientHeight < ADMIN_ROW_H * 2) {
+        this.getAdminAll(true)
+      }
+    },
+    /** 重算虚拟滚动的可视区高度 */
+    updateAdminViewport() {
+      const el = this.$refs.adminScroll
+      this.adminViewportH = el ? el.clientHeight : 480
     },
     /** 分类码 → 中文（与写死的 TASK_CATEGORIES 同源） */
     categoryLabel(code) {
@@ -1745,60 +1865,6 @@ export default {
         '10': '待审核', '20': '已驳回', '30': '审核通过',
         '40': '已归档', '50': '开发中', '60': '已完成'
       }[s] || '--'
-    },
-    /**
-     * 任务列表展开时按需拉取「本项目下的需求表 + 聚合状态」。
-     *
-     * 只在系统线任务（projectId 非空）且尚未缓存时请求。
-     * 加载失败也写空值进缓存，刷新页面即可重来。
-     */
-    onTaskExpand(row, expandedRows) {
-      if (!row || !row.projectId) return
-      const isExpanded = Array.isArray(expandedRows)
-        ? expandedRows.indexOf(row) > -1
-        : !!expandedRows
-      if (isExpanded) {
-        this.loadTaskProjectFiles(row)
-      }
-    },
-    /**
-     * 拉「项目下需求表」与「项目聚合状态」两个接口。
-     * 聚合状态走后端 /project/status，不在前端自行统计。
-     */
-    loadTaskProjectFiles(row) {
-      const pid = row.projectId
-      if (!pid || this.projectFilesMap[pid]) return
-      Promise.all([
-        listProjectFiles(pid, row.groupCode || 'system'),
-        projectStatus(pid)
-      ]).then(res => {
-        this.$set(this.projectFilesMap, pid, {
-          files: (res[0] && res[0].data) || [],
-          status: (res[1] && res[1].data) || {}
-        })
-      }).catch(() => {
-        this.$set(this.projectFilesMap, pid, { files: [], status: {} })
-      })
-    },
-    /** 项目下需求表清单（未加载时为空数组） */
-    projectFilesOf(pid) {
-      const hit = this.projectFilesMap[pid]
-      return hit ? (hit.files || []) : []
-    },
-    /** 项目下需求表数（未加载时为 0） */
-    projectFileCount(pid) {
-      return this.projectFilesOf(pid).length
-    },
-    /**
-     * 项目下已完成的表数；未加载 / 未知时返回 null。
-     *
-     * doneCount 在无表时是 null 或缺键（MyBatis 不写 null 列），
-     * 所以要把非数字一并归为 null。
-     */
-    projectDoneCount(pid) {
-      const hit = this.projectFilesMap[pid]
-      const n = hit && hit.status ? hit.status.doneCount : null
-      return (typeof n === 'number') ? n : null
     },
     /** 任务状态的标签配色 */
     taskStatusType(s) {
@@ -2051,6 +2117,34 @@ export default {
       return { '0': 'warning', '1': 'primary', '2': 'success' }[status] || 'info'
     },
     /** 打开完成弹窗 */
+    /**
+     * 打开「任务详情」：拉本任务关联的需求表，并展示该任务的工序。
+     * 系统线任务会带项目名，工业化线不带（前端据此决定是否显示项目层）。
+     */
+    handleOpenTaskDetail(row) {
+      if (!row || !row.taskId) {
+        return
+      }
+      // 工序直接取列表行上的（列表接口已批量装配），不必再请求
+      const procs = row.processes || []
+      this.taskDetail = { taskNo: row.taskNo || '', lineType: row.lineType || '', projectName: '', files: [], processes: procs }
+      this.taskDetailVisible = true
+      this.taskDetailLoading = true
+      fetchTaskFiles(row.taskId).then(res => {
+        const d = (res && res.data) || {}
+        this.taskDetail = {
+          taskNo: d.taskNo || row.taskNo || '',
+          lineType: d.lineType || row.lineType || '',
+          projectName: d.projectName || '',
+          files: d.files || [],
+          processes: procs
+        }
+      }).catch(() => {
+        this.taskDetail = { taskNo: row.taskNo || '', lineType: row.lineType || '', projectName: '', files: [], processes: procs }
+      }).finally(() => {
+        this.taskDetailLoading = false
+      })
+    },
     handleComplete(row) {
       this.completeForm = {
         processId: row.processId,
@@ -2163,6 +2257,89 @@ export default {
   color: #172B4D;
   font-size: 14px;
   font-weight: 600;
+}
+
+/* 全部任务：搜索栏 */
+.my-task .admin-search-bar {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.my-task .admin-search-bar .el-input {
+  max-width: 320px;
+}
+
+/* 全部任务虚拟滚动容器：固定视口高度 + 内部滚动，只渲染可视行 */
+.my-task .admin-task-scroll {
+  height: calc(100vh - 320px);
+  min-height: 320px;
+  overflow-y: auto;
+  border: 1px solid #EBEEF5;
+  border-radius: 4px;
+  background: #FFF;
+}
+
+.my-task .admin-head,
+.my-task .admin-row {
+  display: grid;
+  grid-template-columns: 130px minmax(150px, 1fr) 96px 88px 96px 110px 88px 138px 64px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  box-sizing: border-box;
+}
+
+.my-task .admin-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  height: 40px;
+  background: #F5F7FA;
+  border-bottom: 1px solid #EBEEF5;
+  color: #172B4D;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* 行高固定 52px，与 ADMIN_ROW_H 常量一致 */
+.my-task .admin-row {
+  height: 52px;
+  border-bottom: 1px solid #F2F4F7;
+  color: #172B4D;
+  font-size: 13px;
+}
+
+.my-task .admin-row:hover {
+  background: #F5F7FA;
+}
+
+.my-task .admin-row .ac-req {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.my-task .admin-row .ac-ellipsis {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.my-task .admin-virtual-inner {
+  position: relative;
+}
+
+.my-task .admin-virtual-content {
+  will-change: transform;
+}
+
+.my-task .admin-more-tip {
+  padding: 10px 0;
+  text-align: center;
+  color: #8993A4;
+  font-size: 12px;
 }
 
 .my-task .section-title .el-tag {

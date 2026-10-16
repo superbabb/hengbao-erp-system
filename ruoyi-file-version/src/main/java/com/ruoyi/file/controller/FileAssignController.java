@@ -461,6 +461,7 @@ public class FileAssignController extends BaseController
 
     /**
      * 按组查询可派发的开发人员（持有该组角色标记且启用、未删除）。
+     * /system/file/req/devUsers/system
      */
     @PreAuthorize("@ss.hasPermi('system:file:assign:staff')")
     @GetMapping("/req/devUsers/{groupCode}")

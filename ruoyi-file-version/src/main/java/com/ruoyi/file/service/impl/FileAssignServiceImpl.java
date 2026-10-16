@@ -57,7 +57,7 @@ public class FileAssignServiceImpl implements IFileAssignService
      * @param done 非 "0" 时取已收取
      */
     @Override
-    public java.util.List<java.util.Map<String, Object>> listDataGroupLines(String done)
+    public List<Map<String, Object>> listDataGroupLines(String done)
     {
         return fileAssignMapper.selectDataGroupLines(done == null ? "0" : done);
     }

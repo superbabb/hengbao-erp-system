@@ -23,7 +23,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.text.SimpleDateFormat;
 import java.util.Date;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 import static com.ruoyi.common.core.text.Convert.toLong;
 import static com.ruoyi.common.utils.DateUtils.parseDate;
@@ -243,7 +245,7 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
     }
 
   @Override
-  public java.util.Map<String, Object> listAllForAdmin()
+  public Map<String, Object> listAllForAdmin(Integer pageNum, Integer pageSize, String keyword)
   {
       // 管理员专用：非管理员返回 null，由 Controller 报错
       if (!SecurityUtils.isAdmin())
@@ -252,31 +254,81 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
           return null;
       }
 
-      java.util.Map<String, Object> result = new java.util.LinkedHashMap<>();
+      int page = (pageNum == null || pageNum < 1) ? 1 : pageNum;
+      int size = (pageSize == null || pageSize < 1) ? 50 : pageSize;
 
-      // 全部任务（不过滤组、不过滤状态），每个任务带上它的工序
-      java.util.List<SysDevTask> tasks = sysDevTaskMapper.selectSysDevTaskList(new SysDevTask());
+      Map<String, Object> result = new java.util.LinkedHashMap<>();
+
+      // 查询条件：关键字跨列匹配；期望完成时间最晚在最前
+      String kw = (keyword == null) ? null : keyword.trim();
+      SysDevTask query = new SysDevTask();
+      if (kw != null && !kw.isEmpty())
+      {
+          query.getParams().put("keyword", kw);
+      }
+
+      // 全部任务（不过滤组、不过滤状态）：总数与当页各查一次，不用分页插件
+      long total = sysDevTaskMapper.countTasksForAdmin(query);
+      query.getParams().put("offset", (page - 1) * size);
+      query.getParams().put("limit", size);
+      java.util.List<SysDevTask> tasks = sysDevTaskMapper.selectTaskPageForAdmin(query);
       if (tasks == null)
       {
           tasks = new java.util.ArrayList<>();
       }
+
+      /*
+       * 工序只取当页任务的：一次按 task_id 批量取回再分发。
+       * 不走「逐任务查询」：任务可达数千条，逐条查会产生同等次数的数据库往返。
+       */
+      java.util.List<Long> taskIds = new java.util.ArrayList<>();
       for (SysDevTask t : tasks)
       {
-          t.setProcesses(fileDevProcessMapper.selectByTaskId(t.getTaskId()));
+          if (t.getTaskId() != null)
+          {
+              taskIds.add(t.getTaskId());
+          }
+      }
+      Map<Long, java.util.List<FileDevProcess>> byTask = new java.util.HashMap<>();
+      if (!taskIds.isEmpty())
+      {
+          java.util.List<FileDevProcess> procs = fileDevProcessMapper.selectProcessesByTaskIds(taskIds);
+          if (procs != null)
+          {
+              for (FileDevProcess p : procs)
+              {
+                  if (p.getTaskId() != null)
+                  {
+                      byTask.computeIfAbsent(p.getTaskId(), k -> new java.util.ArrayList<>()).add(p);
+                  }
+              }
+          }
+      }
+      for (SysDevTask t : tasks)
+      {
+          // 无工序的任务给空列表，避免前端对 null 与 [] 两种形态分别处理
+          t.setProcesses(byTask.getOrDefault(t.getTaskId(), new java.util.ArrayList<>()));
       }
       result.put("tasks", tasks);
+      result.put("total", total);
+      result.put("pageNum", page);
+      result.put("pageSize", size);
+      result.put("hasMore", (long) page * size < total);
 
-      // 数据组的工序：没有任务，只能按 line_type 直接捞
-      java.util.List<FileDevProcess> dataPros = fileDevProcessMapper.selectDataLineProcesses();
-      result.put("dataProcesses", dataPros == null ? new java.util.ArrayList<>() : dataPros);
+      // 数据组的工序：没有任务，只能按 line_type 直接捞；只在第一页回传，避免重复加载
+      if (page == 1)
+      {
+          java.util.List<FileDevProcess> dataPros = fileDevProcessMapper.selectDataLineProcesses();
+          result.put("dataProcesses", dataPros == null ? new java.util.ArrayList<>() : dataPros);
+      }
 
-      log.info("[DevTask] 管理员全部任务视图：任务={} 数据组工序={}",
-              tasks.size(), dataPros == null ? 0 : dataPros.size());
+      log.info("[DevTask] 管理员全部任务视图：第 {} 页 / 每页 {}，关键字=[{}]，本页 {}/{} 条，数据组工序={}",
+              page, size, kw == null ? "" : kw, tasks.size(), total, page == 1 ? "已带" : "略");
       return result;
   }
 
   @Override
-  public java.util.List<java.util.Map<String, Object>> listProcessDefs(String fileId, String lineType)
+  public List<Map<String, Object>> listProcessDefs(String fileId, String lineType)
   {
       DevLineEnum line = DevLineEnum.of(lineType);
       if (line == null)
@@ -313,7 +365,7 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
        * 工序明细记录，按 processCode 索引：先取文件视角的全部记录，
        * 再用任务视角补充文件视角没有的 code（冲突时以文件视角为准）。
        */
-      java.util.Map<String, FileDevProcess> recordByCode = new java.util.HashMap<>();
+      Map<String, FileDevProcess> recordByCode = new java.util.HashMap<>();
       if (StringUtils.isNotEmpty(fileId))
       {
           java.util.List<FileDevProcess> records = fileDevProcessMapper.selectByFileId(fileId);
@@ -348,8 +400,8 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
           }
       }
 
-      java.util.List<DevLineEnum.ProcessDef> defs = line.getProcesses();
-      java.util.List<java.util.Map<String, Object>> rows = new java.util.ArrayList<>();
+      List<DevLineEnum.ProcessDef> defs = line.getProcesses();
+      List<Map<String, Object>> rows = new java.util.ArrayList<>();
       for (int i = 0; i < defs.size(); i++)
       {
           DevLineEnum.ProcessDef def = defs.get(i);
@@ -378,7 +430,7 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
                   }
               }
           }
-          java.util.Map<String, Object> row = new java.util.LinkedHashMap<>();
+          Map<String, Object> row = new LinkedHashMap<>();
           row.put("processCode", def.getCode());
           row.put("processName", def.getName());
           row.put("needAttach", def.isNeedAttach() ? "1" : "0");
@@ -1120,6 +1172,36 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
             t.setProcesses(fileDevProcessMapper.selectByTaskId(t.getTaskId()));
         }
         return tasks;
+    }
+
+    @Override
+    public java.util.Map<String, Object> taskFilesOf(Long taskId)
+    {
+        if (taskId == null)
+        {
+            return null;
+        }
+        SysDevTask task = sysDevTaskMapper.selectSysDevTaskById(taskId);
+        if (task == null)
+        {
+            return null;
+        }
+        java.util.Map<String, Object> out = new java.util.HashMap<>();
+        out.put("taskId", task.getTaskId());
+        out.put("taskNo", task.getTaskNo());
+        out.put("lineType", task.getLineType());
+        out.put("groupCode", task.getGroupCode());
+        /*
+         * 项目名只给系统线。
+         * 非系统线任务的 project_name 存的是文件名（历史口径的回退值），
+         * 直接回传会让工业化线界面出现「项目」字样。
+         */
+        boolean isSystemLine = DevLineEnum.SYSTEM == DevLineEnum.of(task.getLineType());
+        out.put("projectName", isSystemLine ? task.getProjectName() : null);
+        out.put("files", sysDevTaskMapper.selectTaskFiles(taskId));
+        log.info("[DevTask] 任务 {} 关联需求表 {} 张", task.getTaskNo(),
+                sysDevTaskMapper.countFilesByTaskId(taskId));
+        return out;
     }
 
 public java.util.List<com.ruoyi.file.domain.vo.DevAssignVo> searchDispatchableFiles(String keyword)

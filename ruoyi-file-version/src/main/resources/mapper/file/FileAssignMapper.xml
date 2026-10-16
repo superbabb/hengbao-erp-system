@@ -209,6 +209,8 @@
     <!--
         可返工（临时派单）的任务：本组名下已结单的任务。
         返工以任务为单位，任务覆盖的每张需求表一起重开。
+        要求任务下至少有工序：返工的本质是重开工序，无工序的任务没得返
+        （reworkTask 会直接拒绝）；历史上直接导入的台账任务即属此类。
     -->
     <select id="selectReworkableTasks" resultMap="DevAssignResult">
         select t.task_id, t.task_no, t.line_type, t.group_code,
@@ -235,6 +237,7 @@
         where t.task_status = '40'
           and (t.del_flag is null or t.del_flag = '0')
           and t.group_code = #{groupCode}
+          and exists (select 1 from sys_file_dev_process p where p.task_id = t.task_id)
         order by t.close_time desc
     </select>
 

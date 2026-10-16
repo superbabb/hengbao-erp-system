@@ -53,6 +53,17 @@ public interface FileDevProcessMapper
     List<FileDevProcess> selectByTaskId(@Param("taskId") Long taskId);
 
     /**
+     * 一批任务下的工序，按任务与顺序号排。
+     * <p>
+     * 供「全部任务」视图分页装配工序，避免逐任务查询（N+1）；
+     * 只返回 {@code task_id} 在给定集合内的行。
+     *
+     * @param taskIds 任务ID集合，不得为空（调用方需先判空）
+     * @return 这些任务下的工序，按 {@code task_id, seq_no} 升序
+     */
+    List<FileDevProcess> selectProcessesByTaskIds(@Param("taskIds") List<Long> taskIds);
+
+    /**
      * 全部数据组工序（管理员调试页用）。
      * <p>
      * 数据组工序不指定人、挂在派发记录下（没有任务），所以按 {@code line_type} 直接捞。

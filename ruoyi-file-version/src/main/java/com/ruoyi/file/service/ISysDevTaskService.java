@@ -106,7 +106,18 @@ public interface ISysDevTaskService
    *
    * @return {@code {tasks: [...], dataProcesses: [...]}}；非管理员返回 null
    */
-  java.util.Map<String, Object> listAllForAdmin();
+  /**
+   * 管理员专用：全部任务（分页） / 每个任务的工序 / 数据组工序。
+   * <p>
+   * 任务量大（历史台账导入后可上万条），故分页返回；
+   * 工序只装配当页任务；数据组工序只在第一页回传，避免重复加载。
+   *
+   * @param pageNum  页码，从 1 开始；为空按 1
+   * @param pageSize 每页条数；为空按 50
+   * @param keyword  关键字（匹配任务编号 / 需求名称 / 施工单号）；为空不过滤
+   * @return {@code {tasks, total, pageNum, pageSize, hasMore, dataProcesses}}；非管理员返回 null
+   */
+  java.util.Map<String, Object> listAllForAdmin(Integer pageNum, Integer pageSize, String keyword);
 
   /**
    * **待派发**列表：已派到本组、但还没建过任何任务的需求。
@@ -136,5 +147,15 @@ public interface ISysDevTaskService
    * @param tab '0' 待完成 / '1' 待验收 / '2' 已完成 / 其它 全部
    */
   java.util.List<SysDevTask> listMyDevTasks(String tab);
+
+  /**
+   * 某任务关联的需求表清单（「我的任务」的「详情」弹窗用）。
+   * <p>
+   * 系统线任务额外回传项目名，供前端展示「项目 → 需求表」层级。
+   *
+   * @param taskId 任务ID
+   * @return {@code {taskNo, projectName, lineType, files: [...]}}；任务不存在时返回 null
+   */
+  java.util.Map<String, Object> taskFilesOf(Long taskId);
 
 }

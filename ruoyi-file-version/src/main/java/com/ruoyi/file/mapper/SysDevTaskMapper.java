@@ -5,6 +5,7 @@ import com.ruoyi.file.domain.vo.DevAssignVo;
 import org.apache.ibatis.annotations.Param;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * 开发任务台账 Mapper。
@@ -18,6 +19,15 @@ public interface SysDevTaskMapper
 
     /** 列表查询（带筛选；排序见 XML —— 默认按期望完成时间升序） */
     List<SysDevTask> selectSysDevTaskList(SysDevTask query);
+
+    /**
+     * 管理员全部任务：单页查询（期望完成时间降序），走 OFFSET/FETCH 自行分页。
+     * 入参 params 需含 offset / limit，可选 keyword。
+     */
+    List<SysDevTask> selectTaskPageForAdmin(SysDevTask query);
+
+    /** 管理员全部任务：总条数（与 selectTaskPageForAdmin 同条件） */
+    long countTasksForAdmin(SysDevTask query);
 
     /** 新增 */
     int insertSysDevTask(SysDevTask task);
@@ -139,6 +149,16 @@ public interface SysDevTaskMapper
 
     /** 某任务关联的需求表数（结单判定里算预期工序数的乘数） */
     int countFilesByTaskId(@Param("taskId") Long taskId);
+
+    /**
+     * 某任务关联的需求表清单（展示用）。
+     * <p>
+     * 展示名取最新版本的原始名，与其它列表口径一致。
+     *
+     * @param taskId 任务ID
+     * @return 需求表清单（{@code fileId/fileName/reqCode/auditStatus}）
+     */
+    java.util.List<Map<String, Object>> selectTaskFiles(@Param("taskId") Long taskId);
 
     /**
      * 某任务下已完结的工序数（{@code status='2'} 或 {@code '9'}），用于判断任务能否自动结单。

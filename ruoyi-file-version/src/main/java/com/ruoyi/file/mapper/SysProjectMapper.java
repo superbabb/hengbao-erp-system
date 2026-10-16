@@ -5,6 +5,7 @@ import com.ruoyi.file.domain.vo.SysProjectVo;
 import org.apache.ibatis.annotations.Param;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * 项目 Mapper
@@ -36,8 +37,8 @@ public interface SysProjectMapper
      * @param groupCode 组编码
      * @return 每项 {@code {fileId, fileName, reqCode, auditStatus, dispatched}}
      */
-    java.util.List<java.util.Map<String, Object>> selectProjectFiles(@Param("projectId") String projectId,
-                                                                    @Param("groupCode") String groupCode);
+    java.util.List<Map<String, Object>> selectProjectFiles(@Param("projectId") String projectId,
+                                                           @Param("groupCode") String groupCode);
 
     /**
      * 项目状态聚合：项目状态由需求表派生，不存状态列。

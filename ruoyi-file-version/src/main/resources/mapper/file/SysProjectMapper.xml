@@ -38,22 +38,52 @@
 
     <!--
       项目检索候选：file_count = 挂在项目下的需求表数，last_assign_time = 这些表最近一次更新时间。
-      两个统计都排除目录、排除已删，与 selectProjectStatus 一致；按创建时间倒序。
+      两个统计都排除目录、排除已删，与 selectProjectStatus 一致。
+
+      写法说明：先用 CTE 筛出候选并限制条数，再只对少量候选行计算旁证列。
+      不能写成单层「标量子查询 + outer apply + where」——项目表到数千行时
+      优化器会选错执行计划（子查询与 outer apply 被反复求值），实测从毫秒级劣化到 300 秒以上。
     -->
     <select id="searchCandidates" resultMap="SysProjectVoResult">
-        select p.project_id, p.project_name, p.del_flag, p.create_by, p.create_time,
-               p.update_by, p.update_time, p.remark,
+        with picked as (
+            select top 100
+                   p.project_id, p.project_name, p.del_flag, p.create_by, p.create_time,
+                   p.update_by, p.update_time, p.remark
+              from sys_project p
+             where (p.del_flag is null or p.del_flag = '0')
+            <!--
+              排除已完成项目（其下需求表全部为 60）。
+              无表的项目（刚建档、还没挂表）保留，否则新项目一开始就选不到。
+            -->
+               and (
+                     not exists (select 1 from sys_file f
+                                  where f.project_id = p.project_id
+                                    and (f.delete_flag is null or f.delete_flag = '0')
+                                    and (f.is_folder is null or f.is_folder = '0'))
+                     or exists (select 1 from sys_file f
+                                 where f.project_id = p.project_id
+                                   and (f.delete_flag is null or f.delete_flag = '0')
+                                   and (f.is_folder is null or f.is_folder = '0')
+                                   and (f.audit_status is null or f.audit_status &lt;&gt; '60'))
+                   )
+            <if test="keyword != null and keyword != ''">
+               and p.project_name like concat('%', #{keyword}, '%')
+            </if>
+            <!-- 名称完全命中的排最前，避免被 TOP 截断；其余按创建时间倒序 -->
+             order by case when p.project_name = #{keyword} then 0 else 1 end,
+                      p.create_time desc
+        )
+        select picked.*,
                (select count(1) from sys_file f
-                 where f.project_id = p.project_id
+                 where f.project_id = picked.project_id
                    and (f.delete_flag is null or f.delete_flag = '0')
                    and (f.is_folder is null or f.is_folder = '0')) as file_count,
                (select max(f.update_time) from sys_file f
-                 where f.project_id = p.project_id
-                   /* 与上面 file_count 同样的过滤：排除已删与目录 */
+                 where f.project_id = picked.project_id
                    and (f.delete_flag is null or f.delete_flag = '0')
                    and (f.is_folder is null or f.is_folder = '0')) as last_assign_time,
                lt.project_type, lt.category, lt.order_no
-          from sys_project p
+          from picked
           /*
             取该项目最近一个任务（create_time 最新）的项目类型 / 分类 / 施工单号，
             供派发页选定已有项目时回填表单。
@@ -61,30 +91,10 @@
           outer apply (
               select top 1 t.project_type, t.category, t.order_no
                 from sys_dev_task t
-               where t.project_id = p.project_id
+               where t.project_id = picked.project_id
                  and (t.del_flag is null or t.del_flag = '0')
                order by t.create_time desc
           ) lt
-         where (p.del_flag is null or p.del_flag = '0')
-        <!--
-          排除已完成项目（其下需求表全部为 60）。
-          无表的项目（刚建档、还没挂表）保留，否则新项目一开始就选不到。
-        -->
-           and (
-                 not exists (select 1 from sys_file f
-                              where f.project_id = p.project_id
-                                and (f.delete_flag is null or f.delete_flag = '0')
-                                and (f.is_folder is null or f.is_folder = '0'))
-                 or exists (select 1 from sys_file f
-                             where f.project_id = p.project_id
-                               and (f.delete_flag is null or f.delete_flag = '0')
-                               and (f.is_folder is null or f.is_folder = '0')
-                               and (f.audit_status is null or f.audit_status &lt;&gt; '60'))
-               )
-        <if test="keyword != null and keyword != ''">
-           and p.project_name like concat('%', #{keyword}, '%')
-        </if>
-         order by p.create_time desc
     </select>
 
     <insert id="insertSysProject" parameterType="SysProject">

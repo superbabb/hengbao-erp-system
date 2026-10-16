@@ -77,14 +77,16 @@ public class SysDevTaskController extends BaseController
   }
 
   /**
-   * 管理员专用：全部任务 / 每个任务的工序 / 数据组工序。
+   * 管理员专用：全部任务（分页） / 每个任务的工序 / 数据组工序。
    */
   @GetMapping("/admin/all")
-  public AjaxResult allForAdmin()
+  public AjaxResult allForAdmin(@RequestParam(value = "pageNum", required = false) Integer pageNum,
+                                @RequestParam(value = "pageSize", required = false) Integer pageSize,
+                                @RequestParam(value = "keyword", required = false) String keyword)
   {
-      log.info("[DevTaskAPI] >>> GET /admin/all（管理员全部任务视图）当前用户：{}",
-              com.ruoyi.common.utils.SecurityUtils.getUsername());
-      java.util.Map<String, Object> data = sysDevTaskService.listAllForAdmin();
+      log.info("[DevTaskAPI] >>> GET /admin/all（管理员全部任务视图）pageNum={} pageSize={} keyword={} 当前用户：{}",
+              pageNum, pageSize, keyword, com.ruoyi.common.utils.SecurityUtils.getUsername());
+      Map<String, Object> data = sysDevTaskService.listAllForAdmin(pageNum, pageSize, keyword);
       if (data == null)
       {
           return AjaxResult.error("仅管理员可见");
@@ -272,6 +274,22 @@ public class SysDevTaskController extends BaseController
   public AjaxResult myTasks(String tab)
   {
       return AjaxResult.success(sysDevTaskService.listMyDevTasks(tab));
+  }
+
+  /**
+   * 某任务关联的需求表清单（「我的任务」的「详情」弹窗）。
+   * 系统线任务额外回传项目名，供前端展示「项目 → 需求表」。
+   */
+  @PreAuthorize("@ss.hasPermi('system:file:task:list')")
+  @GetMapping("/taskFiles/{taskId}")
+  public AjaxResult taskFiles(@PathVariable("taskId") Long taskId)
+  {
+      Map<String, Object> data = sysDevTaskService.taskFilesOf(taskId);
+      if (data == null)
+      {
+          return AjaxResult.error("任务不存在");
+      }
+      return AjaxResult.success(data);
   }
 
   /** 字符串取值（null 安全） */

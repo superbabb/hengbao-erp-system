@@ -90,6 +90,17 @@
         order by seq_no asc
     </select>
 
+    <!--
+      一批任务下的工序（「全部任务」视图分页装配，避免 N+1）。
+      只取给定任务的行；数据组工序无任务，由 selectDataLineProcesses 单独取。
+    -->
+    <select id="selectProcessesByTaskIds" resultMap="FileDevProcessResult">
+        <include refid="selectDevProcessVo"/>
+        where task_id in
+        <foreach collection="taskIds" item="tid" open="(" separator="," close=")">#{tid}</foreach>
+        order by task_id, seq_no asc
+    </select>
+
     <select id="selectByFileId" parameterType="String" resultMap="FileDevProcessResult">
         <include refid="selectDevProcessVo"/>
         where file_id = #{fileId}
@@ -145,6 +156,9 @@
         <id     property="processId"     column="process_id"      />
         <result property="fileId"        column="file_id"         />
         <result property="assignId"      column="assign_id"       />
+        <!-- 所属任务：新任务体系的工序才有值，旧数据为 null -->
+        <result property="taskId"        column="task_id"         />
+        <result property="taskNo"        column="task_no"         />
         <result property="lineType"      column="line_type"       />
         <result property="processCode"   column="process_code"    />
         <result property="processName"   column="process_name"    />
@@ -164,14 +178,17 @@
     </resultMap>
 
     <select id="selectMyTasks" resultMap="MyTaskResult">
-        select p.process_id, p.file_id, p.assign_id, p.line_type, p.process_code, p.process_name,
+        select p.process_id, p.file_id, p.assign_id, p.task_id, p.line_type, p.process_code, p.process_name,
                p.seq_no, p.need_attach, p.status, p.attach_path, p.attach_name,
                p.dev_remark, p.dev_finish_time, p.verify_remark, p.dev_user_name,
                sf.req_code, sf.project_name, sf.current_path,
+               t.task_no,
                coalesce(fv.original_name, sf.file_name) as show_file_name
         from sys_file_dev_process p
         join sys_file sf on sf.file_id = p.file_id
         join sys_file_assign a on a.assign_id = p.assign_id
+        /* 任务编号：任务体系的工序才有；旧数据 / 数据组无任务，为 null */
+        left join sys_dev_task t on t.task_id = p.task_id
         <!-- 取最新版本的名字（sf.file_name 是最初上传那个） -->
         left join (
             select file_id, original_name from (

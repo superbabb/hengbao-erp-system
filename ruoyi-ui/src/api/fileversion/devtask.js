@@ -33,12 +33,14 @@ export function nextTaskNo(category, lineType) {
   })
 }
 
-// 管理员专用：全部任务 + 每个任务的工序 + 数据组工序。
+// 管理员专用：全部任务（分页） + 每个任务的工序 + 数据组工序。
 // 后端不挂权限标识，靠 SecurityUtils.isAdmin() 卡。
-export function adminAllTasks() {
+// 任务量大，走分页；dataProcesses 只在第一页回传。keyword 跨列匹配任务编号/需求名称/施工单号。
+export function adminAllTasks(pageNum, pageSize, keyword) {
   return request({
     url: '/system/file/devtask/admin/all',
-    method: 'get'
+    method: 'get',
+    params: { pageNum: pageNum, pageSize: pageSize, keyword: keyword || undefined }
   })
 }
 
@@ -110,6 +112,17 @@ export function reassignProcess(data) {
     url: '/system/file/devtask/reassignProcess',
     method: 'post',
     data: data
+  })
+}
+
+// 「我的任务」列表的行（含所属任务号）——我的开发任务
+
+// 某任务关联的需求表清单：{taskNo, projectName, lineType, groupCode, files:[{fileId,fileName,reqCode,auditStatus}]}
+// 系统线任务带 projectName（展示「项目 → 需求表」），工业化线为 null。
+export function taskFiles(taskId) {
+  return request({
+    url: '/system/file/devtask/taskFiles/' + taskId,
+    method: 'get'
   })
 }
 

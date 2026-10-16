@@ -21,6 +21,12 @@ public class MyTaskVo
     /** 所属派发记录（人级） */
     private String assignId;
 
+    /** 所属任务ID（新任务体系）；无任务的旧数据为 null */
+    private Long taskId;
+
+    /** 所属任务编号（新任务体系）；无任务的旧数据为 null */
+    private String taskNo;
+
     /** 线路：system / data / industrial_dev / industrial_test */
     private String lineType;
 
