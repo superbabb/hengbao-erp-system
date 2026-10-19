@@ -219,9 +219,9 @@
     </el-dialog>
 
     <!-- 派发到组弹窗 -->
-    <el-dialog title="派发到组" :visible.sync="assignVisible" width="460px" append-to-body
+    <el-dialog title="派发到组" :visible.sync="assignVisible" width="640px" append-to-body
       :close-on-click-modal="false">
-      <el-form label-width="90px">
+      <el-form label-width="110px">
         <el-form-item label="需求名称">
           <span class="check-file-name">{{ assignForm.fileName }}</span>
         </el-form-item>
@@ -236,8 +236,29 @@
             可多选；同一个组、同一个版本不可重复派发。
           </div>
         </el-form-item>
+
+        <!-- 勾选系统组时展开：开发需求列表（派发任务时汇总生成任务书） -->
+        <template v-if="assignToSystem">
+          <el-divider content-position="left">开发需求列表</el-divider>
+
+          <el-form-item label="需求列表" required>
+            <div class="soft-req-list">
+              <div v-for="(item, idx) in softForm.requirementList" :key="idx" class="soft-req-row">
+                <span class="soft-req-no">{{ idx + 1 }}</span>
+                <el-input v-model="softForm.requirementList[idx]" type="textarea" :rows="1"
+                  autosize size="small" placeholder="请输入需求描述" />
+                <el-button type="text" size="mini" icon="el-icon-delete"
+                  :disabled="softForm.requirementList.length <= 1"
+                  @click="removeRequirement(idx)" />
+              </div>
+              <el-button type="text" size="mini" icon="el-icon-plus"
+                @click="addRequirement">增加一条</el-button>
+            </div>
+          </el-form-item>
+        </template>
+
         <el-form-item label="派发说明">
-          <el-input v-model="assignForm.remark" type="textarea" :rows="3" placeholder="可选" />
+          <el-input v-model="assignForm.remark" type="textarea" :rows="2" placeholder="可选" />
         </el-form-item>
       </el-form>
       <div slot="footer">
@@ -299,6 +320,10 @@ export default {
       assignVisible: false,
       assignSubmitting: false,
       assignForm: { fileId: null, fileName: '', groupCodes: [], remark: '' },
+      // 开发需求列表（勾选系统组时展开）
+      softForm: {
+        requirementList: ['']
+      },
       // 归档弹窗
       archiveVisible: false,
       archiveSubmitting: false,
@@ -345,6 +370,10 @@ export default {
     this.getList()
   },
   computed: {
+    /** 派发去向是否包含系统组：控制软件开发任务表单的展开 */
+    assignToSystem() {
+      return (this.assignForm.groupCodes || []).indexOf('system') >= 0
+    },
     /**
      * 当前分池的查询条件：返回 queryMap 里的对象本身，模板 v-model 直接写入它。
      */
@@ -378,12 +407,11 @@ export default {
     }
   },
   watch: {
-    /** 目录搜索框 → 过滤树，并把命中路径展开 */
+    /** 目录搜索框 → 过滤两棵目录树（归档 dirTree / 审核 dirTreeCheck） */
     dirFilter(val) {
       this.$nextTick(() => {
-        if (!this.$refs.dirTree) return
-        this.$refs.dirTree.filter(val)
-        if (val) this.expandFilteredNodes()
+        this.applyDirFilter(this.$refs.dirTreeCheck, val)
+        this.applyDirFilter(this.$refs.dirTree, val)
       })
     },
     /**
@@ -392,16 +420,17 @@ export default {
      */
     dirPopoverVisible(val) {
       if (!val) return
-      const cur = (this.archiveForm.targetPath || '').trim()
+      // 哪个弹窗开着就取哪张表单的路径；两个弹窗共用同一个下拉面板
+      const form = (this.checkVisible && !this.archiveVisible) ? this.checkForm : this.archiveForm
+      const cur = (form.targetPath || '').trim()
       // 路径仍是自动填充值时展示完整目录树；否则取路径最后一段作为搜索词
       const seg = (cur && cur === this.autoFilledPath)
               ? ''
               : (cur.split('/').filter(Boolean).pop() || '')
       this.dirFilter = seg
       this.$nextTick(() => {
-        if (!this.$refs.dirTree) return
-        this.$refs.dirTree.filter(seg)
-        if (seg) this.expandFilteredNodes()
+        this.applyDirFilter(this.$refs.dirTreeCheck, seg)
+        this.applyDirFilter(this.$refs.dirTree, seg)
       })
     }
   },
@@ -683,35 +712,38 @@ export default {
       return roots
     },
     /**
-     * 目录树模糊过滤：自身命中或任一祖先命中都保留。
+     * 目录树模糊过滤：命中项及其整棵子树可见。
+     * <p>
+     * 判定规则：自身命中，或任一父目录命中，则本节点可见。
+     * 因此命中一个目录时，它下面的所有子目录一并展示（便于选中具体层级）；
+     * 与命中项无关的分支仍会被剪掉。
+     * <p>
+     * 命中项的祖先链由 el-tree 自动保留（自身不可见但任一子节点可见时置为可见）。
      */
     filterDirNode(value, data, node) {
       if (!value) return true
       const kw = value.toLowerCase()
-      if (!node) {
-        // 防御：拿不到 Node 实例时退化为只比自身
-        return (data && data.label || '').toLowerCase().indexOf(kw) >= 0
-      }
-      let cur = node
+      const hit = d => ((d && d.label) || '').toLowerCase().indexOf(kw) >= 0
+      if (hit(data)) return true
+      // 父目录命中 → 本目录也算命中，保留其子树
+      let cur = node ? node.parent : null
       while (cur) {
-        const label = (cur.data && cur.data.label) || ''
-        if (label.toLowerCase().indexOf(kw) >= 0) {
-          return true
-        }
+        if (hit(cur.data)) return true
         cur = cur.parent
       }
       return false
     },
     /**
-     * 把过滤后仍然可见的节点展开，让命中的目录连同其子文件夹一眼可见。
+     * 对单棵目录树应用过滤词。
      * <p>
-     * 光靠 filterDirNode 保留子树还不够 —— 节点默认是收起的，
-     * 用户仍要点一下才能看到子文件夹（他描述的就是「点了没反应」）。
+     * 两棵目录树（归档 dirTree / 审核 dirTreeCheck）共用同一套过滤逻辑；
+     * 某棵树的弹窗从未打开时 ref 不存在，直接跳过。
      */
-    expandFilteredNodes() {
-      // 两棵树都要展开（审核弹窗用 dirTreeCheck）
-      this.expandTreeNodes(this.$refs.dirTree)
-      this.expandTreeNodes(this.$refs.dirTreeCheck)
+    applyDirFilter(tree, val) {
+      if (!tree || typeof tree.filter !== 'function') return
+      tree.filter(val)
+      // el-tree 已自动展开可见节点，这里再展开一次作为兜底
+      if (val) this.expandTreeNodes(tree)
     },
     /** 把过滤后仍可见的节点展开（抽出来供两棵树共用） */
     expandTreeNodes(tree) {
@@ -832,16 +864,41 @@ export default {
         groupCodes: [],
         remark: ''
       }
+      // 每次打开重置需求列表，避免沿用上一份的输入
+      this.softForm = {
+        requirementList: ['']
+      }
       this.assignVisible = true
+    },
+    /** 需求列表加一行 */
+    addRequirement() {
+      this.softForm.requirementList.push('')
+    },
+    /** 需求列表删一行（至少保留一条） */
+    removeRequirement(idx) {
+      if (this.softForm.requirementList.length <= 1) {
+        return
+      }
+      this.softForm.requirementList.splice(idx, 1)
     },
     /** 提交派发（可多选） */
     submitAssign() {
       if (!this.assignForm.groupCodes || !this.assignForm.groupCodes.length) {
-        this.$message.warning('请至少选择一个派发去向（数据组 / 开发组）')
+        this.$message.warning('请至少选择一个派发去向（数据组 / 系统组 / 工业化组）')
         return
       }
+      // 勾选系统组时必须填写需求列表
+      let requirementList = []
+      if (this.assignToSystem) {
+        const reqs = (this.softForm.requirementList || []).filter(s => s && s.trim())
+        if (!reqs.length) {
+          this.$message.warning('请至少填写一条开发需求')
+          return
+        }
+        requirementList = reqs.map(s => s.trim())
+      }
       this.assignSubmitting = true
-      assignReqGroup(this.assignForm.fileId, this.assignForm.groupCodes, this.assignForm.remark)
+      assignReqGroup(this.assignForm.fileId, this.assignForm.groupCodes, this.assignForm.remark, requirementList)
         .then(() => {
           this.$modal.msgSuccess('派发成功')
           this.assignVisible = false
@@ -1002,5 +1059,29 @@ export default {
   margin-top: 6px;
   max-height: 270px;
   overflow: auto;
+}
+
+/* 软件开发任务：需求列表逐行编辑 */
+.audit-center .soft-req-list {
+  width: 100%;
+}
+
+.audit-center .soft-req-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.audit-center .soft-req-no {
+  flex: 0 0 20px;
+  line-height: 30px;
+  color: #8993A4;
+  font-size: 12px;
+  text-align: right;
+}
+
+.audit-center .soft-req-row .el-textarea {
+  flex: 1;
 }
 </style>

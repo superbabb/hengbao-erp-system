@@ -853,8 +853,11 @@ public class FileManageServiceImpl implements IFileManageService {
         if (all == null || all.isEmpty()) {
             return Collections.emptyList();
         }
-        // 标签筛选依赖 tags，需在 matches() 之前回填
-        fillEffectiveTags(all);
+        // 只有标签筛选需要命中判定前就有 tags；其余条件由 matches() 自行判断
+        boolean needTagsForMatch = query.getTags() != null && !query.getTags().isEmpty();
+        if (needTagsForMatch) {
+            fillEffectiveTags(all);
+        }
         String currentDirId = query.getParentId();
 
         // 建 fileId 索引
@@ -904,6 +907,10 @@ public class FileManageServiceImpl implements IFileManageService {
             if (tb == null) return -1;
             return tb.compareTo(ta);
         });
+        // 非标签筛选：命中结果已确定，只给将要返回的行回填标签
+        if (!needTagsForMatch) {
+            fillEffectiveTags(result);
+        }
         return result;
     }
 

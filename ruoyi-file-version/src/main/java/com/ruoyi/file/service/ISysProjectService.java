@@ -55,16 +55,20 @@ public interface ISysProjectService
     java.util.Map<String, Object> statusOf(String projectId);
 
     /**
-     * 解析派发时提交的项目。
+     * 按名称解析派发时提交的项目：同名则合并到已有项目，无名则新建。
      * <p>
-     * 语义由「添加新项目」复选框（{@code createNew}）决定：{@code true} 时建档新项目
-     * （名称必需，ID 由后端生成，忽略 {@code projectId}）；{@code false} 时只归入已有项目，
-     * {@code projectId} 无效则返回 {@code null}，不凭名称新建。
+     * 名称为空时返回 {@code null}（本次派发不涉及项目）。
+     * 名称重复时取建得最早的那一条（历史上允许重名）。
      *
-     * @param projectId   选中的已有项目 ID，可为空
-     * @param projectName 项目名称，可为空
-     * @param createNew   是否建档新项目（即「添加新项目」被勾选）
-     * @return 生效的项目；未指定 / 归入失败时返回 null
+     * @param projectName 项目名称
+     * @return 生效的项目；名称为空时返回 null
      */
-    SysProject resolveOrCreate(String projectId, String projectName, boolean createNew);
+    SysProject resolveByName(String projectName);
+
+    /**
+     * 按名称精确匹配（只查未删除），按创建时间升序。
+     * <p>
+     * 用于判定本次派发是「新单」还是「升级」：命中即升级。
+     */
+    java.util.List<SysProject> selectByName(String projectName);
 }

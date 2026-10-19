@@ -85,6 +85,14 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
   @Autowired
   private com.ruoyi.file.service.IFileOperLogService fileOperLogService;
 
+  /** 需求条目：派发任务时按项目聚合，用于生成任务书 */
+  @Autowired
+  private com.ruoyi.file.mapper.FileRequirementItemMapper fileRequirementItemMapper;
+
+  /** 软件开发任务文档生成 */
+  @Autowired
+  private com.ruoyi.file.service.ISoftwareTaskDocService softwareTaskDocService;
+
   /** 项目实体：系统线派发时解析 / 新建项目 */
   @Autowired
   private com.ruoyi.file.service.ISysProjectService sysProjectService;
@@ -245,13 +253,53 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
     }
 
   @Override
-  public Map<String, Object> listAllForAdmin(Integer pageNum, Integer pageSize, String keyword)
+  public Map<String, Object> listAllForAdmin(Integer pageNum, Integer pageSize, String keyword,
+                                             java.util.List<String> groupCodes)
   {
-      // 管理员专用：非管理员返回 null，由 Controller 报错
-      if (!SecurityUtils.isAdmin())
+      boolean admin = SecurityUtils.isAdmin();
+
+      /*
+       * 可见范围：管理员看全部；其余人只看本组线路。
+       * groupCodes 由前端传入，但不能采信 —— 必须在服务端用角色重新圈定允许的组，
+       * 否则系统组人员传 industrial 就能看到工业化线。
+       */
+      java.util.List<String> scopeGroups = new java.util.ArrayList<>();
+      if (!admin)
       {
-          log.warn("[DevTask] 非管理员访问全部任务视图，已拒绝：{}", curUser());
-          return null;
+          for (DevGroupEnum g : new DevGroupEnum[]{DevGroupEnum.SYSTEM, DevGroupEnum.INDUSTRIAL})
+          {
+              if (SecurityUtils.hasRole(g.getDispatcherRole()))
+              {
+                  scopeGroups.add(g.getCode());
+              }
+          }
+          if (scopeGroups.isEmpty())
+          {
+              log.warn("[DevTask] 既非管理员也非派发人员，拒绝访问任务视图：{}", curUser());
+              return null;
+          }
+          // 显式指定的组必须落在允许范围内
+          if (groupCodes != null && !groupCodes.isEmpty())
+          {
+              java.util.List<String> requested = new java.util.ArrayList<>();
+              for (String gc : groupCodes)
+              {
+                  if (gc != null && !gc.trim().isEmpty())
+                  {
+                      requested.add(gc.trim());
+                  }
+              }
+              if (!requested.isEmpty())
+              {
+                  if (!scopeGroups.containsAll(requested))
+                  {
+                      log.warn("[DevTask] 请求越权的组 {}，允许范围 {}，已拒绝：{}",
+                              requested, scopeGroups, curUser());
+                      return null;
+                  }
+                  scopeGroups = requested;
+              }
+          }
       }
 
       int page = (pageNum == null || pageNum < 1) ? 1 : pageNum;
@@ -266,8 +314,13 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
       {
           query.getParams().put("keyword", kw);
       }
+      // 管理员不限制组；派发人员按本组线路过滤
+      if (!admin)
+      {
+          query.getParams().put("groupCodes", scopeGroups);
+      }
 
-      // 全部任务（不过滤组、不过滤状态）：总数与当页各查一次，不用分页插件
+      // 总数与当页各查一次，不用分页插件
       long total = sysDevTaskMapper.countTasksForAdmin(query);
       query.getParams().put("offset", (page - 1) * size);
       query.getParams().put("limit", size);
@@ -668,12 +721,12 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
     // 并发派发可能算出同一编号，故以 synchronized 串行化
   public synchronized AjaxResult dispatchTasks(String fileId, String assignId, String lineType,
                                   String projectType, String category, String orderNo,
-                                  String projectName, String projectId, boolean createNewProject,
+                                  String projectName,
                                   java.util.List<String> fileIds,
                                   java.util.List<java.util.Map<String, Object>> items, String remark)
   {
-      log.info("[DevTask] 按工序派人：fileId={} lineType={} projectType={} category={} orderNo={} projectName={} projectId={} createNewProject={} fileIds={} 工序数={} 用户={}",
-              fileId, lineType, projectType, category, orderNo, projectName, projectId, createNewProject,
+      log.info("[DevTask] 按工序派人：fileId={} lineType={} projectType={} category={} orderNo={} projectName={} fileIds={} 工序数={} 用户={}",
+              fileId, lineType, projectType, category, orderNo, projectName,
               fileIds, items == null ? 0 : items.size(), curUser());
       if (StringUtils.isEmpty(lineType))
       {
@@ -768,18 +821,24 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
       }
 
       /*
-       * 项目名称 / 项目 ID：仅系统线处理。
-       * 传了 projectId → 归入已有项目（名称以库里的为准）；只传名称 → 新建项目（允许重名）；
-       * 都没传 → 不涉及项目，任务名称回退文件名。
+       * 项目名称：仅系统线处理。
+       * 有同名项目则合并到它，无同名则新建；都没传 → 不涉及项目，任务名称回退文件名。
        */
       String effectiveProjectName = null;
       // 项目 ID 提到方法级：建任务 / 复用任务时都要用；非系统线恒为 null
       String effectiveProjectId = null;
-      /* 系统线且项目名非空时，解析或新建项目 */
+      // 本次派发前是否已存在同名项目（决定任务书填「升级」还是「新单」）
+      boolean projectExistsBefore = false;
+      /* 系统线且项目名非空时，按名称解析或新建项目 */
       if (DevLineEnum.SYSTEM == line && StringUtils.isNotEmpty(fileId)
               && StringUtils.isNotEmpty(projectName))
       {
-          SysProject proj = sysProjectService.resolveOrCreate(projectId, projectName, createNewProject);
+          // 先查一次：命中已有同名项目即「升级」
+          java.util.List<com.ruoyi.file.domain.SysProject> same =
+                  sysProjectService.selectByName(projectName.trim());
+          projectExistsBefore = same != null && !same.isEmpty();
+
+          SysProject proj = sysProjectService.resolveByName(projectName);
           if (proj != null)
           {
               /*
@@ -1115,6 +1174,31 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
       }
       log.info("[DevTask]   已派：任务 {}（{}）共 {} 道工序：{}",
               taskNo, lineType, newProcesses.size(), String.join("；", done));
+
+      /*
+       * 系统线：生成任务指示书与需求列表。
+       * 需求列表取该项目下所有需求表的条目合并；项目编号、人员等字段置空。
+       * 生成失败只记 warn，不影响派发。
+       */
+      if (DevLineEnum.SYSTEM == line && StringUtils.isNotEmpty(effectiveProjectId))
+      {
+          try
+          {
+              java.util.List<com.ruoyi.file.domain.FileRequirementItem> reqItems =
+                      fileRequirementItemMapper.selectByProjectId(effectiveProjectId);
+              String dir = com.ruoyi.common.config.RuoYiConfig.getProfile()
+                      + java.io.File.separator + "softwareTask" + java.io.File.separator + "task"
+                      + java.io.File.separator + task.getTaskId();
+              // 「升级」判定：同名项目在本次派发前已存在
+              boolean isUpgrade = projectExistsBefore;
+              softwareTaskDocService.generateForTask(taskNo, isUpgrade, effectiveProjectName,
+                      latestExpect, reqItems, dir);
+          }
+          catch (Exception e)
+          {
+              log.warn("[DevTask] 任务书生成失败（不影响派发）：{}", taskNo, e);
+          }
+      }
 
       return AjaxResult.success("已派发：" + String.join("；", done));
   }

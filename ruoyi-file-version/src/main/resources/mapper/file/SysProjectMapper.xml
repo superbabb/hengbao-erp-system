@@ -37,6 +37,18 @@
     </select>
 
     <!--
+      按名称精确匹配（派发时决定「合并到已有项目」还是「新建项目」）。
+      比较用库的排序规则（Chinese_PRC_CI_AS，大小写不敏感），与页面检索口径一致。
+      建得最早的排在前面：历史上允许重名，命中多条时取这一条。
+    -->
+    <select id="selectByName" resultMap="SysProjectResult">
+        <include refid="selectSysProjectVo"/>
+        where project_name = #{projectName}
+          and (del_flag is null or del_flag = '0')
+        order by create_time asc
+    </select>
+
+    <!--
       项目检索候选：file_count = 挂在项目下的需求表数，last_assign_time = 这些表最近一次更新时间。
       两个统计都排除目录、排除已删，与 selectProjectStatus 一致。
 

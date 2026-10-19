@@ -106,6 +106,9 @@ public class FileAssignServiceImpl implements IFileAssignService
     @Autowired
     private IFileOperLogService fileOperLogService;
 
+    @Autowired
+    private com.ruoyi.file.mapper.FileRequirementItemMapper fileRequirementItemMapper;
+
     /** 工序验收完后推进所属任务状态 */
     @Autowired
     private SysDevTaskMapper sysDevTaskMapper;
@@ -116,15 +119,17 @@ public class FileAssignServiceImpl implements IFileAssignService
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public AjaxResult assignToGroups(String fileId, List<String> groupCodes, String remark)
+    public AjaxResult assignToGroups(String fileId, List<String> groupCodes, String remark,
+                                     List<String> requirementList)
     {
-        return assignToGroupInternal(fileId, groupCodes, remark);
+        return assignToGroupInternal(fileId, groupCodes, remark, requirementList);
     }
 
     /**
      * 「派发到组」的实现：把需求派到数据组 / 系统组 / 工业化组。
      */
-    private AjaxResult assignToGroupInternal(String fileId, List<String> groupCodes, String remark)
+    private AjaxResult assignToGroupInternal(String fileId, List<String> groupCodes, String remark,
+                                             List<String> requirementList)
     {
         log.info("[AssignSvc] assignToGroupInternal 入口 fileId={} groupCodes={} remark={} 用户={}",
                 fileId, groupCodes, remark, curUserBrief());
@@ -228,6 +233,38 @@ public class FileAssignServiceImpl implements IFileAssignService
             }
 
             assignedLabels.add(group.getLabel());
+        }
+
+        /*
+         * 开发需求列表：只有派到系统组时才保存（任务书只给系统线）。
+         * 整表覆盖：同一张需求表再次派发时以本次为准。
+         */
+        if (groups.contains(DevGroupEnum.SYSTEM) && requirementList != null && !requirementList.isEmpty())
+        {
+            fileRequirementItemMapper.deleteByFileId(fileId);
+            java.util.List<com.ruoyi.file.domain.FileRequirementItem> items = new java.util.ArrayList<>();
+            int seq = 0;
+            for (String s : requirementList)
+            {
+                if (s == null || s.trim().isEmpty())
+                {
+                    continue;
+                }
+                seq++;
+                com.ruoyi.file.domain.FileRequirementItem it = new com.ruoyi.file.domain.FileRequirementItem();
+                it.setRequirementId(String.valueOf(IdUtil.getSnowflake().nextId()));
+                it.setFileId(fileId);
+                it.setSeqNo(seq);
+                it.setContent(s.trim());
+                it.setCreateBy(SecurityUtils.getUsername());
+                it.setCreateTime(DateUtils.getNowDate());
+                items.add(it);
+            }
+            if (!items.isEmpty())
+            {
+                fileRequirementItemMapper.batchInsert(items);
+                log.info("[AssignSvc] 已保存开发需求列表：fileId={} {} 条", fileId, items.size());
+            }
         }
 
         return AjaxResult.success("已派发到「" + String.join("」「", assignedLabels) + "」");

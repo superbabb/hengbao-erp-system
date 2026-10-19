@@ -28,7 +28,8 @@ public interface IFileAssignService
      * @param remark     派发说明（可选）
      * @return 结果
      */
-    AjaxResult assignToGroups(String fileId, List<String> groupCodes, String remark);
+    AjaxResult assignToGroups(String fileId, List<String> groupCodes, String remark,
+                             List<String> requirementList);
 
     /**
      * 按组查询可派发的开发人员（只含该组角色且启用、未删除的用户）。

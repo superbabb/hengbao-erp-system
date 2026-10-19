@@ -77,19 +77,22 @@ public class SysDevTaskController extends BaseController
   }
 
   /**
-   * 管理员专用：全部任务（分页） / 每个任务的工序 / 数据组工序。
+   * 全部任务（分页） / 每个任务的工序 / 数据组工序。
+   * <p>
+   * 管理员看全部；系统组 / 工业化组的派发人员只看本组线路（组范围由服务端按角色圈定）。
    */
   @GetMapping("/admin/all")
   public AjaxResult allForAdmin(@RequestParam(value = "pageNum", required = false) Integer pageNum,
                                 @RequestParam(value = "pageSize", required = false) Integer pageSize,
-                                @RequestParam(value = "keyword", required = false) String keyword)
+                                @RequestParam(value = "keyword", required = false) String keyword,
+                                @RequestParam(value = "groupCodes", required = false) java.util.List<String> groupCodes)
   {
-      log.info("[DevTaskAPI] >>> GET /admin/all（管理员全部任务视图）pageNum={} pageSize={} keyword={} 当前用户：{}",
-              pageNum, pageSize, keyword, com.ruoyi.common.utils.SecurityUtils.getUsername());
-      Map<String, Object> data = sysDevTaskService.listAllForAdmin(pageNum, pageSize, keyword);
+      log.info("[DevTaskAPI] >>> GET /admin/all（任务视图）pageNum={} pageSize={} keyword={} groupCodes={} 当前用户：{}",
+              pageNum, pageSize, keyword, groupCodes, com.ruoyi.common.utils.SecurityUtils.getUsername());
+      Map<String, Object> data = sysDevTaskService.listAllForAdmin(pageNum, pageSize, keyword, groupCodes);
       if (data == null)
       {
-          return AjaxResult.error("仅管理员可见");
+          return AjaxResult.error("无权查看任务视图（仅管理员与本组派发人员）");
       }
       return AjaxResult.success(data);
   }
@@ -187,15 +190,8 @@ public class SysDevTaskController extends BaseController
       String category = str(body.get("category"));
       // 施工单号：手工录入、可选，不做校验
       String orderNo = str(body.get("orderNo"));
-      // 项目名称 / 项目 ID：系统线派发时传入，其他线为 null
+      // 项目名称：系统线派发时传入，其他线为 null
       String projectName = str(body.get("projectName"));
-      String projectId = str(body.get("projectId"));
-      /*
-       * 是否建档新项目 —— 即派发页「添加新项目」是否被勾选。
-       * true 用 projectName 新建项目；false 只归入 projectId 指向的已有项目。
-       * 缺省 false。
-       */
-      boolean createNewProject = "true".equalsIgnoreCase(str(body.get("createNewProject")));
       String remark = str(body.get("remark"));
       // 系统线可一次派发项目下多张表，经 fileIds 传入；其余线不传。
       java.util.List<String> fileIds = new java.util.ArrayList<>();
@@ -223,7 +219,7 @@ public class SysDevTaskController extends BaseController
           }
       }
       return sysDevTaskService.dispatchTasks(fileId, assignId, lineType,
-              projectType, category, orderNo, projectName, projectId, createNewProject,
+              projectType, category, orderNo, projectName,
               fileIds, items, remark);
   }
 

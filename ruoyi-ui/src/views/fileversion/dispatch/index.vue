@@ -113,7 +113,7 @@
                 size="small"
                 style="width: 100%"
                 :fetch-suggestions="fetchProjects"
-                :placeholder="addNewProject ? '新建模式：直接输入新项目名' : '输入以检索已有项目（须从下拉选中）'"
+                :placeholder="'输入以检索已有项目（须从下拉选中）'"
                 clearable
                 @input="onProjectNameInput"
                 @select="onProjectPick">
@@ -125,22 +125,11 @@
                 </template>
               </el-autocomplete>
             </div>
-            <!--
-              「添加新项目」开关 + 项目编号。
-              未勾选：归入所选已有项目，显示其编号（只读），属性由项目带出并锁定；
-              勾选：按新项目建档，编号框隐藏，属性解锁由用户填。
-            -->
+            <!-- 项目编号：选中已有项目后显示其编号（只读，不在本次提交中传给后端） -->
             <div v-if="fileId" class="field">
-              <label>添加新项目</label>
-              <el-checkbox v-model="addNewProject" :disabled="!!boundProjectId" @change="onAddNewProjectChange">新建（不归入已有项目）</el-checkbox>
-              <div v-if="boundProjectId" class="proj-meta" style="margin-top:4px">
-                该需求表已归属本项目，不能改为其他/新建项目
-              </div>
-            </div>
-            <div v-if="fileId && !addNewProject" class="field">
               <label>项目编号</label>
               <el-input :value="form.projectId || ''" size="small" disabled
-                placeholder="选择已有项目后自动带出" />
+                placeholder="选择已有项目后自动填充" />
             </div>
             <!--
               可一起派发的其他需求表：列出本组待派、且未派过本线的表，
@@ -339,17 +328,6 @@ export default {
       // 通过候选选中的项目（{projectId, projectName}）；未经选中则为 null
       selectedProject: null,
       /*
-       * 「添加新项目」开关。
-       * false（默认）：归入已有项目，项目类型 / 分类 / 施工单号由项目带出并锁定；
-       * true：按新项目建档，三者解锁可填。仅系统线使用。
-       */
-      addNewProject: false,
-      /*
-       * 本次要派的表已归属的项目 ID（从待分派合并行进来才有值）。
-       * 有值时禁掉「添加新项目」，避免把表从原项目搬走。
-       */
-      boundProjectId: null,
-      /*
        * 所选项目是否真的带出了属性（项目类型 / 分类）。
        * 带不出值时三者不锁，由用户填写。
        */
@@ -381,10 +359,10 @@ export default {
     },
     /**
      * 项目类型 / 分类 / 施工单号是否锁定。
-     * 条件：系统线、未勾选「添加新项目」、且所选项目确实带出了属性。
+     * 条件：系统线、且所选项目确实带出了属性。
      */
     projectFieldsLocked() {
-      return this.isSystemLine && !this.addNewProject && this.hasProjectAttrs
+      return this.isSystemLine && this.hasProjectAttrs
     },
     /**
      * 可「一起派」的其他需求表：本组待派列表中排除当前表、
@@ -477,7 +455,6 @@ export default {
        * 复位表单：先清空与本次文件无关的派发参数与项目选择，再按 query 预填。
        */
       this.resetForm()
-      this.addNewProject = false
       this.hasProjectAttrs = false
       this.form.projectType = ''
       this.form.category = ''
@@ -492,8 +469,6 @@ export default {
        */
       const pid = q.projectId || null
       const pname = q.projectName || ''
-      // 表已归属某项目（从合并行进来）时禁止改归别处或新建，跨项目会被后端护栏拒绝
-      this.boundProjectId = (pid && pname) ? pid : null
       if (pid && pname) {
         this.selectedProject = { projectId: pid, projectName: pname }
         this.form.projectName = pname
@@ -561,12 +536,6 @@ export default {
      * el-autocomplete 要求候选项带 value 字段，这里按它的形状铺平接口数据。
      */
     fetchProjects(qs, cb) {
-      // 新建模式下不给候选，避免选中候选时把名称改成已有项目名而误建同名项目
-      if (this.addNewProject) {
-        this.projectCandidates = []
-        cb([])
-        return
-      }
       searchProjects(qs).then(res => {
         const rows = res.data || []
         this.projectCandidates = rows.map(p => ({
@@ -592,10 +561,6 @@ export default {
      * 三者由后端候选接口一并返回；带不出值时保持解锁，由用户填。
      */
     onProjectPick(item) {
-      // 新建模式下候选本不会出现，此处再拦一次，避免误归入已有项目
-      if (this.addNewProject) {
-        return
-      }
       this.$set(this.form, 'projectName', item.projectName)
       this.$set(this.form, 'projectId', item.projectId)
       // 单独记一份「选中的项目」：候选列表随输入刷新，不能依赖它做判断
@@ -608,33 +573,9 @@ export default {
       this.refreshNextNo()
     },
     /**
-     * 「添加新项目」开关：勾选为建档新项目（属性解锁，编号由后端生成），
-     * 未勾选则归入已有项目（清掉继承来的属性，等用户重选）。
-     */
-    onAddNewProjectChange(val) {
-      // 显式回写一次，不依赖 v-model 的时序
-      this.addNewProject = val
-      this.selectedProject = null
-      this.hasProjectAttrs = false
-      // 两种模式都不提交 projectId：新建由后端生成，归入由 selectedProject 决定
-      this.$set(this.form, 'projectId', null)
-      this.$set(this.form, 'projectType', '')
-      this.$set(this.form, 'category', '')
-      this.$set(this.form, 'orderNo', '')
-      // 勾选新建时清空名称，避免沿用刚才选中的旧项目名而建出同名项目
-      if (val) {
-        this.$set(this.form, 'projectName', '')
-      }
-      this.refreshNextNo()
-    },
-    /**
-     * 项目名称手工改动：与所选项目名不一致时解除绑定并清掉带出的属性；
-     * 新建模式下不处理。
+     * 项目名称手工改动：与所选项目名不一致时解除绑定并清掉带出的属性。
      */
     onProjectNameInput(val) {
-      if (this.addNewProject) {
-        return
-      }
       const sp = this.selectedProject
       if (sp && val !== sp.projectName) {
         this.selectedProject = null
@@ -655,7 +596,7 @@ export default {
         return
       }
       searchProjects(projectName).then(res => {
-        if (this.addNewProject || this.form.projectId !== projectId) {
+        if (this.form.projectId !== projectId) {
           return
         }
         const hit = (res.data || []).find(p => p.projectId === projectId)
@@ -685,23 +626,6 @@ export default {
       }).catch(() => {
         this.pendingList = []
       })
-    },
-    /**
-     * 提交时归入的项目 ID：勾选「添加新项目」或名称与所选项目不一致时返回 null；
-     * 非系统线恒返回 null。
-     */
-    effectiveProjectId() {
-      if (!this.isSystemLine) {
-        return null
-      }
-      if (this.addNewProject) {
-        return null
-      }
-      const sp = this.selectedProject
-      if (sp && this.form.projectName === sp.projectName) {
-        return sp.projectId
-      }
-      return null
     },
     /**
      * 提交时要派发的一组需求表 ID：当前表恒在首位，其余为勾选项。
@@ -863,15 +787,11 @@ export default {
           return
         }
         /*
-         * 勾选「添加新项目」须填名称；未勾选须从下拉选中一个已有项目。
+         * 项目名称必填：后端按名称匹配已有项目，命中则合并、未命中则新建。
          * 仅在提供项目入口（有需求表）时校验。
          */
-        if (this.fileId && this.addNewProject && !this.form.projectName.trim()) {
+        if (this.fileId && !this.form.projectName.trim()) {
           this.$message.warning('请填写项目名称')
-          return
-        }
-        if (this.fileId && !this.addNewProject && !this.effectiveProjectId()) {
-          this.$message.warning('请从下拉中选择一个已有项目；如需新建项目，请勾选「添加新项目」')
           return
         }
       }
@@ -888,11 +808,8 @@ export default {
         projectType: this.isSystemLine ? (this.form.projectType || null) : null,
         category: this.isSystemLine ? (this.form.category || null) : null,
         orderNo: this.isSystemLine ? (this.form.orderNo || null) : null,
-        // 非系统线恒为 null；trim 后再交，避免纯空格名被后端判为空
+        // 非系统线恒为 null；trim 后再交，后端按名称匹配已有项目、未命中则新建
         projectName: (this.isSystemLine && this.fileId) ? (this.form.projectName.trim() || null) : null,
-        projectId: this.effectiveProjectId(),
-        // 勾选「添加新项目」→ 后端按 projectName 建档；未勾选 → 只归入 projectId 指向的项目
-        createNewProject: !!(this.isSystemLine && this.fileId && this.addNewProject),
         // 勾选了其他表时传一组；只一张时为 null
         fileIds: this.effectiveFileIds(),
         remark: this.form.remark,

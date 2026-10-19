@@ -74,11 +74,17 @@ export function submitReqChange(formData) {
 //   system      系统组
 //   industrial  工业化组
 // 同一个组、同一个版本不可重复派发。
-export function assignReqGroup(fileId, groupCodes, remark) {
+export function assignReqGroup(fileId, groupCodes, remark, requirementList) {
   return request({
     url: '/system/file/req/assignGroup',
     method: 'post',
-    data: { fileId: fileId, groupCodes: groupCodes, remark: remark }
+    data: {
+      fileId: fileId,
+      groupCodes: groupCodes,
+      remark: remark,
+      // 勾选系统组时附带：后端保存为需求条目，供派发任务时生成任务书
+      requirementList: requirementList || []
+    }
   })
 }
 

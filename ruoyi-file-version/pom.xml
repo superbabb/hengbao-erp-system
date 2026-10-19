@@ -41,5 +41,11 @@
             <artifactId>hutool-all</artifactId>
             <version>5.8.47</version>
         </dependency>
+        <!-- Word 模板引擎：依赖 poi-ooxml 4.1.2，与项目现有 POI 版本一致，无需升级 -->
+        <dependency>
+            <groupId>com.deepoove</groupId>
+            <artifactId>poi-tl</artifactId>
+            <version>1.10.3</version>
+        </dependency>
     </dependencies>
 </project>
