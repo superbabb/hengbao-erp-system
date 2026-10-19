@@ -75,6 +75,8 @@
 	<logger name="com.ruoyi" level="info" />
 	<!-- Spring日志级别控制  -->
 	<logger name="org.springframework" level="warn" />
+	<!-- poi-tl 模板引擎：渲染每个占位符都打 INFO，正常生成不需要 -->
+	<logger name="com.deepoove" level="warn" />
 
 	<root level="info">
 		<appender-ref ref="console" />

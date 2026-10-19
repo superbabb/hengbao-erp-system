@@ -68,8 +68,11 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <select id="selectEffectiveTagsByFileIds" resultType="com.ruoyi.file.domain.FileDict">
         select fd.file_id as fileId, fd.dict_value as dictValue
         from file_dict fd
-        left join sys_file_version cv
-          on cv.file_id = fd.file_id and cv.is_current = '1'
+        outer apply (
+            select top 1 v.version_id
+            from sys_file_version v
+            where v.file_id = fd.file_id and v.is_current = '1'
+        ) cv
         where fd.file_id in
         <foreach collection="fileIds" item="fileId" open="(" separator="," close=")">#{fileId}</foreach>
           and (

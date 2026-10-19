@@ -33,14 +33,20 @@ export function nextTaskNo(category, lineType) {
   })
 }
 
-// 管理员专用：全部任务（分页） + 每个任务的工序 + 数据组工序。
-// 后端不挂权限标识，靠 SecurityUtils.isAdmin() 卡。
+// 任务视图（分页） + 每个任务的工序 + 数据组工序。
+// 管理员看全部；系统组 / 工业化组的派发人员只看本组线路（组范围由服务端按角色圈定）。
 // 任务量大，走分页；dataProcesses 只在第一页回传。keyword 跨列匹配任务编号/需求名称/施工单号。
-export function adminAllTasks(pageNum, pageSize, keyword) {
+export function adminAllTasks(pageNum, pageSize, keyword, groupCodes) {
   return request({
     url: '/system/file/devtask/admin/all',
     method: 'get',
-    params: { pageNum: pageNum, pageSize: pageSize, keyword: keyword || undefined }
+    params: {
+      pageNum: pageNum,
+      pageSize: pageSize,
+      keyword: keyword || undefined,
+      // 逗号分隔：Spring MVC 绑定 List<String> 的标准写法
+      groupCodes: (groupCodes && groupCodes.length) ? groupCodes.join(',') : undefined
+    }
   })
 }
 
@@ -164,6 +170,17 @@ export function downloadDevTaskAttach(taskId) {
   console.log('[API] → GET /system/file/devtask/attach/' + taskId)
   return request({
     url: '/system/file/devtask/attach/' + taskId,
+    method: 'get',
+    responseType: 'blob'
+  })
+}
+
+// 打包下载任务的全部附件：关联需求表 + 全部工序附件（zip 二进制流）。
+// zip 内分「需求表/」与「工序附件/」两个目录。
+export function downloadTaskAllAttachZip(taskId) {
+  console.log('[API] → GET /system/file/req/task/allAttachZip/' + taskId)
+  return request({
+    url: '/system/file/req/task/allAttachZip/' + taskId,
     method: 'get',
     responseType: 'blob'
   })

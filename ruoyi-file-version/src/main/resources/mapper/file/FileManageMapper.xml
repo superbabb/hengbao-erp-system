@@ -261,7 +261,11 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         where sf.is_folder = '0'
           and (sf.delete_flag is null or sf.delete_flag = '0')
           and sf.audit_status &gt;= '40'   <!-- 只认已归档的：未归档的 current_path 是 '/'，填进目标路径会导致归档失败 -->
-          and fv.original_name like concat(#{prefix}, '%')
+          <!--
+            字面前缀匹配。不用 LIKE：文件名里的 _ % [ ] 在 LIKE 中是通配符，
+            会把「外包」与「外包-送检」这类不同系列误认为同系列。
+          -->
+          and left(fv.original_name, len(#{prefix})) = #{prefix}
         <if test="excludeFileId != null and excludeFileId != ''">
             and sf.file_id != #{excludeFileId}
         </if>
@@ -288,7 +292,11 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         ) fv on fv.file_id = sf.file_id
         where sf.is_folder = '0'
           and (sf.delete_flag is null or sf.delete_flag = '0')
-          and fv.original_name like concat(#{prefix}, '%')
+          <!--
+            字面前缀匹配。不用 LIKE：文件名里的 _ % [ ] 在 LIKE 中是通配符，
+            会把「外包」与「外包-送检」这类不同系列误判为同系列。
+          -->
+          and left(fv.original_name, len(#{prefix})) = #{prefix}
         <if test="createBy != null and createBy != ''">
             and sf.create_by = #{createBy}
         </if>

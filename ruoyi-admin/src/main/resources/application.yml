@@ -211,3 +211,8 @@ minio:
   accessKey: minioadmin
   secretKey: minioadmin
   bucketName: test
+
+# 软件开发任务指示书 / 需求列表模板（固定从运行目录下的 template 文件夹读取）
+template:
+  Instruction: 1_软件开发任务指示书_V1.6.docx
+  Requirements: 2_软件开发任务需求列表_V1.5.docx

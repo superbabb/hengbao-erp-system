@@ -23,6 +23,17 @@ public interface SysProjectMapper
     SysProject selectSysProjectById(@Param("projectId") String projectId);
 
     /**
+     * 按名称精确匹配（只查未删除）。
+     * <p>
+     * 用于派发时判定「合并到已有项目」还是「新建项目」。
+     * 历史上允许重名，故返回列表；调用方取第一条（建得最早）。
+     *
+     * @param projectName 项目名称
+     * @return 同名项目列表，按创建时间升序；无匹配时为空列表
+     */
+    List<SysProject> selectByName(@Param("projectName") String projectName);
+
+    /**
      * 模糊检索候选（带旁证统计），供派发页面下拉用
      *
      * @param keyword 名称片段；为空则返回最近的若干条

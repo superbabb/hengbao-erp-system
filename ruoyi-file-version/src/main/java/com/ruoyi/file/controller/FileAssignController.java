@@ -20,6 +20,9 @@ import com.ruoyi.common.constant.Constants;
 import com.ruoyi.common.utils.StringUtils;
 import com.ruoyi.common.utils.file.FileUtils;
 import com.ruoyi.file.domain.FileDevProcess;
+import com.ruoyi.file.domain.FileVersion;
+import com.ruoyi.file.domain.FileManage;
+import com.ruoyi.file.domain.dto.SoftwareTaskForm;
 import com.ruoyi.file.domain.vo.ReqReportVo;
 import com.ruoyi.file.service.*;
 import org.slf4j.Logger;
@@ -89,6 +92,18 @@ public class FileAssignController extends BaseController
     @Autowired
     private IFileAssignService fileAssignService;
 
+    @Autowired
+    private IFileVersionService fileVersionService;
+
+    @Autowired
+    private ISysDevTaskService sysDevTaskService;
+
+    @Autowired
+    private ISoftwareTaskDocService softwareTaskDocService;
+
+    @Autowired
+    private com.ruoyi.file.mapper.FileManageMapper fileManageMapper;
+
     /* ================================================================
        第 1 层：审核派发到组
        ================================================================ */
@@ -96,7 +111,8 @@ public class FileAssignController extends BaseController
     /**
      * 派发到组（40 已归档 → 50 开发中），可一次多选。
      * <p>
-     * 请求体：{@code {fileId, groupCodes[], remark}}；一次提交的几个组在同一事务里写入。
+     * 请求体：{@code {fileId, groupCodes[], remark, softwareTask}}；一次提交的几个组在同一事务里写入。
+     * 勾选了系统组且带 {@code softwareTask} 时，派发成功后生成软件开发任务指示书与需求列表。
      */
     @PreAuthorize("@ss.hasPermi('system:file:check:audit')")
     @Log(title = "需求派发", businessType = BusinessType.UPDATE)
@@ -110,7 +126,98 @@ public class FileAssignController extends BaseController
         AjaxResult result = fileAssignService.assignToGroups(fileId, groupCodes, remark);
         log.info("[AssignAPI]     解析后：fileId={} groupCodes={} remark={}", fileId, groupCodes, remark);
         logOut("/req/assignGroup", result);
+
+        // 派发成功且勾了系统组：生成两份 Word（模板缺失时仅记 warn，不影响派发）
+        if (result != null && Integer.valueOf(200).equals(result.get(AjaxResult.CODE_TAG))
+                && groupCodes != null && groupCodes.contains("system") && body.get("softwareTask") != null) {
+            try {
+                SoftwareTaskForm form = toSoftwareTaskForm((Map<String, Object>) body.get("softwareTask"));
+                String reqCode = null;
+                if (StringUtils.isNotEmpty(fileId)) {
+                    FileManage fm = fileManageMapper.selectFileManageById(fileId);
+                    reqCode = fm == null ? null : fm.getReqCode();
+                }
+                Map<String, String> paths = softwareTaskDocService.generate(form, reqCode, softwareTaskDir(fileId));
+                result.put("softwareTask", paths);
+            } catch (Exception e) {
+                log.warn("[AssignAPI] 软件开发任务文档生成失败（不影响派发）", e);
+            }
+        }
         return result;
+    }
+
+    /** 输出目录：profile/softwareTask/{fileId}/ */
+    private String softwareTaskDir(String fileId) {
+        return RuoYiConfig.getProfile() + File.separator + "softwareTask" + File.separator
+                + (StringUtils.isEmpty(fileId) ? "unknown" : fileId);
+    }
+
+    /** 请求体里的表单 Map → DTO */
+    @SuppressWarnings("unchecked")
+    private SoftwareTaskForm toSoftwareTaskForm(Map<String, Object> m) {
+        SoftwareTaskForm f = new SoftwareTaskForm();
+        f.setTaskType(str(m.get("taskType")));
+        f.setProgramName(str(m.get("programName")));
+        f.setRequirementDesc(str(m.get("requirementDesc")));
+        f.setApplicant(str(m.get("applicant")));
+        f.setDeveloper(str(m.get("developer")));
+        f.setTester(str(m.get("tester")));
+        f.setProjectNo(str(m.get("projectNo")));
+        f.setRemark(str(m.get("remark")));
+        Object listRaw = m.get("requirementList");
+        if (listRaw instanceof List) {
+            List<String> items = new ArrayList<>();
+            for (Object o : (List<Object>) listRaw) {
+                if (o != null) {
+                    items.add(String.valueOf(o));
+                }
+            }
+            f.setRequirementList(items);
+        }
+        return f;
+    }
+
+    private String str(Object o) {
+        return o == null ? null : String.valueOf(o);
+    }
+
+    /**
+     * 下载刚刚生成的软件开发任务文档。
+     *
+     * @param fileId 需求 ID
+     * @param kind   instruction 指示书 / requirements 需求列表
+     */
+    @PreAuthorize("@ss.hasPermi('system:file:list')")
+    @GetMapping("/req/softwareTask/download/{fileId}/{kind}")
+    public void downloadSoftwareTask(@PathVariable("fileId") String fileId,
+                                     @PathVariable("kind") String kind,
+                                     HttpServletResponse response) {
+        log.info("[AssignAPI] >>> GET /req/softwareTask/download/{}/{} 当前用户：{}", fileId, kind, curUser());
+        File dir = new File(softwareTaskDir(fileId));
+        if (!dir.isDirectory()) {
+            writeJsonError(response, "尚未生成软件开发任务文档");
+            return;
+        }
+        String suffix = "instruction".equals(kind) ? "软件开发任务指示书" : "软件开发任务需求列表";
+        File[] files = dir.listFiles((d, name) -> name.endsWith(".docx") && name.contains(suffix));
+        if (files == null || files.length == 0) {
+            writeJsonError(response, "尚未生成" + suffix);
+            return;
+        }
+        // 取最新一份
+        File target = files[0];
+        for (File f : files) {
+            if (f.lastModified() > target.lastModified()) {
+                target = f;
+            }
+        }
+        try {
+            FileUtils.setAttachmentResponseHeader(response, target.getName());
+            FileUtils.writeBytes(target.getAbsolutePath(), response.getOutputStream());
+            log.info("[AssignAPI]     已下发 {} → {}", target.getName(), target.getAbsolutePath());
+        } catch (Exception e) {
+            log.error("[AssignAPI] 软件开发任务文档下载失败：{}", target.getAbsolutePath(), e);
+        }
     }
 
     /* ================================================================
@@ -347,6 +454,138 @@ public class FileAssignController extends BaseController
         } catch (Exception e) {
             log.error("[AssignAPI] 打包下载失败：{}", fileId, e);
         }
+    }
+
+    /**
+     * 打包下载某任务的全部附件：关联需求表 + 全部工序附件。
+     * <p>
+     * zip 内分两个目录：{@code 需求表/} 与 {@code 工序附件/}。
+     * 需求表取当前版本原文件；工序附件取各工序自带的成果附件。
+     * 缺失的物理文件跳过并记 warn，不中断整个打包。
+     */
+    @PreAuthorize("@ss.hasPermi('system:file:list')")
+    @GetMapping("/req/task/allAttachZip/{taskId}")
+    public void downloadTaskAllAttachZip(@PathVariable("taskId") Long taskId,
+                                         HttpServletResponse response) {
+        log.info("[AssignAPI] >>> GET /req/task/allAttachZip/{} 当前用户：{}", taskId, curUser());
+
+        Map<String, Object> info = sysDevTaskService.taskFilesOf(taskId);
+        if (info == null) {
+            writeJsonError(response, "任务不存在");
+            return;
+        }
+
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> files = (List<Map<String, Object>>) info.get("files");
+        List<FileDevProcess> processes = fileAssignService.listProcessesByTask(taskId);
+
+        boolean hasFiles = files != null && !files.isEmpty();
+        boolean hasProcesses = processes != null && !processes.isEmpty();
+        if (!hasFiles && !hasProcesses) {
+            writeJsonError(response, "该任务没有关联需求表，也没有工序附件");
+            return;
+        }
+
+        String taskNo = info.get("taskNo") == null ? String.valueOf(taskId) : String.valueOf(info.get("taskNo"));
+        String zipName = "任务附件-" + taskNo + ".zip";
+        Set<String> used = new HashSet<>();
+        int written = 0;
+
+        try {
+            response.setContentType("application/zip");
+            response.setCharacterEncoding("utf-8");
+            FileUtils.setAttachmentResponseHeader(response, zipName);
+            try (ZipOutputStream zos = new ZipOutputStream(response.getOutputStream())) {
+
+                /* 1) 需求表：取当前版本的物理文件 */
+                if (hasFiles) {
+                    for (Map<String, Object> f : files) {
+                        String fileId = f.get("fileId") == null ? null : String.valueOf(f.get("fileId"));
+                        if (StringUtils.isEmpty(fileId)) {
+                            continue;
+                        }
+                        FileVersion cur = fileVersionService.selectCurrentVersionByFileId(fileId);
+                        if (cur == null || StringUtils.isEmpty(cur.getFilePath())) {
+                            log.warn("[AssignAPI]     跳过无当前版本的需求表：fileId={}", fileId);
+                            continue;
+                        }
+                        String physical = toPhysicalPath(cur.getFilePath());
+                        File rf = new File(physical);
+                        if (!rf.exists() || !rf.isFile()) {
+                            log.warn("[AssignAPI]     跳过缺失的需求表文件：fileId={} path={}", fileId, physical);
+                            continue;
+                        }
+                        String original = StringUtils.isNotEmpty(cur.getOriginalName())
+                                ? cur.getOriginalName() : rf.getName();
+                        String reqCode = f.get("reqCode") == null ? "" : String.valueOf(f.get("reqCode"));
+                        String base = reqCode.isEmpty() ? original : (reqCode + "-" + original);
+                        zos.putNextEntry(new ZipEntry(uniqueEntryName("需求表/" + base, used)));
+                        copyFile(rf, zos);
+                        zos.closeEntry();
+                        written++;
+                    }
+                }
+
+                /* 2) 工序附件：条目名带序号与工序名，便于区分 */
+                if (hasProcesses) {
+                    for (FileDevProcess p : processes) {
+                        if (StringUtils.isEmpty(p.getAttachPath())) {
+                            continue;
+                        }
+                        String physical = toPhysicalPath(p.getAttachPath());
+                        File pf = new File(physical);
+                        if (!pf.exists() || !pf.isFile()) {
+                            log.warn("[AssignAPI]     跳过缺失的工序附件：processId={} path={}",
+                                    p.getProcessId(), physical);
+                            continue;
+                        }
+                        String original = StringUtils.isNotEmpty(p.getAttachName())
+                                ? p.getAttachName() : pf.getName();
+                        String base = uniqueTaskEntryName(p, original, used);
+                        zos.putNextEntry(new ZipEntry("工序附件/" + base));
+                        copyFile(pf, zos);
+                        zos.closeEntry();
+                        written++;
+                    }
+                }
+
+                zos.finish();
+            }
+            log.info("[AssignAPI]     全部附件打包完成：{} 个 → {}", written, zipName);
+        } catch (Exception e) {
+            log.error("[AssignAPI] 全部附件打包下载失败：{}", taskId, e);
+        }
+    }
+
+    /** 把文件写入 zip（块拷贝） */
+    private void copyFile(File f, ZipOutputStream zos) throws java.io.IOException {
+        try (java.io.FileInputStream in = new java.io.FileInputStream(f)) {
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) != -1) {
+                zos.write(buf, 0, n);
+            }
+        }
+    }
+
+    /** zip 内条目名去重：同名时补 (1)(2)…；条目名可能带目录前缀 */
+    private String uniqueEntryName(String name, Set<String> used) {
+        if (!used.contains(name)) {
+            used.add(name);
+            return name;
+        }
+        int dot = name.lastIndexOf('.');
+        int slash = name.lastIndexOf('/');
+        String stem = (dot > slash) ? name.substring(0, dot) : name;
+        String ext = (dot > slash) ? name.substring(dot) : "";
+        int i = 1;
+        String candidate;
+        do {
+            candidate = stem + "(" + i + ")" + ext;
+            i++;
+        } while (used.contains(candidate));
+        used.add(candidate);
+        return candidate;
     }
 
     /**

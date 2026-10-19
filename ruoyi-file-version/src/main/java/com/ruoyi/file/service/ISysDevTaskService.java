@@ -74,8 +74,7 @@ public interface ISysDevTaskService
    * @param category    分类 COMM/SOCIAL/FINANCE/BOXLABEL/OTHER（系统线必填，
    *                    并决定任务编号前缀：箱盒贴 QS、其余 DS）
    * @param orderNo     施工单号（可选，原样存进 order_no）
-   * @param projectName 项目名称（仅系统线传，可选 —— 非空时写入需求表并快照到任务）
-   * @param projectId   选中的已有项目 ID（可选 —— 传了就归入该项目，没传但有名称则新建）
+   * @param projectName 项目名称（仅系统线传，可选 —— 非空时按名合并到已有项目或新建，并快照到任务）
    * @param fileIds     一组需求表 ID（可选）—— 系统线一次派发项目下多张表时传入，
    *                    它们共用同一个任务编号；列表第一个视为主文件
    * @param items       每项 {@code {processCode, devUserId, expectFinishTime}}
@@ -84,7 +83,7 @@ public interface ISysDevTaskService
    */
   AjaxResult dispatchTasks(String fileId, String assignId, String lineType,
                            String projectType, String category, String orderNo,
-                           String projectName, String projectId, boolean createNewProject,
+                           String projectName,
                            java.util.List<String> fileIds,
                            java.util.List<java.util.Map<String, Object>> items, String remark);
 
@@ -112,12 +111,14 @@ public interface ISysDevTaskService
    * 任务量大（历史台账导入后可上万条），故分页返回；
    * 工序只装配当页任务；数据组工序只在第一页回传，避免重复加载。
    *
-   * @param pageNum  页码，从 1 开始；为空按 1
-   * @param pageSize 每页条数；为空按 50
-   * @param keyword  关键字（匹配任务编号 / 需求名称 / 施工单号）；为空不过滤
-   * @return {@code {tasks, total, pageNum, pageSize, hasMore, dataProcesses}}；非管理员返回 null
+   * @param pageNum    页码，从 1 开始；为空按 1
+   * @param pageSize   每页条数；为空按 50
+   * @param keyword    关键字（匹配任务编号 / 需求名称 / 施工单号）；为空不过滤
+   * @param groupCodes 组编码（可选）；管理员忽略此参数看全部，派发人员只限本组线路
+   * @return {@code {tasks, total, pageNum, pageSize, hasMore, dataProcesses}}；无权访问返回 null
    */
-  java.util.Map<String, Object> listAllForAdmin(Integer pageNum, Integer pageSize, String keyword);
+  java.util.Map<String, Object> listAllForAdmin(Integer pageNum, Integer pageSize, String keyword,
+                                                java.util.List<String> groupCodes);
 
   /**
    * **待派发**列表：已派到本组、但还没建过任何任务的需求。

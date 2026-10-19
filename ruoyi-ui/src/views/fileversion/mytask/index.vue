@@ -836,7 +836,11 @@
         </div>
         <el-table :data="taskDetail.files || []" size="mini" border max-height="360">
           <el-table-column label="需求表" min-width="220" show-overflow-tooltip>
-            <template slot-scope="s">{{ s.row.fileName || '--' }}</template>
+            <template slot-scope="s">
+              <el-link v-if="s.row.fileId" type="primary" :underline="false"
+                @click="handleDownloadFile(s.row)">{{ s.row.fileName || '--' }}</el-link>
+              <span v-else>{{ s.row.fileName || '--' }}</span>
+            </template>
           </el-table-column>
           <el-table-column label="需求编号" width="160" align="center">
             <template slot-scope="s">{{ s.row.reqCode || '--' }}</template>
@@ -869,6 +873,8 @@
         </template>
       </div>
       <div slot="footer">
+        <el-button type="primary" :loading="taskDetailZipLoading"
+          @click="handleDownloadAllAttach">下载所有附件</el-button>
         <el-button @click="taskDetailVisible = false">关闭</el-button>
       </div>
     </el-dialog>
@@ -883,7 +889,7 @@ import { listMyTasks, completeProcess, myDispatcherTasks, verifyProcess, reassig
 import { listDevUsers, listReqProcess } from '@/api/fileversion/reqcenter'
 // 待结单页：与「开发任务」页共用同一套任务查询
 // 逐工序派人：待派发清单 + 按工序派人 + 工序定义
-import { listDevTask, pendingDispatch, pendingUpperVerify, closeDevTask, searchFiles, myDevTasks, reassignProcess, downloadTaskAttachZip, adminAllTasks, taskFiles as fetchTaskFiles } from '@/api/fileversion/devtask'
+import { listDevTask, pendingDispatch, pendingUpperVerify, closeDevTask, searchFiles, myDevTasks, reassignProcess, downloadTaskAttachZip, downloadTaskAllAttachZip, adminAllTasks, taskFiles as fetchTaskFiles } from '@/api/fileversion/devtask'
 // 数据组「提交完成」里下载需求表
 import { downloadFile } from '@/api/fileversion/file'
 import { checkPermi } from '@/utils/permission'
@@ -998,7 +1004,9 @@ export default {
       // 任务详情弹窗：本任务关联的需求表
       taskDetailVisible: false,
       taskDetailLoading: false,
-      taskDetail: { taskNo: '', lineType: '', projectName: '', files: [], processes: [] },
+      taskDetail: { taskId: null, taskNo: '', lineType: '', projectName: '', files: [], processes: [] },
+      // 详情弹窗「下载所有附件」的进行中标记
+      taskDetailZipLoading: false,
       // 报告汇总弹窗
       reportVisible: false,
       reportLoading: false,
@@ -1098,6 +1106,20 @@ export default {
     isAdmin() {
       return (this.$store.getters.roles || []).indexOf('admin') >= 0
     },
+    /**
+     * 任务视图的可见组范围。
+     * 管理员为空数组（看全部）；派发人员取本组里的系统组 / 工业化组。
+     * 数据组是自助式、无派发闭环，故不列入。
+     */
+    taskScopeGroups() {
+      if (this.isAdmin) {
+        return []
+      }
+      const allow = ['system', 'industrial']
+      return (this.myGroups || [])
+        .map(g => g.groupCode)
+        .filter(c => c && allow.indexOf(c) >= 0)
+    },
     /** 各组派发人员：派人 */
     canAssignStaff() {
       return checkPermi(['system:file:assign:staff'])
@@ -1171,9 +1193,11 @@ export default {
       if (this.canAssignStaff) {
         tabs.push({ name: 'rework', label: '临时派单' })
       }
-      // 管理员专用页签：全部任务 / 全部工序 / 数据组工序
+      // 任务视图：管理员看全部；系统组 / 工业化组的派发人员看本组线路
       if (this.isAdmin) {
         tabs.push({ name: 'adminAll', label: '全部任务' })
+      } else if (this.taskScopeGroups.length) {
+        tabs.push({ name: 'adminAll', label: '本组任务' })
       }
       return tabs
     },
@@ -1772,8 +1796,8 @@ export default {
     /* ---------- 报告汇总 ---------- */
 
     /**
-     * 管理员专用：全部任务（分页，滚动加载） + 每个任务的工序 + 数据组工序。
-     * 后端不挂权限标识，靠 {@code SecurityUtils.isAdmin()} 卡。
+     * 任务视图：管理员看全部，系统组 / 工业化组的派发人员看本组线路。
+     * 后端按角色再圈一次范围，前端传的只是意向。
      *
      * @param append true 追加下一页，false 从第一页重新加载
      */
@@ -1793,7 +1817,7 @@ export default {
       const page = append ? this.adminPage + 1 : 1
       // 追加时沿用当前列表的关键词：输入框里的新词未回车不应混入已有结果
       const kw = append ? this.adminLoadedKeyword : this.adminKeyword
-      return adminAllTasks(page, this.adminPageSize, kw).then(res => {
+      return adminAllTasks(page, this.adminPageSize, kw, this.taskScopeGroups).then(res => {
         if (seq !== this.adminReqSeq) {
           return
         }
@@ -1909,6 +1933,36 @@ export default {
         this.saveBlob(blob, row.attachName || 'attachment')
       }).catch(err => {
         this.$modal.msgError('附件下载失败')
+      })
+    },
+    /** 详情弹窗：点需求表名称下载该表的当前版本 */
+    handleDownloadFile(row) {
+      if (!row || !row.fileId) {
+        return
+      }
+      downloadFile(row.fileId).then(res => {
+        const blob = res instanceof Blob ? res : new Blob([res])
+        this.saveBlob(blob, row.fileName || (row.fileId + '.bin'))
+      }).catch(() => {
+        this.$modal.msgError('需求表下载失败')
+      })
+    },
+    /** 详情弹窗：打包下载本任务的全部附件（需求表 + 工序附件） */
+    handleDownloadAllAttach() {
+      const taskId = this.taskDetail && this.taskDetail.taskId
+      if (!taskId) {
+        this.$modal.msgError('任务不存在')
+        return
+      }
+      this.taskDetailZipLoading = true
+      downloadTaskAllAttachZip(taskId).then(res => {
+        const blob = res instanceof Blob ? res : new Blob([res])
+        const name = '任务附件-' + (this.taskDetail.taskNo || taskId) + '.zip'
+        this.saveBlob(blob, name)
+      }).catch(() => {
+        this.$modal.msgError('打包下载失败')
+      }).finally(() => {
+        this.taskDetailZipLoading = false
       })
     },
     /**
@@ -2127,12 +2181,13 @@ export default {
       }
       // 工序直接取列表行上的（列表接口已批量装配），不必再请求
       const procs = row.processes || []
-      this.taskDetail = { taskNo: row.taskNo || '', lineType: row.lineType || '', projectName: '', files: [], processes: procs }
+      this.taskDetail = { taskId: row.taskId, taskNo: row.taskNo || '', lineType: row.lineType || '', projectName: '', files: [], processes: procs }
       this.taskDetailVisible = true
       this.taskDetailLoading = true
       fetchTaskFiles(row.taskId).then(res => {
         const d = (res && res.data) || {}
         this.taskDetail = {
+          taskId: row.taskId,
           taskNo: d.taskNo || row.taskNo || '',
           lineType: d.lineType || row.lineType || '',
           projectName: d.projectName || '',
@@ -2140,7 +2195,7 @@ export default {
           processes: procs
         }
       }).catch(() => {
-        this.taskDetail = { taskNo: row.taskNo || '', lineType: row.lineType || '', projectName: '', files: [], processes: procs }
+        this.taskDetail = { taskId: row.taskId, taskNo: row.taskNo || '', lineType: row.lineType || '', projectName: '', files: [], processes: procs }
       }).finally(() => {
         this.taskDetailLoading = false
       })

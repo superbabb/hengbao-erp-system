@@ -75,40 +75,40 @@ public class SysProjectServiceImpl implements ISysProjectService
     }
 
     @Override
-    public SysProject resolveOrCreate(String projectId, String projectName, boolean createNew)
+    public SysProject resolveByName(String projectName)
     {
-        /* 1. 新建项目：项目名为空时返回 null；ID 由后端生成，允许重名 */
-        if (createNew)
+        if (StringUtils.isEmpty(projectName))
         {
-            if (StringUtils.isEmpty(projectName))
+            log.warn("[Project] 未提供项目名称，本次派发不涉及项目");
+            return null;
+        }
+        String name = projectName.trim();
+
+        /* 1. 同名项目已存在 → 合并到该已有项目 */
+        List<SysProject> same = sysProjectMapper.selectByName(name);
+        if (same != null && !same.isEmpty())
+        {
+            if (same.size() > 1)
             {
-                log.warn("[Project] 勾选了新建项目但未给名称，按「不涉及项目」处理");
-                return null;
+                log.warn("[Project] 名称「{}」存在 {} 个同名项目，取建得最早的：{}",
+                        name, same.size(), same.get(0).getProjectId());
             }
-            String name = projectName.trim();
-            SysProject p = new SysProject();
-            p.setProjectId("PRJ" + IdUtils.fastSimpleUUID());
-            p.setProjectName(name);
-            p.setDelFlag("0");
-            p.setCreateBy(SecurityUtils.getUsername());
-            p.setCreateTime(DateUtils.getNowDate());
-            sysProjectMapper.insertSysProject(p);
-            log.info("[Project] 新建项目：projectId={} projectName={} 用户={}", p.getProjectId(), name, p.getCreateBy());
-            return p;
+            SysProject exist = same.get(0);
+            log.info("[Project] 合并到已有项目：projectId={} projectName={}",
+                    exist.getProjectId(), exist.getProjectName());
+            return exist;
         }
 
-        /* 2. 归入已有项目：未指定项目 ID 或项目不存在时返回 null */
-        if (StringUtils.isEmpty(projectId))
-        {
-            log.warn("[Project] 未勾选新建且未指定项目 ID，不归入任何项目：projectName={}", projectName);
-            return null;
-        }
-        SysProject exist = sysProjectMapper.selectSysProjectById(projectId);
-        if (exist == null)
-        {
-            log.warn("[Project] 指定的项目不存在（已删或脏数据），本次不归入：projectId={}", projectId);
-            return null;
-        }
-        return exist;
+        /* 2. 无同名项目 → 新建（ID 由后端生成） */
+        SysProject p = new SysProject();
+        p.setProjectId("PRJ" + IdUtils.fastSimpleUUID());
+        p.setProjectName(name);
+        p.setDelFlag("0");
+        p.setCreateBy(SecurityUtils.getUsername());
+        p.setCreateTime(DateUtils.getNowDate());
+        sysProjectMapper.insertSysProject(p);
+        log.info("[Project] 新建项目：projectId={} projectName={} 用户={}",
+                p.getProjectId(), name, p.getCreateBy());
+        return p;
     }
 }

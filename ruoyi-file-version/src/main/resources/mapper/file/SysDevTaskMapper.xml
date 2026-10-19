@@ -139,10 +139,20 @@
       管理员全部任务：单页 + 关键字，走 OFFSET/FETCH 自行分页。
       不用分页插件：SQL Server 2005 方言在有 ORDER BY 时会把 TOP N 取成任意 N 行。
     -->
+    <!--
+      全部任务（管理员看全部，派发人员看本组线路）。
+      单页 + 关键字，走 OFFSET/FETCH 自行分页。
+      不用分页插件：SQL Server 2005 方言在有 ORDER BY 时会把 TOP N 取成任意 N 行。
+    -->
     <select id="selectTaskPageForAdmin" parameterType="com.ruoyi.file.domain.SysDevTask" resultMap="SysDevTaskResult">
         <include refid="selectSysDevTaskVo"/>
         <where>
             and (del_flag is null or del_flag = '0')
+            <!-- 组过滤：管理员不传（看全部）；派发人员按本组线路 -->
+            <if test="params.groupCodes != null and params.groupCodes.size() > 0">
+                and group_code in
+                <foreach collection="params.groupCodes" item="gc" open="(" separator="," close=")">#{gc}</foreach>
+            </if>
             <if test="params.keyword != null and params.keyword != ''">
                 and (task_no like concat('%', #{params.keyword}, '%')
                   or project_name like concat('%', #{params.keyword}, '%')
@@ -155,11 +165,15 @@
         option (min_grant_percent = 0)
     </select>
 
-    <!-- 管理员全部任务：总条数（与 selectTaskPageForAdmin 同条件） -->
+    <!-- 全部任务：总条数（与 selectTaskPageForAdmin 同条件） -->
     <select id="countTasksForAdmin" parameterType="com.ruoyi.file.domain.SysDevTask" resultType="long">
         select count(1) from sys_dev_task
         <where>
             and (del_flag is null or del_flag = '0')
+            <if test="params.groupCodes != null and params.groupCodes.size() > 0">
+                and group_code in
+                <foreach collection="params.groupCodes" item="gc" open="(" separator="," close=")">#{gc}</foreach>
+            </if>
             <if test="params.keyword != null and params.keyword != ''">
                 and (task_no like concat('%', #{params.keyword}, '%')
                   or project_name like concat('%', #{params.keyword}, '%')
