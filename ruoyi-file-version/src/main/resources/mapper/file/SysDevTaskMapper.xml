@@ -168,7 +168,15 @@
                   or order_no like concat('%', #{params.keyword}, '%'))
             </if>
         </where>
-        order by expect_finish_time desc,
+        <!--
+          排序：未结单（10 待派发 / 20 进行中 / 30 待结单）在上，已结单（40）沉底；
+          同一组内按任务编号倒序（新任务在前）。
+          直接按 task_status 升序即可 —— 状态码本就是 10 &lt; 20 &lt; 30 &lt; 40，
+          不用 case when 包一层，排序表达式越简单越容易走索引、编译也快。
+          task_no 为 NULL 时倒序自动排在末尾，无需额外判空。
+        -->
+        order by task_status,
+                 task_no desc,
                  task_id desc
         offset #{params.offset} rows fetch next #{params.limit} rows only
         option (min_grant_percent = 0)

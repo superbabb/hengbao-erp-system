@@ -87,13 +87,19 @@ public class SysDevTaskController extends BaseController
                                 @RequestParam(value = "keyword", required = false) String keyword,
                                 @RequestParam(value = "groupCodes", required = false) java.util.List<String> groupCodes)
   {
-      log.info("[DevTaskAPI] >>> GET /admin/all（任务视图）pageNum={} pageSize={} keyword={} groupCodes={} 当前用户：{}",
-              pageNum, pageSize, keyword, groupCodes, com.ruoyi.common.utils.SecurityUtils.getUsername());
+      long begin = System.currentTimeMillis();
       Map<String, Object> data = sysDevTaskService.listAllForAdmin(pageNum, pageSize, keyword, groupCodes);
+      long cost = System.currentTimeMillis() - begin;
       if (data == null)
       {
+          log.warn("[DevTaskAPI] GET /admin/all 被拒（无任务视图权限）用户={} 耗时={}ms",
+                  com.ruoyi.common.utils.SecurityUtils.getUsername(), cost);
           return AjaxResult.error("无权查看任务视图（仅管理员与本组派发人员）");
       }
+      // 一次请求只留一条日志：带上范围、结果和耗时，排查时不必再拼两条看
+      log.info("[DevTaskAPI] GET /admin/all 用户={} 页={} 每页={} 关键字=[{}] 组={} 总条数={} 耗时={}ms",
+              com.ruoyi.common.utils.SecurityUtils.getUsername(), pageNum, pageSize,
+              keyword == null ? "" : keyword, groupCodes, data.get("total"), cost);
       return AjaxResult.success(data);
   }
 

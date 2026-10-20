@@ -566,7 +566,7 @@
           {{ adminDataProcesses.length }} 道
         </el-tag>
       </div>
-      <el-table v-if="adminDataProcesses.length && isAdmin()" :data="adminDataProcesses" size="small" border>
+      <el-table v-if="adminDataProcesses.length && isAdmin" :data="adminDataProcesses" size="small" border>
         <el-table-column label="需求" prop="fileName" min-width="200" show-overflow-tooltip>
           <template slot-scope="scope">{{ scope.row.fileName || '--' }}</template>
         </el-table-column>

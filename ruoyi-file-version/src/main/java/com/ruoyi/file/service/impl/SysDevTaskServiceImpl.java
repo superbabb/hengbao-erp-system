@@ -307,7 +307,7 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
 
       Map<String, Object> result = new java.util.LinkedHashMap<>();
 
-      // 查询条件：关键字跨列匹配；期望完成时间最晚在最前
+      // 查询条件：关键字跨列匹配；默认按任务编号倒序（新任务在前）
       String kw = (keyword == null) ? null : keyword.trim();
       SysDevTask query = new SysDevTask();
       if (kw != null && !kw.isEmpty())
@@ -375,7 +375,7 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
           result.put("dataProcesses", dataPros == null ? new java.util.ArrayList<>() : dataPros);
       }
 
-      log.info("[DevTask] 管理员全部任务视图：第 {} 页 / 每页 {}，关键字=[{}]，本页 {}/{} 条，数据组工序={}",
+      log.debug("[DevTask] 任务视图：第 {} 页 / 每页 {}，关键字=[{}]，本页 {}/{} 条，数据组工序={}",
               page, size, kw == null ? "" : kw, tasks.size(), total, page == 1 ? "已带" : "略");
       return result;
   }
