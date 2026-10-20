@@ -97,12 +97,6 @@ public class FileAssignController extends BaseController
     @Autowired
     private ISysDevTaskService sysDevTaskService;
 
-    @Autowired
-    private ISoftwareTaskDocService softwareTaskDocService;
-
-    @Autowired
-    private com.ruoyi.file.mapper.FileManageMapper fileManageMapper;
-
     /* ================================================================
        第 1 层：审核派发到组
        ================================================================ */
@@ -148,7 +142,7 @@ public class FileAssignController extends BaseController
     }
 
     /**
-     * 下载任务的软件开发任务文档（任务级，在派发任务时生成）。
+     * 下载任务的软件开发任务文档：**请求时现场生成**，响应输出后立即删除临时文件。
      *
      * @param taskId 任务 ID
      * @param kind   instruction 指示书 / requirements 需求列表
@@ -159,30 +153,49 @@ public class FileAssignController extends BaseController
                                      @PathVariable("kind") String kind,
                                      HttpServletResponse response) {
         log.info("[AssignAPI] >>> GET /req/softwareTask/download/{}/{} 当前用户：{}", taskId, kind, curUser());
-        File dir = new File(softwareTaskDir(taskId));
-        if (!dir.isDirectory()) {
-            writeJsonError(response, "尚未生成软件开发任务文档");
-            return;
-        }
-        String suffix = "instruction".equals(kind) ? "软件开发任务指示书" : "软件开发任务需求列表";
-        File[] files = dir.listFiles((d, name) -> name.endsWith(".docx") && name.contains(suffix));
-        if (files == null || files.length == 0) {
-            writeJsonError(response, "尚未生成" + suffix);
-            return;
-        }
-        // 取最新一份
-        File target = files[0];
-        for (File f : files) {
-            if (f.lastModified() > target.lastModified()) {
-                target = f;
-            }
-        }
+
+        // 每个请求一个独立临时目录，避免并发下载互相覆盖
+        String tmpDir = softwareTaskDir(taskId) + File.separator
+                + System.nanoTime() + "-" + Thread.currentThread().getId();
+        File dir = new File(tmpDir);
         try {
+            File target = sysDevTaskService.generateTaskDoc(taskId, kind, tmpDir);
+            if (target == null || !target.isFile()) {
+                writeJsonError(response, "无法生成任务文档（非系统线任务或模板缺失）");
+                return;
+            }
             FileUtils.setAttachmentResponseHeader(response, target.getName());
             FileUtils.writeBytes(target.getAbsolutePath(), response.getOutputStream());
-            log.info("[AssignAPI]     已下发 {} → {}", target.getName(), target.getAbsolutePath());
+            log.info("[AssignAPI]     已生成并下发 {}（用后删除）", target.getName());
         } catch (Exception e) {
-            log.error("[AssignAPI] 软件开发任务文档下载失败：{}", target.getAbsolutePath(), e);
+            log.error("[AssignAPI] 任务文档生成/下载失败：taskId={} kind={}", taskId, kind, e);
+        } finally {
+            // 传输完成即删除（无论成功与否）
+            deleteQuietly(dir);
+            // 顺带清掉已空的任务级目录
+            File parent = dir.getParentFile();
+            if (parent != null && parent.isDirectory()) {
+                String[] rest = parent.list();
+                if (rest != null && rest.length == 0) {
+                    parent.delete();
+                }
+            }
+        }
+    }
+
+    /** 递归删除目录（传输后的临时文件清理） */
+    private void deleteQuietly(File f) {
+        if (f == null || !f.exists()) {
+            return;
+        }
+        File[] children = f.listFiles();
+        if (children != null) {
+            for (File c : children) {
+                deleteQuietly(c);
+            }
+        }
+        if (!f.delete()) {
+            log.warn("[AssignAPI] 临时文件删除失败：{}", f.getAbsolutePath());
         }
     }
 

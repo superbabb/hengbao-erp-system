@@ -17,6 +17,13 @@ public interface SysDevTaskMapper
     /** 按主键查询 */
     SysDevTask selectSysDevTaskById(Long taskId);
 
+    /**
+     * 同项目下是否已有更早的任务。
+     * <p>
+     * 用于判定本次任务是「新单」还是「升级」：没有更早的任务即该项目的第一个任务。
+     */
+    int countEarlierTasksInProject(@Param("projectId") String projectId, @Param("taskId") Long taskId);
+
     /** 列表查询（带筛选；排序见 XML —— 默认按期望完成时间升序） */
     List<SysDevTask> selectSysDevTaskList(SysDevTask query);
 

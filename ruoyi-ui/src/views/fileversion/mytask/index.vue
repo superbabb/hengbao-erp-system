@@ -503,9 +503,6 @@
 
     <!-- ⑦ 全部任务（管理员专用）：靠 isAdmin 显隐，无权限标识 -->
     <div v-else-if="activeTab === 'adminAll'" key="tab-admin-all">
-      <el-alert type="warning" :closable="false" show-icon style="margin-bottom:12px"
-        title="仅管理员可见" />
-
       <div class="section-title">任务与工序</div>
 
       <div class="admin-search-bar">
@@ -563,13 +560,13 @@
         </template>
       </div>
 
-      <div class="section-title" style="margin-top:18px">
+      <div class="section-title" v-if="isAdmin"  style="margin-top:18px">
         数据组工序
         <el-tag v-if="adminDataProcesses.length" size="mini" type="warning" effect="plain">
           {{ adminDataProcesses.length }} 道
         </el-tag>
       </div>
-      <el-table v-if="adminDataProcesses.length" :data="adminDataProcesses" size="small" border>
+      <el-table v-if="adminDataProcesses.length && isAdmin()" :data="adminDataProcesses" size="small" border>
         <el-table-column label="需求" prop="fileName" min-width="200" show-overflow-tooltip>
           <template slot-scope="scope">{{ scope.row.fileName || '--' }}</template>
         </el-table-column>
@@ -590,7 +587,6 @@
           </template>
         </el-table-column>
       </el-table>
-      <div v-else class="empty-tip">当前没有数据组工序</div>
     </div>
 
     <!-- 临时派单 · 选需求：挑一个已归档需求后进入「逐工序派人」；

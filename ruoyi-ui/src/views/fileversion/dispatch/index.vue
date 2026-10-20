@@ -125,12 +125,6 @@
                 </template>
               </el-autocomplete>
             </div>
-            <!-- 项目编号：选中已有项目后显示其编号（只读，不在本次提交中传给后端） -->
-            <div v-if="fileId" class="field">
-              <label>项目编号</label>
-              <el-input :value="form.projectId || ''" size="small" disabled
-                placeholder="选择已有项目后自动填充" />
-            </div>
             <!--
               可一起派发的其他需求表：列出本组待派、且未派过本线的表，
               将与当前这张共用一个任务编号、同归一个项目。

@@ -827,17 +827,10 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
       String effectiveProjectName = null;
       // 项目 ID 提到方法级：建任务 / 复用任务时都要用；非系统线恒为 null
       String effectiveProjectId = null;
-      // 本次派发前是否已存在同名项目（决定任务书填「升级」还是「新单」）
-      boolean projectExistsBefore = false;
       /* 系统线且项目名非空时，按名称解析或新建项目 */
       if (DevLineEnum.SYSTEM == line && StringUtils.isNotEmpty(fileId)
               && StringUtils.isNotEmpty(projectName))
       {
-          // 先查一次：命中已有同名项目即「升级」
-          java.util.List<com.ruoyi.file.domain.SysProject> same =
-                  sysProjectService.selectByName(projectName.trim());
-          projectExistsBefore = same != null && !same.isEmpty();
-
           SysProject proj = sysProjectService.resolveByName(projectName);
           if (proj != null)
           {
@@ -1174,31 +1167,6 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
       }
       log.info("[DevTask]   已派：任务 {}（{}）共 {} 道工序：{}",
               taskNo, lineType, newProcesses.size(), String.join("；", done));
-
-      /*
-       * 系统线：生成任务指示书与需求列表。
-       * 需求列表取该项目下所有需求表的条目合并；项目编号、人员等字段置空。
-       * 生成失败只记 warn，不影响派发。
-       */
-      if (DevLineEnum.SYSTEM == line && StringUtils.isNotEmpty(effectiveProjectId))
-      {
-          try
-          {
-              java.util.List<com.ruoyi.file.domain.FileRequirementItem> reqItems =
-                      fileRequirementItemMapper.selectByProjectId(effectiveProjectId);
-              String dir = com.ruoyi.common.config.RuoYiConfig.getProfile()
-                      + java.io.File.separator + "softwareTask" + java.io.File.separator + "task"
-                      + java.io.File.separator + task.getTaskId();
-              // 「升级」判定：同名项目在本次派发前已存在
-              boolean isUpgrade = projectExistsBefore;
-              softwareTaskDocService.generateForTask(taskNo, isUpgrade, effectiveProjectName,
-                      latestExpect, reqItems, dir);
-          }
-          catch (Exception e)
-          {
-              log.warn("[DevTask] 任务书生成失败（不影响派发）：{}", taskNo, e);
-          }
-      }
 
       return AjaxResult.success("已派发：" + String.join("；", done));
   }
@@ -1600,5 +1568,44 @@ public java.util.List<com.ruoyi.file.domain.vo.DevAssignVo> searchDispatchableFi
         {
             return SecurityUtils.getUsername();
         }
+    }
+
+    @Override
+    public java.io.File generateTaskDoc(Long taskId, String kind, String dir)
+    {
+        if (taskId == null || StringUtils.isEmpty(dir))
+        {
+            return null;
+        }
+        SysDevTask task = sysDevTaskMapper.selectSysDevTaskById(taskId);
+        if (task == null)
+        {
+            log.warn("[DevTask] 任务不存在，无法生成任务书：{}", taskId);
+            return null;
+        }
+        if (DevLineEnum.SYSTEM != DevLineEnum.of(task.getLineType()))
+        {
+            log.warn("[DevTask] 非系统线任务没有任务书：taskId={} line={}", taskId, task.getLineType());
+            return null;
+        }
+
+        /*
+         * 新单 / 升级：本项目没有更早的任务 → 这是第一个任务，算新单。
+         * 不依赖派发时的项目是否存在，下载时即可判定。
+         */
+        boolean isUpgrade = task.getProjectId() != null
+                && sysDevTaskMapper.countEarlierTasksInProject(task.getProjectId(), taskId) > 0;
+
+        java.util.List<com.ruoyi.file.domain.FileRequirementItem> reqItems =
+                task.getProjectId() == null ? new java.util.ArrayList<>()
+                        : fileRequirementItemMapper.selectByProjectId(task.getProjectId());
+
+        java.util.Map<String, String> paths = softwareTaskDocService.generateForTask(
+                task.getTaskNo(), isUpgrade, task.getProjectName(),
+                task.getExpectFinishTime(), reqItems, dir);
+
+        String key = "instruction".equals(kind) ? "instruction" : "requirements";
+        String path = paths.get(key);
+        return StringUtils.isEmpty(path) ? null : new java.io.File(path);
     }
 }

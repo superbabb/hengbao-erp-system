@@ -159,4 +159,17 @@ public interface ISysDevTaskService
    */
   java.util.Map<String, Object> taskFilesOf(Long taskId);
 
+  /**
+   * 按需生成任务的软件开发任务文档（下载时现场生成，不预先落盘）。
+   * <p>
+   * 需求列表取该任务所属项目下所有需求表的条目合并；
+   * 任务类型按「本任务是否该项目的第一个任务」判定：是则新单，否则升级。
+   *
+   * @param taskId 任务 ID
+   * @param kind   instruction 指示书 / requirements 需求列表
+   * @param dir    输出目录（调用方负责事后删除）
+   * @return 生成好的文件；任务不存在、非系统线或生成失败时返回 null
+   */
+  java.io.File generateTaskDoc(Long taskId, String kind, String dir);
+
 }

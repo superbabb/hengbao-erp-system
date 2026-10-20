@@ -58,7 +58,7 @@
     -->
     <select id="searchCandidates" resultMap="SysProjectVoResult">
         with picked as (
-            select top 100
+            select top 70
                    p.project_id, p.project_name, p.del_flag, p.create_by, p.create_time,
                    p.update_by, p.update_time, p.remark
               from sys_project p
