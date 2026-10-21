@@ -81,6 +81,10 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
   @Autowired
   private com.ruoyi.file.mapper.FileRequirementItemMapper fileRequirementItemMapper;
 
+  /** 任务级需求条目：无需求表建任务时由派发人员填写 */
+  @Autowired
+  private com.ruoyi.file.mapper.SysDevTaskRequirementMapper taskRequirementMapper;
+
   /** 软件开发任务文档生成 */
   @Autowired
   private com.ruoyi.file.service.ISoftwareTaskDocService softwareTaskDocService;
@@ -257,7 +261,8 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
 
   @Override
   public Map<String, Object> listAllForAdmin(Integer pageNum, Integer pageSize, String keyword,
-                                             java.util.List<String> groupCodes)
+                                             java.util.List<String> groupCodes,
+                                             java.util.Map<String, Object> filters)
   {
       boolean admin = SecurityUtils.isAdmin();
 
@@ -322,6 +327,8 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
       {
           query.getParams().put("groupCodes", scopeGroups);
       }
+      // 附加筛选：列表参数由逗号分隔串拆成 List，空值不写入（SQL 里按缺失处理）
+      applyAdminFilters(query.getParams(), filters);
 
       // 总数与当页各查一次，不用分页插件
       long total = sysDevTaskMapper.countTasksForAdmin(query);
@@ -381,6 +388,107 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
       log.debug("[DevTask] 任务视图：第 {} 页 / 每页 {}，关键字=[{}]，本页 {}/{} 条，数据组工序={}",
               page, size, kw == null ? "" : kw, tasks.size(), total, page == 1 ? "已带" : "略");
       return result;
+  }
+
+  /**
+   * 把前端传来的筛选条件整理进 Mapper 的 params。
+   * <p>
+   * 列表参数接受两种形式：逗号分隔串（GET 参数常见）与 List。
+   * 空串 / 空列表一律不写入 —— SQL 侧靠「参数缺失」判断是否加条件。
+   *
+   * @param params  传给 Mapper 的参数集
+   * @param filters 前端筛选条件（可为 null）
+   */
+  private void applyAdminFilters(Map<String, Object> params, Map<String, Object> filters)
+  {
+      if (filters == null || filters.isEmpty())
+      {
+          return;
+      }
+      String[] multiKeys = { "categories" };
+      for (String key : multiKeys)
+      {
+          java.util.List<String> vals = toStrList(filters.get(key));
+          if (!vals.isEmpty())
+          {
+              params.put(key, vals);
+          }
+      }
+
+      // 开发人员：单选，空或非法值不写入
+      Object rawDev = filters.get("developUserId");
+      if (rawDev != null && !String.valueOf(rawDev).trim().isEmpty())
+      {
+          try
+          {
+              params.put("developUserId", Long.parseLong(String.valueOf(rawDev).trim()));
+          }
+          catch (NumberFormatException e)
+          {
+              log.warn("[DevTask] 开发人员筛选值非法，已忽略：{}", rawDev);
+          }
+      }
+
+      // 完成时间范围：统一传 yyyy-MM-dd，SQL 侧把结束日推到次日零点
+      String begin = strOrNull(filters.get("finishBegin"));
+      String end = strOrNull(filters.get("finishEnd"));
+      if (begin != null)
+      {
+          params.put("finishBegin", begin);
+      }
+      if (end != null)
+      {
+          params.put("finishEnd", end);
+      }
+
+      // 排序方式：只认两个白名单值，其余走默认口径（避免被拼进 SQL）
+      String sortBy = strOrNull(filters.get("sortBy"));
+      if ("expectAsc".equals(sortBy) || "expectDesc".equals(sortBy))
+      {
+          params.put("sortBy", sortBy);
+      }
+  }
+
+  /** 把逗号分隔串或 List 归一成去空的字符串列表 */
+  private java.util.List<String> toStrList(Object raw)
+  {
+      java.util.List<String> out = new java.util.ArrayList<>();
+      if (raw == null)
+      {
+          return out;
+      }
+      if (raw instanceof java.util.Collection)
+      {
+          for (Object o : (java.util.Collection<?>) raw)
+          {
+              String v = strOrNull(o);
+              if (v != null && !out.contains(v))
+              {
+                  out.add(v);
+              }
+          }
+          return out;
+      }
+      for (String part : String.valueOf(raw).split(","))
+      {
+          String v = strOrNull(part);
+          if (v != null && !out.contains(v))
+          {
+              out.add(v);
+          }
+      }
+      return out;
+  }
+
+  /** trim 后为空则返回 null */
+  private String strOrNull(Object v)
+  {
+      if (v == null)
+      {
+          return null;
+      }
+      String s = String.valueOf(v).trim();
+      return s.isEmpty() ? null : s;
   }
 
   @Override
@@ -565,11 +673,12 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
                                   String projectType, String category, String orderNo,
                                   String projectName,
                                   java.util.List<String> fileIds,
-                                  java.util.List<java.util.Map<String, Object>> items, String remark)
+                                  java.util.List<java.util.Map<String, Object>> items, String remark,
+                                  java.util.List<String> requirements)
   {
-      log.info("[DevTask] 按工序派人：fileId={} lineType={} projectType={} category={} orderNo={} projectName={} fileIds={} 工序数={} 用户={}",
+      log.info("[DevTask] 按工序派人：fileId={} lineType={} projectType={} category={} orderNo={} projectName={} fileIds={} 工序数={} 需求条目数={} 用户={}",
               fileId, lineType, projectType, category, orderNo, projectName,
-              fileIds, items == null ? 0 : items.size(), curUser());
+              fileIds, items == null ? 0 : items.size(), requirements == null ? 0 : requirements.size(), curUser());
       if (StringUtils.isEmpty(lineType))
       {
           return AjaxResult.error("支线不能为空");
@@ -686,9 +795,9 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
       String effectiveProjectName = null;
       // 项目 ID 提到方法级：建任务 / 复用任务时都要用；非系统线恒为 null
       String effectiveProjectId = null;
-      /* 系统线且项目名非空时，按名称解析或新建项目 */
-      if (DevLineEnum.SYSTEM == line && StringUtils.isNotEmpty(fileId)
-              && StringUtils.isNotEmpty(projectName))
+      /* 系统线且项目名非空时，按名称解析或新建项目。
+       * 不要求 fileId：「无需求表建任务」也要能归到项目下。 */
+      if (DevLineEnum.SYSTEM == line && StringUtils.isNotEmpty(projectName))
       {
           SysProject proj = sysProjectService.resolveByName(projectName);
           if (proj != null)
@@ -1009,6 +1118,8 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
           {
               fileDevProcessMapper.batchInsertFileDevProcess(newProcesses);
           }
+          // 任务级需求条目：无需求表建任务、或临时派单补写时由派发人员填写，整表覆盖
+          saveTaskRequirements(taskId, line, requirements);
           log.info("[DevTask]   已派（追加到已有任务 {}）新建 {} 道工序：{}",
                   existTask.getTaskNo(), newProcesses.size(), String.join("；", done));
           return AjaxResult.success("已派发：" + String.join("；", done));
@@ -1059,6 +1170,8 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
       {
           fileDevProcessMapper.batchInsertFileDevProcess(newProcesses);
       }
+      // 任务级需求条目：无需求表建任务、或临时派单补写时由派发人员填写，整表覆盖
+      saveTaskRequirements(task.getTaskId(), line, requirements);
       log.info("[DevTask]   已派：任务 {}（{}）共 {} 道工序：{}",
               taskNo, lineType, newProcesses.size(), String.join("；", done));
 
@@ -1153,6 +1266,83 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
 public java.util.List<com.ruoyi.file.domain.vo.DevAssignVo> searchDispatchableFiles(String keyword)
     {
         return sysDevTaskMapper.searchDispatchableFiles(keyword);
+    }
+
+    @Override
+    public java.util.List<String> listRequirementPrefill(String fileId, String lineType)
+    {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        if (StringUtils.isEmpty(fileId))
+        {
+            return out;
+        }
+        /*
+         * 先看该表在本支线上是否已有未结单任务：临时派单重开时，
+         * 要预填上次提交的任务级条目，而不是审核派发时的表级旧条目。
+         */
+        if (StringUtils.isNotEmpty(lineType))
+        {
+            java.util.List<SysDevTask> open =
+                    sysDevTaskMapper.selectOpenTaskByFileAndLine(fileId, lineType);
+            if (open != null && !open.isEmpty())
+            {
+                java.util.List<com.ruoyi.file.domain.SysDevTaskRequirement> taskRows =
+                        taskRequirementMapper.selectByTaskId(open.get(0).getTaskId());
+                if (taskRows != null)
+                {
+                    for (com.ruoyi.file.domain.SysDevTaskRequirement r : taskRows)
+                    {
+                        if (r.getContent() != null)
+                        {
+                            out.add(r.getContent());
+                        }
+                    }
+                }
+                if (!out.isEmpty())
+                {
+                    return out;
+                }
+            }
+        }
+        // 没有任务级条目 → 按文档生成的口径回退：项目级聚合优先，其次表级
+        String projectId = null;
+        com.ruoyi.file.domain.FileManage fm = fileManageMapper.selectFileManageById(fileId);
+        if (fm != null && StringUtils.isNotEmpty(fm.getProjectId()))
+        {
+            projectId = fm.getProjectId();
+        }
+        if (projectId != null)
+        {
+            java.util.List<com.ruoyi.file.domain.FileRequirementItem> projRows =
+                    fileRequirementItemMapper.selectByProjectId(projectId);
+            if (projRows != null)
+            {
+                for (com.ruoyi.file.domain.FileRequirementItem it : projRows)
+                {
+                    if (it.getContent() != null)
+                    {
+                        out.add(it.getContent());
+                    }
+                }
+            }
+            if (!out.isEmpty())
+            {
+                return out;
+            }
+        }
+        java.util.List<com.ruoyi.file.domain.FileRequirementItem> items =
+                fileRequirementItemMapper.selectByFileId(fileId);
+        if (items != null)
+        {
+            for (com.ruoyi.file.domain.FileRequirementItem it : items)
+            {
+                if (it.getContent() != null)
+                {
+                    out.add(it.getContent());
+                }
+            }
+        }
+        return out;
     }
 
     @Override
@@ -1389,6 +1579,59 @@ public java.util.List<com.ruoyi.file.domain.vo.DevAssignVo> searchDispatchableFi
   }
 
   /**
+   * 保存任务级需求条目。
+   * <p>
+   * 只在系统线生效。无需求表建任务、以及临时派单重开已有需求表的任务时，
+   * 都由派发人员填写或确认，存到任务级（{@code sys_dev_task_requirement}），
+   * 与需求表级条目（{@code file_requirement_item}）互不影响。
+   * <p>
+   * 整表覆盖（与审核派发同口径）：同一任务再次派发并改了列表时，以本次为准。
+   * 传 null 表示「本次未提交需求列表」，不动已有条目 —— 便于只追加工序时保留原内容。
+   *
+   * @param taskId       任务 ID
+   * @param line         支线
+   * @param requirements 需求描述列表；null 表示不修改
+   */
+  private void saveTaskRequirements(Long taskId, DevLineEnum line,
+                                    java.util.List<String> requirements)
+  {
+      if (taskId == null || requirements == null || DevLineEnum.SYSTEM != line)
+      {
+          return;
+      }
+      java.util.List<com.ruoyi.file.domain.SysDevTaskRequirement> rows = new java.util.ArrayList<>();
+      int seq = 0;
+      for (String s : requirements)
+      {
+          if (s == null || s.trim().isEmpty())
+          {
+              continue;
+          }
+          seq++;
+          com.ruoyi.file.domain.SysDevTaskRequirement it =
+                  new com.ruoyi.file.domain.SysDevTaskRequirement();
+          it.setRequirementId(com.ruoyi.common.utils.uuid.IdUtils.fastSimpleUUID());
+          it.setTaskId(taskId);
+          it.setSeqNo(seq);
+          it.setContent(s.trim());
+          it.setCreateBy(SecurityUtils.getUsername());
+          it.setCreateTime(DateUtils.getNowDate());
+          rows.add(it);
+      }
+      // 先删后插：整表覆盖
+      taskRequirementMapper.deleteByTaskId(taskId);
+      if (!rows.isEmpty())
+      {
+          taskRequirementMapper.batchInsert(rows);
+          log.info("[DevTask]   任务级需求条目已保存：taskId={} {} 条", taskId, rows.size());
+      }
+      else
+      {
+          log.info("[DevTask]   任务级需求条目已清空：taskId={}", taskId);
+      }
+  }
+
+  /**
    * 任务上要落的名称。
    * <p>
    * 系统线：项目名优先，其次 {@code sys_file.project_name}，最后文件名；
@@ -1490,9 +1733,14 @@ public java.util.List<com.ruoyi.file.domain.vo.DevAssignVo> searchDispatchableFi
         boolean isUpgrade = task.getProjectId() != null
                 && sysDevTaskMapper.countEarlierTasksInProject(task.getProjectId(), taskId) > 0;
 
+        /*
+         * 需求条目来源二选一：
+         *   任务级（无需求表建任务时派发人员填的）非空 → 只用它；
+         *   否则用项目级（审核派发到系统组时按需求表存下的）。
+         * 不拼接：项目下可能有多批任务，把别的批次的需求混进本任务书是错的。
+         */
         java.util.List<com.ruoyi.file.domain.FileRequirementItem> reqItems =
-                task.getProjectId() == null ? new java.util.ArrayList<>()
-                        : fileRequirementItemMapper.selectByProjectId(task.getProjectId());
+                resolveRequirementItems(task);
 
         java.util.Map<String, String> paths = softwareTaskDocService.generateForTask(
                 task.getTaskNo(), isUpgrade, task.getProjectName(),
@@ -1501,5 +1749,49 @@ public java.util.List<com.ruoyi.file.domain.vo.DevAssignVo> searchDispatchableFi
         String key = "instruction".equals(kind) ? "instruction" : "requirements";
         String path = paths.get(key);
         return StringUtils.isEmpty(path) ? null : new java.io.File(path);
+    }
+
+    /**
+     * 取任务书要用的需求条目。
+     * <p>
+     * 优先任务级（无需求表建任务时手工填写），为空才回落到项目级（审核派发时按表存下的）。
+     * 两者不拼接：项目下可能有多批任务，混入别的批次的需求会弄错任务书内容。
+     * <p>
+     * 返回类型统一为 {@code FileRequirementItem}，供文档服务直接消费 ——
+     * 两类条目在渲染层只用得到 {@code content}，不必为它们各自开一条渲染路径。
+     */
+    private java.util.List<com.ruoyi.file.domain.FileRequirementItem> resolveRequirementItems(SysDevTask task)
+    {
+        java.util.List<com.ruoyi.file.domain.FileRequirementItem> out = new java.util.ArrayList<>();
+
+        java.util.List<com.ruoyi.file.domain.SysDevTaskRequirement> taskRows =
+                taskRequirementMapper.selectByTaskId(task.getTaskId());
+        if (taskRows != null && !taskRows.isEmpty())
+        {
+            for (com.ruoyi.file.domain.SysDevTaskRequirement r : taskRows)
+            {
+                com.ruoyi.file.domain.FileRequirementItem it = new com.ruoyi.file.domain.FileRequirementItem();
+                it.setRequirementId(r.getRequirementId());
+                it.setSeqNo(r.getSeqNo());
+                it.setContent(r.getContent());
+                out.add(it);
+            }
+            log.info("[DevTask] 任务书需求条目取自任务级：taskId={} {} 条",
+                    task.getTaskId(), out.size());
+            return out;
+        }
+
+        if (task.getProjectId() != null)
+        {
+            java.util.List<com.ruoyi.file.domain.FileRequirementItem> projRows =
+                    fileRequirementItemMapper.selectByProjectId(task.getProjectId());
+            if (projRows != null)
+            {
+                out.addAll(projRows);
+            }
+            log.info("[DevTask] 任务书需求条目取自项目级：taskId={} projectId={} {} 条",
+                    task.getTaskId(), task.getProjectId(), out.size());
+        }
+        return out;
     }
 }

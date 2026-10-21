@@ -34,7 +34,16 @@ public enum ReqActionEnum {
     /**
      * 临时派单返工：60 已完成 → 50 开发中，只适用于开发组线。
      */
-    REWORK("rework", "返工", ReqStatusEnum.FINISHED, ReqStatusEnum.DEVELOPING);
+    REWORK("rework", "返工", ReqStatusEnum.FINISHED, ReqStatusEnum.DEVELOPING),
+
+    /**
+     * 关闭派发：50 开发中 → 40 已归档。
+     * <p>
+     * 派发人员判定这张需求表不需要派到本组时使用。
+     * 退回已归档而不是停留 50，是因为「开发中」应当意味着确实有人在干；
+     * 全部组都关闭后若无后续安排，需求表应当能被重新派发。
+     */
+    CLOSE_ASSIGN("close_assign", "关闭派发", ReqStatusEnum.DEVELOPING, ReqStatusEnum.ARCHIVED);
 
     /** 操作类型（写入 sys_file_oper_log.oper_type） */
     private final String operType;

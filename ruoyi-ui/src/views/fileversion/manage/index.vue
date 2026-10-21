@@ -724,8 +724,6 @@ export default {
         fileName: null,
         params: { parentPath: '/' }
       },
-      // 命中文件夹后是否清空搜索切回浏览态（后期若需“不清空搜索”，置为 false 即可，保留余地）
-      clearSearchOnEnterMatch: true,
       uploadVisible: false,
       singleUploadVisible: false,
       // 上传进度提示（页面右上方进度条卡片，按文件数量推进）
@@ -944,12 +942,6 @@ export default {
       this.clearSearchConditions();
       this.goToRoot();
     },
-    /**
-     * 仅清空搜索条件（不含 parentPath），不立即触发查询（由后续 getList 触发）；
-     * 用于进入命中文件夹时切回浏览态。
-     * <p>
-     * S8 精简筛选后只剩「文件名称」一项。
-     */
     clearSearchConditions() {
       this.queryParams.fileName = null;
     },
@@ -2176,11 +2168,6 @@ export default {
     },
     enterDirectory(row) {
       if (row.isFolder === '1') {
-        // 进入“自身命中”的文件夹 → 清空搜索切回浏览态，显示其全部直属项（命中文件夹保留整棵子树）。
-        // 后期若需“不清空搜索”，将 clearSearchOnEnterMatch 置为 false 即可。
-        if (row.isMatch === true && this.clearSearchOnEnterMatch) {
-          this.clearSearchConditions();
-        }
         // 进入子目录前，把当前目录的完整信息压入栈，便于返回上级时恢复自动填充
         if (this.currentDirId) {
           this.dirStack.push({
@@ -2312,28 +2299,7 @@ export default {
 </script>
 
 <style scoped>
-/* =========================================
-   1. CSS 变量
-   ========================================= */
 .file-management {
-  --primary: #004DA3;
-  --primary-light: #7B93FA;
-  --primary-bg: rgba(0, 77, 163, 0.08);
-  --success: #36B37E;
-  --warning: #FFAB00;
-  --danger: #FF5630;
-  --info: #6B778C;
-  --bg: #F4F5F7;
-  --card-bg: #FFFFFF;
-  --text-primary: #172B4D;
-  --text-secondary: #5E6C84;
-  --text-light: #8993A4;
-  --border: #DFE1E6;
-  --shadow-sm: 0 1px 3px rgba(23, 43, 77, 0.06);
-  --shadow-md: 0 4px 12px rgba(23, 43, 77, 0.08);
-  --shadow-lg: 0 8px 24px rgba(23, 43, 77, 0.12);
-  --radius: 10px;
-  --radius-sm: 6px;
   padding: 20px;
   background: var(--bg);
   min-height: calc(100vh - 40px);
@@ -2341,18 +2307,9 @@ export default {
 
 /* =========================================
    2. 搜索区域
+   （.search-section / .btn-search / .btn-reset / .toolbar-section /
+     .view-toggle / .toggle-btn 已由全局 ruoyi.scss 提供）
    ========================================= */
-.search-section {
-  background: var(--card-bg);
-  border-radius: var(--radius);
-  padding: 20px 24px 8px;
-  margin-bottom: 16px;
-  box-shadow: var(--shadow-sm);
-}
-
-.search-section .el-form-item {
-  margin-bottom: 12px;
-}
 
 .modern-input>>>.el-input__inner,
 .modern-select>>>.el-input__inner,
@@ -2369,52 +2326,9 @@ export default {
   box-shadow: 0 0 0 3px var(--primary-bg);
 }
 
-.btn-search {
-  background: var(--primary) !important;
-  border-color: var(--primary) !important;
-  border-radius: var(--radius-sm) !important;
-  padding: 8px 20px !important;
-}
-
-.btn-search:hover {
-  opacity: 0.9;
-}
-
-.btn-reset {
-  border-radius: var(--radius-sm) !important;
-  border-color: var(--border) !important;
-  color: var(--text-secondary) !important;
-}
-
-.btn-reset:hover {
-  color: var(--primary);
-  border-color: var(--primary-light) !important;
-}
-
-/* =========================================
-   3. 工具栏
-   ========================================= */
-.toolbar-section {
-  background: var(--card-bg);
-  border-radius: var(--radius);
-  padding: 12px 24px;
-  margin-bottom: 16px;
-  box-shadow: var(--shadow-sm);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
+/* 工具栏左侧的返回按钮与面包屑之间需要更大间距 */
 .toolbar-left {
-  display: flex;
-  align-items: center;
   gap: 16px;
-}
-
-.toolbar-right {
-  display: flex;
-  align-items: center;
-  gap: 12px;
 }
 
 .btn-back {
@@ -2462,33 +2376,7 @@ export default {
 }
 
 /* 视图切换 */
-.view-toggle {
-  display: flex;
-  background: var(--bg);
-  border-radius: var(--radius-sm);
-  padding: 2px;
-}
-
-.toggle-btn {
-  border: none;
-  background: transparent;
-  padding: 6px 10px;
-  border-radius: 4px;
-  cursor: pointer;
-  font-size: 16px;
-  color: var(--text-light);
-  transition: all 0.2s;
-}
-
-.toggle-btn.active {
-  background: var(--card-bg);
-  color: var(--primary);
-  box-shadow: var(--shadow-sm);
-}
-
-.toggle-btn:hover:not(.active) {
-  color: var(--text-secondary);
-}
+/* 视图切换（.view-toggle / .toggle-btn 在全局） */
 
 /* =========================================
    3.5 虚拟滚动容器（去掉分页后，列表在固定高度内滚动）

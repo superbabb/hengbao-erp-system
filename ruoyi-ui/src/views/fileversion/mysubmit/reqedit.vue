@@ -212,13 +212,6 @@ export default {
 .req-edit .form-section {
   margin-bottom: 18px;
 }
-.req-edit .form-section-title {
-  margin-bottom: 12px;
-  padding-left: 8px;
-  border-left: 3px solid #409EFF;
-  font-weight: 600;
-  color: #303133;
-}
 .req-edit .readonly-text {
   color: #606266;
 }

@@ -369,35 +369,7 @@ export default {
   color: #909399;
 }
 
-/* 表格样式优化 */
-.modern-table {
-  margin: 0;
-  font-size: 13px;
-}
-
-.modern-table ::v-deep .el-table__header-wrapper th {
-  background-color: #fafbfc;
-  color: #2c3e50;
-  font-weight: 600;
-  border-bottom: 1px solid #e9ecef;
-}
-
-.modern-table ::v-deep .el-table__body-wrapper tr:hover > td {
-  background-color: #f5f7fa !important;
-}
-
-.modern-table ::v-deep .el-table--striped .el-table__body tr.el-table__row--striped td {
-  background-color: #fafbfc;
-}
-
-.modern-table ::v-deep .el-table td,
-.modern-table ::v-deep .el-table th {
-  padding: 12px 8px;
-}
-
-.modern-table ::v-deep .el-table__body .cell {
-  line-height: 1.5;
-}
+/* 表格：表头 / 行内边距 / 悬停 / 斑马纹已由全局 ruoyi.scss 统一，此处不再覆盖 */
 
 /* 操作按钮区域 */
 .action-buttons {

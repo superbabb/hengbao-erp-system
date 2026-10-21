@@ -42,4 +42,11 @@
         select count(1) from file_requirement_item where file_id = #{fileId}
     </select>
 
+    <select id="selectByFileId" resultMap="FileRequirementItemResult">
+        select requirement_id, file_id, seq_no, content, create_by, create_time
+          from file_requirement_item
+         where file_id = #{fileId}
+         order by seq_no
+    </select>
+
 </mapper>

@@ -843,10 +843,10 @@ public class FileManageServiceImpl implements IFileManageService {
 
     /**
      * 搜索态查询：先查当前目录所有子孙全集，内存判定命中并向上标记祖先，
-     * 最终只返回当前目录直属的“命中项 + 含命中文件夹”（Windows 式逐层浏览，不缩进铺开）。
+     * 返回当前目录直属的命中项 + 含命中文件夹。
      *
      * @param query 已解析 parentId 的查询条件
-     * @return 当前目录直属的命中项 + 含命中文件夹
+     * @return 当前目录直属的可见项
      */
     private List<FileManage> searchFileList(FileManage query) {
         List<FileManage> all = fileManageMapper.selectFileManageDescendants(query);
@@ -860,17 +860,17 @@ public class FileManageServiceImpl implements IFileManageService {
         }
         String currentDirId = query.getParentId();
 
-        // 建 fileId 索引
+        boolean nameSatisfiedByAncestor = isNameSatisfiedByPath(query);
+
         Map<String, FileManage> index = new HashMap<>();
         for (FileManage n : all) {
             index.put(n.getFileId(), n);
         }
 
-        // 命中判定 + 向上标记祖先（中间文件夹）
         Set<String> matched = new HashSet<>();
         Set<String> containsMatch = new HashSet<>();
         for (FileManage n : all) {
-            if (matches(n, query)) {
+            if (matches(n, query, false)) {
                 matched.add(n.getFileId());
                 String p = n.getParentId();
                 while (p != null && !p.isEmpty() && !p.equals(currentDirId) && index.containsKey(p)) {
@@ -880,13 +880,15 @@ public class FileManageServiceImpl implements IFileManageService {
             }
         }
 
-        // 返回当前目录直属项：命中 或 含命中的文件夹
         List<FileManage> result = new ArrayList<>();
         for (FileManage n : all) {
             if (!isChildOf(currentDirId, n.getParentId())) {
                 continue;
             }
-            if (matched.contains(n.getFileId()) || containsMatch.contains(n.getFileId())) {
+            boolean visible = nameSatisfiedByAncestor
+                    ? matches(n, query, true)
+                    : matched.contains(n.getFileId()) || containsMatch.contains(n.getFileId());
+            if (visible) {
                 n.setIsMatch(matched.contains(n.getFileId()));
                 n.setHasMatch(containsMatch.contains(n.getFileId()));
                 result.add(n);
@@ -917,12 +919,12 @@ public class FileManageServiceImpl implements IFileManageService {
     /**
      * 判断节点是否命中筛选条件（与 SQL 筛选条件保持一致）
      */
-    private boolean matches(FileManage node, FileManage query) {
+    private boolean matches(FileManage node, FileManage query, boolean nameSatisfiedByPath) {
         if (StringUtils.isNotEmpty(query.getProjectName())
                 && (node.getProjectName() == null || !node.getProjectName().contains(query.getProjectName()))) {
             return false;
         }
-        if (StringUtils.isNotEmpty(query.getFileName())) {
+        if (!nameSatisfiedByPath && StringUtils.isNotEmpty(query.getFileName())) {
             // 文件名命中：匹配逻辑名（首次上传名）或当前版本原始名（列表显示名）
             String q = query.getFileName();
             boolean nameHit = (node.getFileName() != null && node.getFileName().contains(q))
@@ -1006,6 +1008,28 @@ public class FileManageServiceImpl implements IFileManageService {
             return parentId == null || parentId.isEmpty() || "root".equals(parentId);
         }
         return dirId.equals(parentId);
+    }
+
+    private boolean isNameSatisfiedByPath(FileManage query) {
+        String fileName = query.getFileName();
+        if (StringUtils.isEmpty(fileName) || query.getParams() == null) {
+            return false;
+        }
+        Object rawPath = query.getParams().get("parentPath");
+        String parentPath = rawPath == null ? null : String.valueOf(rawPath);
+        if (StringUtils.isEmpty(parentPath) || "/".equals(parentPath)) {
+            return false;
+        }
+        String keyword = fileName.trim().toLowerCase();
+        if (keyword.isEmpty()) {
+            return false;
+        }
+        for (String seg : parentPath.split("/")) {
+            if (seg != null && !seg.trim().isEmpty() && seg.toLowerCase().contains(keyword)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private boolean hasDateRange(FileManage fileManage) {

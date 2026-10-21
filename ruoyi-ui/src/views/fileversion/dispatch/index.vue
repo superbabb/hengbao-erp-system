@@ -104,9 +104,10 @@
             <!--
               项目名称：可模糊检索已有项目，须从下拉选中才视为归入已有项目；
               未选中时提交会按名称新建。允许重名，候选带已挂表数 / 任务数旁证。
-              边界：仅在有需求表（fileId 非空）时渲染。
+              外层卡片已经是 v-if="isSystemLine"，这里不再重复判断 fileId——
+              「无需求表建任务」也要能填项目名。
             -->
-            <div v-if="fileId" class="field">
+            <div class="field">
               <label>项目名称</label>
               <el-autocomplete
                 v-model="form.projectName"
@@ -148,6 +149,26 @@
             <div class="field">
               <label>施工单号</label>
               <el-input v-model="form.orderNo" size="small" :disabled="projectFieldsLocked" placeholder="可选" maxlength="64" />
+            </div>
+            <!--
+              开发需求列表：系统线且临时派单 / 无需求表建任务时由派发人员填写。
+              普通逐工序派发不显示 —— 条目已在审核派发时录入。
+              写入任务级（sys_dev_task_requirement），生成需求列表时优先用这份。
+            -->
+            <div v-if="showRequirementEditor" class="field field-full">
+              <label>开发需求列表 <i class="req">*</i></label>
+              <div class="soft-req-list">
+                <div v-for="(item, idx) in form.requirementList" :key="idx" class="soft-req-row">
+                  <span class="soft-req-no">{{ idx + 1 }}</span>
+                  <el-input v-model="form.requirementList[idx]" type="textarea" :rows="1"
+                    autosize size="small" placeholder="请输入需求描述" />
+                  <el-button type="text" size="mini" icon="el-icon-delete"
+                    :disabled="form.requirementList.length <= 1"
+                    @click="removeRequirement(idx)" />
+                </div>
+                <el-button type="text" size="mini" icon="el-icon-plus"
+                  @click="addRequirement">增加一条</el-button>
+              </div>
             </div>
             <div class="field">
               <label>任务编号</label>
@@ -263,7 +284,7 @@
  *   fileId / assignId / groupCode / fileName / reqCode
  * fileId 可为空（「无需求表建任务」），此时后端不做工序串行校验。
  */
-import { processDefs, dispatchTasks, nextTaskNo, pendingDispatch } from '@/api/fileversion/devtask'
+import { processDefs, dispatchTasks, nextTaskNo, pendingDispatch, reqItems } from '@/api/fileversion/devtask'
 import { listDevUsers } from '@/api/fileversion/reqcenter'
 import { listFileOperLog } from '@/api/fileversion/fileOperLog'
 import { operTypeLabel as operTypeLabelOf } from '@/utils/fileversion/operType'
@@ -315,6 +336,8 @@ export default {
       groupCode: 'system',
       fileName: '',
       reqCode: '',
+      // 临时派单（返工）入口进来：允许给已有需求表补写开发需求列表
+      isTempDispatch: false,
 
       loading: false,
       submitting: false,
@@ -349,13 +372,22 @@ export default {
         orderNo: '',
         // 项目名称 / 选中的已有项目 ID（仅系统线提交）
         projectName: '',
-        projectId: null
+        projectId: null,
+        // 开发需求列表：仅「无需求表建任务」时由派发人员填写
+        requirementList: ['']
       }
     }
   },
   computed: {
     PROJECT_TYPES() { return PROJECT_TYPES },
     TASK_CATEGORIES() { return TASK_CATEGORIES },
+    /*
+     * 开发需求列表编辑器：系统线且（临时派单、或无需求表建任务）时显示。
+     * 普通逐工序派发不显示 —— 条目在审核派发时已录入，避免两处来源打架。
+     */
+    showRequirementEditor() {
+      return this.isSystemLine && (this.isTempDispatch || !this.fileId)
+    },
     isSystemLine() {
       return this.groupCode === 'system'
     },
@@ -453,6 +485,7 @@ export default {
       this.groupCode = q.groupCode || 'system'
       this.fileName = q.fileName || ''
       this.reqCode = q.reqCode || ''
+      this.isTempDispatch = q.temp === '1' || q.temp === 1 || q.temp === true
       /*
        * 复位表单：先清空与本次文件无关的派发参数与项目选择，再按 query 预填。
        */
@@ -465,6 +498,8 @@ export default {
       this.projectCandidates = []
       // 清空「一起派」清单，避免换表首帧显示上一张表的清单
       this.pendingList = []
+      // 需求列表随表变：换表时先清空，再由 loadRequirementPrefill 预填
+      this.form.requirementList = ['']
       /*
        * 从待分派合并行进来时带项目（projectId + projectName），预填为已选中项目；
        * 未带项目时保持为空，由用户输入。
@@ -491,6 +526,7 @@ export default {
       this.loadDevUsers()
       this.loadLogs()
       this.loadPendingList()
+      this.loadRequirementPrefill()
       // 每条支线的工序定义并发拉，全部回来后再定位「当前可派的那一道」
       Promise.all(this.lines.map(line => this.loadProcessDefs(line))).then(() => {
         this.loading = false
@@ -531,6 +567,22 @@ export default {
         this.devUsers = (res.data || []).filter(u => u && u.userId)
       }).catch(() => {
         this.devUsers = []
+      })
+    },
+    /** 预填开发需求列表：任务级条目优先，没有则回退到需求表级 */
+    loadRequirementPrefill() {
+      if (!this.showRequirementEditor || !this.fileId) {
+        return
+      }
+      const lineType = (this.lines[0] && this.lines[0].lineType) || this.groupCode
+      reqItems(this.fileId, lineType).then(res => {
+        const rows = (res.data || []).map(s => (s == null ? '' : String(s)))
+        // 用户已动手编辑时不覆盖
+        const untouched = this.form.requirementList.length === 1 && !this.form.requirementList[0]
+        if (rows.length && untouched) {
+          this.form.requirementList = rows
+        }
+      }).catch(() => {
       })
     },
     /**
@@ -786,6 +838,18 @@ export default {
         this.nextNoPreview = ''
       })
     },
+    /** 需求列表加一行 */
+    addRequirement() {
+      this.form.requirementList.push('')
+    },
+    /** 需求列表删一行（至少保留一条） */
+    removeRequirement(idx) {
+      if (this.form.requirementList.length <= 1) {
+        return
+      }
+      this.form.requirementList.splice(idx, 1)
+    },
+    /** 提交当前工序 */
     submitCurrent() {
       const p = this.current
       if (!p) {
@@ -802,12 +866,28 @@ export default {
         }
         /*
          * 项目名称必填：后端按名称匹配已有项目，命中则合并、未命中则新建。
-         * 仅在提供项目入口（有需求表）时校验。
+         * 「无需求表建任务」时项目名可选 —— 那种情形不涉及需求表归并，
+         * 填了就让任务挂到项目下，不填也无妨。
          */
         if (this.fileId && !this.form.projectName.trim()) {
           this.$message.warning('请填写项目名称')
           return
         }
+      }
+      /*
+       * 开发需求列表：编辑器显示时（临时派单 / 无需求表建任务）必须至少一条。
+       * 不显示时不传，后端保留任务级已有条目不动。
+       */
+      let requirements = null
+      if (this.showRequirementEditor) {
+        const reqs = (this.form.requirementList || [])
+          .map(s => (s || '').trim())
+          .filter(s => s)
+        if (!reqs.length) {
+          this.$message.warning('请至少填写一条开发需求')
+          return
+        }
+        requirements = reqs
       }
       if (!this.form.devUserId) {
         this.$message.warning('请选择承接人')
@@ -823,9 +903,11 @@ export default {
         category: this.isSystemLine ? (this.form.category || null) : null,
         orderNo: this.isSystemLine ? (this.form.orderNo || null) : null,
         // 非系统线恒为 null；trim 后再交，后端按名称匹配已有项目、未命中则新建
-        projectName: (this.isSystemLine && this.fileId) ? (this.form.projectName.trim() || null) : null,
+        projectName: this.isSystemLine ? (this.form.projectName.trim() || null) : null,
         // 勾选了其他表时传一组；只一张时为 null
         fileIds: this.effectiveFileIds(),
+        // 开发需求列表：编辑器显示时传；不显示时为 null，后端不动已有条目
+        requirements: requirements,
         remark: this.form.remark,
         items: [{
           processCode: p.processCode,
@@ -1116,6 +1198,27 @@ export default {
   font-size: 12px;
   line-height: 1.5;
   color: #e6a23c;
+}
+
+/* ---------- 开发需求列表（无需求表建任务时填写） ---------- */
+.dispatch-page .soft-req-list {
+  width: 100%;
+}
+.dispatch-page .soft-req-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.dispatch-page .soft-req-no {
+  flex: 0 0 20px;
+  line-height: 30px;
+  color: #8993A4;
+  font-size: 12px;
+  text-align: right;
+}
+.dispatch-page .soft-req-row .el-textarea {
+  flex: 1;
 }
 
 /* ---------- 日志时间线 ---------- */

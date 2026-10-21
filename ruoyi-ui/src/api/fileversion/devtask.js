@@ -36,7 +36,10 @@ export function nextTaskNo(category, lineType) {
 // 任务视图（分页） + 每个任务的工序 + 数据组工序。
 // 管理员看全部；系统组 / 工业化组的派发人员只看本组线路（组范围由服务端按角色圈定）。
 // 任务量大，走分页；dataProcesses 只在第一页回传。keyword 跨列匹配任务编号/需求名称/施工单号。
-export function adminAllTasks(pageNum, pageSize, keyword, groupCodes) {
+// filter 可选：categories（逗号分隔串）、developUserId、
+//              finishBegin / finishEnd（yyyy-MM-dd，筛任务实际完成时间）、sortBy。
+export function adminAllTasks(pageNum, pageSize, keyword, groupCodes, filter) {
+  const f = filter || {}
   return request({
     url: '/system/file/devtask/admin/all',
     method: 'get',
@@ -45,7 +48,12 @@ export function adminAllTasks(pageNum, pageSize, keyword, groupCodes) {
       pageSize: pageSize,
       keyword: keyword || undefined,
       // 逗号分隔：Spring MVC 绑定 List<String> 的标准写法
-      groupCodes: (groupCodes && groupCodes.length) ? groupCodes.join(',') : undefined
+      groupCodes: (groupCodes && groupCodes.length) ? groupCodes.join(',') : undefined,
+      categories: f.categories || undefined,
+      developUserId: f.developUserId || undefined,
+      finishBegin: f.finishBegin || undefined,
+      finishEnd: f.finishEnd || undefined,
+      sortBy: f.sortBy || undefined
     }
   })
 }
@@ -140,6 +148,16 @@ export function processDefs(lineType, fileId) {
     url: '/system/file/devtask/processDefs',
     method: 'get',
     params: { lineType: lineType, fileId: fileId }
+  })
+}
+
+// 开发需求列表预填：优先取该表在本支线上未结单任务的条目，
+// 没有任务时回退到需求表级条目（审核派发时录入的）。
+export function reqItems(fileId, lineType) {
+  return request({
+    url: '/system/file/devtask/reqItems',
+    method: 'get',
+    params: { fileId: fileId, lineType: lineType }
   })
 }
 

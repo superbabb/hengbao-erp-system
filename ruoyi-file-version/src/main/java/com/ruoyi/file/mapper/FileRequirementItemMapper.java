@@ -24,4 +24,7 @@ public interface FileRequirementItemMapper
 
     /** 某需求表的条目数 */
     int countByFileId(@Param("fileId") String fileId);
+
+    /** 某需求表的条目，按序号排列（临时派单时预填编辑器用） */
+    List<FileRequirementItem> selectByFileId(@Param("fileId") String fileId);
 }

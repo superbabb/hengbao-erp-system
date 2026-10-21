@@ -5,6 +5,52 @@
 @import './sidebar.scss';
 @import './btn.scss';
 
+/*
+  全局设计变量。
+  表格视觉集中由 --table-* 控制，规则写在 ruoyi.scss；
+  通用组件（搜索区 / 工具栏 / 视图切换 / 按钮）也引用这里的变量。
+*/
+:root {
+  /* 主题色：与 element-variables.scss 的 $--color-primary 一致 */
+  --primary: #004DA3;
+  --primary-light: #7B93FA;
+  --primary-bg: rgba(0, 77, 163, 0.08);
+  --primary-hover-bg: rgba(0, 77, 163, 0.04);
+
+  /* 语义色 */
+  --success: #36B37E;
+  --success-bg: rgba(54, 179, 126, 0.08);
+  --warning: #FFAB00;
+  --danger: #FF5630;
+  --info: #6B778C;
+
+  /* 中性色 */
+  --bg: #F4F5F7;
+  --card-bg: #FFFFFF;
+  --text-primary: #172B4D;
+  --text-secondary: #5E6C84;
+  --text-light: #8993A4;
+  --border: #DFE1E6;
+
+  /* 阴影与圆角 */
+  --shadow-sm: 0 1px 3px rgba(23, 43, 77, 0.06);
+  --shadow-md: 0 4px 12px rgba(23, 43, 77, 0.08);
+  --shadow-lg: 0 8px 24px rgba(23, 43, 77, 0.12);
+  --radius: 10px;
+  --radius-sm: 6px;
+
+  /* 表格 */
+  --table-header-bg: #fafbfc;
+  --table-header-color: #2c3e50;
+  --table-header-border: #e9ecef;
+  --table-header-height: 44px;
+  --table-cell-padding: 12px 8px;
+  --table-font-size: 13px;
+  --table-row-hover-bg: var(--primary-hover-bg);
+  --table-row-current-bg: var(--primary-bg);
+  --table-striped-bg: #fafbfc;
+}
+
 body {
   height: 100%;
   -moz-osx-font-smoothing: grayscale;

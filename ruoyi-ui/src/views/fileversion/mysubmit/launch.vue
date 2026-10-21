@@ -253,13 +253,6 @@ export default {
 .req-launch .form-section {
   margin-bottom: 18px;
 }
-.req-launch .form-section-title {
-  margin-bottom: 12px;
-  padding-left: 8px;
-  border-left: 3px solid #004DA3;
-  font-weight: 600;
-  color: #303133;
-}
 /* 底部操作区：与顶部表单左对齐（label-width 70px） */
 .req-launch .form-footer {
   margin-top: 8px;
@@ -274,7 +267,7 @@ export default {
   color: #909399;
 }
 .req-launch .is-mine {
-  color: #004DA3;
+  color: var(--primary);
   font-weight: 600;
 }
 </style>

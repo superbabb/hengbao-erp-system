@@ -279,7 +279,7 @@ export default {
   line-height: 1.3;
   font-family: Arial, "Source Han Sans SC VF", "Source Han Sans CN", "PingFang SC", "Microsoft YaHei", sans-serif;
   text-align: center;
-  color: #004DA3;
+  color: var(--primary);
   margin-bottom: 24px;
 }
 .form-title {
@@ -290,7 +290,7 @@ export default {
   color: #3D3D3D;
   /* 下划线只跟文字一样宽，像个小标签 */
   width: fit-content;
-  border-bottom: 4px solid #004DA3;
+  border-bottom: 4px solid var(--primary);
   padding-bottom: 12px;
   margin-bottom: 45px;
  //对齐
@@ -367,7 +367,7 @@ export default {
   font-size: 13px;
   a {
     /* 2026-09-29：原本是 Element 默认蓝 #409eff，改成参考里的链接色（与全站主色一致） */
-    color: #004DA3;
+    color: var(--primary);
     cursor: pointer;
     &:hover {
       color: #3C81BD;

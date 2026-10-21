@@ -65,13 +65,15 @@ public interface ISysDevTaskService
    *                    它们共用同一个任务编号；列表第一个视为主文件
    * @param items       每项 {@code {processCode, devUserId, expectFinishTime}}
    * @param remark      派发说明（可选）
+   * @param requirements 开发需求列表（无需求表建任务、或临时派单补写时由派发人员填写；null 表示不修改）
    * @return 结果
    */
   AjaxResult dispatchTasks(String fileId, String assignId, String lineType,
                            String projectType, String category, String orderNo,
                            String projectName,
                            java.util.List<String> fileIds,
-                           java.util.List<java.util.Map<String, Object>> items, String remark);
+                           java.util.List<java.util.Map<String, Object>> items, String remark,
+                           java.util.List<String> requirements);
 
   /**
    * 某支线的工序定义清单（带「已派 / 可派」标记）。
@@ -83,6 +85,18 @@ public interface ISysDevTaskService
    * @return 每项 {@code {processCode, processName, needAttach, dispatched, finished, dispatchable}}
    */
   java.util.List<java.util.Map<String, Object>> listProcessDefs(String fileId, String lineType);
+
+  /**
+   * 开发需求列表预填。
+   * <p>
+   * 优先取该表在本支线上未结单任务的条目（临时派单重开时能看到上次的修改），
+   * 没有任务时回退到需求表级条目（审核派发时录入的）。
+   *
+   * @param fileId   需求表 ID
+   * @param lineType 支线编码（可空，空则直接读表级）
+   * @return 需求描述列表，按序号排列；没有则空列表
+   */
+  java.util.List<String> listRequirementPrefill(String fileId, String lineType);
 
   /**
    * 管理员专用：全部任务 + 每个任务的工序 + 全部数据组工序。
@@ -101,10 +115,18 @@ public interface ISysDevTaskService
    * @param pageSize   每页条数；为空按 50
    * @param keyword    关键字（匹配任务编号 / 需求名称 / 施工单号）；为空不过滤
    * @param groupCodes 组编码（可选）；管理员忽略此参数看全部，派发人员只限本组线路
+   * @param filters    附加筛选（均为可选，缺失则不过滤）：
+   *                   {@code categories}（逗号分隔串，Service 拆成 List）、
+   *                   {@code developUserId}（Long）、
+   *                   {@code finishBegin} / {@code finishEnd}（yyyy-MM-dd，
+   *                   筛任务实际完成时间 real_finish_time，结束日按整日包含；
+   *                   未完成（该列为空）的任务不在结果内）、
+   *                   {@code sortBy}（expectAsc / expectDesc，缺省为默认口径）
    * @return {@code {tasks, total, pageNum, pageSize, hasMore, dataProcesses}}；无权访问返回 null
    */
   java.util.Map<String, Object> listAllForAdmin(Integer pageNum, Integer pageSize, String keyword,
-                                                java.util.List<String> groupCodes);
+                                                java.util.List<String> groupCodes,
+                                                java.util.Map<String, Object> filters);
 
   /**
    * **待派发**列表：已派到本组、但还没建过任何任务的需求。

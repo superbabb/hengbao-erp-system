@@ -92,4 +92,23 @@ public class FileAssign extends BaseEntity
 
     /** 上级验收意见 */
     private String upperVerifyRemark;
+
+    /* ================================================================
+       关闭派发（组级记录作废）
+       ================================================================ */
+
+    /** 是否已关闭：'1' 已关闭；其它值/null 视为未关闭 */
+    private String closeFlag;
+
+    /** 关闭人账号 */
+    private String closeBy;
+
+    /** 关闭人昵称 */
+    private String closeByName;
+
+    /** 关闭时间 */
+    private Date closeTime;
+
+    /** 关闭原因 */
+    private String closeRemark;
 }

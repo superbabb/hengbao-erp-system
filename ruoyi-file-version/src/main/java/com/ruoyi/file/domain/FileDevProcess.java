@@ -69,6 +69,14 @@ public class FileDevProcess extends BaseEntity
     /** 开发人员账号 */
     private String devUserName;
 
+    /**
+     * 开发人员昵称。
+     * <p>
+     * 不是 {@code sys_file_dev_process} 的列，由查询 join {@code sys_user} 得到，
+     * 仅供界面展示「昵称（账号）」。
+     */
+    private String devUserNickName;
+
     /** 开发人员点「完成」的时间 */
     private Date devFinishTime;
 

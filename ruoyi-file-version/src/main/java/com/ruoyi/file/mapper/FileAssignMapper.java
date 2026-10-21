@@ -134,4 +134,47 @@ public interface FileAssignMapper
      * @param done '1' 只看已收取；'0' 只看待收取
      */
     List<Map<String, Object>> selectDataGroupLines(@Param("done") String done);
+
+    /* ================================================================
+       关闭派发
+       ================================================================ */
+
+    /**
+     * 关闭一条组级派发记录（只打标记，不删记录）。
+     * <p>
+     * where 带 close_flag 做幂等：重复提交只有第一次生效。
+     *
+     * @param assignId     组级派发记录 ID
+     * @param closeBy      关闭人账号
+     * @param closeByName  关闭人昵称
+     * @param closeRemark  关闭原因（可空）
+     * @return 影响行数；0 表示记录不存在或已关闭
+     */
+    int closeGroupAssign(@Param("assignId") String assignId,
+                         @Param("closeBy") String closeBy,
+                         @Param("closeByName") String closeByName,
+                         @Param("closeRemark") String closeRemark);
+
+    /**
+     * 项目下全部需求表 ID（未删除、非文件夹）。
+     * <p>
+     * 系统组待分派按项目聚合显示，关闭时按项目展开到每张表。
+     *
+     * @param projectId 项目 ID
+     * @return 需求表 ID 列表
+     */
+    List<String> selectFileIdsByProjectId(@Param("projectId") String projectId);
+
+    /**
+     * 某需求表名下尚未关闭的组级派发记录数（可排除一条）。
+     * <p>
+     * 用于判定关闭后需求表是否还能回到「已归档」：
+     * 还有别的组在跑就不能回退。
+     *
+     * @param fileId         需求表 ID
+     * @param excludeAssignId 排除的记录 ID（可空）
+     * @return 未关闭的组级记录数
+     */
+    int countOpenGroupAssignByFile(@Param("fileId") String fileId,
+                                   @Param("excludeAssignId") String excludeAssignId);
 }

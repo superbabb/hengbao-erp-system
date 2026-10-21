@@ -171,49 +171,97 @@
       单页 + 关键字，走 OFFSET/FETCH 自行分页。
       不用分页插件：SQL Server 2005 方言在有 ORDER BY 时会把 TOP N 取成任意 N 行。
     -->
+    <!--
+      全部任务的共用筛选条件。
+      selectTaskPageForAdmin 与 countTasksForAdmin 必须用同一份条件，
+      否则总数与实际页数对不上，虚拟滚动的 hasMore 会算错
+      （要么提前停，要么滚到底反复重试）。
+
+      可筛选项：
+        groupCodes      本组线路范围（管理员不传，看全部）
+        keyword         任务编号 / 需求名称 / 施工单号 模糊
+        categories      分类多选（COMM/SOCIAL/FINANCE/BOXLABEL/OTHER）
+        developUserId   开发人员单选
+        finishBegin / finishEnd  任务**实际完成时间**范围（含端点）
+
+      列表类参数统一是 List<String>，由 Service 层把逗号分隔串拆好再放进 params。
+    -->
+    <sql id="adminTaskFilter">
+        and (del_flag is null or del_flag = '0')
+        <if test="params.groupCodes != null and params.groupCodes.size() > 0">
+            and group_code in
+            <foreach collection="params.groupCodes" item="gc" open="(" separator="," close=")">#{gc}</foreach>
+        </if>
+        <if test="params.keyword != null and params.keyword != ''">
+            and (task_no like concat('%', #{params.keyword}, '%')
+              or project_name like concat('%', #{params.keyword}, '%')
+              or order_no like concat('%', #{params.keyword}, '%'))
+        </if>
+        <if test="params.categories != null and params.categories.size() > 0">
+            and category in
+            <foreach collection="params.categories" item="ct" open="(" separator="," close=")">#{ct}</foreach>
+        </if>
+        <if test="params.developUserId != null">
+            and develop_user_id = #{params.developUserId}
+        </if>
+        <!--
+          完成时间范围：只筛已完成的任务。
+          范围比较本身已排除 NULL，这里再显式写一道，让口径一目了然：
+          未完成（real_finish_time 为空）的任务永远不会出现在这段时间筛选里。
+          结束日按**整日包含** —— 前端只传 yyyy-MM-dd，这里推到次日零点再用 &lt;。
+        -->
+        <if test="params.finishBegin != null and params.finishBegin != ''">
+            and real_finish_time is not null
+            and real_finish_time &gt;= #{params.finishBegin}
+        </if>
+        <if test="params.finishEnd != null and params.finishEnd != ''">
+            and real_finish_time is not null
+            and real_finish_time &lt; dateadd(day, 1, #{params.finishEnd})
+        </if>
+    </sql>
+
     <select id="selectTaskPageForAdmin" parameterType="com.ruoyi.file.domain.SysDevTask" resultMap="SysDevTaskResult">
         <include refid="selectSysDevTaskVo"/>
         <where>
-            and (del_flag is null or del_flag = '0')
-            <!-- 组过滤：管理员不传（看全部）；派发人员按本组线路 -->
-            <if test="params.groupCodes != null and params.groupCodes.size() > 0">
-                and group_code in
-                <foreach collection="params.groupCodes" item="gc" open="(" separator="," close=")">#{gc}</foreach>
-            </if>
-            <if test="params.keyword != null and params.keyword != ''">
-                and (task_no like concat('%', #{params.keyword}, '%')
-                  or project_name like concat('%', #{params.keyword}, '%')
-                  or order_no like concat('%', #{params.keyword}, '%'))
-            </if>
+            <include refid="adminTaskFilter"/>
         </where>
         <!--
-          排序：未结单（10 待派发 / 20 进行中 / 30 待结单）在上，已结单（40）沉底；
-          同一组内按任务编号倒序（新任务在前）。
-          直接按 task_status 升序即可 —— 状态码本就是 10 &lt; 20 &lt; 30 &lt; 40，
-          不用 case when 包一层，排序表达式越简单越容易走索引、编译也快。
-          task_no 为 NULL 时倒序自动排在末尾，无需额外判空。
+          排序。默认口径：
+            未结单（10 待派发 / 20 进行中 / 30 待结单）在上，已结单（40）沉底；
+            已结单内部按**完成时间倒序**（晚完成的在前），没有完成时间的
+            （历史导入任务）在 DESC 下自动落到已结单块末尾；
+            未结单内部按任务编号倒序（新任务在前）。
+
+          另两种排序由前端「排序方式」切换：期望完成时间升 / 降，
+          空值统一沉底（SQL Server 无 NULLS LAST，用 case 模拟）。
         -->
-        order by task_status,
-                 task_no desc,
-                 task_id desc
+        <choose>
+            <when test="'expectAsc'.equals(params.sortBy)">
+                order by case when expect_finish_time is null then 1 else 0 end,
+                         expect_finish_time asc,
+                         task_id desc
+            </when>
+            <when test="'expectDesc'.equals(params.sortBy)">
+                order by case when expect_finish_time is null then 1 else 0 end,
+                         expect_finish_time desc,
+                         task_id desc
+            </when>
+            <otherwise>
+                order by case when task_status = '40' then 1 else 0 end,
+                         case when task_status = '40' then real_finish_time end desc,
+                         task_no desc,
+                         task_id desc
+            </otherwise>
+        </choose>
         offset #{params.offset} rows fetch next #{params.limit} rows only
         option (min_grant_percent = 0)
     </select>
 
-    <!-- 全部任务：总条数（与 selectTaskPageForAdmin 同条件） -->
+    <!-- 全部任务：总条数（与 selectTaskPageForAdmin 共用同一份筛选条件） -->
     <select id="countTasksForAdmin" parameterType="com.ruoyi.file.domain.SysDevTask" resultType="long">
         select count(1) from sys_dev_task
         <where>
-            and (del_flag is null or del_flag = '0')
-            <if test="params.groupCodes != null and params.groupCodes.size() > 0">
-                and group_code in
-                <foreach collection="params.groupCodes" item="gc" open="(" separator="," close=")">#{gc}</foreach>
-            </if>
-            <if test="params.keyword != null and params.keyword != ''">
-                and (task_no like concat('%', #{params.keyword}, '%')
-                  or project_name like concat('%', #{params.keyword}, '%')
-                  or order_no like concat('%', #{params.keyword}, '%'))
-            </if>
+            <include refid="adminTaskFilter"/>
         </where>
     </select>
 
@@ -408,6 +456,8 @@
           where a.assign_level = 'group'
             and a.group_code = #{groupCode}
             and sf.audit_status = '50'
+            <!-- 已关闭的派发不再出现在待分派清单 -->
+            and (a.close_flag is null or a.close_flag = '0')
             <!--
               出现条件（满足其一）：
                 ① 本组一条支线都还没派；

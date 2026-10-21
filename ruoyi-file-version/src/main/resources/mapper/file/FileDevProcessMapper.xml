@@ -20,6 +20,8 @@
         <result property="attachName"    column="attach_name"     />
         <result property="devUserId"     column="dev_user_id"     />
         <result property="devUserName"   column="dev_user_name"   />
+        <!-- 昵称不在该表里，由 selectDevProcessVo join sys_user 得到 -->
+        <result property="devUserNickName" column="dev_user_nick_name" />
         <result property="devFinishTime" column="dev_finish_time" />
         <result property="devRemark"     column="dev_remark"      />
         <result property="verifyBy"      column="verify_by"       />
@@ -31,12 +33,19 @@
     </resultMap>
 
     <sql id="selectDevProcessVo">
-        select process_id, file_id, assign_id, task_id, line_type, process_code, process_name,
-               seq_no, need_attach, status, attach_path, attach_name,
-               dev_user_id, dev_user_name, dev_finish_time, dev_remark,
-               verify_by, verify_name, verify_time, verify_remark,
-               create_by, create_time
-        from sys_file_dev_process
+        <!--
+          join sys_user 取昵称：界面上要展示「昵称（账号）」，
+          而 sys_file_dev_process 只存了账号。sys_user 是小表，left join 代价可忽。
+        -->
+        select p.process_id, p.file_id, p.assign_id, p.task_id, p.line_type,
+               p.process_code, p.process_name,
+               p.seq_no, p.need_attach, p.status, p.attach_path, p.attach_name,
+               p.dev_user_id, p.dev_user_name, p.dev_finish_time, p.dev_remark,
+               p.verify_by, p.verify_name, p.verify_time, p.verify_remark,
+               p.create_by, p.create_time,
+               u.nick_name as dev_user_nick_name
+          from sys_file_dev_process p
+          left join sys_user u on u.user_id = p.dev_user_id
     </sql>
 
     <!--
@@ -86,8 +95,8 @@
     <!-- 某个任务下的工序清单，按顺序号排 -->
     <select id="selectByTaskId" parameterType="Long" resultMap="FileDevProcessResult">
         <include refid="selectDevProcessVo"/>
-        where task_id = #{taskId}
-        order by seq_no asc
+        where p.task_id = #{taskId}
+        order by p.seq_no asc
     </select>
 
     <!--
@@ -96,26 +105,26 @@
     -->
     <select id="selectProcessesByTaskIds" resultMap="FileDevProcessResult">
         <include refid="selectDevProcessVo"/>
-        where task_id in
+        where p.task_id in
         <foreach collection="taskIds" item="tid" open="(" separator="," close=")">#{tid}</foreach>
-        order by task_id, seq_no asc
+        order by p.task_id, p.seq_no asc
     </select>
 
     <select id="selectByFileId" parameterType="String" resultMap="FileDevProcessResult">
         <include refid="selectDevProcessVo"/>
-        where file_id = #{fileId}
-        order by line_type, seq_no
+        where p.file_id = #{fileId}
+        order by p.line_type, p.seq_no
     </select>
 
     <select id="selectByAssignId" parameterType="String" resultMap="FileDevProcessResult">
         <include refid="selectDevProcessVo"/>
-        where assign_id = #{assignId}
-        order by seq_no
+        where p.assign_id = #{assignId}
+        order by p.seq_no
     </select>
 
     <select id="selectByProcessId" parameterType="String" resultMap="FileDevProcessResult">
         <include refid="selectDevProcessVo"/>
-        where process_id = #{processId}
+        where p.process_id = #{processId}
     </select>
 
     <!--
@@ -124,9 +133,9 @@
     -->
     <select id="selectDataLineProcesses" resultMap="FileDevProcessResult">
         <include refid="selectDevProcessVo"/>
-        where line_type = 'data'
-          and process_code is not null
-        order by create_time desc
+        where p.line_type = 'data'
+          and p.process_code is not null
+        order by p.create_time desc
     </select>
 
     <!-- 某条线（一次人员级派发）下还有几个过程没验收完 -->

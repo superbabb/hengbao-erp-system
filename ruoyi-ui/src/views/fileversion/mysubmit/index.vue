@@ -443,16 +443,10 @@ export default {
   text-align: left;
 }
 
-/* S6 标准页面区块：基本信息 / 提交需求信息（区块 3 归档信息在 S7 补） */
+/* S6 标准页面区块：基本信息 / 提交需求信息（区块 3 归档信息在 S7 补）
+   .form-section-title 的样式已由全局 ruoyi.scss 提供 */
 .my-submit .form-section {
   margin-bottom: 6px;
-}
-.my-submit .form-section-title {
-  margin-bottom: 12px;
-  padding-left: 8px;
-  border-left: 3px solid #409EFF;
-  font-weight: 600;
-  color: #303133;
 }
 .my-submit .readonly-text {
   color: #606266;

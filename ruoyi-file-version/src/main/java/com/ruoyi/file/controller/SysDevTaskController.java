@@ -77,6 +77,16 @@ public class SysDevTaskController extends BaseController
   }
 
   /**
+   * 开发需求列表预填（逐工序派发页的编辑器）。
+   */
+  @PreAuthorize("@ss.hasPermi('system:file:assign:staff')")
+  @GetMapping("/reqItems")
+  public AjaxResult reqItems(String fileId, String lineType)
+  {
+      return AjaxResult.success(sysDevTaskService.listRequirementPrefill(fileId, lineType));
+  }
+
+  /**
    * 全部任务（分页） / 每个任务的工序 / 数据组工序。
    * <p>
    * 管理员看全部；系统组 / 工业化组的派发人员只看本组线路（组范围由服务端按角色圈定）。
@@ -85,10 +95,22 @@ public class SysDevTaskController extends BaseController
   public AjaxResult allForAdmin(@RequestParam(value = "pageNum", required = false) Integer pageNum,
                                 @RequestParam(value = "pageSize", required = false) Integer pageSize,
                                 @RequestParam(value = "keyword", required = false) String keyword,
-                                @RequestParam(value = "groupCodes", required = false) java.util.List<String> groupCodes)
+                                @RequestParam(value = "groupCodes", required = false) java.util.List<String> groupCodes,
+                                @RequestParam(value = "categories", required = false) String categories,
+                                @RequestParam(value = "developUserId", required = false) String developUserId,
+                                @RequestParam(value = "finishBegin", required = false) String finishBegin,
+                                @RequestParam(value = "finishEnd", required = false) String finishEnd,
+                                @RequestParam(value = "sortBy", required = false) String sortBy)
   {
+      java.util.Map<String, Object> filters = new java.util.LinkedHashMap<>();
+      filters.put("categories", categories);
+      filters.put("developUserId", developUserId);
+      filters.put("finishBegin", finishBegin);
+      filters.put("finishEnd", finishEnd);
+      filters.put("sortBy", sortBy);
+
       long begin = System.currentTimeMillis();
-      Map<String, Object> data = sysDevTaskService.listAllForAdmin(pageNum, pageSize, keyword, groupCodes);
+      Map<String, Object> data = sysDevTaskService.listAllForAdmin(pageNum, pageSize, keyword, groupCodes, filters);
       long cost = System.currentTimeMillis() - begin;
       if (data == null)
       {
@@ -97,9 +119,9 @@ public class SysDevTaskController extends BaseController
           return AjaxResult.error("无权查看任务视图（仅管理员与本组派发人员）");
       }
       // 一次请求只留一条日志：带上范围、结果和耗时，排查时不必再拼两条看
-      log.info("[DevTaskAPI] GET /admin/all 用户={} 页={} 每页={} 关键字=[{}] 组={} 总条数={} 耗时={}ms",
+      log.info("[DevTaskAPI] GET /admin/all 用户={} 页={} 每页={} 关键字=[{}] 组={} 筛选={} 总条数={} 耗时={}ms",
               com.ruoyi.common.utils.SecurityUtils.getUsername(), pageNum, pageSize,
-              keyword == null ? "" : keyword, groupCodes, data.get("total"), cost);
+              keyword == null ? "" : keyword, groupCodes, filters, data.get("total"), cost);
       return AjaxResult.success(data);
   }
 
@@ -224,9 +246,26 @@ public class SysDevTaskController extends BaseController
               }
           }
       }
+      /*
+       * 开发需求列表：无需求表建任务、或临时派单补写时由派发人员填写。
+       * 为 null 表示本次未提交，不动任务级已有条目；空列表表示清空。
+       */
+      java.util.List<String> requirements = null;
+      Object rawReq = body.get("requirements");
+      if (rawReq instanceof java.util.List)
+      {
+          requirements = new java.util.ArrayList<>();
+          for (Object o : (java.util.List<Object>) rawReq)
+          {
+              if (o != null)
+              {
+                  requirements.add(String.valueOf(o));
+              }
+          }
+      }
       return sysDevTaskService.dispatchTasks(fileId, assignId, lineType,
               projectType, category, orderNo, projectName,
-              fileIds, items, remark);
+              fileIds, items, remark, requirements);
   }
 
   /** 待派发：已派到本组、还没建过任务的需求 */

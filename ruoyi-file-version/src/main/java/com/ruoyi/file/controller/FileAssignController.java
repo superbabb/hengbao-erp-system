@@ -319,6 +319,26 @@ public class FileAssignController extends BaseController
         return result;
     }
 
+    /**
+     * 关闭派发（待分派页）：派发人员判定该需求表不需要派到本组。
+     * <p>
+     * 请求体：{@code {assignId, remark}}
+     * 系统组的待分派行按项目聚合，后端会按项目展开到每张表。
+     */
+    @PreAuthorize("@ss.hasPermi('system:file:assign:staff') or @ss.hasPermi('system:file:assign:team')")
+    @Log(title = "需求派发", businessType = BusinessType.UPDATE)
+    @PostMapping("/req/assign/close")
+    public AjaxResult closePendingDispatch(@RequestBody Map<String, Object> body) {
+        String assignId = body == null || body.get("assignId") == null
+                ? null : String.valueOf(body.get("assignId"));
+        String remark = body == null || body.get("remark") == null
+                ? null : String.valueOf(body.get("remark"));
+        log.info("[AssignAPI] >>> POST /req/assign/close assignId={} 用户={}", assignId, curUser());
+        AjaxResult result = fileAssignService.closePendingDispatch(assignId, remark);
+        logOut("/req/assign/close", result);
+        return result;
+    }
+
     /* ================================================================
        T26 报告汇总视图
       ================================================================ */

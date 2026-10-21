@@ -93,6 +93,40 @@ export default {
       const name = this.nickname || "用";
       return name.length > 0 ? name.charAt(0) : "用";
     },
+    /** 当前登录人的角色标识（同步，来自 Vuex） */
+    roleKeys() {
+      return this.$store.getters.roles || [];
+    },
+    isAdminUser() {
+      return this.roleKeys.indexOf("admin") >= 0;
+    },
+    /**
+     * 身份列表，与后端 resolveIdentities 同口径：按角色标识精确匹配。
+     * 不用 checkRole —— 它对超管恒为 true，而后端 SecurityUtils.hasRole 不例外。
+     */
+    identities() {
+      const dict = [
+        ["system", "devSystem"],
+        ["industrial", "devIndustrial"],
+        ["data", "data"],
+        ["system_leader", "dispatchSystem"],
+        ["industrial_leader", "dispatchIndustrial"]
+      ];
+      return dict.filter(pair => this.roleKeys.indexOf(pair[0]) >= 0).map(pair => pair[1]);
+    },
+    /**
+     * 首页视角，与后端 resolveHomeRole 同口径：
+     * 超管 → 审核；开发类角色 → 开发；audit → 审核；商务/技术 → 提交。
+     */
+    homeRole() {
+      if (this.isAdminUser) return "auditor";
+      if (["develop", "system", "industrial", "data"].some(r => this.roleKeys.indexOf(r) >= 0)) {
+        return "developer";
+      }
+      if (this.roleKeys.indexOf("audit") >= 0) return "auditor";
+      if (["bussiness", "tech"].some(r => this.roleKeys.indexOf(r) >= 0)) return "submitter";
+      return "none";
+    },
     greeting() {
       const h = new Date().getHours();
       if (h < 6) return "晚上好";
@@ -107,18 +141,15 @@ export default {
         : "欢迎使用本系统。";
     },
     /**
-     * 按角色生成快捷入口卡片。
-     *
-     * 「已归档」对提交方是合并口径：30 审核通过 + 40 已归档 + 50 开发中。
+     * 快捷入口卡片：结构由角色同步算出，只有数字来自接口。
      */
     entries() {
       const s = this.summary || {};
-      // 有身份卡就只显示身份卡；否则走 submitter / auditor 两类角色分支
       const identityCards = this.buildIdentityEntries(s);
       if (identityCards.length) {
         return identityCards;
       }
-      if (s.role === "submitter") {
+      if (this.homeRole === "submitter") {
         const d = s.submitter || {};
         return [
           {
@@ -138,7 +169,7 @@ export default {
           }
         ];
       }
-      if (s.role === "auditor") {
+      if (this.homeRole === "auditor") {
         const d = s.auditor || {};
         return [
           {
@@ -183,10 +214,10 @@ export default {
       return Number.isFinite(n) ? n : 0;
     },
     /**
-     * 按后端给的 identities / counts 生成身份卡。跳转落点统一是「我的任务」页的对应页签。
+     * 按身份列表和接口返回的计数生成身份卡。跳转落点统一是「我的任务」页的对应页签。
      */
     buildIdentityEntries(s) {
-      const ids = s.identities || [];
+      const ids = this.identities;
       const c = s.counts || {};
       const M = "/mytask";
       const devCards = [
@@ -260,7 +291,7 @@ export default {
   }
 
   .welcome-avatar {
-    background: #004DA3;
+    background: var(--primary);
     font-size: 26px;
     flex-shrink: 0;
   }
@@ -313,7 +344,7 @@ export default {
 
   .entry-icon {
     font-size: 30px;
-    color: #004DA3;
+    color: var(--primary);
     display: block;
     margin-bottom: 8px;
   }
@@ -330,7 +361,7 @@ export default {
     font-size: 30px;
     font-weight: 700;
     line-height: 1.2;
-    color: #004DA3;
+    color: var(--primary);
     margin-bottom: 4px;
   }
 
@@ -352,7 +383,7 @@ export default {
     cursor: pointer;
     transition: transform 0.2s, box-shadow 0.2s;
     /* 左侧强调色，和右侧的入口卡片区分开 */
-    border-left: 4px solid #004DA3;
+    border-left: 4px solid var(--primary);
 
     &:hover {
       transform: translateY(-3px);
@@ -367,7 +398,7 @@ export default {
 
   .launch-bar-icon {
     font-size: 28px;
-    color: #004DA3;
+    color: var(--primary);
     flex-shrink: 0;
   }
 

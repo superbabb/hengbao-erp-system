@@ -63,6 +63,12 @@ public class SoftwareTaskDocServiceImpl implements ISoftwareTaskDocService
     /** 需求列表的循环变量名 */
     private static final String ITEMS = "items";
 
+    /**
+     * 需求列表的最少行数。
+     * 实际需求不足时用空白行补足，方便现场在打印稿上手写补充。
+     */
+    private static final int MIN_REQUIREMENT_ROWS = 10;
+
     @Autowired
     private SoftwareTaskTemplateProperties templateProperties;
 
@@ -211,11 +217,20 @@ public class SoftwareTaskDocServiceImpl implements ISoftwareTaskDocService
                     items.add(m);
                 }
             }
-            if (items.isEmpty())
+            int realCount = items.size();
+            /*
+             * 至少铺 10 行，与原始手工模板一致（10 个空表格行、两列：序号 + 描述）。
+             *
+             * 关键：**空白行不写序号**。原始模板里那 10 个空行的序号列是空的，
+             * 现场打印后可自行编号；只有填了需求的行才印 1、2、3…
+             * 空白行的序号也印出来会让人分不清哪些是真需求。
+             *
+             * 需求超过 10 条时不补，全部按实际条数渲染（行数自动向下延伸）。
+             */
+            while (items.size() < MIN_REQUIREMENT_ROWS)
             {
-                // 至少保留一行，避免空表
                 Map<String, Object> m = new HashMap<>();
-                m.put("seqNo", "1");
+                m.put("seqNo", "");
                 m.put("desc", "");
                 items.add(m);
             }
@@ -235,7 +250,8 @@ public class SoftwareTaskDocServiceImpl implements ISoftwareTaskDocService
             }
             applyTaskTypeSymbols(outFile, isUpgrade ? "upgrade" : "new");
 
-            log.info("[SoftwareTask] 需求列表已生成：{}（{} 条需求）", outFile.getAbsolutePath(), items.size());
+            log.info("[SoftwareTask] 需求列表已生成：{}（{} 条需求，共 {} 行，其中空白 {} 行）",
+                    outFile.getAbsolutePath(), realCount, items.size(), items.size() - realCount);
             return outFile.getAbsolutePath();
         }
         catch (Exception e)

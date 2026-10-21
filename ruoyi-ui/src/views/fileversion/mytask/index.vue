@@ -263,9 +263,13 @@
             <el-tag size="mini" type="success" effect="plain">{{ flt(pendingAssignSystemRows).length }} 条</el-tag>
           </div>
           <el-table v-loading="dispatchLoading" :data="flt(pendingAssignSystemRows)" size="small" border>
-            <!-- 首列只显示需求表名（派发仍按项目展开，但列上不暴露项目名） -->
+            <!-- 首列只显示需求表名（派发仍按项目展开，但列上不暴露项目名）；名字点一下即下载 -->
             <el-table-column label="需求表" prop="fileName" min-width="200" show-overflow-tooltip>
-              <template slot-scope="scope">{{ scope.row.fileName || '--' }}</template>
+              <template slot-scope="scope">
+                <el-link v-if="scope.row.fileId" type="primary" :underline="false"
+                  @click.stop="handleDownloadFile(scope.row)">{{ scope.row.fileName || '--' }}</el-link>
+                <span v-else>{{ scope.row.fileName || '--' }}</span>
+              </template>
             </el-table-column>
             <el-table-column label="需求编号" width="150" align="center">
               <template slot-scope="scope">{{ scope.row.reqCode || '---' }}</template>
@@ -276,10 +280,12 @@
             <el-table-column label="审核派发人" width="110" align="center">
               <template slot-scope="scope">{{ scope.row.assignByName || '--' }}</template>
             </el-table-column>
-            <el-table-column label="操作" width="140" align="center" fixed="right">
+            <el-table-column label="操作" width="210" align="center" fixed="right">
               <template slot-scope="scope">
                 <el-button size="mini" type="primary"
                   @click="handleOpenDispatch(scope.row)">逐工序派人</el-button>
+                <el-button size="mini" type="danger" plain
+                  @click="handleCloseDispatch(scope.row)">关闭</el-button>
               </template>
             </el-table-column>
           </el-table>
@@ -293,7 +299,11 @@
           </div>
           <el-table v-loading="dispatchLoading" :data="blk.rows" size="small" border>
             <el-table-column label="需求名称" prop="fileName" min-width="200" show-overflow-tooltip>
-              <template slot-scope="scope">{{ scope.row.fileName || '--' }}</template>
+              <template slot-scope="scope">
+                <el-link v-if="scope.row.fileId" type="primary" :underline="false"
+                  @click.stop="handleDownloadFile(scope.row)">{{ scope.row.fileName || '--' }}</el-link>
+                <span v-else>{{ scope.row.fileName || '--' }}</span>
+              </template>
             </el-table-column>
             <el-table-column label="需求编号" width="150" align="center">
               <template slot-scope="scope">{{ scope.row.reqCode || '---' }}</template>
@@ -304,11 +314,13 @@
             <el-table-column label="审核派发人" width="110" align="center">
               <template slot-scope="scope">{{ scope.row.assignByName || '--' }}</template>
             </el-table-column>
-            <el-table-column v-if="blk.showAction" label="操作" width="140" align="center" fixed="right">
+            <el-table-column v-if="blk.showAction" label="操作" width="210" align="center" fixed="right">
               <template slot-scope="scope">
                 <!-- 整列按 blk.showAction 显隐：数据组不派人，无操作列 -->
                 <el-button size="mini" type="primary"
                   @click="handleOpenDispatch(scope.row)">逐工序派人</el-button>
+                <el-button size="mini" type="danger" plain
+                  @click="handleCloseDispatch(scope.row)">关闭</el-button>
               </template>
             </el-table-column>
           </el-table>
@@ -495,7 +507,6 @@
         </el-table>
     </div>
 
-    <!-- ⑦ 全部任务（管理员专用）：靠 isAdmin 显隐，无权限标识 -->
     <div v-else-if="activeTab === 'adminAll'" key="tab-admin-all">
       <div class="section-title">任务与工序</div>
 
@@ -506,6 +517,31 @@
           @keyup.enter.native="getAdminAll()"
           @clear="getAdminAll()" />
         <el-button size="small" type="primary" @click="getAdminAll()">搜索</el-button>
+      </div>
+
+      <!--
+        筛选栏：与关键字叠加生效
+      -->
+      <div class="admin-filter-bar">
+        <el-select v-model="adminFilter.categories" multiple collapse-tags size="mini"
+          placeholder="分类" clearable style="width: 160px" @change="getAdminAll()">
+          <el-option v-for="o in CATEGORY_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
+        </el-select>
+        <el-select v-model="adminFilter.developUserId" size="mini" filterable clearable
+          placeholder="开发人员" style="width: 160px" @change="getAdminAll()">
+          <el-option v-for="u in adminDevOptions" :key="u.userId"
+            :label="u.nickName || u.userName" :value="u.userId" />
+        </el-select>
+        <el-date-picker v-model="adminFilter.finishRange" type="daterange" size="mini"
+          value-format="yyyy-MM-dd" start-placeholder="完成时间 起" end-placeholder="止"
+          style="width: 260px" @change="getAdminAll()" />
+        <el-select v-model="adminFilter.sortBy" size="mini" clearable
+          placeholder="排序方式" style="width: 150px" @change="getAdminAll()">
+          <el-option label="默认（未结单在前）" value="" />
+          <el-option label="期望完成时间 ↑" value="expectAsc" />
+          <el-option label="期望完成时间 ↓" value="expectDesc" />
+        </el-select>
+        <el-button size="mini" @click="resetAdminFilter">重置</el-button>
       </div>
 
       <!-- 虚拟滚动：只渲染可视行，触底自动取下一页 -->
@@ -840,7 +876,7 @@
             <template slot-scope="s">{{ reqStatusLabel(s.row.auditStatus) }}</template>
           </el-table-column>
         </el-table>
-        <!-- 全部任务列表去掉了展开行，工序在本弹窗查看 -->
+        <!-- 任务视图列表去掉了展开行，工序在本弹窗查看 -->
         <template v-if="(taskDetail.processes || []).length">
           <div style="font-size:12px;color:#909399;margin:12px 0 6px">
             工序（{{ taskDetail.processes.length }} 道）
@@ -849,8 +885,8 @@
             <el-table-column label="过程" min-width="180">
               <template slot-scope="s">{{ s.row.seqNo }}. {{ s.row.processName }}</template>
             </el-table-column>
-            <el-table-column label="提交人" width="100" align="center">
-              <template slot-scope="s">{{ s.row.devUserName || '--' }}</template>
+            <el-table-column label="提交人" width="150" align="center" show-overflow-tooltip>
+              <template slot-scope="s">{{ devLabel(s.row.devUserName, s.row.devUserNickName) }}</template>
             </el-table-column>
             <el-table-column label="状态" width="90" align="center">
               <template slot-scope="s">
@@ -883,14 +919,14 @@
 <script>
 import { listMyTasks, completeProcess, myDispatcherTasks, verifyProcess, reassignReqStaff,
   reworkReqLine, reworkReqTask,
-  getReqReport, downloadReqReportBlob, downloadProcessAttachBlob } from '@/api/fileversion/mytask'
+  getReqReport, downloadReqReportBlob, downloadProcessAttachBlob, closePendingDispatch } from '@/api/fileversion/mytask'
 import { listDevUsers, listReqProcess } from '@/api/fileversion/reqcenter'
 // 待结单页：与「开发任务」页共用同一套任务查询
 // 逐工序派人：待派发清单 + 按工序派人 + 工序定义
 import { listDevTask, pendingDispatch, pendingUpperVerify, searchFiles, myDevTasks, reassignProcess, downloadTaskAttachZip, downloadTaskAllAttachZip, downloadSoftwareTaskDoc, adminAllTasks, taskFiles as fetchTaskFiles } from '@/api/fileversion/devtask'
 // 数据组「提交完成」里下载需求表
 import { downloadFile } from '@/api/fileversion/file'
-import { checkPermi } from '@/utils/permission'
+import { checkPermi, checkRole } from '@/utils/permission'
 
 // 线路编码 → 中文名。与后端 DevLineEnum 的 label 保持一致。
 const LINE_LABELS = {
@@ -923,7 +959,10 @@ const TASK_CATEGORIES = [
   { value: 'OTHER', label: '其它' }
 ]
 
-// 全部任务虚拟滚动：行高与表头高必须与 .admin-row / .admin-head 的 CSS 一致
+/* 任务视图筛选栏的下拉选项：值必须与库里已有数据对得上 */
+const CATEGORY_OPTIONS = TASK_CATEGORIES.map(c => ({ value: c.value, label: c.label }))
+
+// 任务视图虚拟滚动：行高与表头高必须与 .admin-row / .admin-head 的 CSS 一致
 const ADMIN_ROW_H = 52
 const ADMIN_HEAD_H = 40
 const ADMIN_OVERSCAN = 8
@@ -959,6 +998,19 @@ export default {
       adminKeyword: '',
       // 当前列表结果对应的关键词：追加下一页时用它，避免用输入框里未回车的新词
       adminLoadedKeyword: '',
+      // 任务视图筛选条件
+      adminFilter: {
+        categories: [],
+        developUserId: null,
+        // daterange 组件绑的是 [起, 止]，value-format=yyyy-MM-dd
+        // 筛的是任务实际完成时间（real_finish_time）
+        finishRange: null,
+        sortBy: ''
+      },
+      // 当前列表结果对应的筛选条件：追加下一页时用它，避免用刚改过但还没生效的新值
+      adminLoadedFilter: null,
+      // 开发人员下拉选项（系统组 + 工业化组合并去重）
+      adminDevOptions: [],
       adminScrollTop: 0,
       adminViewportH: 480,
       // 请求序号：只采纳最新一次请求的结果
@@ -1052,7 +1104,7 @@ export default {
     }
   },
   computed: {
-    /* ---------- 全部任务：虚拟滚动 ---------- */
+    /* ---------- 任务视图：虚拟滚动 ---------- */
     /** 可视区首行下标（滚动量里扣掉表头占位） */
     adminVisibleStart() {
       const top = Math.max(0, this.adminScrollTop - ADMIN_HEAD_H)
@@ -1075,6 +1127,8 @@ export default {
     adminOffsetY() {
       return this.adminVisibleStart * ADMIN_ROW_H
     },
+    /* 筛选栏的下拉选项（常量在模块作用域，模板需要经由 computed 访问） */
+    CATEGORY_OPTIONS() { return CATEGORY_OPTIONS },
     /** 开发人员（有 develop 的公共权限）—— 决定四个过程标签是否出现 */
     canDevFinish() {
       return checkPermi(['system:file:dev:process'])
@@ -1102,9 +1156,18 @@ export default {
     canVerify() {
       return checkPermi(['system:file:dev:verify']) || checkPermi(['system:file:assign:staff'])
     },
-    /** 是否管理员：用于「全部任务」页签显隐 */
+    /** 是否管理员 */
     isAdmin() {
       return (this.$store.getters.roles || []).indexOf('admin') >= 0
+    },
+    /**
+     * 是否系统组 / 工业化组的派发人员。
+     * <p>
+     * 用角色同步判断：myGroups 要等 dispatcher/tasks 接口返回才有值，
+     * 拿它决定页签显隐会让页签比别人晚出现。
+     */
+    isLineDispatcher() {
+      return checkRole(['system_leader', 'industrial_leader'])
     },
     /**
      * 任务视图的可见组范围。
@@ -1193,10 +1256,8 @@ export default {
       if (this.canAssignStaff) {
         tabs.push({ name: 'rework', label: '临时派单' })
       }
-      // 任务视图：管理员看全部；系统组 / 工业化组的派发人员看本组线路
-      if (this.isAdmin) {
-        tabs.push({ name: 'adminAll', label: '全部任务' })
-      } else if (this.taskScopeGroups.length) {
+      // 任务视图：页签名固定，不随角色变；显隐只看角色，不等 myGroups
+      if (this.isAdmin || this.isLineDispatcher) {
         tabs.push({ name: 'adminAll', label: '本组任务' })
       }
       return tabs
@@ -1206,11 +1267,12 @@ export default {
       return ['0', '1', '2', 'all', 'dataTodo', 'dataDone'].indexOf(this.activeTab) >= 0
     },
     /**
-     * 当前登录人是否（含）工业化组派发人员：用于「汇总」弹窗
-     * 决定是否显示「过程 / 状态」两列。
+     * 当前登录人是否工业化组派发人员：决定「汇总」弹窗是否显示「过程 / 状态」两列。
+     * <p>
+     * 用角色同步判断：myGroups 要等接口返回，拿它会让这两列晚一拍出现。
      */
     isIndustrialDispatcher() {
-      return (this.myGroups || []).some(g => (g.groupCode || '') === 'industrial')
+      return checkRole(['industrial_leader'])
     },
     /**
      * 「待我验收」系统组的任务行：一行 = 一个任务。
@@ -1227,7 +1289,8 @@ export default {
           const ps = t.processes || []
           const names = []
           ps.forEach(p => {
-            const n = p.devUserName || p.devUserNickName
+            // 优先昵称：账号（D4746 之类）单独看不知道是谁
+            const n = p.devUserNickName || p.devUserName
             if (n && names.indexOf(n) < 0) {
               names.push(n)
             }
@@ -1301,9 +1364,16 @@ export default {
     }
   },
   created() {
-    // 落在第一个可用标签上 —— 纯派发人员没有过程标签，不能默认 '0'
+    /*
+     * 页签恢复：优先用 URL 里的 tab（刷新页面、从首页卡片进来都走这里），
+     * 该页签不存在（无权限 / 已下线）时落回第一个可用页签。
+     * 不能默认 '0' —— 纯派发人员没有过程标签。
+     */
     const tabs = this.allTabs
-    this.activeTab = tabs.length ? tabs[0].name : '0'
+    const want = String((this.$route && this.$route.query && this.$route.query.tab) || '')
+    this.activeTab = (want && tabs.some(t => t.name === want))
+      ? want
+      : (tabs.length ? tabs[0].name : '0')
     // ── 调试日志 ─────────────────────────────────────
     // 用途：排查「我的任务」页派发相关的问题（待派人 / 派人弹窗）。
     // 排查结束后可整块删除；正文检索 "[MyTask" 即可定位全部日志。
@@ -1312,22 +1382,19 @@ export default {
     if (this.canVerify || this.canAssignStaff) {
       this.getDispatcherTasks()
     }
-    // S4 待结单：只有任务查看权限的用户，第一个标签可能就落在「待结单」
+    // 首屏就落在需要单独接口的页签上时补齐数据
     if (this.activeTab === 'closing') {
       this.getClosingTasks()
+    } else if (this.activeTab === 'adminAll') {
+      // 刷新后直接落在任务视图：开发人员下拉也要一并加载
+      this.loadAdminDevOptions()
+      this.getAdminAll()
     }
     // 待派发不在这里查：它依赖 myGroups，改由 getDispatcherTasks 的回调在拿到组后再触发
   },
   mounted() {
-    // 支持从首页卡片带页签参数进来（如 /mytask?tab=verify）：先校验该页签在 allTabs 里再切
-    const want = this.$route && this.$route.query ? this.$route.query.tab : null
-    if (want) {
-      const name = String(want)
-      if (this.allTabs.some(t => t.name === name)) {
-        this.activeTab = name
-        this.handleTabChange({ name: name })
-      }
-    }
+    // 把页签写回 URL；若 URL 已有同值则不产生导航
+    this.syncTabToUrl()
     // 全局点击探针（捕获阶段），用于排查点击落点与遮罩层
     this.logClickHandler = (e) => {
       const t = e.target
@@ -1468,22 +1535,71 @@ export default {
         this.loading = false
       })
     },
-    /** 切换标签：过程标签重查；派发类标签的数据在 getDispatcherTasks 里已加载 */
+    /**
+     * 切换标签：立即刷新本页签的数据。
+     * <p>
+     * 每个页签只打自己那个接口（派发侧三个页签共用 dispatcher/tasks，
+     * 它会连带拉待我验收），既不重复请求也不留旧数据。
+     * 同时把页签名写回 URL，刷新页面后能恢复当前页签。
+     */
     handleTabChange(tab) {
       this.dumpOverlay('tab-change')
-      this.getList()
-      // 切到「待结单」才查，避免每次切页都打任务接口
-      if (this.activeTab === 'closing') {
+      this.syncTabToUrl()
+      this.refreshCurrentTab()
+    },
+    /** 按当前页签刷新对应数据源 */
+    refreshCurrentTab() {
+      const name = String(this.activeTab || '')
+      // 过程清单：待完成 / 待验收 / 已完成 / 全部 / 数据组两页
+      if (this.isProcessTab) {
+        this.getList()
+        return
+      }
+      /*
+       * 派发侧三个页签共用同一个接口：myDispatcherTasks 返回待派人 / 可换人 /
+       * 可返工 / 我的组，内部还会抽一次待我验收。
+       * 「待分派」额外需要按组查，getDispatcherTasks 拿到 myGroups 后会自行触发。
+       */
+      if (name === 'verify' || name === 'pendingAssign' || name === 'rework') {
+        this.getDispatcherTasks()
+        return
+      }
+      if (name === 'closing') {
         this.getClosingTasks()
+        return
       }
-      // 进「待派发」才按组查
-      if (this.activeTab === 'pendingAssign') {
-        this.getPendingDispatch()
-      }
-      // 管理员视图：进来才查
-      if (this.activeTab === 'adminAll') {
+      if (name === 'adminAll') {
+        // 开发人员下拉随页签进页加载，避免每次筛选都重拉
+        if (!this.adminDevOptions.length) {
+          this.loadAdminDevOptions()
+        }
         this.getAdminAll()
+        return
       }
+      // 兜底：未知页签仍拉一遍过程清单（无权限时 getList 内部自行返回）
+      this.getList()
+    },
+    /**
+     * 把当前页签写回 URL 的 {@code ?tab=}，供刷新页面后恢复。
+     * <p>
+     * 用 replace 不产生 history 记录；落在第一个（默认）页签时清掉参数，
+     * 保持 URL 干净。
+     */
+    syncTabToUrl() {
+      const tabs = this.allTabs || []
+      const name = String(this.activeTab || '')
+      const isDefault = !tabs.length || String(tabs[0].name) === name
+      const cur = String((this.$route && this.$route.query && this.$route.query.tab) || '')
+      if (isDefault ? !cur : cur === name) {
+        return
+      }
+      const query = Object.assign({}, this.$route.query)
+      if (isDefault) {
+        delete query.tab
+      } else {
+        query.tab = name
+      }
+      this.$router.replace({ path: this.$route.path, query: query }).catch(() => {})
     },
     /** 打开临时派单选需求弹窗 */
     handleOpenTempDispatch() {
@@ -1517,7 +1633,9 @@ export default {
         assignId: null,
         fileName: row.fileName,
         reqCode: row.reqCode,
-        groupCode: groupCode
+        groupCode: groupCode,
+        // 临时派单：逐工序页允许补写开发需求列表
+        temp: 1
       })
     },
     /** 待派发清单：已派到本组、还没建过任务的需求；按我管的组逐组查再合并 */
@@ -1560,7 +1678,47 @@ export default {
       // 合并行代表一个已存在的项目：把项目带下去，派发页据此预填「已选中项目」
       if (row.projectId) q.projectId = row.projectId
       if (row.projectName) q.projectName = row.projectName
+      // 临时派单标记：只对系统线有意义（补写需求列表）
+      if (row.temp) q.temp = 1
       this.$router.push({ path: '/processdispatch', query: q })
+    },
+    /**
+     * 关闭派发：派发人员判定该需求表不需要派到本组。
+     * <p>
+     * 系统组的待分派行按项目聚合，后端会按项目展开到每张表，
+     * 所以确认文案里要说清可能影响多张表。
+     */
+    handleCloseDispatch(row) {
+      if (!row || !row.assignId) {
+        return
+      }
+      /*
+       * 已建任务的不能关，后端也会拦。
+       * 这里提前提示，避免用户填了一堆原因才被拒。
+       */
+      this.$prompt(
+        '关闭后本次派发将作废，不再出现在待分派列表。' +
+        '若该需求表已无其他组的派发，状态会退回「已归档」，审核可重新派发。',
+        '关闭派发（' + this.groupLabel(row.groupCode) + '）',
+        {
+          confirmButtonText: '确认关闭',
+          cancelButtonText: '取消',
+          inputPlaceholder: '关闭原因（可选）',
+          inputType: 'textarea',
+          inputValidator: () => true,
+          type: 'warning'
+        }
+      ).then(({ value }) => {
+        return closePendingDispatch(row.assignId, (value || '').trim() || null)
+      }).then(res => {
+        this.$modal.msgSuccess((res && res.msg) || '已关闭派发')
+        this.getPendingDispatch()
+      }).catch(err => {
+        // 点「取消」时 err 是 'cancel'；服务端错误已由响应拦截器提示
+        if (err === 'cancel' || err === 'close') {
+          return
+        }
+      })
     },
     /** 无需求表建任务：fileId / assignId 留空，后端不做工序串行校验 */
     handleOpenNoReqDispatch() {
@@ -1760,6 +1918,57 @@ export default {
      *
      * @param append true 追加下一页，false 从第一页重新加载
      */
+    /**
+     * 把筛选栏的当前值整理成接口参数。
+     * <p>
+     * 列表型参数用逗号分隔串传（GET 简单）；日期范围拆成 finishBegin / finishEnd，
+     * 筛的是任务**实际完成时间**（real_finish_time），没有完成时间的行不计入。
+     * 空值一律不传，后端按「参数缺失」判定不加条件。
+     */
+    buildAdminFilter() {
+      const f = this.adminFilter || {}
+      const join = arr => (arr && arr.length ? arr.join(',') : undefined)
+      const range = f.finishRange || []
+      return {
+        categories: join(f.categories),
+        developUserId: f.developUserId || undefined,
+        finishBegin: range[0] || undefined,
+        finishEnd: range[1] || undefined,
+        sortBy: f.sortBy || undefined
+      }
+    },
+    /** 重置筛选条件并重新查询 */
+    resetAdminFilter() {
+      this.adminFilter = {
+        categories: [],
+        developUserId: null,
+        finishRange: null,
+        sortBy: ''
+      }
+      this.getAdminAll()
+    },
+    /**
+     * 加载开发人员下拉：管理员合并系统组 + 工业化组，派发人员取本组。
+     * 失败不阻断筛选，只是下拉为空。
+     */
+    loadAdminDevOptions() {
+      const groups = (this.taskScopeGroups && this.taskScopeGroups.length)
+        ? this.taskScopeGroups
+        : ['system', 'industrial']
+      Promise.all(groups.map(g => listDevUsers(g).catch(() => ({ data: [] })))).then(list => {
+        const seen = {}
+        const opts = []
+        list.forEach(res => {
+          (res.data || []).forEach(u => {
+            if (u && u.userId && !seen[u.userId]) {
+              seen[u.userId] = true
+              opts.push(u)
+            }
+          })
+        })
+        this.adminDevOptions = opts
+      })
+    },
     getAdminAll(append = false) {
       const seq = ++this.adminReqSeq
       if (append) {
@@ -1774,9 +1983,10 @@ export default {
         this.adminLoadingMore = false
       }
       const page = append ? this.adminPage + 1 : 1
-      // 追加时沿用当前列表的关键词：输入框里的新词未回车不应混入已有结果
+      // 追加时沿用当前结果的关键词与筛选条件：输入框/下拉里的新值未点「筛选」不应混入
       const kw = append ? this.adminLoadedKeyword : this.adminKeyword
-      return adminAllTasks(page, this.adminPageSize, kw, this.taskScopeGroups).then(res => {
+      const filter = append ? (this.adminLoadedFilter || {}) : this.buildAdminFilter()
+      return adminAllTasks(page, this.adminPageSize, kw, this.taskScopeGroups, filter).then(res => {
         if (seq !== this.adminReqSeq) {
           return
         }
@@ -1787,6 +1997,7 @@ export default {
         if (!append) {
           this.adminDataProcesses = d.dataProcesses || []
           this.adminLoadedKeyword = kw
+          this.adminLoadedFilter = filter
         }
         this.adminPage = page
         this.adminNoMore = !d.hasMore
@@ -1814,7 +2025,7 @@ export default {
         })
       })
     },
-    /** 全部任务：滚动时更新可视区，接近底部自动取下一页 */
+    /** 任务视图：滚动时更新可视区，接近底部自动取下一页 */
     onAdminScroll(e) {
       const el = e.target
       this.adminScrollTop = el.scrollTop
@@ -1839,6 +2050,26 @@ export default {
     /** 任务状态码 → 中文 */
     taskStatusLabel(s) {
       return { '10': '待派发', '20': '进行中', '30': '待结单', '40': '已结单' }[s] || s || '--'
+    },
+    /**
+     * 开发人员的展示文本：昵称（账号）。
+     * <p>
+     * 账号形如 D4746 / 01703，单看不知道是谁；昵称是中文姓名。
+     * 昵称缺失或与账号相同时只显示一次，避免「丰鹏飞（丰鹏飞）」。
+     */
+    devLabel(account, nick) {
+      const a = (account || '').trim()
+      const n = (nick || '').trim()
+      if (!a && !n) {
+        return '--'
+      }
+      if (!n || n === a) {
+        return a || n
+      }
+      if (!a) {
+        return n
+      }
+      return n + '（' + a + '）'
     },
     /**
      * 需求（文件级）状态码 → 中文（完整 6 态）。
@@ -1894,7 +2125,7 @@ export default {
         this.$modal.msgError('附件下载失败')
       })
     },
-    /** 详情弹窗：点需求表名称下载该表的当前版本 */
+    /** 详情弹窗与待分派列表共用：点需求表名称下载该表的当前版本 */
     handleDownloadFile(row) {
       if (!row || !row.fileId) {
         return
@@ -2294,7 +2525,7 @@ export default {
   font-weight: 600;
 }
 
-/* 全部任务：搜索栏 */
+/* 任务视图：搜索栏 */
 .my-task .admin-search-bar {
   display: flex;
   gap: 8px;
@@ -2305,7 +2536,16 @@ export default {
   max-width: 320px;
 }
 
-/* 全部任务虚拟滚动容器：固定视口高度 + 内部滚动，只渲染可视行 */
+/* 任务视图的筛选栏：条件多，允许换行 */
+.my-task .admin-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+/* 任务视图虚拟滚动容器：固定视口高度 + 内部滚动，只渲染可视行 */
 .my-task .admin-task-scroll {
   height: calc(100vh - 320px);
   min-height: 320px;

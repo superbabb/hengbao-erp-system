@@ -51,6 +51,12 @@ logging:
     com.ruoyi: info
     org.springframework: info
 
+# Spring Boot Actuator监控器
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
 
 # 用户配置
 user:

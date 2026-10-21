@@ -27,6 +27,11 @@
         <result property="upperVerifyName"   column="upper_verify_name"    />
         <result property="upperVerifyTime"   column="upper_verify_time"    />
         <result property="upperVerifyRemark" column="upper_verify_remark"  />
+        <result property="closeFlag"     column="close_flag"         />
+        <result property="closeBy"       column="close_by"           />
+        <result property="closeByName"   column="close_by_name"      />
+        <result property="closeTime"     column="close_time"         />
+        <result property="closeRemark"   column="close_remark"       />
         <result property="createBy"       column="create_by"          />
         <result property="createTime"     column="create_time"        />
     </resultMap>
@@ -37,6 +42,7 @@
                finish_time, dev_remark, line_type, assign_level, parent_assign_id,
                group_code, version_id, temp_assign_id,
                upper_verify_by, upper_verify_name, upper_verify_time, upper_verify_remark,
+               close_flag, close_by, close_by_name, close_time, close_remark,
                create_by, create_time
         from sys_file_assign
     </sql>
@@ -104,6 +110,8 @@
         from sys_file_assign
         where file_id = #{fileId}
           and assign_level = 'group'
+          <!-- 已关闭的派发不参与判重，关闭后可以重新派发到本组 -->
+          and (close_flag is null or close_flag = '0')
           <if test="groupCode != null and groupCode != ''">
               and group_code = #{groupCode}
           </if>
@@ -262,6 +270,7 @@
         ) fv on fv.file_id = sf.file_id
         where a.assign_level = 'group'
           and a.group_code = #{groupCode}
+          and (a.close_flag is null or a.close_flag = '0')
           and sf.audit_status = '50'
           and not exists (
               select 1 from sys_file_assign s
@@ -423,6 +432,51 @@
            and ((#{done} = '1' and p.status = '2')
              or (#{done} = '0' and p.status &lt;&gt; '2'))
          order by p.create_time desc
+    </select>
+
+    <!-- ================================================================
+         关闭派发
+         ================================================================ -->
+
+    <!--
+      关闭一条组级派发记录。
+      where 带 close_flag 做幂等；已关闭的记录不会被覆盖（保留首次关闭人与时间）。
+    -->
+    <update id="closeGroupAssign">
+        update sys_file_assign
+           set close_flag = '1',
+               close_by = #{closeBy},
+               close_by_name = #{closeByName},
+               close_time = GETDATE(),
+               close_remark = #{closeRemark}
+         where assign_id = #{assignId}
+           and assign_level = 'group'
+           and (close_flag is null or close_flag = '0')
+    </update>
+
+    <!-- 项目下全部需求表：关闭派发按项目展开用 -->
+    <select id="selectFileIdsByProjectId" resultType="String">
+        select f.file_id
+          from sys_file f
+         where f.project_id = #{projectId}
+           and (f.delete_flag is null or f.delete_flag = '0')
+           and (f.is_folder is null or f.is_folder = '0')
+         order by f.create_time
+    </select>
+
+    <!--
+      该需求名下尚未关闭的组级派发记录数（可排除一条）。
+      用于判定关闭后能否把需求表退回「已归档」：还有别的组在跑就不能退。
+    -->
+    <select id="countOpenGroupAssignByFile" resultType="int">
+        select count(1)
+          from sys_file_assign
+         where file_id = #{fileId}
+           and assign_level = 'group'
+           and (close_flag is null or close_flag = '0')
+           <if test="excludeAssignId != null and excludeAssignId != ''">
+               and assign_id &lt;&gt; #{excludeAssignId}
+           </if>
     </select>
 
 </mapper>

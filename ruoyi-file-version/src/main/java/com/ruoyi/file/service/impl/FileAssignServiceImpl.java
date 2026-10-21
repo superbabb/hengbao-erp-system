@@ -1418,6 +1418,156 @@ public class FileAssignServiceImpl implements IFileAssignService
                 + devUser.getNickName() + "」（" + resetRows + " 道工序重做，" + reverted + " 张表退回开发中）");
     }
 
+    /* ================================================================
+       关闭派发
+       ================================================================ */
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public AjaxResult closePendingDispatch(String assignId, String remark)
+    {
+        log.info("[AssignSvc] ===== closePendingDispatch 关闭派发开始 ===== assignId={} 用户={}",
+                assignId, curUserBrief());
+        if (StringUtils.isEmpty(assignId))
+        {
+            return AjaxResult.error("派发记录不能为空");
+        }
+        FileAssign assign = fileAssignMapper.selectFileAssignById(assignId);
+        if (assign == null)
+        {
+            return AjaxResult.error("派发记录不存在，请刷新后重试");
+        }
+        if (!LEVEL_GROUP.equals(assign.getAssignLevel()))
+        {
+            return AjaxResult.error("只能关闭组级派发");
+        }
+        if ("1".equals(assign.getCloseFlag()))
+        {
+            return AjaxResult.error("本次派发已关闭，请刷新列表");
+        }
+        DevGroupEnum group = DevGroupEnum.of(assign.getGroupCode());
+        if (group == null)
+        {
+            return AjaxResult.error("无效的开发组：" + assign.getGroupCode());
+        }
+        // 权限：本组的派发人员，或管理员
+        if (!SecurityUtils.isAdmin() && !SecurityUtils.hasRole(group.getDispatcherRole()))
+        {
+            return AjaxResult.error("你不是「" + group.getLabel() + "」的派发人员，不能关闭该派发");
+        }
+
+        /*
+         * 关闭的作用范围：
+         * 系统组待分派按项目聚合显示，一行代表项目下的多张表，
+         * 所以按项目展开；其余组一行就是一张表。
+         */
+        FileManage head = fileManageMapper.selectFileManageById(assign.getFileId());
+        List<String> fileIds = new ArrayList<>();
+        if (head != null && DevGroupEnum.SYSTEM.getCode().equals(assign.getGroupCode())
+                && StringUtils.isNotEmpty(head.getProjectId()))
+        {
+            fileIds = fileAssignMapper.selectFileIdsByProjectId(head.getProjectId());
+        }
+        if (fileIds == null || fileIds.isEmpty())
+        {
+            fileIds.add(assign.getFileId());
+        }
+
+        // 已建任务的不能关 —— 工作已经开始，应该结单或作废工序，而不是撤回派发
+        for (String fid : fileIds)
+        {
+            if (sysDevTaskMapper.countTaskByFileAndGroup(fid, assign.getGroupCode()) > 0)
+            {
+                FileManage f = fileManageMapper.selectFileManageById(fid);
+                String name = (f == null || StringUtils.isEmpty(f.getFileName())) ? fid : f.getFileName();
+                return AjaxResult.error("需求「" + name + "」已在「" + group.getLabel()
+                        + "」建过任务，不能关闭派发；如需终止请先结单");
+            }
+        }
+
+        String closeBy = SecurityUtils.getUsername();
+        String closeByName = currentNickName();
+        int closed = 0;
+        int reverted = 0;
+        for (String fid : fileIds)
+        {
+            // 该表在该组名下所有未关闭的组级记录一起关（可能有历史重复派发）
+            FileAssign query = new FileAssign();
+            query.setFileId(fid);
+            query.setGroupCode(assign.getGroupCode());
+            query.setAssignLevel(LEVEL_GROUP);
+            List<FileAssign> rows = fileAssignMapper.selectFileAssignList(query);
+            int closedOfFile = 0;
+            if (rows != null)
+            {
+                for (FileAssign r : rows)
+                {
+                    if ("1".equals(r.getCloseFlag()))
+                    {
+                        continue;
+                    }
+                    /*
+                     * 老体系（v1）的派发不建任务，派到人会写 staff 线。
+                     * 有 staff / rework 线说明工作已经分下去了，不允许关闭。
+                     * 新体系没有 staff 线，由外层 countTaskByFileAndGroup 拦。
+                     */
+                    List<FileAssign> lines = fileAssignMapper.selectLineAssigns(fid, r.getAssignId());
+                    if (lines != null && !lines.isEmpty())
+                    {
+                        markRollbackOnly();
+                        return AjaxResult.error("该派发下已有人接手，不能关闭；如需终止请走任务结单或作废工序");
+                    }
+                    closedOfFile += fileAssignMapper.closeGroupAssign(r.getAssignId(),
+                            closeBy, closeByName, remark);
+                }
+            }
+            if (closedOfFile == 0)
+            {
+                continue;
+            }
+            closed += closedOfFile;
+
+            /*
+             * 该表已无其他未关闭的组级派发 → 退回「已归档」，
+             * 否则保持「开发中」（还有别的组在做）。
+             */
+            String logRemark = group.getLabel() + "：本次派发作废"
+                    + (StringUtils.isEmpty(remark) ? "" : "；原因：" + remark);
+            boolean revertedThis = false;
+            if (fileAssignMapper.countOpenGroupAssignByFile(fid, null) == 0
+                    && ReqStatusEnum.DEVELOPING.getCode().equals(fileReqFlowService.getStatus(fid)))
+            {
+                // changeStatus 内部会写一条 close_assign 日志（含前后状态），不重复写
+                AjaxResult flowResult = fileReqFlowService.changeStatus(fid,
+                        ReqActionEnum.CLOSE_ASSIGN, logRemark);
+                if (!isSuccess(flowResult))
+                {
+                    markRollbackOnly();
+                    return flowResult;
+                }
+                reverted++;
+                revertedThis = true;
+            }
+
+            FileManage fm = fileManageMapper.selectFileManageById(fid);
+            if (!revertedThis && fm != null)
+            {
+                // 没有回退（还有别的组在做）：状态没变，只记本次派发作废
+                fileOperLogService.insertFileOperLog(fm, ReqActionEnum.CLOSE_ASSIGN.getOperType(),
+                        null, null, logRemark, null, null);
+            }
+        }
+
+        if (closed == 0)
+        {
+            return AjaxResult.error("没有可关闭的派发记录，请刷新后重试");
+        }
+        log.info("[AssignSvc]   已关闭 {} 条组级派发，涉及 {} 张表，{} 张退回已归档",
+                closed, fileIds.size(), reverted);
+        return AjaxResult.success("已关闭「" + group.getLabel() + "」的派发（" + closed + " 条）"
+                + (reverted > 0 ? "，" + reverted + " 张需求表退回已归档" : ""));
+    }
+
    /* ================================================================
        报告汇总视图
       ================================================================ */

@@ -182,4 +182,22 @@ public interface IFileAssignService
      * @return 需求行（Map，字段为驼峰别名）
      */
     java.util.List<java.util.Map<String, Object>> listDataGroupLines(String done);
+
+    /**
+     * 关闭派发：派发人员判定该需求表不需要派到本组，把本次组级派发作废。
+     * <p>
+     * 只打标记不删记录，因此可以追溯谁在何时以何原因关闭。
+     * 关闭后：
+     * <ul>
+     *   <li>该记录不再出现在「待分派」；</li>
+     *   <li>不再阻挡审核重新派发到本组；</li>
+     *   <li>若该需求表已无其他未关闭的组级派发，状态从 50 退回 40 已归档。</li>
+     * </ul>
+     * 已有任务的不允许关闭（工作已开始，应走结单或作废）。
+     *
+     * @param assignId 组级派发记录 ID；系统组按项目展开
+     * @param remark   关闭原因（可空）
+     * @return 结果
+     */
+    AjaxResult closePendingDispatch(String assignId, String remark);
 }
