@@ -319,27 +319,12 @@ public class SysDevTaskController extends BaseController
     }
 
     /**
-     * 关闭 / 完成任务（→ 40 已结单）。
+     * 关闭任务的能力已移除（一项目多任务后不再需要「整个项目停工」这个动作）。
      * <p>
-     * {@code finishAll=true} 未完结的工序一并标记为已完成；
-     * {@code force=true} 未完结的工序一并置为已作废；
-     * 两者都不传就是普通关闭（要求工序已全部验收完）。
+     * 任务的结单只有一个途径：该支线在每张关联表上的每道工序都验收通过时，
+     * 由 {@code FileAssignServiceImpl} 自动置为 40；需求随即自动收口。
+     * 强行关闭曾把未完成工序置为作废、并误把需求推成已完成，故一并删除。
      */
-    @PreAuthorize("@ss.hasPermi('system:file:assign:staff')")
-    @Log(title = "开发任务", businessType = BusinessType.UPDATE)
-    @PostMapping("/close")
-    public AjaxResult close(@RequestBody Map<String, Object> body)
-    {
-        Long taskId = toLong(body.get("taskId"));
-        String remark = body.get("remark") == null ? null : String.valueOf(body.get("remark"));
-        Object rawForce = body.get("force");
-        boolean force = rawForce != null && Boolean.parseBoolean(String.valueOf(rawForce));
-        Object rawFinishAll = body.get("finishAll");
-        boolean finishAll = rawFinishAll != null && Boolean.parseBoolean(String.valueOf(rawFinishAll));
-        log.info("[DevTaskAPI] >>> 关闭/完成任务 taskId={} force={} finishAll={}",
-                taskId, force, finishAll);
-        return sysDevTaskService.closeTask(taskId, remark, force, finishAll);
-    }
 
     /* ================================================================
        辅助

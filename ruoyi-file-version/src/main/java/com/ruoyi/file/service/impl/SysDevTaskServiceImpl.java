@@ -77,14 +77,6 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
   @Autowired
   private com.ruoyi.file.mapper.FileDevProcessMapper fileDevProcessMapper;
 
-  /** 需求收口服务：任务关闭时逐张推进需求状态 */
-  @Autowired
-  private com.ruoyi.file.service.IFileAssignService fileAssignService;
-
-  /** 需求级操作日志（强行关闭时留痕） */
-  @Autowired
-  private com.ruoyi.file.service.IFileOperLogService fileOperLogService;
-
   /** 需求条目：派发任务时按项目聚合，用于生成任务书 */
   @Autowired
   private com.ruoyi.file.mapper.FileRequirementItemMapper fileRequirementItemMapper;
@@ -184,36 +176,47 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
     /**
      * 找某条线已有的任务：一条线对应一个任务。
      * <p>
-     * 传了 projectId（系统线）时按 {@code project_id + lineType} 找；未传时按
-     * {@code sourceAssignId + lineType} 找。命中多条时取任务号最小的那条。
+     * 系统线（传了 projectId）不再按项目定位 —— 一项目可有多条并行任务。
+     * 改成按「该需求表 + 该支线上是否还有未结单的任务」定位：
+     * 有就继续往那条任务里追加工序（同一张表的工序串行仍属同一条任务），
+     * 没有（从未派过 / 已全部结单）就新建一条。
+     * 工业化线 / 数据组线保持原逻辑：按 {@code sourceAssignId + lineType} 找。
      *
-     * @param projectId      项目 ID；非空时按它找（仅系统线会传）
-     * @param sourceAssignId 来源组级派发记录 ID；无项目时用它
+     * @param projectId      项目 ID；非空时走系统线分支
+     * @param sourceAssignId 来源组级派发记录 ID；非系统线用它
      * @param lineType       支线编码
-     * @return 已有的任务；没有则返回 {@code null}（调用方据此新建）
+     * @param fileId         主需求表 ID；系统线用它找未结单任务
+     * @return 可复用的任务；没有则返回 {@code null}（调用方据此新建）
      */
-  private SysDevTask findTaskByLine(String projectId, String sourceAssignId, String lineType)
+  private SysDevTask findTaskByLine(String projectId, String sourceAssignId, String lineType,
+                                    String fileId)
   {
       if (StringUtils.isEmpty(lineType))
       {
           return null;
       }
-      SysDevTask q = new SysDevTask();
-      q.setLineType(lineType);
+      /*
+       * 系统线：一项目多任务。定位键不再是项目，而是「该表在本支线上的未结单任务」。
+       * 同一张表分步派工序（先派开发、完成后再派测试）沿用同一条任务；
+       * 上一批已结单后再派，就新开一条 —— 两批工作变成两条任务并行。
+       */
       if (StringUtils.isNotEmpty(projectId))
       {
-          // 系统线：按项目定位
-          q.setProjectId(projectId);
-      }
-      else
-      {
-          // 工业化线 / 数据组线：按来源派发记录定位；为空时视为需新建
-          if (StringUtils.isEmpty(sourceAssignId))
+          if (StringUtils.isEmpty(fileId))
           {
               return null;
           }
-          q.setSourceAssignId(sourceAssignId);
+          java.util.List<SysDevTask> open = sysDevTaskMapper.selectOpenTaskByFileAndLine(fileId, lineType);
+          return (open == null || open.isEmpty()) ? null : open.get(0);
       }
+      // 工业化线 / 数据组线：按来源派发记录定位；为空时视为需新建
+      if (StringUtils.isEmpty(sourceAssignId))
+      {
+          return null;
+      }
+      SysDevTask q = new SysDevTask();
+      q.setLineType(lineType);
+      q.setSourceAssignId(sourceAssignId);
       java.util.List<SysDevTask> list = sysDevTaskMapper.selectSysDevTaskList(q);
       if (list == null || list.isEmpty())
       {
@@ -541,167 +544,6 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
     }
 
     /* ================================================================
-       状态流转
-       ================================================================ */
-
-    @Override
-    @Transactional(rollbackFor = Exception.class)
-    public AjaxResult closeTask(Long taskId, String remark, boolean force, boolean finishAll)
-    {
-        SysDevTask exist = sysDevTaskMapper.selectSysDevTaskById(taskId);
-        if (exist == null)
-        {
-            return AjaxResult.error("任务不存在");
-        }
-        if (TASK_CLOSED.equals(exist.getTaskStatus()))
-        {
-            return AjaxResult.error("该任务已结单");
-        }
-
-        String st = exist.getTaskStatus();
-        int affected = 0;
-        if (finishAll)
-        {
-            // 完成：未完结的工序一并置为 '2' 已完成，再关闭任务
-            if (TASK_PENDING.equals(st))
-            {
-                return AjaxResult.error("任务尚未派发，无法完成");
-            }
-            affected = fileDevProcessMapper.markProcessesFinishedByTaskId(taskId,
-                    SecurityUtils.getUsername(), nick(), "随任务完成一并标记完成");
-            log.warn("[DevTask] 完成任务 taskId={} 一并标记完成的工序数={} 用户={}",
-                    taskId, affected, SecurityUtils.getUsername());
-        }
-        else if (force)
-        {
-            // 强行关闭：未完结（0/1）的工序一并置为 '9' 已作废，已完成的（'2'）不动
-            if (TASK_PENDING.equals(st))
-            {
-                return AjaxResult.error("任务尚未派发，无法关闭");
-            }
-            affected = fileDevProcessMapper.markProcessesVoidByTaskId(taskId,
-                    "任务被强行关闭，该工序终止");
-            log.warn("[DevTask] 强行关闭 taskId={} 作废工序数={} 用户={}",
-                    taskId, affected, SecurityUtils.getUsername());
-        }
-        else if (!TASK_TO_CLOSE.equals(st))
-        {
-            return AjaxResult.error("只有「待结单」的任务才能确认关闭（当前："
-                    + statusLabel(st) + "）");
-        }
-
-        SysDevTask update = new SysDevTask();
-        update.setTaskId(taskId);
-        update.setTaskStatus(TASK_CLOSED);
-        update.setCloseBy(SecurityUtils.getUsername());
-        update.setCloseTime(DateUtils.getNowDate());
-        if (StringUtils.isNotEmpty(remark))
-        {
-            update.setRemark(remark);
-        }
-        update.setUpdateBy(SecurityUtils.getUsername());
-        sysDevTaskMapper.updateSysDevTask(update);
-        log.info("[DevTask] 任务关闭 taskId={} force={} finishAll={} 完成时间={} 关闭时间={}",
-                taskId, force, finishAll, exist.getRealFinishTime(), update.getCloseTime());
-
-        // 任务关联的全部需求表：收口与日志逐张处理
-        java.util.List<String> closeFileIds = resolveTaskFileIds(taskId, exist.getSourceFileId());
-
-        if (affected > 0)
-        {
-            writeCloseLog(exist, closeFileIds, affected, remark, finishAll);
-        }
-
-        // 需求收口：逐张调 IFileAssignService.tryFinish；未满足条件的表返回 null
-        AjaxResult finishResult = null;
-        for (String fid : closeFileIds)
-        {
-            AjaxResult r = fileAssignService.tryFinish(fid, "开发任务已结单，自动标记需求已完成");
-            if (r != null && !r.isSuccess())
-            {
-                // 错误优先：多张表时有任一张报错就不能报「已完成」
-                finishResult = r;
-                break;
-            }
-            if (r != null && finishResult == null)
-            {
-                finishResult = r;
-            }
-        }
-        if (finishResult != null)
-        {
-            return finishResult;
-        }
-        if (affected > 0)
-        {
-            return AjaxResult.success(finishAll
-                    ? "已完成（" + affected + " 道工序一并标记为已完成）"
-                    : "已强行关闭（" + affected + " 道未完成工序已作废）");
-        }
-        return AjaxResult.success("已结单");
-    }
-
-    /**
-     * 任务关联的需求表 ID 列表。
-     * <p>
-     * 取中间表 {@code sys_dev_task_file}；为空时回退为单个 {@code sourceFileId}。
-     *
-     * @param taskId         任务ID
-     * @param fallbackFileId 中间表无记录时的回退值（主文件）
-     * @return file_id 列表；两者皆空时返回空列表
-     */
-    private java.util.List<String> resolveTaskFileIds(Long taskId, String fallbackFileId)
-    {
-        java.util.List<String> ids = sysDevTaskMapper.selectFileIdsByTaskId(taskId);
-        if (ids != null && !ids.isEmpty())
-        {
-            return ids;
-        }
-        java.util.List<String> one = new java.util.ArrayList<>();
-        if (StringUtils.isNotEmpty(fallbackFileId))
-        {
-            one.add(fallbackFileId);
-        }
-        return one;
-    }
-
-    /**
-     * 关闭任务时逐张写需求级操作记录。
-     * <p>
-     * finishAll → 「已完成，N 道工序一并标记完成」；强行关闭 → 「被强行关闭，N 道未完成工序终止」。
-     * 日志失败不影响关闭本身。
-     */
-    private void writeCloseLog(SysDevTask task, java.util.List<String> fileIds,
-                               int affected, String remark, boolean finishAll)
-    {
-        for (String fid : fileIds)
-        {
-            try
-            {
-                FileManage fileManage = fileManageMapper.selectFileManageById(fid);
-                if (fileManage != null)
-                {
-                    String text = finishAll
-                            ? "任务「" + task.getTaskNo() + "」已完成，" + affected + " 道工序一并标记完成"
-                            : "任务「" + task.getTaskNo() + "」被强行关闭，" + affected + " 道未完成工序终止";
-                    if (StringUtils.isNotEmpty(remark))
-                    {
-                        text = text + "：" + remark;
-                    }
-                    fileOperLogService.insertFileOperLog(fileManage,
-                            finishAll ? "finish" : "force_close",
-                            null, null, text, null, null);
-                }
-            }
-            catch (Exception e)
-            {
-                log.error("写任务关闭日志失败：taskId={} fileId={}", task.getTaskId(), fid, e);
-            }
-        }
-    }
-
-
-    /* ================================================================
        辅助
        ================================================================ */
 
@@ -736,6 +578,23 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
       if (items == null || items.isEmpty())
       {
           return AjaxResult.error("请至少为一道工序选择开发人员");
+      }
+      /*
+       * 先把工序行校验一遍。
+       * 项目解析（resolveByName）会新建项目，校验若放在它之后，
+       * 校验失败就会留下一个没有任务的孤儿项目。故提到最前。
+       */
+      for (java.util.Map<String, Object> item : items)
+      {
+          String code = item.get("processCode") == null ? null : String.valueOf(item.get("processCode"));
+          if (StringUtils.isEmpty(code))
+          {
+              return AjaxResult.error("有一道工序没填工序编码");
+          }
+          if (toLong(item.get("devUserId")) == null)
+          {
+              return AjaxResult.error("请为每一道工序选择开发人员");
+          }
       }
       DevLineEnum line = DevLineEnum.of(lineType);
       if (line == null)
@@ -835,16 +694,10 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
           if (proj != null)
           {
               /*
-               * 项目已完成（其下需求表全部 60）时拒绝本次派发。
-               * 需要重开请走临时派发（返工），它不经过这里。
+               * 项目已完成（其下需求表全部 60）不再拦截派发。
+               * 一项目多任务后，「已完成」只代表上一批工作做完了；
+               * 再派发就是追加新任务，属于正常业务。
                */
-              java.util.Map<String, Object> projStatus = sysProjectService.statusOf(proj.getProjectId());
-              Object st = projStatus == null ? null : projStatus.get("projectStatus");
-              if ("60".equals(st))
-              {
-                  return AjaxResult.error("项目「" + proj.getProjectName()
-                          + "」已完成，不能再派发；如需重开请走临时派发");
-              }
               // 目标表已归属其他项目时拒绝整单派发；首次归并（project_id 为空）不受影响
               java.util.List<String> foreign = new java.util.ArrayList<>();
               for (String fid : targetFileIds)
@@ -895,7 +748,11 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
           // 本支线已有 '40' 结单任务 → 拒绝派发（只卡 '40'，进行中仍需继续派工序）
           if (sysDevTaskMapper.countClosedTaskByLine(fileId, lineType) > 0)
           {
-              return AjaxResult.error("支线「" + line.getLabel() + "」已经结单，不能再派工序");
+              FileManage closed = fileManageMapper.selectFileManageById(fileId);
+              String closedName = (closed == null || StringUtils.isEmpty(closed.getFileName()))
+                      ? fileId : closed.getFileName();
+              return AjaxResult.error("需求「" + closedName + "」在「" + line.getLabel()
+                      + "」上已结单，不能再派工序；如需重做请走临时派单（返工）");
           }
       }
 
@@ -965,9 +822,37 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
       log.info("[DevTask]   来源派发记录 sourceAssignId={} 已派工序={}", sourceAssignId, dispatched);
 
       java.util.List<String> done = new java.util.ArrayList<>();
-      // 一条线只有一个任务：找到已有任务则复用（挂上新工序），没有才新建
-      SysDevTask existTask = findTaskByLine(effectiveProjectId, sourceAssignId, lineType);
+      /*
+       * 定位可以复用的任务：
+       * 系统线 → 该表在本支线上的未结单任务（同一张表分步派工序沿用同一条）；
+       * 工业化线 → 来源派发记录（source_assign_id）对应的任务。
+       */
+      SysDevTask existTask = findTaskByLine(effectiveProjectId, sourceAssignId, lineType, fileId);
       Long taskId = existTask != null ? existTask.getTaskId() : IdUtil.getSnowflake().nextId();
+
+      /*
+       * 每张目标表都只能归一条未结单任务。
+       * 多表派发时，若某张表已经在另一条未结单任务里跑着本支线，
+       * 再挂到本次任务会让同一张表在同一支线上两处并行（且工序判重会被绕过），直接拒绝。
+       */
+      for (String fid : targetFileIds)
+      {
+          java.util.List<SysDevTask> owned = sysDevTaskMapper.selectOpenTaskByFileAndLine(fid, lineType);
+          if (owned == null)
+          {
+              continue;
+          }
+          for (SysDevTask t : owned)
+          {
+              if (existTask == null || !t.getTaskId().equals(existTask.getTaskId()))
+              {
+                  FileManage f = fileManageMapper.selectFileManageById(fid);
+                  String fname = (f == null || StringUtils.isEmpty(f.getFileName())) ? fid : f.getFileName();
+                  return AjaxResult.error("需求「" + fname + "」已在任务「" + t.getTaskNo()
+                          + "」中派过本支线，请先完成该任务，或走临时派单（返工）");
+              }
+          }
+      }
 
       /*
        * taskDispatched：任务下本支线「已建过工序」的 (fileId|processCode) 组合。
@@ -1090,7 +975,16 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
           if (reopening)
           {
               upd.setTaskStatus(TASK_DOING);
-              log.warn("[DevTask] 任务 {} 已结单，因追加新工序重新打开", existTask.getTaskNo());
+              /*
+               * 上次被强行关闭时作废的工序一并恢复为「未开始」。
+               * 只恢复 remark 写明「任务被强行关闭」的那批：
+               * 因其它原因置为 9 的（返工、单工序作废）不动。
+               * 不恢复的话，重开后的任务只带本次新派的工序，
+               * 旧表就停在「需求开发中、工序全作废」的死局里。
+               */
+              int restored = fileDevProcessMapper.restoreVoidByTaskId(taskId);
+              log.warn("[DevTask] 任务 {} 已结单，因追加新工序重新打开；恢复作废工序 {} 道",
+                      existTask.getTaskNo(), restored);
           }
           // 任务 project_id 为空且本次算出项目时才补写，不覆盖已有值
           if (StringUtils.isNotEmpty(effectiveProjectId)

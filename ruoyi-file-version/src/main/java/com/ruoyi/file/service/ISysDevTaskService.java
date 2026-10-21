@@ -38,20 +38,6 @@ public interface ISysDevTaskService
      */
     String previewNextTaskNo(String category, String lineType);
 
-
-
-
-    /**
-     * 关闭 / 完成任务（→ 40 已结单），记 close_by / close_time。
-     * <p>
-     * {@code finishAll = true} 时未完结的工序一并置为「已完成」(2)；
-     * {@code force = true} 时未完结的工序一并置为「已作废」(9)；
-     * 两者都不传时要求任务处于 30 待结单。
-     */
-    AjaxResult closeTask(Long taskId, String remark, boolean force, boolean finishAll);
-
-
-
   /**
    * 取任务详情（下载附件时用，需拿到 attachPath）。
    *

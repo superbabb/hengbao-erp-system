@@ -103,7 +103,7 @@
             </div>
             <!--
               项目名称：可模糊检索已有项目，须从下拉选中才视为归入已有项目；
-              要建档新项目请勾「添加新项目」。允许重名，候选带已挂表数 / 最近派发旁证。
+              未选中时提交会按名称新建。允许重名，候选带已挂表数 / 任务数旁证。
               边界：仅在有需求表（fileId 非空）时渲染。
             -->
             <div v-if="fileId" class="field">
@@ -120,10 +120,18 @@
                 <template slot-scope="{ item }">
                   <div class="proj-opt">
                     <span>{{ item.projectName }}</span>
-                    <span class="proj-meta">已挂 {{ item.fileCount }} 张 · {{ item.lastDate }}</span>
+                    <span class="proj-meta">已挂 {{ item.fileCount }} 张 · {{ item.taskCount || 0 }} 个任务</span>
                   </div>
                 </template>
               </el-autocomplete>
+              <!--
+                一项目多任务：选中已有项目不再意味着「并入同一个任务」，
+                而是往该项目下新建一条任务。这里把将要发生的事说清楚。
+              -->
+              <div v-if="selectedProject && selectedProject.taskCount >= 0" class="proj-new-task-tip">
+                项目「{{ selectedProject.projectName }}」已有 {{ selectedProject.taskCount }} 个任务，
+                本次将新建第 {{ selectedProject.taskCount + 1 }} 个
+              </div>
             </div>
             <!--
               可一起派发的其他需求表：列出本组待派、且未派过本线的表，
@@ -536,6 +544,8 @@ export default {
           projectId: p.projectId,
           projectName: p.projectName,
           fileCount: (p.fileCount === null || p.fileCount === undefined) ? 0 : p.fileCount,
+          // 该项目已有的系统线任务数；选中后提示「本次将新建第 N+1 个」
+          taskCount: (p.taskCount === null || p.taskCount === undefined) ? 0 : p.taskCount,
           // 日期统一走 parseTime（全局 mixin），兼容时间戳与字符串
           lastDate: p.lastAssignTime ? this.parseTime(p.lastAssignTime, '{y}-{m}-{d}') : '--',
           // 项目属性（项目类型 / 分类 / 施工单号）：选中候选时用于回填，无值时归一成空串
@@ -558,7 +568,11 @@ export default {
       this.$set(this.form, 'projectName', item.projectName)
       this.$set(this.form, 'projectId', item.projectId)
       // 单独记一份「选中的项目」：候选列表随输入刷新，不能依赖它做判断
-      this.selectedProject = { projectId: item.projectId, projectName: item.projectName }
+      this.selectedProject = {
+        projectId: item.projectId,
+        projectName: item.projectName,
+        taskCount: (item.taskCount === null || item.taskCount === undefined) ? 0 : item.taskCount
+      }
       this.$set(this.form, 'projectType', item.projectType || '')
       this.$set(this.form, 'category', item.category || '')
       this.$set(this.form, 'orderNo', item.orderNo || '')
@@ -600,6 +614,12 @@ export default {
         this.$set(this.form, 'projectType', hit.projectType || '')
         this.$set(this.form, 'category', hit.category || '')
         this.$set(this.form, 'orderNo', hit.orderNo || '')
+        // 同步任务数：从待分派合并行进来时也要能提示「将新建第 N+1 个」
+        this.selectedProject = {
+          projectId: projectId,
+          projectName: projectName,
+          taskCount: (hit.taskCount === null || hit.taskCount === undefined) ? 0 : hit.taskCount
+        }
         this.hasProjectAttrs = !!(hit.projectType && hit.category)
         this.refreshNextNo()
       }).catch(() => {})
@@ -1090,6 +1110,13 @@ export default {
 /* 候选行右侧的旁证：已挂表数 / 最近派发，供重名时区分 */
 .proj-opt { display: flex; justify-content: space-between; gap: 12px; }
 .proj-meta { color: #909399; font-size: 12px; }
+/* 一项目多任务：选中已有项目后的「将新建第 N+1 个任务」提示 */
+.proj-new-task-tip {
+  margin-top: 6px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #e6a23c;
+}
 
 /* ---------- 日志时间线 ---------- */
 .timeline { list-style: none; padding: 0; margin: 0; }

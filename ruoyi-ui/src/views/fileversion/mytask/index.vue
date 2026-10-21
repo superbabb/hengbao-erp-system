@@ -54,21 +54,18 @@
           </el-table-column>
           <el-table-column label="状态" width="100" align="center">
             <template slot-scope="scope">
-              <el-tag size="mini" :type="verifiableProcessOf(scope.row) ? 'warning' : 'info'">
-                {{ verifiableProcessOf(scope.row) ? '待验收' : '进行中' }}
-              </el-tag>
+              <!-- 本表只收有工序待验收的任务，状态恒为待验收 -->
+              <el-tag size="mini" type="warning">待验收</el-tag>
             </template>
           </el-table-column>
           <el-table-column label="操作" width="230" align="center" class-name="op-col">
             <template slot-scope="scope">
-              <!-- 通过 / 退回作用在该任务这一批工序上；无待验收工序时只留「关闭任务」 -->
+              <!-- 通过 / 退回作用在该任务这一批工序上。
+                   任务结单已改为自动：全部工序验收通过时由后端置 40，不再提供手动关闭。 -->
               <el-button v-if="verifiableProcessOf(scope.row)" size="mini" type="primary"
                 @click="handleVerifyProcess(verifiableProcessOf(scope.row), true)">通过</el-button>
               <el-button v-if="verifiableProcessOf(scope.row)" size="mini"
                 @click="handleVerifyProcess(verifiableProcessOf(scope.row), false)">退回</el-button>
-              <el-button size="mini"
-                :type="hasUnfinishedProcess(scope.row) ? 'danger' : 'warning'"
-                @click="handleCloseTask(scope.row)">关闭任务</el-button>
             </template>
           </el-table-column>
         </el-table>
@@ -122,9 +119,6 @@
               <el-button v-if="verifiableProcessOf(scope.row)" size="mini"
                 @click="handleVerifyProcess(verifiableProcessOf(scope.row), false)">退回</el-button>
             </template>
-            <el-button size="mini"
-              :type="hasUnfinishedProcess(scope.row) ? 'danger' : 'warning'"
-              @click="handleCloseTask(scope.row)">关闭任务</el-button>
           </template>
         </el-table-column>
         <el-table-column type="expand" label="工序明细" width="90" align="center">
@@ -536,6 +530,11 @@
                 <div>{{ row.taskNo || '--' }}</div>
                 <div class="ac-req">
                   <span class="ac-ellipsis" :title="row.projectName || ''">{{ row.projectName || '--' }}</span>
+                  <!--
+                    一项目多任务后，同一项目名下会有多条任务，项目名完全相同。
+                    把任务编号作为副标题带一份，区分「这是哪一批」。
+                  -->
+                  <span class="ac-sub">{{ row.taskNo || '' }}</span>
                   <el-tag v-if="row.lineType === 'system' && row.projectId" size="mini" type="info" effect="plain">项目</el-tag>
                 </div>
                 <div>
@@ -788,9 +787,6 @@
             <el-option v-for="p in reworkForm.processes" :key="p.processId"
               :label="p.seqNo + '. ' + p.processName" :value="p.processId" />
           </el-select>
-          <div class="tip-text">
-            从这一步开始（含它）重做；它之前的过程自动继承为已完成。
-          </div>
         </el-form-item>
         <el-form-item label="返工后派给">
           <el-select v-model="reworkForm.newDevUserId" filterable placeholder="选择开发人员"
@@ -799,7 +795,6 @@
               :label="u.nickName ? (u.nickName + '（' + u.userName + '）') : u.userName"
               :value="u.userId" />
           </el-select>
-          <div class="tip-text">默认仍是原来那个人，可改派给别人。</div>
         </el-form-item>
         <el-form-item label="返工说明">
           <el-input v-model="reworkForm.remark" type="textarea" :rows="3" maxlength="500"
@@ -892,7 +887,7 @@ import { listMyTasks, completeProcess, myDispatcherTasks, verifyProcess, reassig
 import { listDevUsers, listReqProcess } from '@/api/fileversion/reqcenter'
 // 待结单页：与「开发任务」页共用同一套任务查询
 // 逐工序派人：待派发清单 + 按工序派人 + 工序定义
-import { listDevTask, pendingDispatch, pendingUpperVerify, closeDevTask, searchFiles, myDevTasks, reassignProcess, downloadTaskAttachZip, downloadTaskAllAttachZip, downloadSoftwareTaskDoc, adminAllTasks, taskFiles as fetchTaskFiles } from '@/api/fileversion/devtask'
+import { listDevTask, pendingDispatch, pendingUpperVerify, searchFiles, myDevTasks, reassignProcess, downloadTaskAttachZip, downloadTaskAllAttachZip, downloadSoftwareTaskDoc, adminAllTasks, taskFiles as fetchTaskFiles } from '@/api/fileversion/devtask'
 // 数据组「提交完成」里下载需求表
 import { downloadFile } from '@/api/fileversion/file'
 import { checkPermi } from '@/utils/permission'
@@ -1218,13 +1213,16 @@ export default {
       return (this.myGroups || []).some(g => (g.groupCode || '') === 'industrial')
     },
     /**
-     * 「待我验收」系统组的任务行：系统线按项目派发，一行 = 一个任务。
-     * 预算两个展示字段：开发人员（任务下工序去重）、需求表数（工序数，系统线一表一道）。
-     * 验收与退回作用于整个任务这一批工序，故行上不带单道工序的状态。
+     * 「待我验收」系统组的任务行：一行 = 一个任务。
+     * <p>
+     * 只保留有工序已提交待验收（status='1'）的任务：系统线派发即开工（20），
+     * 若只按任务状态筛，刚派出去还一道工序都没动的任务也会出现在这里。
+     * 验收/退回本来就作用在 status='1' 那道工序上，无此工序时这一行无从操作。
      */
     upperVerifySystemTasks() {
       return (this.upperVerifyTasks || [])
         .filter(t => (t.groupCode || '') === 'system')
+        .filter(t => !!this.verifiableProcessOf(t))
         .map(t => {
           const ps = t.processes || []
           const names = []
@@ -1591,45 +1589,6 @@ export default {
       })
     },
     /**
-     * 任务下是否还有未完结的工序。有未完结工序时按钮显示为「强行关闭」并二次确认。
-     */
-    hasUnfinishedProcess(row) {
-      /*
-       * 任务行：以后端给的 lineAllDone 为准。
-       * 按**支线定义**逐道比对，没派出去的工序也算未完成。
-       */
-      if (row && typeof row.lineAllDone === 'boolean') {
-        return !row.lineAllDone
-      }
-      // 兜底：拿不到标记（支线编码认不出等）时，按已有的工序行判。
-      const ps = row && row.processes
-      if (!ps || !ps.length) {
-        return false
-      }
-      return ps.some(p => String(p.status) !== '2' && String(p.status) !== '9')
-    },
-    /**
-     * 「关闭任务」。未完工的工序一并置为「已作废」（后端做），并写一条需求级日志。
-     * 工序已全部验收完时就是普通关闭。
-     * 关闭后后端统一收口：所有已派的组都完成 → 需求 50 → 60。
-     */
-    handleCloseTask(row) {
-      const unfinished = this.hasUnfinishedProcess(row)
-      const msg = unfinished
-        ? '任务「' + (row.taskNo || '') + '」还有未完成的部分。\n关闭任务会作废并记入时间线。确认继续？'
-        : '确认关闭任务「' + (row.taskNo || '') + '」？该任务已全部验收通过。'
-      this.$modal.confirm(msg, '关闭任务', {
-        type: 'warning',
-        confirmButtonText: '确定关闭'
-      })
-        .then(() => closeDevTask({ taskId: row.taskId, force: unfinished }))
-        .then(() => {
-          this.$modal.msgSuccess(unfinished ? '已关闭，未完成部分已作废' : '任务已结单')
-          this.getUpperVerifyTasks()
-          this.getDispatcherTasks()
-        })
-        .catch(() => {})
-    },
     /**
      * 待结单清单。只取未结单的任务：进行中(20) 与 待结单(30)。
      * 排序由后端保证（期望完成时间升序、空值最后）。不分页。
@@ -2401,6 +2360,12 @@ export default {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* 一项目多任务：需求名后的任务编号副标题 */
+.my-task .admin-row .ac-sub {
+  flex: 0 0 auto;
+  color: #909399;
+  font-size: 11px;
 }
 
 .my-task .admin-virtual-inner {

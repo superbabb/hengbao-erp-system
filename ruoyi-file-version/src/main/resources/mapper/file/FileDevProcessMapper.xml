@@ -346,30 +346,18 @@
     </update>
 
     <!--
-        任务「完成」时，把该任务下未完结（'0' / '1'）的工序一并置为「已完成」(2)，
-        并记操作人与时间。
+        任务重开时，把上次被强行关闭而作废的工序恢复为「未开始」。
+        只恢复 verify_remark 写明「任务被强行关闭」的那批：
+        因其它原因（单工序作废、返工）置为 9 的不动，避免误复活。
+        关闭任务的入口已移除，此方法只对存量数据与工业化线重开有效。
     -->
-    <update id="markProcessesFinishedByTaskId">
+    <update id="restoreVoidByTaskId">
         update sys_file_dev_process
-        set status = '2',
-            verify_by = #{verifyBy},
-            verify_name = #{verifyName},
-            verify_time = GETDATE(),
-            verify_remark = #{remark}
+        set status = '0',
+            verify_remark = null
         where task_id = #{taskId}
-          and status in ('0', '1')
-    </update>
-
-    <!--
-        强行关闭任务时，把该任务下未完结（'0' / '1'）的工序一并置为「已作废」(9)；
-        '2'（已完成）的不动。作废原因写进 verify_remark。
-    -->
-    <update id="markProcessesVoidByTaskId">
-        update sys_file_dev_process
-        set status = '9',
-            verify_remark = #{remark}
-        where task_id = #{taskId}
-          and status in ('0', '1')
+          and status = '9'
+          and verify_remark = N'任务被强行关闭，该工序终止'
     </update>
 
     <!--

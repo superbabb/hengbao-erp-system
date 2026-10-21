@@ -70,7 +70,25 @@
          where project_id = #{projectId}
            and task_id &lt;&gt; #{taskId}
            and (del_flag is null or del_flag = '0')
-           and create_time &lt; (select create_time from sys_dev_task where task_id = #{taskId})
+           <!-- 按 task_id 比较而非 create_time：同一秒建两条任务时 create_time 相同，会误判为「新单」 -->
+           and task_id &lt; #{taskId}
+    </select>
+
+    <!--
+        该需求表在某支线上还未结单的任务（取任务号最大的一条）。
+        系统线一项目多任务后，用它判定「追加工序到已有任务」还是「新开一条」。
+        取 max(task_no) 而非 min：同一张表若有多条未结单任务（不应出现），
+        往最新的那条上追加才符合直觉。
+    -->
+    <select id="selectOpenTaskByFileAndLine" resultMap="SysDevTaskResult">
+        <include refid="selectSysDevTaskVo"/>
+         where (del_flag is null or del_flag = '0')
+           and line_type = #{lineType}
+           and task_status &lt;&gt; '40'
+           and exists (select 1 from sys_dev_task_file tf
+                        where tf.task_id = sys_dev_task.task_id
+                          and tf.file_id = #{fileId})
+         order by task_no desc
     </select>
 
     <!--
@@ -674,6 +692,14 @@
        from sys_dev_task
      where task_status in ('20', '30')
        and (del_flag is null or del_flag = '0')
+      <!--
+        只算真正等着验收的任务：至少有一道工序已提交（status='1'）。
+        派发即开工（任务一建就是 20），若只看任务状态，
+        所有刚派出去还一道工序都没动的任务都会堆到「待我验收」里。
+      -->
+       and exists (select 1 from sys_file_dev_process p
+                    where p.task_id = sys_dev_task.task_id
+                      and p.status = '1')
       <!-- 按组过滤：各组派发人员只看本组的任务 -->
       <if test="groupCodes != null and groupCodes.size() > 0">
         and group_code in
@@ -683,9 +709,9 @@
  </select>
 
  <!--
-   「待我验收」页签实际显示的行数：与两块表格同源，每个任务计 1 行。
-   系统组：任务级一行（有未完成工序即计入）；
-   工业化组：只留有工序待验收（status='1'）的任务。
+   「待我验收」的计数：与 selectPendingUpperVerifyTasks 同口径，
+   只数有工序已提交（status='1'）的任务，每个任务计 1 行。
+   首页卡片的数字与页签实际行数由此保持一致。
  -->
  <select id="countUpperVerifyRows" resultType="int">
      select count(1)
@@ -693,11 +719,8 @@
       where t.task_status in ('20', '30')
         and (t.del_flag is null or t.del_flag = '0')
         and t.group_code = #{groupCode}
-        and (
-            t.group_code = 'system'
-            or exists (select 1 from sys_file_dev_process p
-                        where p.task_id = t.task_id and p.status = '1')
-        )
+        and exists (select 1 from sys_file_dev_process p
+                     where p.task_id = t.task_id and p.status = '1')
  </select>
 
  <select id="countUnfinishedBySourceAssign" resultType="int">

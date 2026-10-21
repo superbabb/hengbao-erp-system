@@ -50,17 +50,6 @@ export function adminAllTasks(pageNum, pageSize, keyword, groupCodes) {
   })
 }
 
-// 关闭 / 完成任务（→ 40 已结单）。data 里两个开关（前端会做二次确认）：
-//   finishAll=true —— 完成：未完结的工序一并标记为已完成；
-//   force=true     —— 关闭：未完结的工序一并置为已作废。
-export function closeDevTask(data) {
-  return request({
-    url: '/system/file/devtask/close',
-    method: 'post',
-    data: data
-  })
-}
-
 // ── 派发层 → 任务 ──────────────────────
 //
 // 「待派发」页签的数据源：已派到本组、但还没建任务的需求。

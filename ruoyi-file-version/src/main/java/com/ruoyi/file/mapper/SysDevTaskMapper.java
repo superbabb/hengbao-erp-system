@@ -28,6 +28,19 @@ public interface SysDevTaskMapper
     List<SysDevTask> selectSysDevTaskList(SysDevTask query);
 
     /**
+     * 该需求表在某支线上还未结单的任务（取任务号最大的一条）。
+     * <p>
+     * 系统线一项目多任务后，用来判定「本次派发是往已有任务里追加工序，还是新开一条」：
+     * 同一张表分步派工序沿用同一条任务；上一批已结单后再派则新开。
+     *
+     * @param fileId   需求表 ID
+     * @param lineType 支线编码
+     * @return 未结单任务；没有则 {@code null}
+     */
+    List<SysDevTask> selectOpenTaskByFileAndLine(@Param("fileId") String fileId,
+                                                @Param("lineType") String lineType);
+
+    /**
      * 管理员全部任务：单页查询（期望完成时间降序），走 OFFSET/FETCH 自行分页。
      * 入参 params 需含 offset / limit，可选 keyword。
      */
