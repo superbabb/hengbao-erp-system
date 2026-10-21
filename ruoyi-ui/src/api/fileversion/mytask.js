@@ -196,3 +196,15 @@ export function reassignReqStaff(assignId, newDevUserId, remark) {
 }
 
 
+
+/**
+ * 关闭派发（待分派页）：派发人员判定该需求表不需要派到本组。
+ * 后端只打标记不删记录；系统组的行按项目展开。
+ */
+export function closePendingDispatch(assignId, remark) {
+  return request({
+    url: '/system/file/req/assign/close',
+    method: 'post',
+    data: { assignId: assignId, remark: remark }
+  })
+}

@@ -58,6 +58,7 @@ export const OPER_TYPE_LABELS = {
   assign_staff: '派发到人',
   reassign_staff: '更换开发人员',
   rework: '返工',
+  close_assign: '关闭派发',
   dev_finish: '开发完成',
   dev_verify: '过程验收',
 

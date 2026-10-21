@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.file.mapper.SysDevTaskRequirementMapper">
+
+    <resultMap id="SysDevTaskRequirementResult" type="com.ruoyi.file.domain.SysDevTaskRequirement">
+        <id     property="requirementId" column="requirement_id"/>
+        <result property="taskId"        column="task_id"/>
+        <result property="seqNo"         column="seq_no"/>
+        <result property="content"       column="content"/>
+        <result property="createBy"      column="create_by"/>
+        <result property="createTime"    column="create_time"/>
+    </resultMap>
+
+    <delete id="deleteByTaskId">
+        delete from sys_dev_task_requirement where task_id = #{taskId}
+    </delete>
+
+    <insert id="batchInsert">
+        insert into sys_dev_task_requirement
+            (requirement_id, task_id, seq_no, content, create_by, create_time)
+        values
+        <foreach collection="list" item="it" separator=",">
+            (#{it.requirementId}, #{it.taskId}, #{it.seqNo}, #{it.content},
+             #{it.createBy}, #{it.createTime})
+        </foreach>
+    </insert>
+
+    <select id="selectByTaskId" resultMap="SysDevTaskRequirementResult">
+        select requirement_id, task_id, seq_no, content, create_by, create_time
+          from sys_dev_task_requirement
+         where task_id = #{taskId}
+         order by seq_no
+    </select>
+
+    <select id="countByTaskId" resultType="int">
+        select count(1) from sys_dev_task_requirement where task_id = #{taskId}
+    </select>
+
+</mapper>
