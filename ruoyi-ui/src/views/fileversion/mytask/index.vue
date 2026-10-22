@@ -843,75 +843,6 @@
       </div>
     </el-dialog>
 
-    <!-- 任务详情：本任务关联的需求表 -->
-    <el-dialog title="任务详情" :visible.sync="taskDetailVisible" width="620px" append-to-body>
-      <div v-loading="taskDetailLoading">
-        <el-form label-width="90px" size="small">
-          <el-form-item label="任务编号">
-            <span class="check-file-name">{{ taskDetail.taskNo || '--' }}</span>
-          </el-form-item>
-          <el-form-item label="线路">
-            <el-tag size="mini" effect="plain">{{ lineLabel(taskDetail.lineType) }}</el-tag>
-          </el-form-item>
-          <!-- 项目层：只有系统线任务有（工业化线不显示，避免非系统线出现「项目」字样） -->
-          <el-form-item v-if="taskDetail.projectName" label="项目">
-            <span class="check-file-name">{{ taskDetail.projectName }}</span>
-          </el-form-item>
-        </el-form>
-        <div style="font-size:12px;color:#909399;margin:4px 0 6px">
-          关联需求表（{{ (taskDetail.files || []).length }} 张）
-        </div>
-        <el-table :data="taskDetail.files || []" size="mini" border max-height="360">
-          <el-table-column label="需求表" min-width="220" show-overflow-tooltip>
-            <template slot-scope="s">
-              <el-link v-if="s.row.fileId" type="primary" :underline="false"
-                @click="handleDownloadFile(s.row)">{{ s.row.fileName || '--' }}</el-link>
-              <span v-else>{{ s.row.fileName || '--' }}</span>
-            </template>
-          </el-table-column>
-          <el-table-column label="需求编号" width="160" align="center">
-            <template slot-scope="s">{{ s.row.reqCode || '--' }}</template>
-          </el-table-column>
-          <el-table-column label="状态" width="100" align="center">
-            <template slot-scope="s">{{ reqStatusLabel(s.row.auditStatus) }}</template>
-          </el-table-column>
-        </el-table>
-        <!-- 任务视图列表去掉了展开行，工序在本弹窗查看 -->
-        <template v-if="(taskDetail.processes || []).length">
-          <div style="font-size:12px;color:#909399;margin:12px 0 6px">
-            工序（{{ taskDetail.processes.length }} 道）
-          </div>
-          <el-table :data="taskDetail.processes" size="mini" border max-height="300">
-            <el-table-column label="过程" min-width="180">
-              <template slot-scope="s">{{ s.row.seqNo }}. {{ s.row.processName }}</template>
-            </el-table-column>
-            <el-table-column label="提交人" width="150" align="center" show-overflow-tooltip>
-              <template slot-scope="s">{{ devLabel(s.row.devUserName, s.row.devUserNickName) }}</template>
-            </el-table-column>
-            <el-table-column label="状态" width="90" align="center">
-              <template slot-scope="s">
-                <el-tag size="mini" :type="statusType(s.row.status)">{{ statusLabel(s.row.status) }}</el-tag>
-              </template>
-            </el-table-column>
-            <el-table-column label="开发完成时间" width="140" align="center">
-              <template slot-scope="s">{{ parseTime(s.row.devFinishTime, '{y}-{m}-{d} {h}:{i}') || '--' }}</template>
-            </el-table-column>
-          </el-table>
-        </template>
-      </div>
-      <div slot="footer">
-        <!-- 任务书：仅系统线且有任务编号时提供（派发任务时生成） -->
-        <template v-if="taskDetail.taskNo && taskDetail.lineType === 'system'">
-          <el-button :loading="taskDocLoading"
-            @click="handleDownloadTaskDoc('instruction')">任务指示书</el-button>
-          <el-button :loading="taskDocLoading"
-            @click="handleDownloadTaskDoc('requirements')">需求列表</el-button>
-        </template>
-        <el-button type="primary" :loading="taskDetailZipLoading"
-          @click="handleDownloadAllAttach">下载所有附件</el-button>
-        <el-button @click="taskDetailVisible = false">关闭</el-button>
-      </div>
-    </el-dialog>
 
   </div>
 </template>
@@ -923,7 +854,7 @@ import { listMyTasks, completeProcess, myDispatcherTasks, verifyProcess, reassig
 import { listDevUsers, listReqProcess } from '@/api/fileversion/reqcenter'
 // 待结单页：与「开发任务」页共用同一套任务查询
 // 逐工序派人：待派发清单 + 按工序派人 + 工序定义
-import { listDevTask, pendingDispatch, pendingUpperVerify, searchFiles, myDevTasks, reassignProcess, downloadTaskAttachZip, downloadTaskAllAttachZip, downloadSoftwareTaskDoc, adminAllTasks, taskFiles as fetchTaskFiles } from '@/api/fileversion/devtask'
+import { listDevTask, pendingDispatch, pendingUpperVerify, searchFiles, myDevTasks, reassignProcess, downloadTaskAttachZip, adminAllTasks } from '@/api/fileversion/devtask'
 // 数据组「提交完成」里下载需求表
 import { downloadFile } from '@/api/fileversion/file'
 import { checkPermi, checkRole } from '@/utils/permission'
@@ -1051,14 +982,6 @@ export default {
       },
       // 已经跑完、可以返工的线（临时派单）
       reworkable: [],
-      // 任务详情弹窗：本任务关联的需求表
-      taskDetailVisible: false,
-      taskDetailLoading: false,
-      taskDetail: { taskId: null, taskNo: '', lineType: '', projectName: '', files: [], processes: [] },
-      // 详情弹窗「下载所有附件」的进行中标记
-      taskDetailZipLoading: false,
-      // 详情弹窗「任务书」下载中
-      taskDocLoading: false,
       // 报告汇总弹窗
       reportVisible: false,
       reportLoading: false,
@@ -1680,7 +1603,7 @@ export default {
       if (row.projectName) q.projectName = row.projectName
       // 临时派单标记：只对系统线有意义（补写需求列表）
       if (row.temp) q.temp = 1
-      this.$router.push({ path: '/processdispatch', query: q })
+      this.$router.push({ path: '/aux/processdispatch', query: q })
     },
     /**
      * 关闭派发：派发人员判定该需求表不需要派到本组。
@@ -1697,9 +1620,8 @@ export default {
        * 这里提前提示，避免用户填了一堆原因才被拒。
        */
       this.$prompt(
-        '关闭后本次派发将作废，不再出现在待分派列表。' +
-        '若该需求表已无其他组的派发，状态会退回「已归档」，审核可重新派发。',
-        '关闭派发（' + this.groupLabel(row.groupCode) + '）',
+        '关闭后将不再出现在待分派列表。',
+        '关闭派发',
         {
           confirmButtonText: '确认关闭',
           cancelButtonText: '取消',
@@ -2071,15 +1993,6 @@ export default {
       }
       return n + '（' + a + '）'
     },
-    /**
-     * 需求（文件级）状态码 → 中文（完整 6 态）。
-     */
-    reqStatusLabel(s) {
-      return {
-        '10': '待审核', '20': '已驳回', '30': '审核通过',
-        '40': '已归档', '50': '开发中', '60': '已完成'
-      }[s] || '--'
-    },
     /** 任务状态的标签配色 */
     taskStatusType(s) {
       return { '10': 'info', '20': 'primary', '30': 'warning', '40': 'success' }[s] || 'info'
@@ -2135,45 +2048,6 @@ export default {
         this.saveBlob(blob, row.fileName || (row.fileId + '.bin'))
       }).catch(() => {
         this.$modal.msgError('需求表下载失败')
-      })
-    },
-    /** 详情弹窗：打包下载本任务的全部附件（需求表 + 工序附件） */
-    handleDownloadAllAttach() {
-      const taskId = this.taskDetail && this.taskDetail.taskId
-      if (!taskId) {
-        this.$modal.msgError('任务不存在')
-        return
-      }
-      this.taskDetailZipLoading = true
-      downloadTaskAllAttachZip(taskId).then(res => {
-        const blob = res instanceof Blob ? res : new Blob([res])
-        const name = '任务附件-' + (this.taskDetail.taskNo || taskId) + '.zip'
-        this.saveBlob(blob, name)
-      }).catch(() => {
-        this.$modal.msgError('打包下载失败')
-      }).finally(() => {
-        this.taskDetailZipLoading = false
-      })
-    },
-    /**
-     * 详情弹窗：下载该任务的软件开发任务文档。
-     * 文件在系统组派发任务时生成，未生成会返回错误。
-     */
-    handleDownloadTaskDoc(kind) {
-      const taskId = this.taskDetail && this.taskDetail.taskId
-      if (!taskId) {
-        this.$modal.msgError('任务不存在')
-        return
-      }
-      this.taskDocLoading = true
-      downloadSoftwareTaskDoc(taskId, kind).then(res => {
-        const blob = res instanceof Blob ? res : new Blob([res])
-        const label = kind === 'instruction' ? '软件开发任务指示书' : '软件开发任务需求列表'
-        this.saveBlob(blob, (this.taskDetail.taskNo || taskId) + '-' + label + '.docx')
-      }).catch(() => {
-        this.$modal.msgError('该任务尚未生成任务书')
-      }).finally(() => {
-        this.taskDocLoading = false
       })
     },
     /**
@@ -2383,33 +2257,17 @@ export default {
     },
     /** 打开完成弹窗 */
     /**
-     * 打开「任务详情」：拉本任务关联的需求表，并展示该任务的工序。
-     * 系统线任务会带项目名，工业化线不带（前端据此决定是否显示项目层）。
+     * 跳转「任务详情」独立页面。
+     * <p>
+     * 之前是弹窗，但备注可能十来行，弹窗高度不够；且详情数据改为
+     * 由 /taskFiles 一次返回（含工序），不再在列表页拉两份互相覆盖。
+     * 页面自己取数，这里只带 taskId。
      */
     handleOpenTaskDetail(row) {
       if (!row || !row.taskId) {
         return
       }
-      // 工序直接取列表行上的（列表接口已批量装配），不必再请求
-      const procs = row.processes || []
-      this.taskDetail = { taskId: row.taskId, taskNo: row.taskNo || '', lineType: row.lineType || '', projectName: '', files: [], processes: procs }
-      this.taskDetailVisible = true
-      this.taskDetailLoading = true
-      fetchTaskFiles(row.taskId).then(res => {
-        const d = (res && res.data) || {}
-        this.taskDetail = {
-          taskId: row.taskId,
-          taskNo: d.taskNo || row.taskNo || '',
-          lineType: d.lineType || row.lineType || '',
-          projectName: d.projectName || '',
-          files: d.files || [],
-          processes: procs
-        }
-      }).catch(() => {
-        this.taskDetail = { taskId: row.taskId, taskNo: row.taskNo || '', lineType: row.lineType || '', projectName: '', files: [], processes: procs }
-      }).finally(() => {
-        this.taskDetailLoading = false
-      })
+      this.$router.push({ path: '/aux/taskdetail', query: { taskId: row.taskId } })
     },
     handleComplete(row) {
       this.completeForm = {

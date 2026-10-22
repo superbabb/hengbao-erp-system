@@ -175,13 +175,25 @@ public class FileAssignServiceImpl implements IFileAssignService
 
         String versionId = currentVersionId(fileId);
 
-        // 4. 同一组 + 同一版本不可重复派发
+        // 4. 同一组 + 同一版本不可重复派发；已关闭的照样拦 —— 关闭就是这条线路的终点
         for (DevGroupEnum group : groups)
         {
-            if (findGroupAssign(fileId, versionId, group.getCode()) != null)
+            FileAssign existing = findGroupAssign(fileId, versionId, group.getCode());
+            if (existing == null)
             {
-                return AjaxResult.error("该需求已派发到「" + group.getLabel() + "」，请勿重复派发");
+                continue;
             }
+            if ("1".equals(existing.getCloseFlag()))
+            {
+                String who = StringUtils.isEmpty(existing.getCloseByName())
+                        ? "" : "，" + existing.getCloseByName() + " 于 "
+                                + (existing.getCloseTime() == null ? ""
+                                        : DateUtils.parseDateToStr(DateUtils.YYYY_MM_DD_HH_MM_SS,
+                                                existing.getCloseTime()));
+                return AjaxResult.error("「" + group.getLabel() + "」已关闭该需求的派发" + who
+                        + "，该线路已结束，如需重新开工请走「临时派单」");
+            }
+            return AjaxResult.error("该需求已派发到「" + group.getLabel() + "」，请勿重复派发");
         }
 
         // 5. 状态处理：40 已归档 → 50 开发中；已是 50 保持不动；60 已完成拒绝派发

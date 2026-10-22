@@ -477,7 +477,70 @@ export default {
   created() {
     this.applyQuery(this.$route.query || {})
   },
+  mounted() {
+    /*
+     * 日期面板里再点一次已选中的那天，等同点「确定」。
+     *
+     * element 的 el-date-picker 只对外抛 focus / blur / change / input，
+     * 没有面板内点击事件；点日期时 emitInput 同步执行、但因为 showTime
+     * 面板会保持打开（picker.vue 的 $on('pick') 里 visible=true）。
+     *
+     * 所以只能在 document 捕获阶段拦点击。判断与收尾全走 DOM：
+     *   命中 panel 内的 td.current  →  点面板自带的「确定」按钮。
+     * 不去碰 picker 实例的 popperElm / pickerVisible / handleClose，
+     * 那些是内部成员，取不到就静默失效。
+     */
+    this.panelClickHandler = (e) => this.handlePanelClick(e)
+    document.addEventListener('click', this.panelClickHandler, true)
+  },
+  beforeDestroy() {
+    if (this.panelClickHandler) {
+      document.removeEventListener('click', this.panelClickHandler, true)
+      this.panelClickHandler = null
+    }
+  },
   methods: {
+    /**
+     * 点日期面板里已选中的那天 → 关面板，等价点「确定」。
+     * <p>
+     * `current` 由 date-table 的 getCellClasses 加在「已选中且本月可选」的 td 上，
+     * 上 / 下月的溢出格不会有，所以不用自己换算年月。
+     * v-model 为空时不存在 current 格，首次点选不受影响。
+     * <p>
+     * 用 setTimeout(0) 而非 $nextTick：等 element 把这次点击的
+     * handleDatePick → emitInput → 父组件重渲染全部走完，
+     * panel.value 同步到新值，再点确定才不会确认到旧日期。
+     */
+    handlePanelClick(e) {
+      const target = e.target
+      if (!target || !target.closest) {
+        return
+      }
+      const panel = target.closest('.el-picker-panel.el-date-picker')
+      if (!panel) {
+        return
+      }
+      const cell = target.closest('td')
+      if (!cell || !cell.classList || !cell.classList.contains('current')) {
+        return
+      }
+      /*
+       * footer 里两个按钮：
+       *   第一个「此刻」是 el-button type="text"
+       *   第二个「确定」是 el-button plain（带 is-plain，无 --text）
+       * 取 is-plain 那个，不要按顺序取。
+       */
+      const okBtn = panel.querySelector('.el-picker-panel__footer button.el-button.is-plain')
+      if (!okBtn) {
+        return
+      }
+      setTimeout(() => {
+        // 面板可能已被别的路径关掉（比如用户同时点了别处），此时不再重复确认
+        if (okBtn.offsetParent !== null) {
+          okBtn.click()
+        }
+      }, 0)
+    },
     /** 把 query 同步到组件状态并重新初始化 */
     applyQuery(q) {
       this.fileId = q.fileId || null

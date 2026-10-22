@@ -15,7 +15,7 @@
 
     <!--
       流程发起入口（整行），位于欢迎横幅与快捷入口之间。
-      权限：system:file:req:submit；落点独立页面 /reqlaunch。
+      权限：system:file:req:submit；落点独立页面 /aux/reqlaunch。
     -->
     <el-card v-hasPermi="['system:file:req:submit']" class="launch-bar" shadow="hover"
       @click.native="goLaunch">
@@ -268,7 +268,7 @@ export default {
      * 流程发起悬浮入口。
      */
     goLaunch() {
-      this.$router.push("/reqlaunch").catch(() => {});
+      this.$router.push("/aux/reqlaunch").catch(() => {});
     }
   }
 };

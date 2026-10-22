@@ -954,16 +954,22 @@ export default {
        * 派发节点（审核 → 组）。
        * 去向不在 sys_file_oper_log 里（该表无目标组字段），
        * 由后端从 sys_file_assign 单独下发，且只含第 1 层（group）。
+       * 已关闭的派发要标出来：该线路已结束，再派给同一个组会被拒绝。
        */
       const assigns = data.assigns || []
       assigns.forEach(a => {
+        const closed = a.closeFlag === '1'
         items.push({
           time: a.assignTime ? this.parseTime(a.assignTime, '{y}-{m}-{d} {h}:{i}') : '',
           sortKey: a.assignTime ? new Date(a.assignTime).getTime() : 0,
-          type: 'info',
-          title: '派发到' + this.groupLabel(a.groupCode),
-          detail: a.assignRemark || '',
-          operator: a.assignByName || a.assignBy || ''
+          type: closed ? 'danger' : 'info',
+          title: '派发到' + this.groupLabel(a.groupCode) + (closed ? '（已关闭）' : ''),
+          detail: closed
+            ? '本条线路已结束' + (a.closeRemark ? '；原因：' + a.closeRemark : '')
+            : (a.assignRemark || ''),
+          operator: closed
+            ? (a.closeByName || a.assignByName || a.assignBy || '')
+            : (a.assignByName || a.assignBy || '')
         })
       })
       items.sort((a, b) => b.sortKey - a.sortKey)

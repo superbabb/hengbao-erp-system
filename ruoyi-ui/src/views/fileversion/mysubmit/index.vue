@@ -98,9 +98,9 @@
     <pagination v-show="total > 0" :total="total" :page.sync="curQuery.pageNum"
       :limit.sync="curQuery.pageSize" @pagination="getList" />
 
-    <!-- 修改 / 重新提交走独立页面 reqedit.vue（路由 /reqedit，带 fileId） -->
+    <!-- 修改 / 重新提交走独立页面 reqedit.vue（路由 /aux/reqedit，带 fileId） -->
 
-    <!-- 流程发起走独立页面 launch.vue（路由 /reqlaunch） -->
+    <!-- 流程发起走独立页面 launch.vue（路由 /aux/reqlaunch） -->
 
     <!-- 版本列表弹窗：各版本状态一览（T28 决策 C1） -->
     <el-dialog title="版本记录" :visible.sync="versionsVisible" width="820px" append-to-body>
@@ -228,7 +228,7 @@ export default {
     },
          
     goLaunch() {
-      this.$router.push("/reqlaunch").catch(() => {});
+      this.$router.push("/aux/reqlaunch").catch(() => {});
     },
     /** 查询列表 */
     getList() {
@@ -312,7 +312,7 @@ export default {
      */
     handleOpenEdit(row) {
       this.$router.push({
-        path: '/reqedit',
+        path: '/aux/reqedit',
         query: {
           fileId: row.fileId,
           fileName: row.currentVersionOriginalName || row.fileName || '',

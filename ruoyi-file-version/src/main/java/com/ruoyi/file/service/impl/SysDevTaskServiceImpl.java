@@ -1250,6 +1250,10 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
         out.put("taskNo", task.getTaskNo());
         out.put("lineType", task.getLineType());
         out.put("groupCode", task.getGroupCode());
+        // 任务状态：独立详情页据此显示「进行中 / 已结单」
+        out.put("taskStatus", task.getTaskStatus());
+        out.put("orderTime", task.getOrderTime());
+        out.put("expectFinishTime", task.getExpectFinishTime());
         /*
          * 项目名只给系统线。
          * 非系统线任务的 project_name 存的是文件名（历史口径的回退值），
@@ -1258,8 +1262,16 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
         boolean isSystemLine = DevLineEnum.SYSTEM == DevLineEnum.of(task.getLineType());
         out.put("projectName", isSystemLine ? task.getProjectName() : null);
         out.put("files", sysDevTaskMapper.selectTaskFiles(taskId));
-        log.info("[DevTask] 任务 {} 关联需求表 {} 张", task.getTaskNo(),
-                sysDevTaskMapper.countFilesByTaskId(taskId));
+        /*
+         * 工序一次带全：详情页与弹窗都靠它渲染工序表。
+         * 之前由前端另调 listReqProcess(fileId) 再按 taskId 筛，
+         * 既多一次全量查询，又会与本次响应竞争写同一个对象。
+         * selectByTaskId 已 join sys_user 取昵称，含附件名与开发说明。
+         */
+        out.put("processes", fileDevProcessMapper.selectByTaskId(taskId));
+        log.info("[DevTask] 任务 {} 关联需求表 {} 张，工序 {} 道", task.getTaskNo(),
+                sysDevTaskMapper.countFilesByTaskId(taskId),
+                out.get("processes") == null ? 0 : ((java.util.List<?>) out.get("processes")).size());
         return out;
     }
 

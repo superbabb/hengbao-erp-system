@@ -100,18 +100,25 @@
         取某需求在某个组 + 某个版本上的最新组级派发记录（判重按「组 + 版本」）。
         工业化组一条组级记录对应两条支线，所以不按 line_type 判。
     -->
+    <!--
+        取某需求在某个组 + 某个版本上的最新组级派发记录（判重按「组 + 版本」）。
+        工业化组一条组级记录对应两条支线，所以不按 line_type 判。
+
+        已关闭的记录照样返回：关闭意味着这条线路已经结束，
+        不再允许重新派发到同一个组，判重必须继续生效。
+        调用方据 close_flag 给出不同提示。
+    -->
     <select id="selectLatestGroupAssign" parameterType="com.ruoyi.file.domain.FileAssign" resultMap="FileAssignResult">
         select top 1 assign_id, file_id, dev_user_id, dev_user_name, dev_user_nick_name,
                assign_by, assign_by_name, assign_time, expect_finish_date, assign_remark,
                finish_time, dev_remark, line_type, assign_level, parent_assign_id,
                group_code, version_id, temp_assign_id,
                upper_verify_by, upper_verify_name, upper_verify_time, upper_verify_remark,
+               close_flag, close_by, close_by_name, close_time, close_remark,
                create_by, create_time
         from sys_file_assign
         where file_id = #{fileId}
           and assign_level = 'group'
-          <!-- 已关闭的派发不参与判重，关闭后可以重新派发到本组 -->
-          and (close_flag is null or close_flag = '0')
           <if test="groupCode != null and groupCode != ''">
               and group_code = #{groupCode}
           </if>
