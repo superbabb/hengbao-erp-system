@@ -23,7 +23,7 @@
       目录不存在会自动创建（需要该盘可写）。
       ================================================================
     -->
-    <property name="log.path" value="H:/ProjectMana/logs" />
+    <property name="log.path" value="\\ProjectMana\\logs" />
 
     <!-- 日志输出格式：行首是时间、线程名、级别。线程名用于观察线程池是否耗尽 -->
     <property name="log.pattern" value="%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level %logger{30} - [%method,%line] - %msg%n" />

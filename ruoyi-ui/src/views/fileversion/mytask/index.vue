@@ -474,7 +474,7 @@
           <el-table-column label="操作" width="130" align="center" fixed="right">
             <template slot-scope="scope">
               <el-button size="mini" type="danger" plain
-                @click="handleOpenRework(scope.row)">逐工序返工</el-button>
+                @click="handleOpenRework(scope.row)">返工</el-button>
             </template>
           </el-table-column>
         </el-table>
