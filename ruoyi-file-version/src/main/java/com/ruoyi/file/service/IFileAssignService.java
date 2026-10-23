@@ -152,6 +152,26 @@ public interface IFileAssignService
     AjaxResult reworkTask(Long taskId, String fromProcessCode, Long newDevUserId, String remark);
 
     /**
+     * 工业化组逐工序返工：从指定工序起重做，不必等整个任务跑完。
+     * <p>
+     * 与 {@link #reworkTask} 的区别：
+     * <ul>
+     *   <li>任务状态不限已结单，进行中 / 待结单也可以；</li>
+     *   <li>不强制重开任务 —— 任务还在跑就保持原状态，避免把「一道工序不合格」
+     *       放大成「整个任务重开」；</li>
+     *   <li>返工点必须是已完成的工序（{@code status='2'}），
+     *       未开始的工序没得返。</li>
+     * </ul>
+     *
+     * @param taskId      任务 ID
+     * @param processCode 返工点工序编码（必填）
+     * @param newDevUserId 返工后派给谁；为空则沿用任务原开发人员
+     * @param remark      返工说明（可选，记入时间线）
+     * @return 结果
+     */
+    AjaxResult reworkIndustrialProcess(Long taskId, String processCode, Long newDevUserId, String remark);
+
+    /**
      * 报告汇总视图：把一个需求下所有线的过程与附件汇总成一个视图。
      *
      * @param fileId 需求ID

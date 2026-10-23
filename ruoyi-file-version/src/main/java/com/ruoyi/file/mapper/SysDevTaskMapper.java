@@ -41,6 +41,15 @@ public interface SysDevTaskMapper
                                                 @Param("lineType") String lineType);
 
     /**
+     * 某需求 + 某支线最近的一条任务（不限状态）。
+     * <p>
+     * 用于判断「这条线历史上跑过没有」。返回非 null 但没有未结单任务时，
+     * 说明上一轮已结束，再派就是开新一轮。
+     */
+    SysDevTask selectTaskByFileAndLine(@Param("fileId") String fileId,
+                                       @Param("lineType") String lineType);
+
+    /**
      * 管理员全部任务：单页查询（期望完成时间降序），走 OFFSET/FETCH 自行分页。
      * 入参 params 需含 offset / limit，可选 keyword。
      */
@@ -121,12 +130,21 @@ public interface SysDevTaskMapper
                                                @Param("lineType") String lineType);
 
   /**
-   * 某需求 + 某支线是否已有已结单的任务（用于判断这条线还该不该继续派工序）。
-   *
-   * @return 已结单任务数（大于 0 表示这条线已结单）
+   * 某任务 + 某支线下已建过工序记录的工序编码（不分状态）。
+   * <p>
+   * 与 {@link #selectAllProcessCodes} 的区别：那个按需求表查、跨轮次；
+   * 这个只认本轮任务，旧轮记录不会挡新轮派发。
    */
-  int countClosedTaskByLine(@Param("fileId") String fileId,
-                            @Param("lineType") String lineType);
+  java.util.List<String> selectProcessCodesByTask(@Param("taskId") Long taskId,
+                                                  @Param("lineType") String lineType);
+
+  /**
+   * 某任务 + 某支线下已完结的工序编码（{@code status='2'} 或 {@code '9'}）。
+   * <p>
+   * 工序串行校验用：只看本轮，旧轮已完成的前置不能替本轮开路。
+   */
+  java.util.List<String> selectFinishedCodesByTask(@Param("taskId") Long taskId,
+                                                   @Param("lineType") String lineType);
 
   /**
    * 本需求 + 本支线是否已有任务（不限状态），用于工业化线二选一。

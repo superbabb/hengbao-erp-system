@@ -49,11 +49,13 @@ export function completeProcess(formData) {
 //   2. 该线过程全部验收完毕后，开发组派发组长验收整条线
 // 两者都通过且所有已派组都做完 → 需求 50 → 60
 
-// 我作为派发人员的待办：{pendingAssign, pendingSubAssign, reassignable, reworkable, myGroups}
-//   pendingAssign    叶子组派发人员：待派人（本组已派到、还没派人）
-//   reassignable     已派人、还能换人的线
-//   reworkable       已跑完、可返工的线（临时派单）
-//   pendingSubAssign 恒为空（三层派发时代的遗留 key，保留以免前端取值结构变）
+// 我作为派发人员的待办：{pendingAssign, pendingSubAssign, reassignable, reworkableSystem, reworkableIndustrial, myGroups}
+//   pendingAssign        叶子组派发人员：待派人（本组已派到、还没派人）
+//   reassignable         已派人、还能换人的线
+//   reworkableSystem     可返工的任务（系统组，已结单）
+//   reworkableIndustrial 可返工的任务（工业化组，只要工序有已完成即可）
+//   reworkable           两者合并，留给其它调用方过渡
+//   pendingSubAssign     恒为空（三层派发时代的遗留 key，保留以免前端取值结构变）
 export function myDispatcherTasks() {
   console.log('[API] → GET /system/file/req/dispatcher/tasks')
   return request({
@@ -206,5 +208,22 @@ export function closePendingDispatch(assignId, remark) {
     url: '/system/file/req/assign/close',
     method: 'post',
     data: { assignId: assignId, remark: remark }
+  })
+}
+
+/**
+ * 工业化组逐工序返工：从指定已完成工序起重做。
+ * 任务仍在进行中时保持原状态，不强制重开。
+ */
+export function reworkReqProcess(taskId, processCode, newDevUserId, remark) {
+  return request({
+    url: '/system/file/req/assign/reworkProcess',
+    method: 'post',
+    data: {
+      taskId: taskId,
+      processCode: processCode,
+      newDevUserId: newDevUserId,
+      remark: remark
+    }
   })
 }

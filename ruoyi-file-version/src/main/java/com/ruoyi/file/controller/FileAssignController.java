@@ -339,6 +339,45 @@ public class FileAssignController extends BaseController
         return result;
     }
 
+    /**
+     * 工业化组逐工序返工：某道工序完成但不符合开下一道的要求时，
+     * 从该道重做，不必等整个任务跑完。
+     * <p>
+     * 请求体：{@code {taskId, processCode, newDevUserId, remark}}
+     */
+    @PreAuthorize("@ss.hasPermi('system:file:assign:staff') or @ss.hasPermi('system:file:assign:team')")
+    @Log(title = "需求派发", businessType = BusinessType.UPDATE)
+    @PostMapping("/req/assign/reworkProcess")
+    public AjaxResult reworkProcess(@RequestBody Map<String, Object> body) {
+        Long taskId = null;
+        Object rawTask = body == null ? null : body.get("taskId");
+        if (rawTask != null && !StringUtils.isEmpty(String.valueOf(rawTask))) {
+            try {
+                taskId = Long.valueOf(String.valueOf(rawTask));
+            } catch (NumberFormatException e) {
+                return AjaxResult.error("任务ID格式不正确：" + rawTask);
+            }
+        }
+        String processCode = body == null || body.get("processCode") == null
+                ? null : String.valueOf(body.get("processCode"));
+        Long newDevUserId = null;
+        Object rawNew = body == null ? null : body.get("newDevUserId");
+        if (rawNew != null && !StringUtils.isEmpty(String.valueOf(rawNew))) {
+            try {
+                newDevUserId = Long.valueOf(String.valueOf(rawNew));
+            } catch (NumberFormatException e) {
+                return AjaxResult.error("开发人员ID格式不正确：" + rawNew);
+            }
+        }
+        String remark = body == null || body.get("remark") == null
+                ? null : String.valueOf(body.get("remark"));
+        log.info("[AssignAPI] >>> POST /req/assign/reworkProcess taskId={} processCode={} 用户={}",
+                taskId, processCode, curUser());
+        AjaxResult result = fileAssignService.reworkIndustrialProcess(taskId, processCode, newDevUserId, remark);
+        logOut("/req/assign/reworkProcess", result);
+        return result;
+    }
+
     /* ================================================================
        T26 报告汇总视图
       ================================================================ */

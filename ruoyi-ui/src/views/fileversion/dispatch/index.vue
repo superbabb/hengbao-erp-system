@@ -56,6 +56,7 @@
 
         <div v-if="loading" class="sidebar-tip">加载中…</div>
         <template v-else>
+          <!-- 上一轮已结束：本页是新一轮的开工视图，旧轮记录原样保留 -->
           <ol class="steplist">
             <!-- 单支线时标出线名；多支线已由上方开关表达 -->
             <li v-if="!switchableLines.length && activeLineObj" class="steplist-head">{{ activeLineObj.label }}</li>
@@ -430,6 +431,10 @@ export default {
       const l = this.activeLineObj
       return l ? (l.processes || []) : []
     },
+    /** 上一轮已结束、本次是新一轮：任一工序带该标记即可 */
+    previousRoundClosed() {
+      return this.activeProcesses.some(p => p.previousRoundClosed)
+    },
     /** 可切换的支线：只有两条支线（工业化组）时才返回，用于显示开关 */
     switchableLines() {
       return (this.lines || []).length > 1 ? this.lines : []
@@ -615,6 +620,8 @@ export default {
           dispatched: !!d.dispatched,
           finished: !!d.finished,
           dispatchable: !!d.dispatchable,
+          // 上一轮已结束、本页是新一轮的开工视图
+          previousRoundClosed: !!d.previousRoundClosed,
           // 下面几个是工序记录里的（没派过时后端返回 null）
           status: d.status == null ? null : String(d.status),
           devUserName: d.devUserName || '',
@@ -1154,6 +1161,16 @@ export default {
   border-top: 1px solid #f3f4f6;
   font-size: 12px;
   color: #6b7280;
+}
+.round-notice {
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  color: #92400e;
+  font-size: 12px;
+  line-height: 1.6;
 }
 .tip-title { font-weight: 600; margin-bottom: 4px; color: #4b5563; }
 .sidebar-tip ul { padding-left: 16px; margin: 0; }

@@ -1077,7 +1077,7 @@ public class FileManageServiceImpl implements IFileManageService {
      * @return 结果
      */
     @Override
-    public AjaxResult uploadFile(MultipartFile file, FileManage fileManage) {
+    public AjaxResult uploadFile(MultipartFile file, FileManage fileManage, String startDirId) {
         try {
             // 1. 解析文件信息
             FileInfo fileInfo = FileInfo.fromMultipartFile(file);
@@ -1098,7 +1098,7 @@ public class FileManageServiceImpl implements IFileManageService {
                 return handleExistingFile(fileManage);
             }else {
                 // 5. 不存在相同文件，创建新文件
-                return createNewFile(file, fileInfo, fileManage, null);
+                return createNewFile(file, fileInfo, fileManage, null, startDirId);
             }
         }
         catch (Exception e) {
@@ -1152,19 +1152,16 @@ public class FileManageServiceImpl implements IFileManageService {
 
             fileInfo.setProcessedRelativePath(processedRelativePath);
 
-            // 4. 设置父目录ID
-            fileManage.setParentId(parentId);
-
-            // 5. 检查是否存在相同文件
+            // 4. 检查是否存在相同文件
             FileManage existingFile = findExistingFile(fileInfo, fileManage);
 
-            // 6. 已存在同名文件时按重复上传处理
+            // 5. 已存在同名文件时按重复上传处理
             if (existingFile != null) {
                 return handleExistingFile(fileManage);
             }
 
-            // 7. 不存在相同文件，创建新文件
-            return createNewFile(file, fileInfo, fileManage, null);
+            // 6. 不存在相同文件，创建新文件
+            return createNewFile(file, fileInfo, fileManage, null, parentId);
         }
         catch (Exception e) {
             log.error("文件上传失败：{}", file.getOriginalFilename(), e);
@@ -1385,9 +1382,10 @@ public class FileManageServiceImpl implements IFileManageService {
      * 创建文件记录 + 版本记录，并落盘。
      *
      * @param forcedAuditStatus 强制初始状态；为 null 时按 {@link #resolveInitialAuditStatus()} 决定
+     * @param startDirId        本次批次的起始目录 ID（root 或已有目录）；一次请求内所有文件共用
      */
     private AjaxResult createNewFile(MultipartFile file, FileInfo fileInfo, FileManage fileManage,
-                                     String forcedAuditStatus) throws Exception {
+                                     String forcedAuditStatus, String startDirId) throws Exception {
         // 生成新文件名 (99_20260526143704_0001.txt)，无后缀时不加尾点
         String extSuffix = StringUtils.isEmpty(fileInfo.getExtension()) ? "" : "." + fileInfo.getExtension();
         String newFileName = fileInfo.getBaseName() + "_" + fileInfo.getTimestamp() + "_" + "0001" + extSuffix;
@@ -1399,7 +1397,7 @@ public class FileManageServiceImpl implements IFileManageService {
         FileUploadUtils.upload(uploadDirPath, file, newFileName);
 
         // 保存文件信息
-        saveFileManageInfo(fileInfo, fileManage, forcedAuditStatus);
+        saveFileManageInfo(fileInfo, fileManage, forcedAuditStatus, startDirId);
 
         // 保存版本信息
         saveFileVersion(fileInfo, fileManage, forcedAuditStatus);
@@ -1420,7 +1418,8 @@ public class FileManageServiceImpl implements IFileManageService {
                 : ReqStatusEnum.PENDING.getCode();
     }
 
-    private void saveFileManageInfo(FileInfo fileInfo, FileManage fileManage, String forcedAuditStatus) {
+    private void saveFileManageInfo(FileInfo fileInfo, FileManage fileManage, String forcedAuditStatus,
+                                    String startDirId) {
         // 生成唯一ID
         String fileId = String.valueOf(IdUtil.getSnowflake().nextId());
         String processedRelativePath= fileInfo.getProcessedRelativePath();
@@ -1441,7 +1440,15 @@ public class FileManageServiceImpl implements IFileManageService {
         // 前端在上传任务开始前已统一预检查同名冲突；同一任务的后续批次跳过逐级检查，
         // 直接复用前一批刚创建的目录，避免被误判为“已存在”（分批上传必需）
         boolean skipDuplicateCheck = isSkipDuplicateCheck(fileManage);
-        fileManage.setParentId(determineParentId(processedRelativePath, fileManage, isFolderUpload && !skipDuplicateCheck));
+        /*
+         * 起始目录由调用方显式传入，不再从 fileManage.getParentId() 读。
+         * 同一个 fileManage 在一次批量请求里被所有文件共用，
+         * 若从它读，上一个文件写回的目录会变成下一个文件的起点，
+         * 后续顶层目录就被挂到上一个目录下面（parent_id 与 current_path 不一致）。
+         */
+        String parentId = determineParentId(processedRelativePath, startDirId, fileManage,
+                isFolderUpload && !skipDuplicateCheck);
+        fileManage.setParentId(parentId);
         fileManage.setFileName(fileInfo.getFullFileName());
         fileManage.setIsFolder("0");
         // 初始审核状态：forcedAuditStatus 非空时以它为准，为空时取 resolveInitialAuditStatus()
@@ -1469,18 +1476,22 @@ public class FileManageServiceImpl implements IFileManageService {
     /**
      * 1.8.1确定父目录ID
      *
-     * @param checkDuplicate 是否检查同名文件夹（文件夹/批量上传为 true，单文件上传为 false）
+     * @param processedRelativePath 已处理的相对路径
+     * @param startDirId            本次批次的起始目录 ID（root 或已有目录）；为空时按 root
+     * @param fileManage            文件信息（只读：项目名、备注、本次已建目录集合等）
+     * @param checkDuplicate        是否检查同名文件夹（文件夹/批量上传为 true，单文件上传为 false）
      */
-    private String determineParentId(String processedRelativePath, FileManage fileManage, boolean checkDuplicate) {
+    private String determineParentId(String processedRelativePath, String startDirId,
+                                    FileManage fileManage, boolean checkDuplicate) {
+        // 起点目录只认显式传入的值：一次请求内不能被上一个文件写回的目录污染
+        String baseDirId = (startDirId != null && !startDirId.isEmpty()) ? startDirId : "root";
         if (processedRelativePath.isEmpty()) {
-            return "root"; // 根目录下的文件
+            return baseDirId; // 当前目录下的文件
         }
 
         String currentDirPath = processedRelativePath.startsWith("/") ? "" : "/";
         String[] pathParts = processedRelativePath.split("/");
-        // 起点目录：已有 parentId 时用它，其余情况用 root
-        String startDirId = (fileManage.getParentId() != null && !fileManage.getParentId().isEmpty() && !"root".equals(fileManage.getParentId())) ? fileManage.getParentId() : "root";
-        String parentId = startDirId;
+        String parentId = baseDirId;
         // 本次请求内已创建的目录，用于区分可复用目录与已存在目录
         Set<String> createdDirs = getCreatedDirs(fileManage);
 
@@ -1498,7 +1509,7 @@ public class FileManageServiceImpl implements IFileManageService {
                 // 目录不存在，创建新目录
                 dir = createDirectory(parentId, currentDirPath, dirName,  fileManage);
                 createdDirs.add(dir.getFileId());
-            } else if (checkDuplicate && !createdDirs.contains(dir.getFileId()) && !dir.getFileId().equals(startDirId)) {
+            } else if (checkDuplicate && !createdDirs.contains(dir.getFileId()) && !dir.getFileId().equals(baseDirId)) {
                 // 目录已存在（历史数据，非本次创建、非起点目录本身）：取消拼接项目名后同名应拒绝
                 throw new RuntimeException("文件夹 \"" + dirName + "\" 已存在，请勿重复上传同名文件夹");
             }
@@ -1677,7 +1688,8 @@ public class FileManageServiceImpl implements IFileManageService {
         try
         {
             // 固定置「待审核」(10)：提交需求入口固定走审核，不使用 resolveInitialAuditStatus()
-            return createNewFile(file, fileInfo, fileManage, ReqStatusEnum.PENDING.getCode());
+            // 单文件提交无目录：起始目录固定为 root
+            return createNewFile(file, fileInfo, fileManage, ReqStatusEnum.PENDING.getCode(), "root");
         }
         catch (Exception e)
         {

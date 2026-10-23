@@ -106,6 +106,17 @@ public interface FileAssignMapper
     List<DevAssignVo> selectReworkableTasks(@Param("groupCode") String groupCode);
 
     /**
+     * 工业化组可返工的任务：任务下至少有一道工序已完成。
+     * <p>
+     * 不要求整条线结单 —— 某道工序完成但不符合开下一道的要求时，
+     * 要从该道重做，不必等整个任务跑完。
+     *
+     * @param groupCode 组编码
+     * @return 可返工的任务行（taskId 有值）
+     */
+    List<DevAssignVo> selectReworkableTasksByGroup(@Param("groupCode") String groupCode);
+
+    /**
      * 系统组专用：可更换开发人员的任务（一行 = 一个任务）。
      * <p>
      * 系统线按项目派发，一次派 N 张表会建 N 道同编码工序，按任务聚合后

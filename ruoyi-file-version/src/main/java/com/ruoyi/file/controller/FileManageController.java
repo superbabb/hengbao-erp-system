@@ -95,8 +95,16 @@ public class FileManageController extends BaseController
             fileManage.getParams().put("retryUpload", Boolean.TRUE);
         }
 
+        /*
+         * 起始目录在整个批次内固定：只在这里取一次。
+         * 不能每轮从 fileManage 上读 —— 服务层会把算出的目录写回它，
+         * 下一个文件就会从上一个文件所在目录开始解析，
+         * 造成第二批及之后的顶层目录被挂到上一个顶层目录下面。
+         */
+        String startDirId = StringUtils.isEmpty(fileManage.getParentId()) ? "root" : fileManage.getParentId();
+
         for (MultipartFile file : files) {
-            AjaxResult uploadResult = fileManageService.uploadFile(file, fileManage);
+            AjaxResult uploadResult = fileManageService.uploadFile(file, fileManage, startDirId);
             //只对新增的和更新的文件维护日志；重复上传（内容相同）会被拒绝
             if (uploadResult.get("code").equals(200)) {
                 fileOperLogService.insertFileOperLog(fileManage,"upload",null,"1","上传初始版本");

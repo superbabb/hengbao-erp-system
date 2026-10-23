@@ -92,6 +92,29 @@
     </select>
 
     <!--
+        某需求 + 某支线最近的一条任务（不限状态）。
+        用于判断这条线历史上跑过没有：有记录但无未结单任务 → 上一轮已结束。
+    -->
+    <select id="selectTaskByFileAndLine" resultMap="SysDevTaskResult">
+        select top 1 task_id, task_no, order_no, project_name, project_id, project_type, category,
+               order_time, expect_finish_time, dispatch_expect_time, real_finish_time,
+               develop_user_id, develop_user_name, develop_user_nick_name,
+               task_status, group_code, process_code, line_type, worker_remark,
+               source_file_id, source_assign_id, accept_time,
+               attach_path, attach_name, submit_remark,
+               verify_by, verify_name, verify_time, verify_remark,
+               close_by, close_time, remark,
+               create_by, create_time, update_by, update_time, del_flag
+        from sys_dev_task
+         where (del_flag is null or del_flag = '0')
+           and line_type = #{lineType}
+           and exists (select 1 from sys_dev_task_file tf
+                        where tf.task_id = sys_dev_task.task_id
+                          and tf.file_id = #{fileId})
+         order by task_no desc
+    </select>
+
+    <!--
         任务列表：按期望完成时间升序，NULL 排最后（用 CASE 模拟，SQL Server 无 NULLS LAST）。
         状态支持单值 taskStatus 与多值 statusIn，statusIn 由 Service 按角色拼接。
     -->
@@ -695,22 +718,32 @@
  </select>
 
  <!--
-   某需求 + 某支线已结单（40）的任务数；> 0 表示该支线已结单，不应再派工序。
-   判据落在任务表上：支线可能一道工序都没建就已结单。
+   某任务 + 某支线下已建过工序记录的工序编码（不分状态）。
+   局次级判重：只看本轮，旧轮记录不挡新轮。
  -->
- <select id="countClosedTaskByLine" resultType="int">
-     select count(1) from sys_dev_task
-     where exists (select 1 from sys_dev_task_file tf
-                    where tf.task_id = sys_dev_task.task_id
-                      and tf.file_id = #{fileId})
+ <select id="selectProcessCodesByTask" resultType="String">
+     select distinct process_code
+     from sys_file_dev_process
+     where task_id = #{taskId}
        and line_type = #{lineType}
-       and task_status = '40'
-       and (del_flag is null or del_flag = '0')
+       and process_code is not null
+ </select>
+
+ <!--
+   某任务 + 某支线下已完结的工序编码（'2' 完成 / '9' 作废）。
+   工序串行校验用：旧轮已完成的前置不能替本轮开路。
+ -->
+ <select id="selectFinishedCodesByTask" resultType="String">
+     select distinct process_code
+     from sys_file_dev_process
+     where task_id = #{taskId}
+       and line_type = #{lineType}
+       and process_code is not null
+       and status in ('2', '9')
  </select>
 
  <!--
    本需求 + 本支线已有任务数（不限状态），用于工业化线二选一。
-   与 countClosedTaskByLine 的区别：本查询只要求任务存在，不要求已结单。
  -->
  <select id="countTaskByFileAndLine" resultType="int">
      select count(1) from sys_dev_task

@@ -226,8 +226,46 @@
         返工以任务为单位，任务覆盖的每张需求表一起重开。
         要求任务下至少有工序：返工的本质是重开工序，无工序的任务没得返
         （reworkTask 会直接拒绝）；历史上直接导入的台账任务即属此类。
+
+        名称取任务上的 t.project_name —— 无需求表任务也能显示，
+        不再因查不到需求行而变成空白。
     -->
     <select id="selectReworkableTasks" resultMap="DevAssignResult">
+        select t.task_id, t.task_no, t.line_type, t.group_code,
+               cast(null as varchar(64)) as assign_id,
+               t.source_file_id as file_id,
+               t.develop_user_id as dev_user_id,
+               t.develop_user_name as dev_user_name,
+               t.develop_user_nick_name as dev_user_nick_name,
+               sf.req_code, t.project_name, sf.current_path,
+               coalesce(fv.original_name, sf.file_name) as show_file_name,
+               (select count(1) from sys_dev_task_file tf where tf.task_id = t.task_id)
+                   as task_file_count,
+               '' as assigned_groups
+        from sys_dev_task t
+        left join sys_file sf on sf.file_id = t.source_file_id
+        left join (
+            select file_id, original_name from (
+                select file_id, original_name,
+                       row_number() over (partition by file_id order by create_time desc) rn
+                  from sys_file_version
+                 where (delete_flag is null or delete_flag = '0')
+            ) t where t.rn = 1
+        ) fv on fv.file_id = t.source_file_id
+        where t.task_status = '40'
+          and (t.del_flag is null or t.del_flag = '0')
+          and t.group_code = #{groupCode}
+          and exists (select 1 from sys_file_dev_process p where p.task_id = t.task_id)
+        order by t.close_time desc
+    </select>
+
+    <!--
+        工业化组可返工的任务：任务下至少有一道工序已完成（'2'）。
+        不要求整条线结单，也不要求有任务名 —— 工序完成但不符合开下一道的
+        要求时，要从该道重做，不必等整个任务跑完。
+        任务名取 t.project_name，无则回退主文件名，不依赖需求表存在。
+    -->
+    <select id="selectReworkableTasksByGroup" resultMap="DevAssignResult">
         select t.task_id, t.task_no, t.line_type, t.group_code,
                cast(null as varchar(64)) as assign_id,
                t.source_file_id as file_id,
@@ -249,11 +287,12 @@
                  where (delete_flag is null or delete_flag = '0')
             ) t where t.rn = 1
         ) fv on fv.file_id = t.source_file_id
-        where t.task_status = '40'
+        where t.group_code = #{groupCode}
           and (t.del_flag is null or t.del_flag = '0')
-          and t.group_code = #{groupCode}
-          and exists (select 1 from sys_file_dev_process p where p.task_id = t.task_id)
-        order by t.close_time desc
+          and t.task_status in ('20', '30', '40')
+          and exists (select 1 from sys_file_dev_process p
+                       where p.task_id = t.task_id and p.status = '2')
+        order by case when t.task_status = '40' then 1 else 0 end, t.task_no desc
     </select>
 
     <!--

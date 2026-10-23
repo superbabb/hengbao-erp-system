@@ -415,22 +415,23 @@
           <el-button type="info" plain size="small" icon="el-icon-document-add"
             @click="handleOpenNoReqDispatch">无需求表建任务</el-button>
         </div>
-        <el-table v-loading="dispatcherLoading" :data="reworkable" size="small" border>
-          <el-table-column label="需求名称" prop="fileName" min-width="220" show-overflow-tooltip>
-            <template slot-scope="scope">{{ scope.row.fileName || '--' }}</template>
+        <!-- 系统组：一行 = 一个任务；只有一条支线，不列支线列 -->
+        <el-table v-if="reworkableSystem.length" v-loading="dispatcherLoading"
+          :data="reworkableSystem" size="small" border :key="'rework-sys'">
+          <el-table-column label="任务名称" min-width="260" show-overflow-tooltip>
+            <template slot-scope="scope">
+              {{ scope.row.projectName || scope.row.fileName || scope.row.taskNo || '--' }}
+            </template>
           </el-table-column>
           <el-table-column label="任务编号" width="150" align="center">
             <template slot-scope="scope">{{ scope.row.taskNo || '--' }}</template>
           </el-table-column>
-          <el-table-column label="需求编号" width="160" align="center">
-            <template slot-scope="scope">{{ scope.row.reqCode || '---' }}</template>
-          </el-table-column>
-          <el-table-column label="支线" width="130" align="center">
+          <el-table-column label="需求表数" width="100" align="center">
             <template slot-scope="scope">
-              <el-tag size="mini" effect="plain">{{ lineLabel(scope.row.lineType) }}</el-tag>
+              {{ scope.row.taskFileCount == null ? '--' : scope.row.taskFileCount }}
             </template>
           </el-table-column>
-          <el-table-column label="当前开发人员" width="140" align="center">
+          <el-table-column label="当前开发人员" width="160" align="center">
             <template slot-scope="scope">
               {{ scope.row.devUserNickName || scope.row.devUserName || '--' }}
             </template>
@@ -442,6 +443,44 @@
             </template>
           </el-table-column>
         </el-table>
+
+        <!-- 工业化组：一行 = 一个任务，可逐工序回溯 -->
+        <el-table v-if="reworkableIndustrial.length" v-loading="dispatcherLoading"
+          :data="reworkableIndustrial" size="small" border :key="'rework-ind'"
+          :style="{ marginTop: reworkableSystem.length ? '12px' : '0' }">
+          <el-table-column label="任务名称" min-width="240" show-overflow-tooltip>
+            <template slot-scope="scope">
+              {{ scope.row.projectName || scope.row.fileName || scope.row.taskNo || '--' }}
+            </template>
+          </el-table-column>
+          <el-table-column label="任务编号" width="150" align="center">
+            <template slot-scope="scope">{{ scope.row.taskNo || '--' }}</template>
+          </el-table-column>
+          <el-table-column label="需求表数" width="100" align="center">
+            <template slot-scope="scope">
+              {{ scope.row.taskFileCount == null ? '--' : scope.row.taskFileCount }}
+            </template>
+          </el-table-column>
+          <el-table-column label="支线" width="130" align="center">
+            <template slot-scope="scope">
+              <el-tag size="mini" effect="plain">{{ lineLabel(scope.row.lineType) }}</el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column label="当前开发人员" width="150" align="center">
+            <template slot-scope="scope">
+              {{ scope.row.devUserNickName || scope.row.devUserName || '--' }}
+            </template>
+          </el-table-column>
+          <el-table-column label="操作" width="130" align="center" fixed="right">
+            <template slot-scope="scope">
+              <el-button size="mini" type="danger" plain
+                @click="handleOpenRework(scope.row)">逐工序返工</el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+
+        <div v-if="!dispatcherLoading && !reworkableSystem.length && !reworkableIndustrial.length"
+          class="empty-tip">当前没有可返工的任务</div>
     </div>
 
     <!-- ⑥ 待结单：未结单的任务 —— 进行中(20) + 待结单(30) -->
@@ -802,13 +841,14 @@
       </div>
     </el-dialog>
 
-    <!-- 临时派单 / 返工弹窗 -->
-    <el-dialog title="临时派单（返工）" :visible.sync="reworkVisible" width="500px" append-to-body
+    <!-- 临时派单 / 返工弹窗：工业化组走逐工序回溯，标题随之变 -->
+    <el-dialog :title="reworkForm.processLevel ? '逐工序返工' : '临时派单（返工）'"
+      :visible.sync="reworkVisible" width="500px" append-to-body
       :close-on-click-modal="false" :destroy-on-close="true"
       @open="onDialogOpen('返工弹窗')" @opened="onDialogOpened('返工弹窗')"
       @close="onDialogClose('返工弹窗')" @closed="onDialogClosed('返工弹窗')">
       <el-form label-width="120px">
-        <el-form-item label="需求名称">
+        <el-form-item label="任务名称">
           <span class="check-file-name">{{ reworkForm.fileName || '--' }}</span>
         </el-form-item>
         <el-form-item label="支线">
@@ -818,11 +858,16 @@
           <span class="check-file-name">{{ reworkForm.oldDevName || '--' }}</span>
         </el-form-item>
         <el-form-item label="返工点">
-          <el-select v-model="reworkForm.fromProcessId" placeholder="从哪个过程开始重做"
+          <el-select v-model="reworkForm.fromProcessId"
+            :placeholder="reworkForm.processLevel ? '从哪道已完成工序开始重做' : '从哪个过程开始重做'"
             style="width: 100%">
             <el-option v-for="p in reworkForm.processes" :key="p.processId"
               :label="p.seqNo + '. ' + p.processName" :value="p.processId" />
           </el-select>
+          <div v-if="reworkForm.processLevel && !reworkForm.processes.length"
+            style="font-size:12px;color:#909399;margin-top:4px">
+            该任务还没有已完成的工序，无返工点。
+          </div>
         </el-form-item>
         <el-form-item label="返工后派给">
           <el-select v-model="reworkForm.newDevUserId" filterable placeholder="选择开发人员"
@@ -849,7 +894,7 @@
 
 <script>
 import { listMyTasks, completeProcess, myDispatcherTasks, verifyProcess, reassignReqStaff,
-  reworkReqLine, reworkReqTask,
+  reworkReqLine, reworkReqTask, reworkReqProcess,
   getReqReport, downloadReqReportBlob, downloadProcessAttachBlob, closePendingDispatch } from '@/api/fileversion/mytask'
 import { listDevUsers, listReqProcess } from '@/api/fileversion/reqcenter'
 // 待结单页：与「开发任务」页共用同一套任务查询
@@ -980,8 +1025,9 @@ export default {
         newDevUserId: null,
         remark: ''
       },
-      // 已经跑完、可以返工的线（临时派单）
-      reworkable: [],
+      // 可返工的任务（临时派单），按组分成两张表
+      reworkableSystem: [],
+      reworkableIndustrial: [],
       // 报告汇总弹窗
       reportVisible: false,
       reportLoading: false,
@@ -1714,7 +1760,8 @@ export default {
         this.pendingAssign = data.pendingAssign || []
         this.pendingSubAssign = data.pendingSubAssign || []
         this.reassignable = data.reassignable || []
-        this.reworkable = data.reworkable || []
+        this.reworkableSystem = data.reworkableSystem || []
+        this.reworkableIndustrial = data.reworkableIndustrial || []
         // S3.5：待派发要按「我在哪些组」逐组查
         this.myGroups = data.myGroups || []
         // 二级验收：与其它待办一起刷新
@@ -2108,9 +2155,11 @@ export default {
         taskId: isTask ? row.taskId : null,
         assignId: isTask ? null : row.assignId,
         fileId: row.fileId,
-        fileName: row.fileName,
+        fileName: row.projectName || row.fileName || row.taskNo || '',
         lineType: row.lineType,
         groupCode: row.groupCode,
+        // 工业化组走逐工序返工，允许在任务未结单时就回溯
+        processLevel: row.groupCode === 'industrial',
         oldDevUserId: row.devUserId,
         oldDevName: row.devUserNickName || row.devUserName || '',
         processes: [],
@@ -2124,13 +2173,20 @@ export default {
       /*
        * 返工点下拉：任务级按工序编码去重（N 张表各一道，取一道即可），
        * 线级按派发记录过滤出这条线自己的过程。
+       * 工业化组的逐工序返工只列已完成（'2'）的工序 —— 未开始的没得返。
+       * 无需求表任务没有 fileId，拿不到工序清单，直接告知。
        */
+      if (!row.fileId) {
+        this.reworkForm.processes = []
+        return
+      }
       listReqProcess(row.fileId).then(res => {
         const all = res.data || []
         if (isTask) {
           const seen = {}
           const mine = []
           all.filter(p => p && String(p.taskId) === String(row.taskId))
+            .filter(p => !this.reworkForm.processLevel || String(p.status) === '2')
             .sort((a, b) => (a.seqNo || 0) - (b.seqNo || 0))
             .forEach(p => {
               if (!seen[p.processCode]) {
@@ -2167,11 +2223,26 @@ export default {
       }
       const fromP = (f.processes || []).find(p => p.processId === f.fromProcessId)
       const fromName = (fromP && fromP.processName) || (f.taskId ? '第一道工序' : '第一个过程')
-      const tip = f.taskId
-        ? '确认发起临时派单？任务下全部需求表将从「' + fromName + '」重做，主线回到开发中；原记录会保留。'
-        : '确认发起临时派单？将从「' + fromName + '」重做，主线回到开发中；原记录会保留。'
+      /*
+       * 三种语义分开说，避免派发人员把「逐工序回溯」当成「整个任务重开」：
+       *   逐工序（工业化）→ 只从该道重做，任务还在跑就保持原状态；
+       *   任务级（系统）  → 任务下全部需求表一起重做；
+       *   线级（历史）    → 该条线重做。
+       */
+      let tip
+      if (f.processLevel) {
+        tip = '确认发起逐工序返工？将从「' + fromName + '」起重做，'
+          + '该工序之后的环节跟着重做；任务若仍在进行中则保持原状态。原记录会保留。'
+      } else if (f.taskId) {
+        tip = '确认发起临时派单？任务下全部需求表将从「' + fromName + '」重做，主线回到开发中；原记录会保留。'
+      } else {
+        tip = '确认发起临时派单？将从「' + fromName + '」重做，主线回到开发中；原记录会保留。'
+      }
       this.$modal.confirm(tip).then(() => {
         this.reworkSubmitting = true
+        if (f.processLevel) {
+          return reworkReqProcess(f.taskId, f.fromProcessId, f.newDevUserId, f.remark)
+        }
         return f.taskId
           ? reworkReqTask(f.taskId, f.fromProcessId, f.newDevUserId, f.remark)
           : reworkReqLine(f.assignId, f.fromProcessId, f.newDevUserId, f.remark)

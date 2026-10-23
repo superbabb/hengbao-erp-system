@@ -257,12 +257,15 @@ public interface IFileManageService
 
     /**
      * 上传文件并保存记录
-     * 
-     * @param file 上传的文件
+     *
+     * @param file       上传的文件
      * @param fileManage 文件信息
+     * @param startDirId 本次批次的起始目录 ID（root 或已有目录）；
+     *                   一次请求内的多个文件共用这个值，不能从 fileManage 上读 ——
+     *                   那会被上一个文件写回的目录污染，导致后续顶层目录挂到上一个目录下面
      * @return 结果
      */
-    public AjaxResult uploadFile(MultipartFile file, FileManage fileManage);
+    public AjaxResult uploadFile(MultipartFile file, FileManage fileManage, String startDirId);
 
     /**
      * 在指定目录下上传文件并保存记录

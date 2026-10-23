@@ -5,9 +5,9 @@
       提交时后端按 fileId 查真实记录，query 里的值仅用于填充只读字段。
     -->
     <el-alert v-if="isRejected" type="warning" :closable="false" show-icon style="margin-bottom: 16px"
-      title="该需求已被驳回，附件已删除，请重新选择文件并上传替换后再提交。" />
+      title="该需求已被驳回，请重新选择文件并上传替换后再提交。" />
     <el-alert v-else type="info" :closable="false" show-icon style="margin-bottom: 16px"
-      title="可选。不选文件则保留现有附件；选择则提交后替换。" />
+      title="可选。不选文件则保留现有附件。" />
 
     <!-- 区块 1：需求信息（只读） -->
     <div class="form-section">
@@ -46,7 +46,7 @@
         -->
         <el-form-item label="修改备注">
           <el-input v-model="form.remark" type="textarea" :rows="3" maxlength="200" show-word-limit
-            placeholder="选填，说明这次改了什么" />
+            placeholder="选填" />
         </el-form-item>
       </el-form>
     </div>
@@ -176,7 +176,7 @@ export default {
         return
       }
       const tip = this.isRejected
-        ? '确认重新提交审核？提交后该需求将回到「待审核」状态。'
+        ? '确认重新提交审核？'
         : '确认提交修改？'
       this.$modal.confirm(tip).then(() => {
         const formData = new FormData()
