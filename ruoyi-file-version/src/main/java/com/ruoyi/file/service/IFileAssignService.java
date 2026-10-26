@@ -195,6 +195,26 @@ public interface IFileAssignService
     FileDevProcess getProcessById(String processId);
 
     /**
+     * 按原工序ID取一条<b>已归档</b>的历史记录。
+     * <p>
+     * 返工不再就地归零，而是把旧行整行搬进 {@code sys_file_dev_process_hist}，
+     * 主表删除。附件下载接口在主表查不到时回落这里 —— 返工不删磁盘文件，
+     * 上一轮的附件仍可下载。
+     *
+     * @param processId 原工序ID
+     * @return 历史行；不存在返回 null
+     */
+    com.ruoyi.file.domain.FileDevProcessHist getArchivedProcessById(String processId);
+
+    /**
+     * 某任务的全部历史工序（返工前各轮），按轮次与序号排序。
+     *
+     * @param taskId 任务ID
+     * @return 历史行；从未返工返回空列表
+     */
+    java.util.List<com.ruoyi.file.domain.FileDevProcessHist> listProcessHistory(Long taskId);
+
+    /**
      * 数据组线的「待收取 / 已收取」列表，由工序状态推导
      * （{@code line_type='data'} 的工序，{@code status='2'} 视为已收取）。
      *
@@ -220,4 +240,24 @@ public interface IFileAssignService
      * @return 结果
      */
     AjaxResult closePendingDispatch(String assignId, String remark);
+
+    /**
+     * 终止本线：「这条线到此为止」的统一入口，按有无工序自动分流。
+     * <p>
+     * 派发人员只做一个判断 —— 本组还要不要继续做这条线。系统按现状选路径：
+     * <ul>
+     *   <li><b>该表在本组尚未建任务</b>（没有任何工序）：等价于关闭派发，
+     *       组级记录打 close_flag，需求无其他在做组时退回 40 已归档；</li>
+     *   <li><b>该表在本组已有任务</b>：把任务里尚未派出的工序补建为
+     *       「不适用」（status = '9'），计入结单判定，任务随即 20 → 40，
+     *       需求在所有组都完成时收口为 60。</li>
+     * </ul>
+     * 两条路径都不删除任何记录，工序痕迹与操作日志全部保留。
+     *
+     * @param assignId 组级派发记录 ID；系统组按项目展开
+     * @param lineType 支线编码；该表在本组已有任务时必填（工业化组有开发 / 测试两条线）
+     * @param remark   终止原因（可空）
+     * @return 结果
+     */
+    AjaxResult terminateLine(String assignId, String lineType, String remark);
 }

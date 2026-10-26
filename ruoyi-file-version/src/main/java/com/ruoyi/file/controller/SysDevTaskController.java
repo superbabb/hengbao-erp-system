@@ -36,6 +36,9 @@ public class SysDevTaskController extends BaseController
     @Autowired
     private ISysDevTaskService sysDevTaskService;
 
+    @Autowired
+    private com.ruoyi.file.service.IFileAssignService fileAssignService;
+
     /* ================================================================
        查询
        ================================================================ */
@@ -338,6 +341,23 @@ public class SysDevTaskController extends BaseController
   {
       return o == null ? null : String.valueOf(o);
   }
+
+    /**
+     * 某任务的历史工序（返工前各轮）。
+     * <p>
+     * 返工不再就地归零，而是把旧行整行搬进 {@code sys_file_dev_process_hist}，
+     * 主表删除。本接口供任务详情页的「历史轮次」区展示，
+     * 同时让上一轮的附件仍可下载（按 processId 走 /req/report/attach 的 fallback）。
+     * <p>
+     * 返回按 {@code reworkRound asc, seqNo asc} 排序的列表；从未返工返回空数组。
+     */
+    @PreAuthorize("@ss.hasPermi('system:file:task:list')")
+    @GetMapping("/processHistory/{taskId}")
+    public AjaxResult processHistory(@PathVariable("taskId") Long taskId)
+    {
+        log.info("[DevTaskAPI] >>> GET /processHistory/{}（历史工序）", taskId);
+        return AjaxResult.success(fileAssignService.listProcessHistory(taskId));
+    }
 
     /* ================================================================
        状态流转

@@ -219,6 +219,12 @@
             <div class="foot-left">{{ footHint }}</div>
             <div class="foot-right">
               <el-button size="small" @click="goBack">返回</el-button>
+              <!--
+                结束本线：后续工序不需要做时，把未派出的工序标为「不适用」，
+                任务随即结单。与「派发本工序」并列，每个阶段都能做这个判断。
+              -->
+              <el-button v-if="canEndLine" size="small" type="danger" plain
+                :loading="ending" @click="handleEndLine">结束本线</el-button>
               <el-button v-if="current" size="small" type="primary" :loading="submitting"
                 @click="submitCurrent">派发本工序</el-button>
             </div>
@@ -286,6 +292,7 @@
  * fileId 可为空（「无需求表建任务」），此时后端不做工序串行校验。
  */
 import { processDefs, dispatchTasks, nextTaskNo, pendingDispatch, reqItems } from '@/api/fileversion/devtask'
+import { terminateLine } from '@/api/fileversion/mytask'
 import { listDevUsers } from '@/api/fileversion/reqcenter'
 import { listFileOperLog } from '@/api/fileversion/fileOperLog'
 import { operTypeLabel as operTypeLabelOf } from '@/utils/fileversion/operType'
@@ -342,6 +349,8 @@ export default {
 
       loading: false,
       submitting: false,
+      /** 「结束本线」提交中 */
+      ending: false,
       // 所有支线及其工序
       lines: [],
       // 当前选中/可派的工序
@@ -458,6 +467,31 @@ export default {
         return '没有可派发的工序'
       }
       return '将派发「' + this.current.processName + '」'
+    },
+    /**
+     * 是否可「结束本线」：工业化组、已有工序记录、且本段工作已收口。
+     * <p>
+     * 三个条件缺一不可：
+     *   ① 有待验收 / 进行中的工序时不能结束（不能绕过验收）；
+     *   ② 本次是新一轮（上一轮已结束）时 listProcessDefs 会清空 dispatched，
+     *      此时没东西可结束，留给真派出去的工序。
+     *   ③ 必须还有未派出的后续工序，否则本就已完成。
+     */
+    canEndLine() {
+      // 没有组级派发记录就没有可终止的对象（临时派单 / 无需求表建任务不来这里）
+      if (!this.assignId || this.groupCode !== 'industrial') {
+        return false
+      }
+      const ps = this.activeProcesses
+      if (!ps.length) {
+        return false
+      }
+      if (ps.some(p => p.status === '0' || p.status === '1')) {
+        return false
+      }
+      const hasRecord = ps.some(p => p.dispatched || p.status != null)
+      const hasPending = ps.some(p => !p.dispatched && p.status == null)
+      return hasRecord && hasPending
     },
     lockText() {
       if (this.loading) {
@@ -620,6 +654,8 @@ export default {
           dispatched: !!d.dispatched,
           finished: !!d.finished,
           dispatchable: !!d.dispatchable,
+          // 被派发人员结束本线跳过的工序：status='9' 且备注带标记，显示为「不适用」
+          notApplicable: /^【不适用】/.test(d.devRemark || ''),
           // 上一轮已结束、本页是新一轮的开工视图
           previousRoundClosed: !!d.previousRoundClosed,
           // 下面几个是工序记录里的（没派过时后端返回 null）
@@ -879,7 +915,7 @@ export default {
     processStateText(p) {
       const st = p.status
       if (st === '2') return '已完成'
-      if (st === '9') return '已作废'
+      if (st === '9') return p.notApplicable ? '不适用' : '已作废'
       if (st === '1') return '待验收'
       if (st === '0') return '进行中'
       if (p.dispatched) return '已派'
@@ -889,12 +925,54 @@ export default {
     stepClass(p) {
       return {
         'step-done': p.finished || p.status === '2' || p.status === '9',
+        'step-skip': p.notApplicable,
         'step-active': this.current && this.current.processCode === p.processCode,
         'step-locked': !p.dispatchable
       }
     },
     goBack() {
       this.$router.push({ path: '/mytask', query: { tab: 'pendingAssign' } })
+    },
+    /**
+     * 结束本线：后续工序不需要做时，把未派出的工序标记为「不适用」。
+     * <p>
+     * 标为 '9' 的工序与「验收通过」同为完结，因此任务会被
+     * advanceTaskIfProcessesDone 自动结单；工序明细里保留痕迹与原因。
+     */
+    handleEndLine() {
+      const line = this.activeLineObj
+      if (!line || !this.assignId) {
+        return
+      }
+      const pending = this.activeProcesses.filter(p => !p.dispatched && p.status == null)
+      if (!pending.length) {
+        return
+      }
+      const self = this
+      this.$prompt(
+        '后续工序将标记为「不适用」',
+        '结束本线',
+        {
+          confirmButtonText: '确认结束',
+          cancelButtonText: '取消',
+          inputPlaceholder: '结束原因（可选）',
+          inputType: 'textarea',
+          inputValidator: () => true,
+          type: 'warning'
+        }
+      ).then(({ value }) => {
+        self.ending = true
+        return terminateLine(self.assignId, line.lineType, (value || '').trim() || null)
+      }).then(res => {
+        self.ending = false
+        self.$modal.msgSuccess((res && res.msg) || '已结束本线')
+        return self.reload()
+      }).catch(err => {
+        self.ending = false
+        if (err === 'cancel' || err === 'close') {
+          return
+        }
+      })
     },
     refreshNextNo() {
       const line = (this.lines && this.lines.length) ? this.lines[0].lineType : null
@@ -1149,6 +1227,12 @@ export default {
   flex: 0 0 8px;
 }
 .step-done .step-dot { background: var(--success); }
+/* 被派发人员结束本线跳过的工序：空心点，与「已完成」区分 */
+.step-skip .step-dot {
+  background: transparent;
+  border: 1.5px solid #9ca3af;
+}
+.step-skip .step-meta { color: #9ca3af; font-style: italic; }
 .step-active { background: var(--brand-light); }
 .step-active .step-dot { background: var(--brand); }
 .step-locked { cursor: not-allowed; opacity: .55; }

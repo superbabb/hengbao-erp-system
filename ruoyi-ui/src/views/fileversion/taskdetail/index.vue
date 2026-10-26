@@ -97,8 +97,8 @@
             </el-table-column>
             <el-table-column label="状态" width="110" align="center">
               <template slot-scope="s">
-                <el-tag size="mini" :type="processStatusType(s.row.status)">
-                  {{ processStatusLabel(s.row.status) }}
+                <el-tag size="mini" :type="processStatusType(s.row.status, s.row)">
+                  {{ processStatusLabel(s.row.status, s.row) }}
                 </el-tag>
               </template>
             </el-table-column>
@@ -112,6 +112,55 @@
               </template>
             </el-table-column>
           </el-table>
+        </div>
+
+        <!-- 历史轮次（返工前）：懒加载，从未返工不显示 -->
+        <div v-if="historyCount" class="card">
+          <div class="card-head">
+            <h3>历史轮次</h3>
+            <span class="count">{{ historyCount }} 条</span>
+            <el-button type="text" size="mini" style="margin-left:auto"
+              :loading="historyLoading" @click="toggleHistory">
+              {{ historyOpen ? '收起' : '展开' }}
+            </el-button>
+          </div>
+          <div v-if="historyOpen">
+            <div v-for="g in historyGroups" :key="g.round" class="history-group">
+              <div class="history-round">
+                第 {{ g.round }} 轮 · {{ g.timeText }}
+              </div>
+              <el-table :data="g.rows" size="mini" border>
+                <el-table-column label="工序" width="200">
+                  <template slot-scope="s">
+                    {{ (s.row.seqNo ? s.row.seqNo + '. ' : '') + (s.row.processName || s.row.processCode || '--') }}
+                  </template>
+                </el-table-column>
+                <el-table-column label="状态" width="100" align="center">
+                  <template slot-scope="s">
+                    <el-tag size="mini" :type="processStatusType(s.row.status, s.row)">
+                      {{ processStatusLabel(s.row.status, s.row) }}
+                    </el-tag>
+                  </template>
+                </el-table-column>
+                <el-table-column label="承接人" width="150" align="center">
+                  <template slot-scope="s">{{ devLabel(s.row.devUserName, s.row.devUserNickName) }}</template>
+                </el-table-column>
+                <el-table-column label="完成时间" width="150" align="center">
+                  <template slot-scope="s">{{ parseTime(s.row.devFinishTime, '{y}-{m}-{d} {h}:{i}') || '--' }}</template>
+                </el-table-column>
+                <el-table-column label="验收" width="130" align="center">
+                  <template slot-scope="s">{{ s.row.verifyName || '--' }}</template>
+                </el-table-column>
+                <el-table-column label="附件" min-width="180">
+                  <template slot-scope="s">
+                    <el-link v-if="s.row.attachPath || s.row.attachName" type="primary" :underline="false"
+                      @click="downloadAttach(s.row)">{{ s.row.attachName || '下载附件' }}</el-link>
+                    <span v-else class="none-text">--</span>
+                  </template>
+                </el-table-column>
+              </el-table>
+            </div>
+          </div>
         </div>
 
         <!-- 下载区 -->
@@ -128,7 +177,7 @@
 </template>
 
 <script>
-import { taskFiles, downloadTaskAllAttachZip, downloadSoftwareTaskDoc } from '@/api/fileversion/devtask'
+import { taskFiles, downloadTaskAllAttachZip, downloadSoftwareTaskDoc, taskProcessHistory } from '@/api/fileversion/devtask'
 import { downloadFile } from '@/api/fileversion/file'
 import { downloadProcessAttachBlob } from '@/api/fileversion/mytask'
 
@@ -151,10 +200,36 @@ export default {
         files: [], processes: []
       },
       docLoading: false,
-      zipLoading: false
+      zipLoading: false,
+      /* 历史轮次：懒加载，展开时才拉 */
+      historyRows: [],
+      historyOpen: false,
+      historyLoading: false
     }
   },
   computed: {
+    /** 历史条数（用于决定整个折叠区是否显示）；首次进页不拉数据时为 0 */
+    historyCount() {
+      return this.historyRows.length
+    },
+    /** 按返工轮次分组，组内按工序序号 */
+    historyGroups() {
+      const map = {}
+      const order = []
+      this.historyRows.forEach(r => {
+        const round = r.reworkRound == null ? 0 : Number(r.reworkRound)
+        if (!map[round]) {
+          map[round] = { round: round, timeText: '', rows: [] }
+          order.push(round)
+        }
+        map[round].rows.push(r)
+        // 同一批归档的 archivedTime 相同，取首条即可（不做字符串/数字混比）
+        if (!map[round].timeText && r.archivedTime) {
+          map[round].timeText = this.parseTime(r.archivedTime, '{y}-{m}-{d} {h}:{i}')
+        }
+      })
+      return order.sort((a, b) => a - b).map(k => map[k])
+    },
     isSystemLine() {
       return (this.task.lineType || '') === 'system'
     },
@@ -196,6 +271,8 @@ export default {
           files: d.files || [],
           processes: d.processes || []
         }
+        // 历史轮次：先拉一次才知道要不要显示折叠区
+        this.loadHistory()
       }).catch(() => {
         this.notFound = true
       }).finally(() => {
@@ -219,10 +296,17 @@ export default {
     taskStatusType(s) {
       return { '10': 'info', '20': 'primary', '30': 'warning', '40': 'success' }[s] || 'info'
     },
-    processStatusLabel(s) {
+    processStatusLabel(s, row) {
+      // '9' 有两种来源：派发人员结束本线跳过的（不适用）与历史强行关闭的（已作废）
+      if (s === '9') {
+        return (row && /^【不适用】/.test(row.devRemark || '')) ? '不适用' : '已作废'
+      }
       return { '0': '待完成', '1': '待验收', '2': '已完成' }[s] || s || '--'
     },
-    processStatusType(s) {
+    processStatusType(s, row) {
+      if (s === '9') {
+        return (row && /^【不适用】/.test(row.devRemark || '')) ? 'info' : 'danger'
+      }
       return { '0': 'warning', '1': 'primary', '2': 'success' }[s] || 'info'
     },
     devLabel(account, nick) {
@@ -251,12 +335,39 @@ export default {
       if (!row || !row.processId) {
         return
       }
+      /*
+       * 历史行同样有 processId；主表查不到时后端会回落历史表，
+       * 所以此处不必区分当前轮还是历史轮。
+       */
       downloadProcessAttachBlob(row.processId).then(blob => {
         this.saveBlob(blob instanceof Blob ? blob : new Blob([blob]),
           row.attachName || 'attachment')
       }).catch(() => {
         this.$modal.msgError('附件下载失败')
       })
+    },
+    /**
+     * 历史轮次：进页时先拉一次。
+     * <p>
+     * 必须先拉才知道有没有历史 —— 否则无法决定折叠区要不要显示。
+     * 数据量小（一个任务最多几轮×几道），不必真懒加载。
+     */
+    loadHistory() {
+      if (!this.task.taskId) {
+        return
+      }
+      this.historyLoading = true
+      taskProcessHistory(this.task.taskId).then(res => {
+        this.historyRows = res.data || []
+      }).catch(() => {
+        this.historyRows = []
+      }).finally(() => {
+        this.historyLoading = false
+      })
+    },
+    /** 展开 / 收起历史轮次 */
+    toggleHistory() {
+      this.historyOpen = !this.historyOpen
     },
     downloadTaskDoc(kind) {
       if (!this.task.taskId) {
@@ -363,6 +474,17 @@ export default {
 
 .task-detail-page .none-text {
   color: var(--text-light, #8993a4);
+}
+
+/* 历史轮次：每轮一个分组，轮次标题与当前轮在视觉上区分开 */
+.task-detail-page .history-group + .history-group {
+  margin-top: 14px;
+}
+
+.task-detail-page .history-round {
+  font-size: 12px;
+  color: var(--text-secondary, #5e6c84);
+  margin-bottom: 6px;
 }
 
 .task-detail-page .actions {

@@ -340,6 +340,28 @@ public class FileAssignController extends BaseController
     }
 
     /**
+     * 终止本线（待分派 / 逐工序页共用的啁一入口）。
+     * <p>
+     * 请求体：{@code {assignId, lineType, remark}}。
+     */
+    @PreAuthorize("@ss.hasPermi('system:file:assign:staff') or @ss.hasPermi('system:file:assign:team')")
+    @Log(title = "需求派发", businessType = BusinessType.UPDATE)
+    @PostMapping("/req/assign/terminate")
+    public AjaxResult terminateLine(@RequestBody Map<String, Object> body) {
+        String assignId = body == null || body.get("assignId") == null
+                ? null : String.valueOf(body.get("assignId"));
+        String lineType = body == null || body.get("lineType") == null
+                ? null : String.valueOf(body.get("lineType"));
+        String remark = body == null || body.get("remark") == null
+                ? null : String.valueOf(body.get("remark"));
+        log.info("[AssignAPI] >>> POST /req/assign/terminate assignId={} lineType={} 用户={}",
+                assignId, lineType, curUser());
+        AjaxResult result = fileAssignService.terminateLine(assignId, lineType, remark);
+        logOut("/req/assign/terminate", result);
+        return result;
+    }
+
+    /**
      * 工业化组逐工序返工：某道工序完成但不符合开下一道的要求时，
      * 从该道重做，不必等整个任务跑完。
      * <p>
@@ -410,25 +432,47 @@ public class FileAssignController extends BaseController
     public void downloadProcessAttach(@PathVariable("processId") String processId,
                                       HttpServletResponse response) {
         log.info("[AssignAPI] >>> GET /req/report/attach/{} 当前用户：{}", processId, curUser());
+        /*
+         * 两级查找：先主表（当前轮），查不到再回落历史表（返工前已归档的轮次）。
+         * 返工只搬行不删磁盘文件，所以上一轮的附件仍可下载。
+         */
+        String attachPath;
+        String attachName;
         FileDevProcess process = fileAssignService.getProcessById(processId);
-        if (process == null) {
-            writeJsonError(response, "过程不存在");
-            return;
+        if (process != null)
+        {
+            attachPath = process.getAttachPath();
+            attachName = process.getAttachName();
         }
-        if (StringUtils.isEmpty(process.getAttachPath())) {
+        else
+        {
+            com.ruoyi.file.domain.FileDevProcessHist hist =
+                    fileAssignService.getArchivedProcessById(processId);
+            if (hist == null)
+            {
+                writeJsonError(response, "过程不存在");
+                return;
+            }
+            attachPath = hist.getAttachPath();
+            attachName = hist.getAttachName();
+            log.info("[AssignAPI]     该过程已归档（第 {} 轮返工），从历史表取附件", hist.getReworkRound());
+        }
+        if (StringUtils.isEmpty(attachPath))
+        {
             writeJsonError(response, "该过程没有附件");
             return;
         }
-        String physical = toPhysicalPath(process.getAttachPath());
+        String physical = toPhysicalPath(attachPath);
         File f = new File(physical);
-        if (!f.exists() || !f.isFile()) {
+        if (!f.exists() || !f.isFile())
+        {
             log.warn("[AssignAPI]     附件物理文件缺失：{}", physical);
             writeJsonError(response, "附件文件已丢失");
             return;
         }
-        try {
-            String name = StringUtils.isNotEmpty(process.getAttachName())
-                    ? process.getAttachName() : f.getName();
+        try
+        {
+            String name = StringUtils.isNotEmpty(attachName) ? attachName : f.getName();
             FileUtils.setAttachmentResponseHeader(response, name);
             FileUtils.writeBytes(physical, response.getOutputStream());
             log.info("[AssignAPI]     已下发附件 {} → {}", name, physical);
@@ -497,7 +541,6 @@ public class FileAssignController extends BaseController
     /**
      * 打包下载某任务的全部附件：关联需求表 + 全部工序附件。
      * <p>
-     * zip 内分两个目录：{@code 需求表/} 与 {@code 工序附件/}。
      * 需求表取当前版本原文件；工序附件取各工序自带的成果附件。
      * 缺失的物理文件跳过并记 warn，不中断整个打包。
      */

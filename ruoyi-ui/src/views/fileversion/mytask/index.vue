@@ -285,7 +285,7 @@
                 <el-button size="mini" type="primary"
                   @click="handleOpenDispatch(scope.row)">逐工序派人</el-button>
                 <el-button size="mini" type="danger" plain
-                  @click="handleCloseDispatch(scope.row)">关闭</el-button>
+                  @click="handleTerminateLine(scope.row)">终止</el-button>
               </template>
             </el-table-column>
           </el-table>
@@ -320,7 +320,7 @@
                 <el-button size="mini" type="primary"
                   @click="handleOpenDispatch(scope.row)">逐工序派人</el-button>
                 <el-button size="mini" type="danger" plain
-                  @click="handleCloseDispatch(scope.row)">关闭</el-button>
+                  @click="handleTerminateLine(scope.row)">终止</el-button>
               </template>
             </el-table-column>
           </el-table>
@@ -890,7 +890,7 @@
 <script>
 import { listMyTasks, completeProcess, myDispatcherTasks, verifyProcess, reassignReqStaff,
   reworkReqLine, reworkReqTask, reworkReqProcess,
-  getReqReport, downloadReqReportBlob, downloadProcessAttachBlob, closePendingDispatch } from '@/api/fileversion/mytask'
+  getReqReport, downloadReqReportBlob, downloadProcessAttachBlob, terminateLine } from '@/api/fileversion/mytask'
 import { listDevUsers, listReqProcess } from '@/api/fileversion/reqcenter'
 // 待结单页：与「开发任务」页共用同一套任务查询
 // 逐工序派人：待派发清单 + 按工序派人 + 工序定义
@@ -1645,35 +1645,33 @@ export default {
       this.$router.push({ path: '/aux/processdispatch', query: q })
     },
     /**
-     * 关闭派发：派发人员判定该需求表不需要派到本组。
+     * 终止本线：派发人员判定这条线不需要再做了。
      * <p>
-     * 系统组的待分派行按项目聚合，后端会按项目展开到每张表，
-     * 所以确认文案里要说清可能影响多张表。
+     * 两种情形共用一个按钮，由后端按有无工序自动分流：
+     *   尚未派人→ 撤回本次派发，需求可能退回已归档；
+     *   已派人→ 后续未派出的工序标为「不适用」，任务随即结单。
      */
-    handleCloseDispatch(row) {
+    handleTerminateLine(row) {
       if (!row || !row.assignId) {
         return
       }
-      /*
-       * 已建任务的不能关，后端也会拦。
-       * 这里提前提示，避免用户填了一堆原因才被拒。
-       */
       this.$prompt(
-        '关闭后将不再出现在待分派列表。',
-        '关闭派发',
+        '终止后本组不再继续这条线',
+        '终止本线',
         {
-          confirmButtonText: '确认关闭',
+          confirmButtonText: '确认终止',
           cancelButtonText: '取消',
-          inputPlaceholder: '关闭原因（可选）',
+          inputPlaceholder: '终止原因（可选）',
           inputType: 'textarea',
           inputValidator: () => true,
           type: 'warning'
         }
       ).then(({ value }) => {
-        return closePendingDispatch(row.assignId, (value || '').trim() || null)
+        return terminateLine(row.assignId, row.lineType || null, (value || '').trim() || null)
       }).then(res => {
-        this.$modal.msgSuccess((res && res.msg) || '已关闭派发')
+        this.$modal.msgSuccess((res && res.msg) || '已终止')
         this.getPendingDispatch()
+        this.getDispatcherTasks()
       }).catch(err => {
         // 点「取消」时 err 是 'cancel'；服务端错误已由响应拦截器提示
         if (err === 'cancel' || err === 'close') {
@@ -2179,7 +2177,10 @@ export default {
           const seen = {}
           const mine = []
           all.filter(p => p && String(p.taskId) === String(row.taskId))
-            .filter(p => !this.reworkForm.processLevel || String(p.status) === '2')
+            .filter(p => !this.reworkForm.processLevel
+              || String(p.status) === '2'
+              // 被结束本线跳过的工序也能作为返工点 —— 跳过之后又发现该做
+              || (String(p.status) === '9' && /^【不适用】/.test(p.devRemark || '')))
             .sort((a, b) => (a.seqNo || 0) - (b.seqNo || 0))
             .forEach(p => {
               if (!seen[p.processCode]) {
@@ -2216,20 +2217,14 @@ export default {
       }
       const fromP = (f.processes || []).find(p => p.processId === f.fromProcessId)
       const fromName = (fromP && fromP.processName) || (f.taskId ? '第一道工序' : '第一个过程')
-      /*
-       * 三种语义分开说，避免派发人员把「逐工序回溯」当成「整个任务重开」：
-       *   逐工序（工业化）→ 只从该道重做，任务还在跑就保持原状态；
-       *   任务级（系统）  → 任务下全部需求表一起重做；
-       *   线级（历史）    → 该条线重做。
-       */
+      /* 三种语义分开说；提示只留一行，不报工序数、不报需求状态 */
       let tip
       if (f.processLevel) {
-        tip = '确认发起逐工序返工？将从「' + fromName + '」起重做，'
-          + '该工序之后的环节跟着重做；任务若仍在进行中则保持原状态。原记录会保留。'
+        tip = '从「' + fromName + '」重做？'
       } else if (f.taskId) {
-        tip = '确认发起临时派单？任务下全部需求表将从「' + fromName + '」重做，主线回到开发中；原记录会保留。'
+        tip = '任务下全部需求表从「' + fromName + '」重做？'
       } else {
-        tip = '确认发起临时派单？将从「' + fromName + '」重做，主线回到开发中；原记录会保留。'
+        tip = '从「' + fromName + '」重做？'
       }
       this.$modal.confirm(tip).then(() => {
         this.reworkSubmitting = true
@@ -2240,7 +2235,7 @@ export default {
           ? reworkReqTask(f.taskId, f.fromProcessId, f.newDevUserId, f.remark)
           : reworkReqLine(f.assignId, f.fromProcessId, f.newDevUserId, f.remark)
       }).then((res) => {
-        this.$modal.msgSuccess((res && res.msg) || '已发起临时派单')
+        this.$modal.msgSuccess((res && res.msg) || '已返工')
         this.reworkVisible = false
         this.getDispatcherTasks()
       }).catch((err) => {

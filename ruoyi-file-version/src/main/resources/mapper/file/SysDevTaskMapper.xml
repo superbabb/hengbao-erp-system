@@ -730,6 +730,19 @@
  </select>
 
  <!--
+   同上，但排除被派发人员「结束本线」跳过的工序（'9' + 【不适用】）。
+   派发判重用它：「不适用」的工序应当允许重新派发，而不是报「已经派过人了」。
+ -->
+ <select id="selectActiveProcessCodesByTask" resultType="String">
+     select distinct process_code
+     from sys_file_dev_process
+     where task_id = #{taskId}
+       and line_type = #{lineType}
+       and process_code is not null
+       and not (status = '9' and dev_remark like N'【不适用】%')
+ </select>
+
+ <!--
    某任务 + 某支线下已完结的工序编码（'2' 完成 / '9' 作废）。
    工序串行校验用：旧轮已完成的前置不能替本轮开路。
  -->

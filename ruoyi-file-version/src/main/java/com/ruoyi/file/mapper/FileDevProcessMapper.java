@@ -64,9 +64,7 @@ public interface FileDevProcessMapper
     List<FileDevProcess> selectProcessesByTaskIds(@Param("taskIds") List<Long> taskIds);
 
     /**
-     * 全部数据组工序（管理员调试页用）。
-     * <p>
-     * 数据组工序不指定人、挂在派发记录下（没有任务），所以按 {@code line_type} 直接捞。
+     * 全部数据组工。
      */
     List<FileDevProcess> selectDataLineProcesses();
 
@@ -253,6 +251,19 @@ public interface FileDevProcessMapper
                               @Param("devUserName") String devUserName);
 
     /**
+     * 删除某任务中 {@code seq_no >= fromSeqNo} 的工序行。
+     * <p>
+     * 与 {@code FileDevProcessHistMapper.archiveFromSeq} 配对：先把旧行搬到历史表，
+     * 再删主表同批行。两步必须同一事务 —— 中间失败会留下重复数据。
+     *
+     * @param taskId    任务ID
+     * @param fromSeqNo 起始序号（含）
+     * @return 删除行数
+     */
+    int deleteFromSeq(@Param("taskId") Long taskId,
+                      @Param("fromSeqNo") Integer fromSeqNo);
+
+    /**
      * 按「任务 + 支线 + 工序编码」批量验收：'1' → 目标状态。
      *
      * @param taskId      任务ID
@@ -282,6 +293,21 @@ public interface FileDevProcessMapper
      * @return 影响行数
      */
     int restoreVoidByTaskId(@Param("taskId") Long taskId);
+
+    /**
+     * 把一道「不适用」工序恢复为可派：先前被派发人员结束本线跳过，现在又要真派。
+     * <p>
+     * 只改带 {@code 【不适用】} 标记、且仍为 {@code '9'} 的那道，
+     * 历史「强行关闭」留下的作废工序不受影响。
+     *
+     * @param processId   工序ID
+     * @param devUserId   新开发人员ID
+     * @param devUserName 新开发人员账号
+     * @return 影响行数
+     */
+    int restoreNotApplicableProcess(@Param("processId") String processId,
+                                    @Param("devUserId") Long devUserId,
+                                    @Param("devUserName") String devUserName);
 
     /**
      * 更换开发人员：把某条线下尚未开始的过程（{@code status = '0'}）改派给新的人；

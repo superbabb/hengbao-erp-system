@@ -79,7 +79,7 @@
         insert into sys_file_dev_process (
             process_id, file_id, assign_id, task_id, line_type, process_code, process_name,
             seq_no, need_attach, status, dev_user_id, dev_user_name,
-            create_by, create_time
+            dev_remark, create_by, create_time
         )
         values
         <foreach collection="list" item="item" separator=",">
@@ -87,7 +87,7 @@
             #{item.processId}, #{item.fileId}, #{item.assignId}, #{item.taskId,jdbcType=BIGINT}, #{item.lineType},
             #{item.processCode}, #{item.processName}, #{item.seqNo}, #{item.needAttach},
             #{item.status}, #{item.devUserId}, #{item.devUserName},
-            #{item.createBy}, GETDATE()
+            #{item.devRemark,jdbcType=NVARCHAR}, #{item.createBy}, GETDATE()
             )
         </foreach>
     </insert>
@@ -370,9 +370,43 @@
     </update>
 
     <!--
+        把一道「不适用」工序恢复为可派：先前被派发人员结束本线跳过，现在又要真派。
+        只动带「【不适用】」标记且仍为 '9' 的那道，历史强行关闭的作废工序不受影响。
+    -->
+    <update id="restoreNotApplicableProcess">
+        update sys_file_dev_process
+        set status = '0',
+            dev_user_id = #{devUserId},
+            dev_user_name = #{devUserName},
+            dev_finish_time = null,
+            dev_remark = null,
+            verify_by = null,
+            verify_name = null,
+            verify_time = null,
+            verify_remark = null
+        where process_id = #{processId}
+          and status = '9'
+          and dev_remark like N'【不适用】%'
+    </update>
+
+    <!--
         临时派单（返工）：把该任务下从某道工序起（seq_no >=）的工序就地归零，
         交回未开始状态并改派给指定开发人员；附件与验收痕迹一并清空。
         序号更小的工序不受影响，保留原有完成结果。
+    -->
+    <!--
+        删除某任务中 seq_no >= fromSeqNo 的工序行。
+        与 FileDevProcessHistMapper.archiveFromSeq 配对：先搬历史表再删主表，同事务。
+    -->
+    <delete id="deleteFromSeq">
+        delete from sys_file_dev_process
+         where task_id = #{taskId}
+           and seq_no &gt;= #{fromSeqNo}
+    </delete>
+
+    <!--
+        已废弃：返工改用「归档 + 重建」，不再就地归零。
+        保留仅作兼容，新代码不要再用。
     -->
     <update id="resetProcessesFromSeq">
         update sys_file_dev_process
@@ -389,8 +423,11 @@
             verify_remark = null
         where task_id = #{taskId}
           and seq_no &gt;= #{fromSeqNo}
-          <!-- '9'（已作废）是终态，不复活 -->
-          and (status is null or status &lt;&gt; '9')
+          <!--
+            返工点本身一律重置（包括被标记「不适用」的 '9' —— 允许从跳过处重做）；
+            其后的 '9' 是终态，不复活也不赋人。
+          -->
+          and (seq_no = #{fromSeqNo} or status is null or status &lt;&gt; '9')
     </update>
 
     <!--

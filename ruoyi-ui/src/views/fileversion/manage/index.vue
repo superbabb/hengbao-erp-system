@@ -469,7 +469,23 @@
           <span style="color:#909399">{{ moveForm.currentPath }}</span>
         </el-form-item>
         <el-form-item label="目标路径" required>
-          <el-input v-model="moveForm.targetPath" placeholder="以 / 开头、以 / 结尾，如 /项目A/业务1/" clearable />
+          <!--
+            带模糊匹配的输入框：输关键词出候选，选中即填入完整路径；
+            也可以不选候选直接敲新路径 —— 与改造前的自由输入行为一致。
+          -->
+          <el-autocomplete
+            v-model="moveForm.targetPath"
+            :fetch-suggestions="queryTargetPath"
+            placeholder="输入关键词检索目录，或直接写 /项目A/业务1/"
+            style="width:100%"
+            clearable
+            :trigger-on-focus="true"
+            popper-class="path-autocomplete-popper"
+            @select="onTargetPathPick">
+            <template slot-scope="{ item }">
+              <span class="path-opt">{{ item.value }}</span>
+            </template>
+          </el-autocomplete>
         </el-form-item>
       </el-form>
       <div slot="footer">
@@ -676,6 +692,7 @@ import {
   restoreFileVersion,
   moveFile,
   getFileTags,
+  listDirTree,
   setFileTags,
   setVersionTags,
   downloadBatchFiles,
@@ -761,6 +778,9 @@ export default {
       moveDialogVisible: false,
       moveForm: { fileId: null, fileName: null, currentPath: null, targetPath: null },
       moveLoading: false,
+      /* 目标路径的候选目录（懒加载一次）；每项形如 { value: '/A/B/' } */
+      dirOptions: [],
+      dirOptionsLoading: false,
       tagDialogVisible: false,
       tagForm: { fileId: null, versionId: null, tags: [] },
       tagLoading: false,
@@ -1925,6 +1945,98 @@ export default {
         targetPath: item.currentPath
       };
       this.moveDialogVisible = true;
+      this.loadDirOptions();
+    },
+    /**
+     * 拉一次全部目录作为「目标路径」的候选源。
+     * <p>
+     * 目录量不大（量级在千以内），一次拿全后在本地做模糊匹配，
+     * 比每敲一个字打一次接口快，也不用处理请求先发后至的竞态。
+     * 只成功加载一次；失败不缓存，下次开弹窗重试。
+     */
+    loadDirOptions() {
+      if (this.dirOptions.length || this.dirOptionsLoading) {
+        return
+      }
+      this.dirOptionsLoading = true
+      listDirTree().then(res => {
+        const rows = res.data || []
+        this.dirOptions = rows
+          // current_path 已经是该文件夹自身的完整路径（含自身名，如 /CUAD/Part_I/），
+          // 不能再拼 fileName，否则会变成 /CUAD/Part_I/Part_I/。
+          .filter(r => r && r.currentPath)
+          .map(r => {
+            const p = String(r.currentPath).trim()
+            if (!p) {
+              return null
+            }
+            // 统一补 / 结尾，与后端规范化口径一致
+            return { value: p.endsWith('/') ? p : p + '/' }
+          })
+          .filter(v => v && v.value !== '/')
+          // 去重：同一路径可能有多条文件夹记录（历史数据）
+          .filter((v, i, arr) => arr.findIndex(x => x.value === v.value) === i)
+          .sort((a, b) => a.value.localeCompare(b.value, 'zh-Hans-CN'))
+      }).catch(() => {
+        this.dirOptions = []
+      }).finally(() => {
+        this.dirOptionsLoading = false
+      })
+    },
+    /**
+     * 目标路径的模糊匹配。
+     * <p>
+     * 输入按 / 分段，每段都要命中路径（不区分大小写），所以
+     * 「联通/5G」能匹配到 /中国联通/5G产品/。
+     * 不含 / 时就是整串子串匹配。
+     * <p>
+     * 排序分三层：
+     *   ① 整段完全相等（3 分）> 段前缀命中（2 分）> 仅子串命中（1 分）——
+     *      否则输 Part_I 会把 Part_II 混到前面；
+     *   ② 总分高的在前；
+     *   ③ 同分按路径长度升序 —— 越短越接近用户意图。
+     */
+    queryTargetPath(qs, cb) {
+      const all = this.dirOptions
+      if (!all.length) {
+        cb([])
+        return
+      }
+      const kw = (qs || '').trim()
+      const segs = kw.split('/').map(s => s.trim().toLowerCase()).filter(Boolean)
+      if (!segs.length) {
+        cb(all.slice(0, 20))
+        return
+      }
+      const scored = []
+      for (const d of all) {
+        const p = d.value.toLowerCase()
+        if (!segs.every(seg => p.indexOf(seg) >= 0)) {
+          continue
+        }
+        const parts = p.split('/')
+        let score = 0
+        for (const seg of segs) {
+          if (parts.some(s => s === seg)) {
+            score += 3
+          } else if (parts.some(s => s.startsWith(seg))) {
+            score += 2
+          } else {
+            score += 1
+          }
+        }
+        scored.push({ d, score })
+      }
+      scored.sort((a, b) => b.score - a.score
+        || a.d.value.length - b.d.value.length
+        || a.d.value.localeCompare(b.d.value, 'zh-Hans-CN'))
+      cb(scored.slice(0, 30).map(x => x.d))
+    },
+    /** 选中候选：统一补齐尾部斜杠 */
+    onTargetPathPick(item) {
+      if (item && item.value) {
+        this.$set(this.moveForm, 'targetPath', item.value)
+      }
     },
     submitMove() {
       const targetPath = (this.moveForm.targetPath || '').trim();
@@ -2772,6 +2884,14 @@ export default {
   overflow: hidden;
 }
 
+/* 目标路径候选：单行显示，过长时省略，鼠标悬停看全文 */
+.path-opt {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
 .modern-dialog>>>.el-dialog__header {
   background: linear-gradient(135deg, var(--primary), var(--primary-light));
   padding: 16px 24px;
@@ -3206,4 +3326,17 @@ export default {
     color: #8993A4;
     font-size: 12px;
   }
+</style>
+
+<!--
+  目标路径候选下拉：el-autocomplete 的下拉挂在 body 下，
+  scoped 样式够不着，所以单独用非 scoped 块。
+  长路径单行省略，完整值在输入框里即可看到。
+-->
+<style>
+.path-autocomplete-popper .el-autocomplete-suggestion__list li {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
 </style>

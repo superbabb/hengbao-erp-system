@@ -129,6 +129,15 @@ export function taskFiles(taskId) {
   })
 }
 
+// 某任务的历史工序（返工前各轮）：按 reworkRound / seqNo 升序
+// 返工会把旧工序整行搬进历史表，主表只留当前轮；从未返工返回空数组。
+export function taskProcessHistory(taskId) {
+  return request({
+    url: '/system/file/devtask/processHistory/' + taskId,
+    method: 'get'
+  })
+}
+
 // 工业化组的「删除重派」：撤掉这条线的整个任务（含其全部工序），该线随之回到「待派人」。
 // 传 fileId + lineType（不是 taskId：待派人那行是 DevAssignVo）
 export function deleteAndRedispatch(data) {

@@ -139,6 +139,14 @@ public interface SysDevTaskMapper
                                                   @Param("lineType") String lineType);
 
   /**
+   * 同上，但排除被派发人员「结束本线」跳过的工序（{@code '9' + 【不适用】}）。
+   * <p>
+   * 派发判重用这个：被跳过的工序应当允许重新派发，不应报「已经派过人了」。
+   */
+  java.util.List<String> selectActiveProcessCodesByTask(@Param("taskId") Long taskId,
+                                                        @Param("lineType") String lineType);
+
+  /**
    * 某任务 + 某支线下已完结的工序编码（{@code status='2'} 或 {@code '9'}）。
    * <p>
    * 工序串行校验用：只看本轮，旧轮已完成的前置不能替本轮开路。

@@ -177,6 +177,35 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
         return lineType != null && lineType.startsWith("industrial");
     }
 
+    /** 这道工序是否被派发人员标记为「不适用」（结束本线时跳过的后续工序） */
+    private boolean isNotApplicable(FileDevProcess p)
+    {
+        return p != null && p.getDevRemark() != null && p.getDevRemark().startsWith("【不适用】");
+    }
+
+    /**
+     * 执行「不适用 → 可派」的原地恢复。
+     * <p>
+     * 派发人员先前结束本线时把后续工序标为不适用，现在又要真派其中一道，
+     * 必须把它恢复成未开始并改为新人，否则派发看上去成功、工序却仍是 '9'。
+     *
+     * @return 实际恢复的工序数
+     */
+    private int applyNotApplicableRestores(java.util.List<FileDevProcess> restoreList)
+    {
+        if (restoreList == null || restoreList.isEmpty())
+        {
+            return 0;
+        }
+        int restored = 0;
+        for (FileDevProcess p : restoreList)
+        {
+            restored += fileDevProcessMapper.restoreNotApplicableProcess(
+                    p.getProcessId(), p.getDevUserId(), p.getDevUserName());
+        }
+        return restored;
+    }
+
     /**
      * 找某条线已有的任务：一条线对应一个任务。
      * <p>
@@ -520,7 +549,12 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
           Long currentTaskId = (open == null || open.isEmpty()) ? null : open.get(0).getTaskId();
           if (currentTaskId != null)
           {
-              addAll(dispatched, sysDevTaskMapper.selectProcessCodesByTask(currentTaskId, lineType));
+              /*
+               * dispatched 用于「已派 / 可派」判定，必须排除「不适用」工序：
+               * 被结束本线跳过的工序其实从没派过人，不应显示为「已派」。
+               * finished 仍用全集 —— 「9」算完结，进度条才正确。
+               */
+              addAll(dispatched, sysDevTaskMapper.selectActiveProcessCodesByTask(currentTaskId, lineType));
               addAll(finished, sysDevTaskMapper.selectFinishedCodesByTask(currentTaskId, lineType));
               indexByCode(recordByCode, fileDevProcessMapper.selectByTaskId(currentTaskId), lineType);
           }
@@ -873,7 +907,11 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
       {
           if (existTask != null)
           {
-              addAll(dispatched, sysDevTaskMapper.selectProcessCodesByTask(existTask.getTaskId(), lineType));
+              /*
+               * 派发判重不能把「不适用」的工序算作已派：
+               * 派发人员结束本线后又要真派某一工序时，必须能重新派。
+               */
+              addAll(dispatched, sysDevTaskMapper.selectActiveProcessCodesByTask(existTask.getTaskId(), lineType));
               addAll(finished, sysDevTaskMapper.selectFinishedCodesByTask(existTask.getTaskId(), lineType));
           }
           else if (sysDevTaskMapper.selectTaskByFileAndLine(fileId, lineType) == null)
@@ -980,6 +1018,11 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
        * 否则同项目追加表时会被误判为「已派过」而漏建工序。
        */
       java.util.Set<String> taskDispatched = new java.util.HashSet<>();
+      /*
+       * existByKey：(fileId|processCode) → 已有工序记录。
+       * 用于「先前被标记不适用、本次要真派」时原地恢复，而不是静默跳过。
+       */
+      java.util.Map<String, FileDevProcess> existByKey = new java.util.HashMap<>();
       if (existTask != null)
       {
           java.util.List<FileDevProcess> existProcesses =
@@ -991,12 +1034,16 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
                   if (lineType.equals(ep.getLineType()) && StringUtils.isNotEmpty(ep.getProcessCode())
                           && StringUtils.isNotEmpty(ep.getFileId()))
                   {
-                      taskDispatched.add(ep.getFileId() + "|" + ep.getProcessCode());
+                      String key = ep.getFileId() + "|" + ep.getProcessCode();
+                      taskDispatched.add(key);
+                      existByKey.put(key, ep);
                   }
               }
           }
       }
       java.util.List<FileDevProcess> newProcesses = new java.util.ArrayList<>();
+      /* 先前标记为不适用、本次要真派而需原地恢复的工序（批量插入后统一执行） */
+      java.util.List<FileDevProcess> restoreList = new java.util.ArrayList<>();
       int processCount = 0;
       Long soleDevUserId = null;
       String soleDevUserName = null;
@@ -1038,11 +1085,25 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
           /*
            * 每张表各建一道工序：同 task_id / line_type / process_code，仅 file_id 不同。
            * 该表在这条支线上已有这道工序时跳过（同项目追加表时其余表已建过，旧的保留）。
+           *
+           * 例外：先前被派发人员「结束本线」标为不适用（'9' + 【不适用】）的工序，
+           * 本次既然要真派，就原地恢复为未开始并换人 —— 否则派发看着成功、工序却仍是 '9'。
            */
           for (String fid : targetFileIds)
           {
-              if (taskDispatched.contains(fid + "|" + processCode))
+              String key = fid + "|" + processCode;
+              if (taskDispatched.contains(key))
               {
+                  FileDevProcess old = existByKey.get(key);
+                  if (old != null && PROCESS_VOID.equals(old.getStatus()) && isNotApplicable(old))
+                  {
+                      old.setStatus(PROCESS_NOT_STARTED);
+                      old.setDevUserId(dev.getUserId());
+                      old.setDevUserName(dev.getUserName());
+                      old.setDevFinishTime(null);
+                      old.setDevRemark(null);
+                      restoreList.add(old);
+                  }
                   continue;
               }
               FileDevProcess process = new FileDevProcess();
@@ -1129,6 +1190,12 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
           {
               fileDevProcessMapper.batchInsertFileDevProcess(newProcesses);
           }
+          // 先前标为不适用、本次真要派的工序：原地恢复
+          int restored0 = applyNotApplicableRestores(restoreList);
+          if (restored0 > 0)
+          {
+              log.info("[DevTask]   恢复先前标记为不适用的工序 {} 道", restored0);
+          }
           // 任务级需求条目：无需求表建任务、或临时派单补写时由派发人员填写，整表覆盖
           saveTaskRequirements(taskId, line, requirements);
           log.info("[DevTask]   已派（追加到已有任务 {}）新建 {} 道工序：{}",
@@ -1180,6 +1247,12 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
       if (!newProcesses.isEmpty())
       {
           fileDevProcessMapper.batchInsertFileDevProcess(newProcesses);
+      }
+      // 先前标为不适用、本次真要派的工序：原地恢复
+      int restored = applyNotApplicableRestores(restoreList);
+      if (restored > 0)
+      {
+          log.info("[DevTask]   恢复先前标记为不适用的工序 {} 道", restored);
       }
       // 任务级需求条目：无需求表建任务、或临时派单补写时由派发人员填写，整表覆盖
       saveTaskRequirements(task.getTaskId(), line, requirements);

@@ -212,6 +212,24 @@ export function closePendingDispatch(assignId, remark) {
 }
 
 /**
+ * 终止本线：「这条线到此为止」的统一入口，由后端按有无工序自动分流。
+ *
+ * 未建任务（没有任何工序）→ 撤回本次派发，需求可能退回已归档；
+ * 已建任务（有工序）→ 把后续未派出的工序标记为「不适用」，任务随即结单。
+ *
+ * @param assignId 组级派发记录 ID
+ * @param lineType 支线编码；该表在本组已有任务时必传（工业化组有开发 / 测试两条线）
+ * @param remark   终止原因（可空）
+ */
+export function terminateLine(assignId, lineType, remark) {
+  return request({
+    url: '/system/file/req/assign/terminate',
+    method: 'post',
+    data: { assignId: assignId, lineType: lineType, remark: remark }
+  })
+}
+
+/**
  * 工业化组逐工序返工：从指定已完成工序起重做。
  * 任务仍在进行中时保持原状态，不强制重开。
  */
