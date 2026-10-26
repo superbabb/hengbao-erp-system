@@ -1,34 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <configuration>
-    <!--
-      ================================================================
-      ★★★ 唯一需要你填的位置：日志目录 ★★★
-      ================================================================
-
-      写【绝对路径】，不要写相对路径。
-
-      原因：以 Windows 服务 / 计划任务方式启动时，进程工作目录是
-            C:\Windows\System32，相对路径会把日志写到那里去，看起来
-            就是"没有日志"。
-
-      写法（任选其一，斜杠方向必须统一）：
-            H:/ProjectMana/logs
-            H:\\ProjectMana\\logs
-            D:/logs/ruoyi
-
-      不要写成 /home/ruoyi/logs —— 这是原来 Linux 的写法，
-      Windows 下会被解析成「当前盘符:\home\ruoyi\logs」，
-      例如 H:\home\ruoyi\logs，很难找到。
-
-      目录不存在会自动创建（需要该盘可写）。
-      ================================================================
-    -->
     <property name="log.path" value="\\ProjectMana\\logs" />
 
-    <!-- 日志输出格式：行首是时间、线程名、级别。线程名用于观察线程池是否耗尽 -->
+    <!-- 日志输出格式 -->
     <property name="log.pattern" value="%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level %logger{30} - [%method,%line] - %msg%n" />
 
-    <!-- 控制台输出（服务方式启动时可能没有 stdout，无害） -->
+    <!-- 控制台输出 -->
     <appender name="console" class="ch.qos.logback.core.ConsoleAppender">
         <encoder>
             <pattern>${log.pattern}</pattern>
@@ -36,7 +13,7 @@
         </encoder>
     </appender>
 
-    <!-- 系统日志：INFO 及以上（不含 ERROR，ERROR 走 file_error） -->
+    <!-- 系统日志 -->
     <appender name="file_info" class="ch.qos.logback.core.rolling.RollingFileAppender">
         <file>${log.path}/sys-info.log</file>
         <rollingPolicy class="ch.qos.logback.core.rolling.TimeBasedRollingPolicy">
@@ -54,7 +31,7 @@
         </filter>
     </appender>
 
-    <!-- 错误日志：只收 ERROR，含完整堆栈 -->
+    <!-- 错误日志 -->
     <appender name="file_error" class="ch.qos.logback.core.rolling.RollingFileAppender">
         <file>${log.path}/sys-error.log</file>
         <rollingPolicy class="ch.qos.logback.core.rolling.TimeBasedRollingPolicy">
@@ -88,19 +65,16 @@
     <!-- 系统模块日志级别 -->
     <logger name="com.ruoyi" level="info" />
     <logger name="org.springframework" level="warn" />
-    <!-- poi-tl 模板引擎：渲染每个占位符都打 INFO，正常生成不需要 -->
+    <!-- poi-tl 模板引擎-->
     <logger name="com.deepoove" level="warn" />
     <!--
-      Tomcat 线程池拒绝请求 / 连接数超限时会打 WARN，
-      纠察线程耗尽时要能看到，故保持 info
+      Tomcat 线程池拒绝请求
     -->
     <logger name="org.apache.tomcat" level="info" />
     <logger name="org.apache.coyote" level="info" />
 
     <!--
-      根日志：原来这里有两个 <root> 元素（RuoYi 原版写法），
-      logback 虽会把 appender 累加，但不规范且行为依赖实现版本。
-      合并为一个。
+      根日志
     -->
     <root level="info">
         <appender-ref ref="console" />

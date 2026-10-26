@@ -74,6 +74,14 @@ public class DevAssignVo
      */
     private String fileName;
 
+    /**
+     * 任务覆盖的需求表名称，多个以「、」拼接。
+     * <p>
+     * 仅任务级「可返工」行填充：任务名（sys_dev_task.project_name）可能为空，
+     * 列表直接展示需求表名更直观。
+     */
+    private String fileNames;
+
     /** 需求编号（旧数据可能为空） */
     private String reqCode;
 

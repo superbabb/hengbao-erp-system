@@ -159,6 +159,8 @@
         <result property="taskId"          column="task_id"            />
         <result property="taskNo"          column="task_no"            />
         <result property="taskFileCount"   column="task_file_count"    />
+        <!-- 任务级「可返工」行：任务覆盖的需求表名称（多个用「、」拼接） -->
+        <result property="fileNames"      column="file_names"        />
         <!-- 系统组「可更换人员」行：代表工序（换人时按任务整批生效） -->
         <result property="processId"       column="process_id"         />
         <result property="processName"     column="process_name"       />
@@ -263,7 +265,9 @@
         工业化组可返工的任务：任务下至少有一道工序已完成（'2'）。
         不要求整条线结单，也不要求有任务名 —— 工序完成但不符合开下一道的
         要求时，要从该道重做，不必等整个任务跑完。
-        任务名取 t.project_name，无则回退主文件名，不依赖需求表存在。
+        任务名取 t.project_name，无则回退主文件名，不依赖需求表存在；
+        另给 file_names：任务下全部需求表的名称（去重、以「、」拼接），
+        工业化组列表第一列直接显示它。
     -->
     <select id="selectReworkableTasksByGroup" resultMap="DevAssignResult">
         select t.task_id, t.task_no, t.line_type, t.group_code,
@@ -274,8 +278,19 @@
                t.develop_user_nick_name as dev_user_nick_name,
                sf.req_code, sf.project_name, sf.current_path,
                coalesce(fv.original_name, sf.file_name) as show_file_name,
-               (select count(1) from sys_dev_task_file tf where tf.task_id = t.task_id)
-                   as task_file_count,
+               stuff((select N'、' + nm from (
+                          select distinct coalesce(fv2.original_name, sf2.file_name) as nm
+                            from sys_dev_task_file tf
+                            join sys_file sf2 on sf2.file_id = tf.file_id
+                            outer apply (select top 1 v.original_name
+                                           from sys_file_version v
+                                          where v.file_id = sf2.file_id
+                                            and (v.delete_flag is null or v.delete_flag = '0')
+                                          order by v.create_time desc) fv2
+                           where tf.task_id = t.task_id
+                             and coalesce(fv2.original_name, sf2.file_name) is not null
+                      ) x for xml path(''), type
+                     ).value('.', 'nvarchar(max)'), 1, 1, '') as file_names,
                '' as assigned_groups
         from sys_dev_task t
         left join sys_file sf on sf.file_id = t.source_file_id

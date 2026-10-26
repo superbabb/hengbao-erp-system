@@ -405,17 +405,17 @@
         </div>
     </div>
 
-    <!-- ⑤ 返工（临时派单）：把已经跑完的线重开一轮 -->
+    <!-- ⑤ 返工（临时派单） -->
     <div v-else-if="activeTab === 'rework'" key="tab-rework">
-        <!-- 临时派单入口：绕过正常派发链路，直接挑一个已归档需求开单 -->
+        <!-- 临时派单入口 -->
         <div style="margin-bottom:10px">
           <el-button type="warning" plain size="small" icon="el-icon-plus"
             @click="handleOpenTempDispatch">临时派单</el-button>
-          <!-- 无需求表建任务：复用「逐工序派人」弹窗，只是不带需求 -->
+          <!-- 无需求表建任务-->
           <el-button type="info" plain size="small" icon="el-icon-document-add"
             @click="handleOpenNoReqDispatch">无需求表建任务</el-button>
         </div>
-        <!-- 系统组：一行 = 一个任务；只有一条支线，不列支线列 -->
+        <!-- 系统组：一行 = 一个任务 -->
         <el-table v-if="reworkableSystem.length" v-loading="dispatcherLoading"
           :data="reworkableSystem" size="small" border :key="'rework-sys'">
           <el-table-column label="任务名称" min-width="260" show-overflow-tooltip>
@@ -444,22 +444,17 @@
           </el-table-column>
         </el-table>
 
-        <!-- 工业化组：一行 = 一个任务，可逐工序回溯 -->
+        <!-- 工业化组：一行 = 一个任务，可逐工序回溯；首列直接显示任务下的需求表名称 -->
         <el-table v-if="reworkableIndustrial.length" v-loading="dispatcherLoading"
           :data="reworkableIndustrial" size="small" border :key="'rework-ind'"
           :style="{ marginTop: reworkableSystem.length ? '12px' : '0' }">
-          <el-table-column label="任务名称" min-width="240" show-overflow-tooltip>
+          <el-table-column label="需求表名称" min-width="320" show-overflow-tooltip>
             <template slot-scope="scope">
-              {{ scope.row.projectName || scope.row.fileName || scope.row.taskNo || '--' }}
+              {{ scope.row.fileNames || scope.row.fileName || scope.row.taskNo || '--' }}
             </template>
           </el-table-column>
           <el-table-column label="任务编号" width="150" align="center">
             <template slot-scope="scope">{{ scope.row.taskNo || '--' }}</template>
-          </el-table-column>
-          <el-table-column label="需求表数" width="100" align="center">
-            <template slot-scope="scope">
-              {{ scope.row.taskFileCount == null ? '--' : scope.row.taskFileCount }}
-            </template>
           </el-table-column>
           <el-table-column label="支线" width="130" align="center">
             <template slot-scope="scope">
@@ -583,7 +578,7 @@
         <el-button size="mini" @click="resetAdminFilter">重置</el-button>
       </div>
 
-      <!-- 虚拟滚动：只渲染可视行，触底自动取下一页 -->
+      <!-- 虚拟滚动 -->
       <div class="admin-task-scroll" ref="adminScroll" @scroll="onAdminScroll">
         <div class="admin-head">
           <div>任务编号</div>
@@ -841,7 +836,7 @@
       </div>
     </el-dialog>
 
-    <!-- 临时派单 / 返工弹窗：工业化组走逐工序回溯，标题随之变 -->
+    <!-- 临时派单 -->
     <el-dialog :title="reworkForm.processLevel ? '逐工序返工' : '临时派单（返工）'"
       :visible.sync="reworkVisible" width="500px" append-to-body
       :close-on-click-modal="false" :destroy-on-close="true"
@@ -921,11 +916,9 @@ const GROUP_LABELS = {
 }
 
 /*
-  项目类型 / 分类，直接写死在前端。
+  项目类型 / 分类。
 
   分类决定任务编号前缀：BOXLABEL → QS，其余四种 → DS（见后端 buildNextTaskNo）。
-
-  value 必须与后端 / 库里已有数据对得上。
 */
 const TASK_CATEGORIES = [
   { value: 'COMM', label: '通讯项目' },
