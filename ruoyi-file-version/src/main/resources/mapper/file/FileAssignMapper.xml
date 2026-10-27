@@ -194,8 +194,14 @@
                  where p3.task_id = t.task_id
                    and p3.process_code = p.process_code
                    and p3.status = '0') as dev_user_count,
-               sf.req_code, sf.project_name, sf.current_path,
-               coalesce(fv.original_name, sf.file_name) as show_file_name,
+               /*
+                 项目名优先取任务上的 t.project_name：无需求表任务、
+                 或 source_file_id 已被置空的历史任务，靠 sf.project_name 会直接变空。
+               */
+               sf.req_code,
+               coalesce(nullif(sf.project_name, ''), t.project_name) as project_name,
+               sf.current_path,
+               coalesce(fv.original_name, sf.file_name, t.project_name) as show_file_name,
                (select count(1) from sys_dev_task_file tf where tf.task_id = t.task_id)
                    as task_file_count,
                '' as assigned_groups
@@ -276,8 +282,11 @@
                t.develop_user_id as dev_user_id,
                t.develop_user_name as dev_user_name,
                t.develop_user_nick_name as dev_user_nick_name,
-               sf.req_code, sf.project_name, sf.current_path,
-               coalesce(fv.original_name, sf.file_name) as show_file_name,
+               /* 同上：项目名以任务上存的为准，需求行缺失时不变空 */
+               sf.req_code,
+               coalesce(nullif(sf.project_name, ''), t.project_name) as project_name,
+               sf.current_path,
+               coalesce(fv.original_name, sf.file_name, t.project_name) as show_file_name,
                stuff((select N'、' + nm from (
                           select distinct coalesce(fv2.original_name, sf2.file_name) as nm
                             from sys_dev_task_file tf

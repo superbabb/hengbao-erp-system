@@ -226,6 +226,7 @@
               <el-button v-if="canEndLine" size="small" type="danger" plain
                 :loading="ending" @click="handleEndLine">结束本线</el-button>
               <el-button v-if="current" size="small" type="primary" :loading="submitting"
+                :disabled="current.dispatched || !current.dispatchable"
                 @click="submitCurrent">派发本工序</el-button>
             </div>
           </div>
@@ -346,6 +347,8 @@ export default {
       reqCode: '',
       // 临时派单（返工）入口进来：允许给已有需求表补写开发需求列表
       isTempDispatch: false,
+      // 无需求表：本次进页已派过的工序编码。刷新即重置，只用于防误点
+      noFileDispatched: [],
 
       loading: false,
       submitting: false,
@@ -464,6 +467,10 @@ export default {
     },
     footHint() {
       if (!this.current) {
+        // 无需求表：本次已派过，直接说清怎么继续，而不是笼统的「没有可派发的工序」
+        if (!this.fileId && this.noFileDispatched.length) {
+          return '已派发'
+        }
         return '没有可派发的工序'
       }
       return '将派发「' + this.current.processName + '」'
@@ -600,6 +607,8 @@ export default {
       this.projectCandidates = []
       // 清空「一起派」清单，避免换表首帧显示上一张表的清单
       this.pendingList = []
+      // 换表就重算本次派发记录
+      this.noFileDispatched = []
       // 需求列表随表变：换表时先清空，再由 loadRequirementPrefill 预填
       this.form.requirementList = ['']
       /*
@@ -664,6 +673,18 @@ export default {
           devFinishTime: d.devFinishTime || '',
           devRemark: d.devRemark || ''
         }))
+        /*
+         * 无需求表：后端不返回「已派」（每次进页都是干净的），
+         * 本次已派过的工序由本地标记锁住，避免连点建出多条任务。
+         */
+        if (!this.fileId && this.noFileDispatched.length) {
+          line.processes.forEach(p => {
+            if (this.noFileDispatched.indexOf(p.processCode) >= 0) {
+              p.dispatched = true
+              p.dispatchable = false
+            }
+          })
+        }
       }).catch(() => {
         line.processes = []
       })
@@ -782,11 +803,8 @@ export default {
         this.refreshNextNo()
       }).catch(() => {})
     },
-    /**
-     * 阶段 4.5（2026-10-15）：本组「待派发」列表 —— 「一起派」清单的数据源。
-     * <p>
-     * 与项目**无关**：首次归并时项目还不存在，清单不能依赖 projectId。
-     * 进页时取一次即可（不随选项目变化）。非系统线不需要。
+ /**
+     * 本组「待派发」列表 —— 「一次派发多个需求表」待选清单的数据源。
      */
     loadPendingList() {
       if (!this.isSystemLine) {
@@ -1003,6 +1021,10 @@ export default {
       if (!p) {
         return
       }
+      // 已派过或正在提交：直接挡住，不重复调接口
+      if (this.submitting || p.dispatched || !p.dispatchable) {
+        return
+      }
       if (this.isSystemLine) {
         if (!this.form.projectType) {
           this.$message.warning('请选择项目类型（A/B/C/D 类）')
@@ -1062,9 +1084,20 @@ export default {
           devUserId: this.form.devUserId,
           expectFinishTime: this.form.expectFinishTime || null
         }]
-      }).then(() => {
+      }).then(res => {
         this.submitting = false
-        this.$modal.msgSuccess('已派发「' + p.processName + '」')
+        const taskNo = (res && res.taskNo) || ''
+        // 无需求表：每次提交都新建一条任务，带上任务号便于核对
+        if (!this.fileId) {
+          this.$modal.msgSuccess(taskNo ? ('已新建任务 ' + taskNo) : '已新建任务')
+        } else {
+          this.$modal.msgSuccess('已派发「' + p.processName + '」')
+        }
+        // 先就地置已派：reload 未回来前挡住重复提交
+        p.dispatched = true
+        if (!this.fileId) {
+          this.noFileDispatched.push(p.processCode)
+        }
         // 重新拉一遍：下一道工序可能因此变为可派
         return this.reload()
       }).catch(() => {

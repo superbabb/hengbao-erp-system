@@ -97,6 +97,9 @@ public class FileAssignServiceImpl implements IFileAssignService
     /** 任务已结单（sys_dev_task.task_status） */
     private static final String TASK_CLOSED = "40";
 
+    /** 无需求表任务的工序归属占位前缀（与 SysDevTaskServiceImpl 保持一致） */
+    private static final String NO_FILE_KEY_PREFIX = "NOFILE:";
+
     @Autowired
     private FileManageMapper fileManageMapper;
 
@@ -2654,6 +2657,14 @@ public class FileAssignServiceImpl implements IFileAssignService
     @Transactional(rollbackFor = Exception.class)
     public AjaxResult tryFinish(String fileId, String remark)
     {
+        /*
+         * 无需求表任务的工序用 NOFILE:<taskId> 占位，不是真实需求表。
+         * 直接返回 null（调用方按「无需收口」处理），否则会拿假 ID 去锁真实表。
+         */
+        if (StringUtils.isEmpty(fileId) || fileId.startsWith(NO_FILE_KEY_PREFIX))
+        {
+            return null;
+        }
         // 锁需求行，使并发收口请求串行化
         fileManageMapper.lockRowByFileId(fileId);
 

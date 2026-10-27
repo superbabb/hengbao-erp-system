@@ -59,6 +59,8 @@ export const OPER_TYPE_LABELS = {
   reassign_staff: '更换开发人员',
   rework: '返工',
   close_assign: '关闭派发',
+  // 派发人员结束本线：后续工序标为「不适用」并结单
+  end_line: '结束本线',
   dev_finish: '开发完成',
   dev_verify: '过程验收',
 

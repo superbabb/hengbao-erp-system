@@ -26,42 +26,60 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <result property="updateTime"        column="update_time"        />
     </resultMap>
 
+    <!--
+      文件名兜底：sys_file.file_name 曾遭遇批量清空，审计表写入时也可能传空。
+      取值顺序：审计单存的名 → 最新有效版本的真实名 → 主表当前名。
+      最新版本口径与 FileManageMapper.latestVersionStatus 一致（跳过已作废、create_time 倒序）。
+    -->
+    <sql id="auditFileName">isnull(nullif(a.file_name, ''), isnull((
+            select top 1 nullif(v.original_name, '')
+              from sys_file_version v
+             where v.file_id = a.file_id
+               and (v.delete_flag is null or v.delete_flag = '0')
+             order by v.create_time desc), (
+            select top 1 nullif(f.file_name, '')
+              from sys_file f
+             where f.file_id = a.file_id)))</sql>
+
     <sql id="selectFileAuditVo">
-        select audit_id, file_id, version_id, file_name, project_name, version_number, apply_user_id, apply_user_name, apply_user_nick_name, audit_user_id, audit_user_name, audit_user_nick_name, audit_status, apply_reason, audit_remark, create_by, create_time, update_by, update_time
-        from sys_file_audit
+        select a.audit_id, a.file_id, a.version_id,
+               <include refid="auditFileName"/> as file_name,
+               a.project_name, a.version_number, a.apply_user_id, a.apply_user_name, a.apply_user_nick_name, a.audit_user_id, a.audit_user_name, a.audit_user_nick_name, a.audit_status, a.apply_reason, a.audit_remark, a.create_by, a.create_time, a.update_by, a.update_time
+        from sys_file_audit a
     </sql>
 
     <select id="selectFileAuditById" parameterType="String" resultMap="FileAuditResult">
         <include refid="selectFileAuditVo" />
-        where audit_id = #{auditId}
+        where a.audit_id = #{auditId}
     </select>
 
     <select id="selectFileAuditList" parameterType="FileAudit" resultMap="FileAuditResult">
         <include refid="selectFileAuditVo" />
         <where>
             <if test="fileId != null and fileId != ''">
-                AND file_id = #{fileId}
+                AND a.file_id = #{fileId}
             </if>
+            <!-- 检索也走兜底名：审计表里存空的老记录同样能被搜到 -->
             <if test="fileName != null and fileName != ''">
-                AND file_name like concat('%', #{fileName}, '%')
+                AND <include refid="auditFileName"/> like concat('%', #{fileName}, '%')
             </if>
             <if test="applyUserId != null and applyUserId != 0">
-                AND apply_user_id = #{applyUserId}
+                AND a.apply_user_id = #{applyUserId}
             </if>
             <if test="auditUserId != null and auditUserId != 0">
-                AND audit_user_id = #{auditUserId}
+                AND a.audit_user_id = #{auditUserId}
             </if>
             <if test="auditStatus != null and auditStatus != ''">
-                AND audit_status = #{auditStatus}
+                AND a.audit_status = #{auditStatus}
             </if>
             <if test="params.beginTime != null and params.beginTime != ''">
-                AND CONVERT(varchar(10), create_time, 112) >= REPLACE(#{params.beginTime}, '-', '')
+                AND CONVERT(varchar(10), a.create_time, 112) >= REPLACE(#{params.beginTime}, '-', '')
             </if>
             <if test="params.endTime != null and params.endTime != ''">
-                AND CONVERT(varchar(10), create_time, 112) &lt;= REPLACE(#{params.endTime}, '-', '')
+                AND CONVERT(varchar(10), a.create_time, 112) &lt;= REPLACE(#{params.endTime}, '-', '')
             </if>
         </where>
-        order by create_time desc
+        order by a.create_time desc
     </select>
 
     <insert id="insertFileAudit" parameterType="FileAudit" useGeneratedKeys="false" keyProperty="auditId">
@@ -143,8 +161,8 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 
     <select id="selectFileAuditByFileId" parameterType="String" resultMap="FileAuditResult">
         <include refid="selectFileAuditVo" />
-        where file_id = #{fileId}
-        order by create_time desc
+        where a.file_id = #{fileId}
+        order by a.create_time desc
     </select>
 
 </mapper>

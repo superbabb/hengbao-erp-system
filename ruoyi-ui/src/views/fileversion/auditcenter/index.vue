@@ -1,16 +1,85 @@
 <template>
   <div class="app-container audit-center">
-    <!-- 分池 Tab：待审核 / 待派发 / 已派发，与首页快捷入口对应 -->
+    <!-- 分池 Tab：待审核 / 待派发 / 已派发 / 作废审核 -->
     <el-tabs v-model="activeTab" @tab-click="handleTabChange">
       <el-tab-pane label="待审核" name="pending" />
-      <!-- 审核通过即自动归档，无单独的待归档页 -->
+      <!-- 审核通过即自动归档-->
       <el-tab-pane label="待派发" name="toAssign" />
-      <!-- 往来记录只保留「已派发」 -->
       <el-tab-pane label="已派发" name="assigned" />
+      <el-tab-pane label="作废审核" name="invalid" />
     </el-tabs>
 
+    <!-- 作废审核：与需求审核分池，数据源不同 -->
+    <template v-if="isInvalidTab">
+      <el-form :model="invalidQuery" size="small" :inline="true" label-width="80px"
+        style="margin-top: 4px">
+        <el-form-item label="文件名">
+          <el-input v-model="invalidQuery.fileName" placeholder="输入文件名称" clearable style="width: 200px"
+            @keyup.enter.native="handleInvalidQuery" />
+        </el-form-item>
+        <el-form-item label="状态">
+          <el-radio-group v-model="invalidQuery.auditStatus" @change="handleInvalidQuery">
+            <el-radio-button label="0">待处理</el-radio-button>
+            <el-radio-button label="">全部</el-radio-button>
+          </el-radio-group>
+        </el-form-item>
+        <el-form-item>
+          <el-button type="primary" icon="el-icon-search" size="mini" @click="handleInvalidQuery">搜索</el-button>
+          <el-button icon="el-icon-refresh" size="mini" @click="resetInvalidQuery">重置</el-button>
+          <el-button type="warning" icon="el-icon-plus" size="mini"
+            @click="openApply" v-hasPermi="['system:file:audit:add']">提交作废申请</el-button>
+        </el-form-item>
+      </el-form>
+
+      <el-table v-loading="invalidLoading" :data="invalidList" size="small" border>
+        <el-table-column label="文件名称" prop="fileName" min-width="200" show-overflow-tooltip>
+          <template slot-scope="scope">{{ displayFileName(scope.row) }}</template>
+        </el-table-column>
+        <el-table-column label="项目名称" prop="projectName" min-width="120" show-overflow-tooltip>
+          <template slot-scope="scope">{{ scope.row.projectName || '--' }}</template>
+        </el-table-column>
+        <el-table-column label="版本号" width="90" align="center">
+          <template slot-scope="scope">{{ scope.row.versionNumber || '所有版本' }}</template>
+        </el-table-column>
+        <el-table-column label="申请人" width="150" align="center">
+          <template slot-scope="scope">
+            {{ scope.row.applyUserNickName || scope.row.applyUserName || '--' }}
+          </template>
+        </el-table-column>
+        <el-table-column label="申请原因" prop="applyReason" min-width="180" show-overflow-tooltip>
+          <template slot-scope="scope">{{ scope.row.applyReason || '--' }}</template>
+        </el-table-column>
+        <el-table-column label="状态" width="90" align="center">
+          <template slot-scope="scope">
+            <el-tag v-if="scope.row.auditStatus === '0'" type="warning" size="mini">待审核</el-tag>
+            <el-tag v-else-if="scope.row.auditStatus === '1'" type="success" size="mini">已同意</el-tag>
+            <el-tag v-else type="danger" size="mini">已驳回</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="审核意见" min-width="160" show-overflow-tooltip>
+          <template slot-scope="scope">{{ scope.row.auditRemark || '--' }}</template>
+        </el-table-column>
+        <el-table-column label="申请时间" width="150" align="center">
+          <template slot-scope="scope">{{ parseTime(scope.row.createTime, '{y}-{m}-{d} {h}:{i}') || '--' }}</template>
+        </el-table-column>
+        <el-table-column label="操作" width="160" align="center" fixed="right">
+          <template slot-scope="scope">
+            <!-- 相邻 v-if 按钮须显式 key，避免 Vue 复用同一元素 -->
+            <el-button v-if="scope.row.auditStatus === '0'" key="btn-pass" size="mini" type="success"
+              @click="openInvalidAudit(scope.row, true)" v-hasPermi="['system:file:audit:audit']">通过</el-button>
+            <el-button v-if="scope.row.auditStatus === '0'" key="btn-reject" size="mini" type="danger" plain
+              @click="openInvalidAudit(scope.row, false)" v-hasPermi="['system:file:audit:audit']">驳回</el-button>
+            <span v-if="scope.row.auditStatus !== '0'" class="invalid-done">已处理</span>
+          </template>
+        </el-table-column>
+      </el-table>
+
+      <!-- 不分页：作废申请量小，一次拉全 -->
+      <div v-if="!invalidLoading && !invalidList.length" class="empty-tip">当前没有作废申请</div>
+    </template>
+
     <!-- 查询区：表单绑当前分池自己的条件对象，切 Tab 不带上一条查询 -->
-    <el-form :model="curQuery" ref="queryForm" size="small" :inline="true" v-show="showSearch"
+    <el-form v-if="!isInvalidTab" :model="curQuery" ref="queryForm" size="small" :inline="true" v-show="showSearch"
       label-width="80px" style="margin-top: 4px">
       <el-form-item label="需求名称" prop="fileName">
         <el-input v-model="curQuery.fileName" placeholder="输入需求名称" clearable style="width: 200px"
@@ -26,7 +95,7 @@
       </el-form-item>
     </el-form>
 
-    <el-table v-loading="loading" :data="list" size="small" border>
+    <el-table v-if="!isInvalidTab" v-loading="loading" :data="list" size="small" border>
       <el-table-column label="需求编号" prop="reqCode" width="150" align="center">
         <template slot-scope="scope">
           <span v-if="scope.row.reqCode">{{ scope.row.reqCode }}</span>
@@ -35,7 +104,7 @@
       </el-table-column>
       <el-table-column label="需求名称" prop="fileName" min-width="170" show-overflow-tooltip class-name="req-name-col">
         <template slot-scope="scope">
-          <span class="req-name">{{ scope.row.currentVersionOriginalName || scope.row.fileName }}</span>
+          <span class="req-name">{{ displayFileName(scope.row) }}</span>
         </template>
       </el-table-column>
       <el-table-column label="项目名称" prop="projectName" min-width="110" show-overflow-tooltip>
@@ -84,7 +153,7 @@
       </el-table-column>
     </el-table>
 
-    <pagination v-show="total > 0" :total="total" :page.sync="curQuery.pageNum"
+    <pagination v-if="!isInvalidTab" v-show="total > 0" :total="total" :page.sync="curQuery.pageNum"
       :limit.sync="curQuery.pageSize" @pagination="getList" />
 
     <!-- 审核弹窗 -->
@@ -281,13 +350,75 @@
         </el-timeline>
       </div>
     </el-dialog>
+
+    <!-- 作废审批弹窗：通过 / 驳回共用 -->
+    <el-dialog :title="invalidAuditForm.pass ? '通过作废申请' : '驳回作废申请'"
+      :visible.sync="invalidAuditVisible" width="520px" append-to-body :close-on-click-modal="false">
+      <el-form label-width="90px">
+        <el-form-item label="文件名称">
+          <span class="check-file-name">{{ displayFileName(invalidAuditForm.row) }}</span>
+        </el-form-item>
+        <el-form-item label="申请原因">
+          <span class="check-file-name">{{ invalidAuditForm.applyReason || '--' }}</span>
+        </el-form-item>
+        <el-form-item label="审核意见">
+          <el-input v-model="invalidAuditForm.remark" type="textarea" :rows="3" maxlength="500"
+            show-word-limit placeholder="可选" />
+        </el-form-item>
+        <!-- 通过后直接作废，必须在提交前提醒 -->
+        <el-alert v-if="invalidAuditForm.pass" type="warning" :closable="false" show-icon
+          title="通过后该文件立即作废，可在文件管理中取消作废" />
+      </el-form>
+      <div slot="footer">
+        <el-button type="primary" :loading="invalidAuditSubmitting" @click="submitInvalidAudit">确定</el-button>
+        <el-button @click="invalidAuditVisible = false">取消</el-button>
+      </div>
+    </el-dialog>
+
+    <!-- 提交作废申请弹窗 -->
+    <el-dialog title="提交作废申请" :visible.sync="applyVisible" width="620px" append-to-body
+      :close-on-click-modal="false">
+      <el-form label-width="90px">
+        <el-form-item label="选择文件" required>
+          <el-input v-model="applyQuery.fileName" placeholder="输入文件名搜索" clearable
+            @keyup.enter.native="searchApplyFiles">
+            <el-button slot="append" icon="el-icon-search" @click="searchApplyFiles">搜索</el-button>
+          </el-input>
+        </el-form-item>
+        <el-table v-if="applyFiles.length" :data="applyFiles" size="mini" border max-height="220"
+          highlight-current-row @current-change="onApplyFilePick">
+          <el-table-column label="文件名称" prop="fileName" min-width="200" show-overflow-tooltip>
+            <template slot-scope="scope">{{ displayFileName(scope.row) }}</template>
+          </el-table-column>
+          <el-table-column label="项目" prop="projectName" min-width="120" show-overflow-tooltip>
+            <template slot-scope="scope">{{ scope.row.projectName || '--' }}</template>
+          </el-table-column>
+        </el-table>
+        <div v-if="applyPicked" class="apply-picked">已选：{{ displayFileName(applyPicked) }}</div>
+        <el-form-item label="审核人" required style="margin-top:12px">
+          <el-select v-model="applyForm.auditUserId" filterable placeholder="请选择" style="width:100%"
+            @change="onAuditUserPick">
+            <el-option v-for="u in auditUsers" :key="u.userId"
+              :label="u.nickName ? (u.nickName + '（' + u.userName + '）') : u.userName" :value="u.userId" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="申请原因">
+          <el-input v-model="applyForm.applyReason" type="textarea" :rows="3" maxlength="500"
+            show-word-limit placeholder="可选" />
+        </el-form-item>
+      </el-form>
+      <div slot="footer">
+        <el-button type="primary" :loading="applySubmitting" @click="submitApply">提交</el-button>
+        <el-button @click="applyVisible = false">取消</el-button>
+      </div>
+    </el-dialog>
   </div>
 </template>
 
 <script>
 import { listAuditCenter, checkReq, assignReqGroup, getReqTimeline, archiveReq, matchReqByName, listMergeTargets } from '@/api/fileversion/reqcenter'
 import { operTypeLabel } from '@/utils/fileversion/operType'
-import { downloadFile, listDirTree } from '@/api/fileversion/file'
+import { downloadFile, listDirTree, listFile, listAudit, auditFile, addAudit, getAuditUsers } from '@/api/fileversion/file'
 
 export default {
   name: 'AuditCenter',
@@ -355,13 +486,29 @@ export default {
       // 时间线弹窗
       timelineVisible: false,
       timelineLoading: false,
-      timelineItems: []
+      timelineItems: [],
+      // 作废审核页签
+      invalidLoading: false,
+      invalidList: [],
+      invalidQuery: { fileName: null, auditStatus: '0' },
+      // 作废审批弹窗
+      invalidAuditVisible: false,
+      invalidAuditSubmitting: false,
+      invalidAuditForm: { auditId: null, row: null, applyReason: '', pass: true, remark: '' },
+      // 提交作废申请弹窗
+      applyVisible: false,
+      applySubmitting: false,
+      applyFiles: [],
+      applyPicked: null,
+      applyQuery: { fileName: '' },
+      applyForm: { auditUserId: null, applyReason: '' },
+      auditUsers: []
     }
   },
   created() {
     // 支持从首页快捷入口带 tab 参数直达对应分池（如 tab=toAssign）
     const q = this.$route.query || {}
-    const valid = ['pending', 'toAssign', 'assigned']
+    const valid = ['pending', 'toAssign', 'assigned', 'invalid']
     if (q.tab && valid.indexOf(q.tab) !== -1) {
       this.activeTab = q.tab
     }
@@ -370,6 +517,10 @@ export default {
     this.getList()
   },
   computed: {
+    /** 当前是否作废审核页签：数据源与需求审核不同 */
+    isInvalidTab() {
+      return this.activeTab === 'invalid'
+    },
     /** 派发去向是否包含系统组：控制软件开发任务表单的展开 */
     assignToSystem() {
       return (this.assignForm.groupCodes || []).indexOf('system') >= 0
@@ -450,6 +601,11 @@ export default {
     },
     /** 查询列表 */
     getList() {
+      // 作废页签走自己的数据源
+      if (this.isInvalidTab) {
+        this.getInvalidList()
+        return
+      }
       const q = this.ensureQuery(this.activeTab)
       this.loading = true
       // 分池以当前 Tab 为准
@@ -494,6 +650,146 @@ export default {
       q.projectName = null
       q.pageNum = 1
       this.getList()
+    },
+
+    /* ---------- 作废审核页签 ---------- */
+
+    /** 拉作废申请列表 */
+    getInvalidList() {
+      this.invalidLoading = true
+      const q = { fileName: this.invalidQuery.fileName || null, pageNum: 1, pageSize: 200 }
+      // 空字符串表示「全部」，不传状态条件
+      if (this.invalidQuery.auditStatus) {
+        q.auditStatus = this.invalidQuery.auditStatus
+      }
+      listAudit(q).then(res => {
+        this.invalidList = res.rows || res.data || []
+      }).catch(() => {
+        this.invalidList = []
+      }).finally(() => {
+        this.invalidLoading = false
+      })
+    },
+    handleInvalidQuery() {
+      this.getInvalidList()
+    },
+    /**
+     * 展示用文件名：表格、弹窗、已选提示统一走这里，保证两处不会不一致。
+     * 顺序：最新版本真实名 → 后端已兜底的 file_name → '--'。
+     */
+    displayFileName(row) {
+      if (!row) {
+        return '--'
+      }
+      const candidates = [row.currentVersionOriginalName, row.fileName]
+      for (let i = 0; i < candidates.length; i++) {
+        const v = candidates[i]
+        if (v && String(v).trim()) {
+          return v
+        }
+      }
+      return '--'
+    },
+    resetInvalidQuery() {
+      this.invalidQuery = { fileName: null, auditStatus: '0' }
+      this.getInvalidList()
+    },
+    /** 打开通过/驳回弹窗 */
+    openInvalidAudit(row, pass) {
+      this.invalidAuditForm = {
+        auditId: row.auditId,
+        // 弹窗与表格同源取展示名，避免两边不一致
+        row: row,
+        applyReason: row.applyReason,
+        pass: pass,
+        remark: ''
+      }
+      this.invalidAuditVisible = true
+    },
+    submitInvalidAudit() {
+      const f = this.invalidAuditForm
+      this.invalidAuditSubmitting = true
+      // auditStatus: '1' 通过（文件随之作废）/ '2' 驳回
+      auditFile(f.auditId, f.pass ? '1' : '2', (f.remark || '').trim() || null).then(res => {
+        this.$modal.msgSuccess((res && res.msg) || '已处理')
+        this.invalidAuditVisible = false
+        this.getInvalidList()
+      }).catch(() => {
+      }).finally(() => {
+        this.invalidAuditSubmitting = false
+      })
+    },
+    /** 打开提交作废申请弹窗 */
+    openApply() {
+      this.applyQuery = { fileName: '' }
+      this.applyFiles = []
+      this.applyPicked = null
+      this.applyForm = { auditUserId: null, applyReason: '' }
+      this.applyVisible = true
+      this.loadAuditUsers()
+    },
+    loadAuditUsers() {
+      if (this.auditUsers.length) {
+        return
+      }
+      getAuditUsers().then(res => {
+        this.auditUsers = (res.data || []).map(u => ({
+          userId: u.userId, userName: u.userName, nickName: u.nickName
+        }))
+      }).catch(() => {
+        this.auditUsers = []
+      })
+    },
+    /** 搜可作废的文件（复用需求列表接口） */
+    searchApplyFiles() {
+      const kw = (this.applyQuery.fileName || '').trim()
+      listFile({ fileName: kw || null, pageNum: 1, pageSize: 20 }).then(res => {
+        this.applyFiles = res.rows || []
+      }).catch(() => {
+        this.applyFiles = []
+      })
+    },
+    onApplyFilePick(row) {
+      this.applyPicked = row
+    },
+    onAuditUserPick(userId) {
+      const u = this.auditUsers.find(x => x.userId === userId)
+      if (u) {
+        this.applyForm.auditUserName = u.userName
+        this.applyForm.auditUserNickName = u.nickName
+      }
+    },
+    submitApply() {
+      if (!this.applyPicked) {
+        this.$message.warning('请选择文件')
+        return
+      }
+      if (!this.applyForm.auditUserId) {
+        this.$message.warning('请选择审核人')
+        return
+      }
+      const f = this.applyForm
+      // 写库时不要占位符：有真名就写，没有就留空由后端补齐
+      const pickedName = this.applyPicked.currentVersionOriginalName || this.applyPicked.fileName || ''
+      this.applySubmitting = true
+      addAudit({
+        fileId: this.applyPicked.fileId,
+        versionId: '',
+        fileName: pickedName,
+        projectName: this.applyPicked.projectName || '-',
+        versionNumber: '所有版本',
+        auditUserId: f.auditUserId,
+        auditUserName: f.auditUserName,
+        auditUserNickName: f.auditUserNickName,
+        applyReason: (f.applyReason || '').trim()
+      }).then(res => {
+        this.$modal.msgSuccess((res && res.msg) || '已提交')
+        this.applyVisible = false
+        this.getInvalidList()
+      }).catch(() => {
+      }).finally(() => {
+        this.applySubmitting = false
+      })
     },
     /** 下载当前版本 */
     handleDownload(row) {
@@ -1009,6 +1305,25 @@ export default {
 .audit-center .check-file-path {
   color: #606266;
   word-break: break-all;
+}
+
+/* 作废审核页签：已处理行、选中提示、空态 */
+.audit-center .invalid-done {
+  color: #909399;
+  font-size: 12px;
+}
+
+.audit-center .apply-picked {
+  margin-top: 8px;
+  color: #172B4D;
+  font-size: 13px;
+}
+
+.audit-center .empty-tip {
+  padding: 24px 0;
+  text-align: center;
+  color: #909399;
+  font-size: 13px;
 }
 
 .audit-center .tip-text {

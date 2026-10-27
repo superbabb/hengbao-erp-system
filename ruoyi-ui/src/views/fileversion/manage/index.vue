@@ -479,7 +479,7 @@
             placeholder="输入关键词检索目录，或直接写 /项目A/业务1/"
             style="width:100%"
             clearable
-            :trigger-on-focus="true"
+            :trigger-on-focus="false"
             popper-class="path-autocomplete-popper"
             @select="onTargetPathPick">
             <template slot-scope="{ item }">
@@ -708,6 +708,13 @@ import { mapGetters } from 'vuex'
 // 且每批总大小不超过 2GB（先到先切），避免超出 Tomcat/网关的单次请求默认限制
 const UPLOAD_BATCH_MAX_COUNT = 50
 const UPLOAD_BATCH_MAX_SIZE = 2 * 1024 * 1024 * 1024
+
+/*
+ * 「修改路径」目标路径候选的展示上限。
+ * 不超过 35 条：多了反而要往下翻，不如把关键词敲具体一些。
+ */
+const PATH_SUGGEST_MAX = 35
+const PATH_SUGGEST_EMPTY = 20   // 未输入关键词时列这么多，方便直接浏览
 
 // 虚拟滚动相关常量（去掉分页后，只渲染可视区域内的项）
 const LIST_ROW_HEIGHT = 52      // 列表视图每行高度（px，需与 .list-row 实际高度一致）
@@ -2005,7 +2012,7 @@ export default {
       const kw = (qs || '').trim()
       const segs = kw.split('/').map(s => s.trim().toLowerCase()).filter(Boolean)
       if (!segs.length) {
-        cb(all.slice(0, 20))
+        cb(all.slice(0, PATH_SUGGEST_EMPTY))
         return
       }
       const scored = []
@@ -2030,7 +2037,7 @@ export default {
       scored.sort((a, b) => b.score - a.score
         || a.d.value.length - b.d.value.length
         || a.d.value.localeCompare(b.d.value, 'zh-Hans-CN'))
-      cb(scored.slice(0, 30).map(x => x.d))
+      cb(scored.slice(0, PATH_SUGGEST_MAX).map(x => x.d))
     },
     /** 选中候选：统一补齐尾部斜杠 */
     onTargetPathPick(item) {

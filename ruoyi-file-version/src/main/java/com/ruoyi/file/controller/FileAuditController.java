@@ -7,6 +7,7 @@ import com.ruoyi.common.core.controller.BaseController;
 import com.ruoyi.common.core.domain.AjaxResult;
 import com.ruoyi.common.core.page.TableDataInfo;
 import com.ruoyi.common.utils.SecurityUtils;
+import com.ruoyi.common.utils.StringUtils;
 import com.ruoyi.file.domain.FileAudit;
 import com.ruoyi.file.domain.FileManage;
 import com.ruoyi.file.service.IFileAuditService;
@@ -50,6 +51,7 @@ public class FileAuditController extends BaseController {
         fileAudit.setApplyUserId(SecurityUtils.getUserId());
         fileAudit.setApplyUserName(SecurityUtils.getUsername());
         fileAudit.setApplyUserNickName(SecurityUtils.getLoginUser().getUser().getNickName());
+        fillFileNameIfAbsent(fileAudit);
         int rows = fileAuditService.insertFileAudit(fileAudit);
         if (rows > 0) {
             // 业务日志：记录谁对哪个文件/版本提交了作废申请
@@ -61,6 +63,24 @@ public class FileAuditController extends BaseController {
                             + (reason.isEmpty() ? "" : "，申请理由：" + reason));
         }
         return toAjax(rows);
+    }
+
+    /**
+     * 申请单的文件名兜底：前端没传（或传空）时按 fileId 回填。
+     * <p>
+     * 审计表 file_name 为空的记录在列表里只能靠联查兜底，写时补齐可让新数据自洽。
+     * 取值顺序与列表兜底一致：主表文件名 → 最新版本真实文件名。
+     */
+    private void fillFileNameIfAbsent(FileAudit fileAudit) {
+        if (StringUtils.isNotEmpty(fileAudit.getFileName()) || StringUtils.isEmpty(fileAudit.getFileId())) {
+            return;
+        }
+        FileManage fileManage = fileManageService.selectFileManageById(fileAudit.getFileId());
+        if (fileManage == null) {
+            return;
+        }
+        fileAudit.setFileName(StringUtils.isNotEmpty(fileManage.getFileName())
+                ? fileManage.getFileName() : fileManage.getCurrentVersionOriginalName());
     }
 
     /**
