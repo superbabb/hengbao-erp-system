@@ -84,4 +84,24 @@ public interface FileDictMapper
      * @return 结果
      */
     public int deleteFileDictByVersionId(String versionId);
+
+    /**
+     * 按标签值删除“文件级”标签关联（仅 version_id IS NULL）
+     *
+     * @param fileId     文件ID
+     * @param dictValues 标签值集合
+     * @return 结果
+     */
+    public int deleteFileLevelDictByValues(@Param("fileId") String fileId,
+                                          @Param("dictValues") List<String> dictValues);
+
+    /**
+     * 按标签值删除某版本的标签关联
+     *
+     * @param versionId  版本ID
+     * @param dictValues 标签值集合
+     * @return 结果
+     */
+    public int deleteVersionDictByValues(@Param("versionId") String versionId,
+                                         @Param("dictValues") List<String> dictValues);
 }

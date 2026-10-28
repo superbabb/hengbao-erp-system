@@ -358,7 +358,7 @@ public interface IFileManageService
     public int saveVersionTags(String versionId, String fileId, List<String> tags);
 
     /**
-     * 设置文件夹标签并级联到所有子文件/子文件夹（仅追加它们缺失的新增标签）
+     * 设置文件夹标签并级联到所有子文件/子文件夹：新增的向下追加，移除的向下删除
      *
      * @param folderId 文件夹ID
      * @param tags     标签值列表

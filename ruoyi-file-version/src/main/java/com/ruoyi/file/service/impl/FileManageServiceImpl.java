@@ -2334,7 +2334,7 @@ public class FileManageServiceImpl implements IFileManageService {
     }
 
     /**
-     * 设置文件夹标签并级联到所有子文件/子文件夹（仅追加它们缺失的新增标签）
+     * 设置文件夹标签并级联到所有子文件/子文件夹（新增的向下追加，移除的向下删除）
      *
      * @param folderId 文件夹ID
      * @param tags     标签值列表
@@ -2343,7 +2343,7 @@ public class FileManageServiceImpl implements IFileManageService {
     @Override
     @Transactional
     public int saveFolderTagsWithCascade(String folderId, List<String> tags) {
-        // 1. 计算本次新增的标签（与现有标签的差集）
+        // 1. 计算本次新增/移除的标签（与现有标签的差集）
         List<String> oldTags = fileDictMapper.selectDictValuesByFileId(folderId);
         Set<String> oldSet = oldTags == null ? new HashSet<>() : new HashSet<>(oldTags);
         List<String> addedTags = new ArrayList<>();
@@ -2354,11 +2354,28 @@ public class FileManageServiceImpl implements IFileManageService {
                 }
             }
         }
+        Set<String> newSet = new HashSet<>();
+        if (tags != null) {
+            for (String tag : tags) {
+                if (tag != null && !tag.trim().isEmpty()) {
+                    newSet.add(tag.trim());
+                }
+            }
+        }
+        List<String> removedTags = new ArrayList<>();
+        for (String old : oldSet) {
+            if (!newSet.contains(old)) {
+                removedTags.add(old);
+            }
+        }
 
         // 2. 保存文件夹自身的标签（全量覆盖）
         int count = saveFileTags(folderId, tags);
 
-        // 3. 级联：给所有子文件/子文件夹追加它们缺失的新增标签
+        // 3. 级联：先删除被移除的标签，再追加新增标签（dict_value 比较不区分大小写，反序会误删本次新增）
+        if (!removedTags.isEmpty()) {
+            cascadeRemoveTags(folderId, removedTags);
+        }
         if (!addedTags.isEmpty()) {
             cascadeAddTags(folderId, addedTags);
         }
@@ -2463,6 +2480,64 @@ public class FileManageServiceImpl implements IFileManageService {
         if (!toInsert.isEmpty()) {
             fileDictMapper.batchInsertFileDict(toInsert);
         }
+    }
+
+    /**
+     * 递归从指定文件夹下的所有子项（含子文件夹递归）删除指定标签，没有则跳过
+     *
+     * @param parentFolderId 父文件夹ID
+     * @param tags           需要删除的标签值列表
+     */
+    private void cascadeRemoveTags(String parentFolderId, List<String> tags) {
+        // 清除可能残留的分页参数，确保递归查询能获取全部子项
+        PageHelper.clearPage();
+        FileManage query = new FileManage();
+        query.setParentId(parentFolderId);
+        List<FileManage> children = fileManageMapper.selectFileManageList(query);
+        if (children == null || children.isEmpty()) {
+            return;
+        }
+        for (FileManage child : children) {
+            if ("1".equals(child.getIsFolder())) {
+                // 子文件夹：标签记在文件级（并继续向下递归）
+                removeFileLevelTags(child.getFileId(), tags);
+                cascadeRemoveTags(child.getFileId(), tags);
+            } else {
+                // 子文件：删除当前版本级与文件级标签
+                removeVersionTags(child.getFileId(), tags);
+            }
+        }
+    }
+
+    /**
+     * 按标签值删除文件/文件夹的“文件级”标签
+     *
+     * @param fileId 文件/文件夹ID
+     * @param tags   需要删除的标签值列表
+     */
+    private void removeFileLevelTags(String fileId, List<String> tags) {
+        if (fileId == null || fileId.isEmpty() || tags == null || tags.isEmpty()) {
+            return;
+        }
+        fileDictMapper.deleteFileLevelDictByValues(fileId, tags);
+    }
+
+    /**
+     * 按标签值删除文件的版本级标签与文件级标签。
+     * 文件标签展示口径是当前版本级优先、无版本级时回退文件级，两级都删才不会从回退口径重新出现。
+     *
+     * @param fileId 文件ID
+     * @param tags   需要删除的标签值列表
+     */
+    private void removeVersionTags(String fileId, List<String> tags) {
+        if (fileId == null || fileId.isEmpty() || tags == null || tags.isEmpty()) {
+            return;
+        }
+        FileVersion current = fileVersionService.selectCurrentVersionByFileId(fileId);
+        if (current != null) {
+            fileDictMapper.deleteVersionDictByValues(current.getVersionId(), tags);
+        }
+        fileDictMapper.deleteFileLevelDictByValues(fileId, tags);
     }
 
     /**

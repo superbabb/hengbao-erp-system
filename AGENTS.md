@@ -1,0 +1,92 @@
+本项目是Springboot+vue2的需求表管理系统，使用sqlserver作为数据库。
+
+本地数据库连接必须使用sqlcmd -E命令连接, 本地数据库为DB_Compliance
+
+服务器数据库连接信息必须通过环境变量引用，禁止直接写出地址或端口：
+
+- 主机：`$DB_HOST`
+- 端口：`$DB_PORT`
+- 库名：`$DB_NAME`
+- 测试库: `$DB_NAME_TEST`
+- 密码:  `$DB_Pass`
+- 用户名: `$DB_UserName`
+
+任何数据库连接命令都必须使用上述变量，不得猜测或硬编码具体值。
+
+不要在前端用户做出操作时返回太长的提示，基本上只要提示能覆盖他们需要的信息即可，不要告诉他们还剩多少工序，或者需求表的状态等，他们不关心这个。所有提示都不要超过1行。
+
+真机测试在我的本轮对话中没有要求的前提下不要自主使用浏览器进行测试。
+
+本机使用edge浏览器开放远程调试功能在9222端口。
+
+如果有测试的需要告诉我测试步骤，如果需要我反馈信息，则告诉我需要的信息即可。
+
+注释使用简短注释，保留业务事实，1.不要写入任何自我辩解 2.功能的取舍推论过程不要写入注释。 3. 当不确认是否应该写入注释时，默认不写入注释。
+
+用例：可以接受的注释：
+
+```vue
+ /**
+     * 本组「待派发」列表 —— 「一次派发多个需求表」待选清单的数据源。
+     */
+    loadPendingList() {
+//业务代码
+    },
+
+```
+
+```java
+     /**
+     * 替换归档件后把该需求全部派发记录的版本指向换成新版本。
+     * 关闭信息的业务列为 close_flag / close_by / close_time / close_remark ，
+     * 
+     * @param fileId        需求表 ID
+     * @param oldVersionIds 旧版本 ID
+     * @param newVersionId  新版本 ID
+     * @return 更新行数
+     */
+    int rebindAssignVersion(@Param("fileId") String fileId,
+                            @Param("newVersionId") String newVersionId,
+                            @Param("oldVersionIds") java.util.List<String> oldVersionIds);
+
+```
+
+
+
+不可以接受的注释
+
+```vue
+ /**
+     * 阶段 4.5（2026-10-15）：本组「待派发」列表 —— 「一起派」清单的数据源。
+     * <p>
+     * 与项目**无关**：首次归并时项目还不存在，清单不能依赖 projectId。
+     * 进页时取一次即可（不随选项目变化）。非系统线不需要。
+     */
+    loadPendingList() {
+//业务代码
+    },
+
+```
+
+```java
+       /**
+     * 替换归档件后把该需求全部派发记录的版本指向换成新版本。
+     * <p>
+     * 必须连已关闭的一起改：派发判重按「需求 + 组 + 版本」查，
+     * 且该查询有意让已关闭记录参与判重（关闭 = 这条线的终点）。
+     * 若只改未关闭的，关闭保护会因为当前版本变了而失效，
+     * 已终止的组可被重复派发。
+     * 关闭的历史真相由 close_flag / close_by / close_time / close_remark 承载，
+     * 不依赖 version_id。
+     *
+     * @param fileId        需求表 ID
+     * @param oldVersionIds 旧版本 ID（该需求在 sys_file_version 里除新版本外的全部）；空则不限制
+     * @param newVersionId  新版本 ID
+     * @return 更新行数
+     */
+    int rebindAssignVersion(@Param("fileId") String fileId,
+                            @Param("newVersionId") String newVersionId,
+                            @Param("oldVersionIds") java.util.List<String> oldVersionIds);
+
+```
+

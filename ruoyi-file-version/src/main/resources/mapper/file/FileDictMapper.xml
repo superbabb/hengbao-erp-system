@@ -30,6 +30,37 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         delete from file_dict where version_id = #{versionId}
     </delete>
 
+    <!-- 按标签值删除文件级标签，供文件夹标签级联删除使用；空集合时不输出 in() -->
+    <delete id="deleteFileLevelDictByValues">
+        delete from file_dict
+         where file_id = #{fileId}
+           and version_id is null
+        <choose>
+            <when test="dictValues != null and dictValues.size > 0">
+                and dict_value in
+                <foreach collection="dictValues" item="v" open="(" separator="," close=")">#{v}</foreach>
+            </when>
+            <otherwise>
+                and 1 = 0
+            </otherwise>
+        </choose>
+    </delete>
+
+    <!-- 按标签值删除版本级标签，供文件夹标签级联删除使用；空集合时不输出 in() -->
+    <delete id="deleteVersionDictByValues">
+        delete from file_dict
+         where version_id = #{versionId}
+        <choose>
+            <when test="dictValues != null and dictValues.size > 0">
+                and dict_value in
+                <foreach collection="dictValues" item="v" open="(" separator="," close=")">#{v}</foreach>
+            </when>
+            <otherwise>
+                and 1 = 0
+            </otherwise>
+        </choose>
+    </delete>
+
     <!-- 文件级标签（version_id 为空），作为兼容/兜底 -->
     <select id="selectDictValuesByFileId" parameterType="String" resultType="String">
         select dict_value from file_dict where file_id = #{fileId} and version_id is null
