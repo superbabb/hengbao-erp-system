@@ -271,3 +271,26 @@ export function batchRemoveFile(fileIds) {
     timeout: 0
   })
 }
+
+// 替换归档件：候选查询（按文件名模糊匹配已归档需求表）
+export function replaceCandidates(keyword) {
+  return request({
+    url: '/system/file/replaceCandidates',
+    method: 'get',
+    params: { keyword: keyword || undefined }
+  })
+}
+
+// 替换归档件：上传新文件到指定需求表（fileId 不变，新增版本，旧版本留档）
+export function replaceArchivedFile(fileId, formData) {
+  return request({
+    url: '/system/file/' + fileId + '/replace',
+    method: 'post',
+    data: formData,
+    // 交给 axios 自己设 Content-Type：手写 multipart/form-data 会丢 boundary
+    headers: {
+      'Content-Type': undefined
+    },
+    timeout: 0
+  })
+}

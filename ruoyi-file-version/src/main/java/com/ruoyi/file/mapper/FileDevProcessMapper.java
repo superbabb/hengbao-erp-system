@@ -264,6 +264,20 @@ public interface FileDevProcessMapper
                       @Param("fromSeqNo") Integer fromSeqNo);
 
     /**
+     * 某任务在某张表上的工序行（编辑任务时判断能否移除）。
+     */
+    List<FileDevProcess> selectByTaskAndFile(@Param("taskId") Long taskId,
+                                            @Param("fileId") String fileId);
+
+    /**
+     * 删掉某任务在某张表上的全部工序（配合归档使用）。
+     *
+     * @return 删除行数
+     */
+    int deleteByTaskAndFile(@Param("taskId") Long taskId,
+                            @Param("fileId") String fileId);
+
+    /**
      * 按「任务 + 支线 + 工序编码」批量验收：'1' → 目标状态。
      *
      * @param taskId      任务ID

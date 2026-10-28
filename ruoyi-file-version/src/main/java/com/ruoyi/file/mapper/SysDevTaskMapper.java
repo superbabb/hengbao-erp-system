@@ -73,6 +73,13 @@ public interface SysDevTaskMapper
                        @Param("createBy") String createBy);
 
     /**
+     * 解除任务与需求表的关联（编辑任务时移除表）。
+     *
+     * @return 删除行数
+     */
+    int deleteTaskFile(@Param("taskId") Long taskId, @Param("fileId") String fileId);
+
+    /**
      * 某任务关联的全部需求表 ID；无关联时返回空列表。
      *
      * @param taskId 任务ID
@@ -173,6 +180,30 @@ public interface SysDevTaskMapper
      * 临时派单的可选需求：已归档、未删除，关键词模糊匹配（不看是否派到本组）。
      */
     java.util.List<DevAssignVo> searchDispatchableFiles(@Param("keyword") String keyword);
+
+    /**
+     * 同项目下的其他已归档需求表（临时派单多选的「一起派」候选）。
+     *
+     * @param projectId     项目 ID
+     * @param excludeFileId 排除当前表
+     * @return 候选表（含 inProgress 标记）
+     */
+    java.util.List<DevAssignVo> searchArchivedByProject(@Param("projectId") String projectId,
+                                                        @Param("excludeFileId") String excludeFileId);
+
+    /**
+     * 可加入某任务的需求表候选（编辑任务时「添加需求表」用）。
+     * <p>
+     * 已归档及以上、未删除、不是文件夹；排除已在本任务里的，
+     * 以及已在同支线其他未结单任务里的。
+     *
+     * @param lineType 任务支线
+     * @param taskId   当前任务ID
+     * @param keyword  关键词（可空）
+     */
+    java.util.List<DevAssignVo> searchAttachableFiles(@Param("lineType") String lineType,
+                                                      @Param("taskId") Long taskId,
+                                                      @Param("keyword") String keyword);
 
     /**
      * 该任务下**还没验收完**的工序数（S3.5 第 2 项）：0 = 工序全部已验收。

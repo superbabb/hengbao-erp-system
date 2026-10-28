@@ -89,14 +89,20 @@ public interface ISysDevTaskService
   /**
    * 开发需求列表预填。
    * <p>
-   * 优先取该表在本支线上未结单任务的条目（临时派单重开时能看到上次的修改），
-   * 没有任务时回退到需求表级条目（审核派发时录入的）。
+   * 优先级：任务级 → 表级 → 项目级兼底。
    *
    * @param fileId   需求表 ID
-   * @param lineType 支线编码（可空，空则直接读表级）
+   * @param lineType 支线编码（可空）
    * @return 需求描述列表，按序号排列；没有则空列表
    */
   java.util.List<String> listRequirementPrefill(String fileId, String lineType);
+
+  /**
+   * 同 {@link #listRequirementPrefill}，额外回传内容来源。
+   *
+   * @return {@code items}（List&lt;String&gt;）与 {@code source}（task / file / project / none）
+   */
+  java.util.Map<String, Object> prefillRequirementDetail(String fileId, String lineType);
 
   /**
    * 管理员专用：全部任务 + 每个任务的工序 + 全部数据组工序。
@@ -144,6 +150,37 @@ public interface ISysDevTaskService
    * 临时派单的可选需求：已归档、未删除，按关键词模糊搜。
    */
   java.util.List<com.ruoyi.file.domain.vo.DevAssignVo> searchDispatchableFiles(String keyword);
+
+  /**
+   * 同项目下的其他已归档需求表（临时派单多选的「一起派」候选）。
+   *
+   * @param projectId     项目 ID；为空返回空列表
+   * @param excludeFileId 排除当前表
+   */
+  java.util.List<com.ruoyi.file.domain.vo.DevAssignVo> searchArchivedByProject(String projectId, String excludeFileId);
+
+  /**
+   * 派发人员编辑任务：基本信息 / 增减需求表 / 重算编号。
+   *
+   * @param body 见实现类注释的入参说明
+   * @return 结果（含最终 taskNo）
+   */
+  AjaxResult updateTaskInfo(java.util.Map<String, Object> body);
+
+  /**
+   * 可加入某任务的需求表候选（编辑任务时用）。
+   *
+   * @param taskId  当前任务ID
+   * @param keyword 关键词（可空）
+   */
+  java.util.List<com.ruoyi.file.domain.vo.DevAssignVo> searchAttachableFiles(Long taskId, String keyword);
+
+  /**
+   * 某任务的编辑变更日志，按时间倒序。
+   *
+   * @param taskId 任务ID
+   */
+  java.util.List<com.ruoyi.file.domain.SysDevTaskChangeLog> listChangeLogs(Long taskId);
 
   /**
    * 工序级换人：只换这一道工序的开发人员，同任务其它工序不动。

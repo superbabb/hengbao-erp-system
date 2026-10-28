@@ -404,6 +404,21 @@
            and seq_no &gt;= #{fromSeqNo}
     </delete>
 
+    <!-- 某任务在某张表上的工序行（编辑任务时判断能否移除） -->
+    <select id="selectByTaskAndFile" resultMap="FileDevProcessResult">
+        <include refid="selectDevProcessVo"/>
+        where p.task_id = #{taskId}
+          and p.file_id = #{fileId}
+        order by p.seq_no asc
+    </select>
+
+    <!-- 删掉某任务在某张表上的全部工序（先归档再调本语句） -->
+    <delete id="deleteByTaskAndFile">
+        delete from sys_file_dev_process
+         where task_id = #{taskId}
+           and file_id = #{fileId}
+    </delete>
+
     <!--
         已废弃：返工改用「归档 + 重建」，不再就地归零。
         保留仅作兼容，新代码不要再用。

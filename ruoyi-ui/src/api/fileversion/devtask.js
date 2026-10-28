@@ -98,6 +98,15 @@ export function searchFiles(keyword) {
   })
 }
 
+// 临时派单：同项目下的其他已归档需求表（逐工序页的「一起派」候选）
+export function searchArchivedByProject(projectId, excludeFileId) {
+  return request({
+    url: '/system/file/devtask/searchArchivedByProject',
+    method: 'get',
+    params: { projectId: projectId, excludeFileId: excludeFileId || undefined }
+  })
+}
+
 // 我的任务：按工序负责人筛，每个任务带工序清单
 // tab：'0' 待完成 / '1' 待验收 / '2' 已完成 / 其它 全部
 export function myDevTasks(tab) {
@@ -145,6 +154,35 @@ export function deleteAndRedispatch(data) {
     url: '/system/file/devtask/deleteAndRedispatch',
     method: 'post',
     data: data
+  })
+}
+
+// 派发人员编辑任务：基本信息 / 增减需求表 / 重算编号
+// data: { taskId, taskNo, autoTaskNo, category, projectName, projectType, orderNo,
+//         orderTime, expectFinishTime, remark, workerRemark, addFileIds[], removeFileIds[],
+//         requirements[] }
+export function updateTaskInfo(data) {
+  return request({
+    url: '/system/file/devtask/updateInfo',
+    method: 'post',
+    data: data
+  })
+}
+
+// 编辑任务：「添加需求表」候选（排除已在本任务、及其他未结单任务里的）
+export function searchAttachable(taskId, keyword) {
+  return request({
+    url: '/system/file/devtask/searchAttachable/' + taskId,
+    method: 'get',
+    params: { keyword: keyword || undefined }
+  })
+}
+
+// 某任务的编辑变更记录（详情页「修改记录」用）
+export function taskChangeLogs(taskId) {
+  return request({
+    url: '/system/file/devtask/changeLogs/' + taskId,
+    method: 'get'
   })
 }
 

@@ -48,6 +48,19 @@ public interface FileAssignMapper
     FileAssign selectLatestGroupAssign(FileAssign query);
 
     /**
+     * 替换归档件后把该需求全部派发记录的版本指向换成新版本。
+     * 关闭信息的业务列为 close_flag / close_by / close_time / close_remark ，
+     *
+     * @param fileId        需求表 ID
+     * @param oldVersionIds 旧版本 ID
+     * @param newVersionId  新版本 ID
+     * @return 更新行数
+     */
+    int rebindAssignVersion(@Param("fileId") String fileId,
+                            @Param("newVersionId") String newVersionId,
+                            @Param("oldVersionIds") java.util.List<String> oldVersionIds);
+
+    /**
      * 按角色标识查用户（用于「派人」时按线路过滤开发人员）。
      * <p>
      * 只返回启用且未删除的用户；同一用户挂多个角色时去重。

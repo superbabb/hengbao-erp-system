@@ -42,6 +42,17 @@ public interface SysProjectMapper
     List<SysProjectVo> searchCandidates(@Param("keyword") String keyword);
 
     /**
+     * 项目自身的属性（项目类型 / 分类 / 施工单号）。
+     * <p>
+     * {@code sys_project} 不存这三列，取自该项目最近一个任务，
+     * 与 {@link #searchCandidates} 的回填口径一致。
+     *
+     * @param projectId 项目ID
+     * @return {@code {projectType, category, orderNo}}；项目无任务时返回 null
+     */
+    Map<String, Object> selectLatestTaskAttrs(@Param("projectId") String projectId);
+
+    /**
      * 项目下的需求表清单（含状态、含「是否已派到本组」标记），任务列表展开行用。
      *
      * @param projectId 项目ID

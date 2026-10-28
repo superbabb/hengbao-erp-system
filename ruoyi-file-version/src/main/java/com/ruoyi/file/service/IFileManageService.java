@@ -289,6 +289,19 @@ public interface IFileManageService
     public AjaxResult uploadFileVersion(MultipartFile file, String fileId, String versionName, String versionDesc, String tags);
 
     /**
+     * 替换已归档需求表的附件（审核用户按文件名匹配）。
+     * <p>
+     * 与 {@link #uploadFileVersion} 的区别：
+     * 不推审核、不改展示名与路径，旧版本行与旧物理文件全部保留；
+     * 需求编号、文件 ID、项目、目录等全部继承，任务与派发不受影响。
+     *
+     * @param file   新附件
+     * @param fileId 目标需求表 ID
+     * @return 结果（含新版本号）
+     */
+    public AjaxResult replaceArchivedFile(MultipartFile file, String fileId);
+
+    /**
      * 提交需求（「我的提交」页顶端入口）—— 单个文件，直接进审核。
      * <p>
      * 此时还不知道该文件属于哪个需求，先作为独立需求入库（状态 10）。

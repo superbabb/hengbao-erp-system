@@ -64,6 +64,9 @@
         <el-button type="success" icon="el-icon-folder-add" size="small" @click="openCreateFolder"
           v-hasPermi="['system:file:new_folder']" class="btn-new-folder">新建文件夹
         </el-button>
+        <el-button type="warning" icon="el-icon-refresh" size="small"
+          @click="openReplacePage" v-hasPermi="['system:file:check:audit']" class="btn-upload">替换
+        </el-button>
         <el-button v-if="canBatchDownload && canBatchRemove" type="warning" icon="el-icon-s-check" size="small"
           @click="enterBatchMode(null)" class="btn-upload">批量操作
         </el-button>
@@ -327,6 +330,8 @@
         </div>
       </div>
     </div>
+
+    <!-- 替换归档件已改为独立页面 /aux/replacereq，本页不再弹窗 -->
 
     <!-- 新建文件夹对话框 -->
     <el-dialog title="新建文件夹" :visible.sync="createFolderVisible" width="480px" append-to-body
@@ -2080,6 +2085,11 @@ export default {
       } else if (command === 'batch') {
         this.openBatchUpload();
       }
+    },
+
+    // 替换归档件已改为独立页面（/aux/replacereq），本页只负责跳转
+    openReplacePage() {
+      this.$router.push('/aux/replacereq');
     },
     // ===== 批量选择模式（批量下载/批量删除）=====
     enterBatchMode(action) {

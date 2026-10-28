@@ -86,6 +86,16 @@ public class SysProjectServiceImpl implements ISysProjectService
     }
 
     @Override
+    public java.util.Map<String, Object> latestTaskAttrs(String projectId)
+    {
+        if (StringUtils.isEmpty(projectId))
+        {
+            return null;
+        }
+        return sysProjectMapper.selectLatestTaskAttrs(projectId);
+    }
+
+    @Override
     public SysProject resolveByName(String projectName)
     {
         if (StringUtils.isEmpty(projectName))

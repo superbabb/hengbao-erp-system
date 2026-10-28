@@ -134,6 +134,31 @@
         order by assign_time desc
     </select>
 
+    <!--
+        替换归档件后把该需求全部派发记录的版本指向换成新版本。
+        必须包含已关闭记录：派发判重按「需求 + 组 + 版本」查，且该查询有意让
+        已关闭记录参与判重（见 selectLatestGroupAssign），只改未关闭的会让
+        关闭保护失效，已终止的组可被重复派发。
+        关闭的历史真相由 close_flag / close_by / close_time / close_remark 承载。
+        oldVersionIds 为空时只改 version_id is null 的历史记录。
+    -->
+    <update id="rebindAssignVersion">
+        update sys_file_assign
+           set version_id = #{newVersionId}
+         where file_id = #{fileId}
+        <choose>
+            <when test="oldVersionIds != null and oldVersionIds.size() > 0">
+                and (version_id is null or version_id in
+                <foreach collection="oldVersionIds" item="vid" open="(" separator="," close=")">
+                    #{vid}
+                </foreach>)
+            </when>
+            <otherwise>
+                and version_id is null
+            </otherwise>
+        </choose>
+    </update>
+
     <!-- ================================================================
          「开发组派发」页（组级派发）
          ================================================================ -->

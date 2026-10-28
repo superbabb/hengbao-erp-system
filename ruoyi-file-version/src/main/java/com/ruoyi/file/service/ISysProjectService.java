@@ -71,4 +71,12 @@ public interface ISysProjectService
      * 用于判定本次派发是「新单」还是「升级」：命中即升级。
      */
     java.util.List<SysProject> selectByName(String projectName);
+
+    /**
+     * 项目自身的属性（项目类型 / 分类 / 施工单号），取自该项目最近一个任务。
+     *
+     * @param projectId 项目ID
+     * @return {@code {projectType, category, orderNo}}；项目无任务时返回 null
+     */
+    java.util.Map<String, Object> latestTaskAttrs(String projectId);
 }

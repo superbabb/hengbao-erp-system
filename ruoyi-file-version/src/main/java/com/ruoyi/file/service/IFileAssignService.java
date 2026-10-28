@@ -97,6 +97,16 @@ public interface IFileAssignService
     AjaxResult tryFinish(String fileId, String remark);
 
     /**
+     * 重算任务能否结单（供编辑任务增减表后调用）。
+     * <p>
+     * 结单判定依赖「关联表数 × 支线工序数」，增减表后必须重跑一次，
+     * 否则任务状态与实际不符。幂等。
+     *
+     * @param taskId 任务ID
+     */
+    void recalcTaskClose(Long taskId);
+
+    /**
      * 某任务下的全部工序，供组长打包下载该任务附件用。
      *
      * @param taskId 任务ID

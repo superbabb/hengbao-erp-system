@@ -54,6 +54,9 @@ public class FileManageController extends BaseController
     private IFileManageService fileManageService;
 
     @Autowired
+    private com.ruoyi.file.mapper.FileManageMapper fileManageMapper;
+
+    @Autowired
     private IFileVersionService fileVersionService;
 
     @Autowired
@@ -748,6 +751,47 @@ public class FileManageController extends BaseController
         fileOperLogService.insertFileOperLog(folder, "download", null, null, "下载文件夹：" + folder.getFileName());
     }
 
+
+    /**
+     * 替换归档件：候选查询（按文件名模糊匹配已归档需求表）。
+     * <p>
+     * 关键词为空时返回最近更新的若干条，便于直接浏览。
+     */
+    @PreAuthorize("@ss.hasPermi('system:file:list')")
+    @GetMapping("/replaceCandidates")
+    public AjaxResult replaceCandidates(@RequestParam(value = "keyword", required = false) String keyword) {
+        String kw = keyword == null ? null : keyword.trim();
+        int limit = StringUtils.isEmpty(kw) ? 20 : 35;
+        List<FileManage> rows = fileManageMapper.selectReplaceCandidates(kw, limit);
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (FileManage f : rows) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("fileId", f.getFileId());
+            item.put("fileName", f.getFileName());
+            item.put("originalName", f.getCurrentVersionOriginalName());
+            item.put("versionNumber", f.getCurrentVersionNumber());
+            item.put("reqCode", f.getReqCode());
+            item.put("projectName", f.getProjectName());
+            item.put("currentPath", f.getCurrentPath());
+            item.put("auditStatus", f.getAuditStatus());
+            out.add(item);
+        }
+        return AjaxResult.success(out);
+    }
+
+    /**
+     * 替换归档件：执行替换。
+     */
+    @PreAuthorize("@ss.hasPermi('system:file:check:audit')")
+    @Log(title = "文件管理", businessType = BusinessType.UPDATE)
+    @PostMapping("/{fileId}/replace")
+    public AjaxResult replaceArchived(@PathVariable String fileId,
+                                      @RequestParam("file") MultipartFile file) {
+        if (StringUtils.isEmpty(fileId)) {
+            return AjaxResult.error("缺少需求表 ID");
+        }
+        return fileManageService.replaceArchivedFile(file, fileId);
+    }
 
     /**
      * 将条目写入 zip 输出流（跳过作废、无当前版本、物理文件丢失的文件），并记录日志与下载次数

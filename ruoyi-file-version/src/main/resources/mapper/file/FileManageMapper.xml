@@ -303,6 +303,46 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         order by sf.create_time desc
     </select>
 
+    <!--
+        已归档需求表的替换候选：审核用户上传新文件后按文件名模糊匹配。
+        匹配用 charindex 而非 LIKE：文件名里的 _ % [ 在 LIKE 中会当通配符，
+        把「外包」与「外包_送检」误当成同一条。
+        只取当前生效版本（is_current='1'），与下载、替换用的是同一个。
+        限条数用 row_number 而不是 TOP：TOP 里的占位符在部分驱动下会报错，
+        而 rn <= ? 是普通 where 条件。
+    -->
+    <select id="selectReplaceCandidates" resultMap="FileManageResult">
+        select t.file_id, t.parent_id, t.file_name, t.current_path, t.project_name, t.req_code,
+               t.audit_status, t.file_size, t.create_by, t.create_time, t.update_time,
+               t.current_version_original_name, t.current_version_number
+        from (
+            select sf.file_id, sf.parent_id, sf.file_name, sf.current_path, sf.project_name, sf.req_code,
+                   sf.audit_status, sf.file_size, sf.create_by, sf.create_time, sf.update_time,
+                   fv.original_name  as current_version_original_name,
+                   fv.version_number as current_version_number,
+                   row_number() over (order by sf.update_time desc, sf.create_time desc) as rn
+            from sys_file sf
+            outer apply (
+                select top 1 v.original_name, v.version_number
+                  from sys_file_version v
+                 where v.file_id = sf.file_id and v.is_current = '1'
+                 order by v.create_time desc
+            ) fv
+            where sf.is_folder = '0'
+              and (sf.delete_flag is null or sf.delete_flag = '0')
+              and sf.audit_status &gt;= '40'
+              <if test="keyword != null and keyword != ''">
+                and (
+                      charindex(lower(#{keyword}), lower(isnull(fv.original_name, ''))) &gt; 0
+                      or charindex(lower(#{keyword}), lower(isnull(sf.file_name, ''))) &gt; 0
+                      or charindex(lower(#{keyword}), lower(isnull(sf.req_code, ''))) &gt; 0
+                    )
+              </if>
+        ) t
+        where t.rn &lt;= #{limit}
+        order by t.update_time desc, t.create_time desc
+    </select>
+
     <select id="selectAllFolders" resultMap="FileManageResult">
         select sf.file_id, sf.parent_id, sf.file_name, sf.current_path, sf.project_name, sf.create_by
         from sys_file sf

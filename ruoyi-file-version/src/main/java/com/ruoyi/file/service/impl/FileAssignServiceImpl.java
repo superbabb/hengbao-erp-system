@@ -853,7 +853,16 @@ public class FileAssignServiceImpl implements IFileAssignService
             // 没有所属任务的工序（数据组的线、过渡期的老记录）不参与任务流转
             return;
         }
+        recalcTaskClose(taskId);
+    }
 
+    @Override
+    public void recalcTaskClose(Long taskId)
+    {
+        if (taskId == null)
+        {
+            return;
+        }
         /*
          * 与支线定义比对：该支线共几道工序，就要求几道均已完结
          * （'2' 验收通过 / '9' 已作废）。

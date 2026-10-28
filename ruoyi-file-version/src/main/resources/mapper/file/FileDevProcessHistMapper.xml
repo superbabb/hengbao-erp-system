@@ -1,0 +1,141 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.file.mapper.FileDevProcessHistMapper">
+
+    <resultMap type="com.ruoyi.file.domain.FileDevProcessHist" id="FileDevProcessHistResult">
+        <id     property="histId"        column="hist_id"          />
+        <result property="processId"     column="process_id"       />
+        <result property="fileId"        column="file_id"          />
+        <result property="assignId"      column="assign_id"        />
+        <result property="taskId"        column="task_id"          />
+        <result property="lineType"      column="line_type"        />
+        <result property="processCode"   column="process_code"     />
+        <result property="processName"   column="process_name"     />
+        <result property="seqNo"         column="seq_no"           />
+        <result property="needAttach"    column="need_attach"      />
+        <result property="status"        column="status"           />
+        <result property="attachPath"    column="attach_path"      />
+        <result property="attachName"    column="attach_name"      />
+        <result property="devUserId"     column="dev_user_id"      />
+        <result property="devUserName"   column="dev_user_name"    />
+        <result property="devFinishTime" column="dev_finish_time"  />
+        <result property="devRemark"     column="dev_remark"       />
+        <result property="verifyBy"      column="verify_by"        />
+        <result property="verifyName"    column="verify_name"      />
+        <result property="verifyTime"    column="verify_time"      />
+        <result property="verifyRemark"  column="verify_remark"    />
+        <result property="createBy"      column="create_by"        />
+        <result property="createTime"    column="create_time"      />
+        <result property="archivedBy"    column="archived_by"      />
+        <result property="archivedTime"  column="archived_time"    />
+        <result property="archivedReason" column="archived_reason" />
+        <result property="reworkRound"   column="rework_round"     />
+        <result property="archivedTaskNo" column="archived_task_no" />
+        <!-- 昵称不在该表里，由 selectByTaskId / selectByProcessId join sys_user 得到 -->
+        <result property="devUserNickName" column="dev_user_nick_name" />
+    </resultMap>
+
+    <sql id="selectHistVo">
+        select h.hist_id, h.process_id, h.file_id, h.assign_id, h.task_id, h.line_type,
+               h.process_code, h.process_name, h.seq_no, h.need_attach, h.status,
+               h.attach_path, h.attach_name, h.dev_user_id, h.dev_user_name,
+               h.dev_finish_time, h.dev_remark,
+               h.verify_by, h.verify_name, h.verify_time, h.verify_remark,
+               h.create_by, h.create_time,
+               h.archived_by, h.archived_time, h.archived_reason,
+               h.rework_round, h.archived_task_no,
+               u.nick_name as dev_user_nick_name
+          from sys_file_dev_process_hist h
+          left join sys_user u on u.user_id = h.dev_user_id
+    </sql>
+
+    <!--
+        把某任务中 seq_no >= fromSeqNo 的工序整行搬到历史表。
+        纯 insert ... select，字段一一对应；archive 元信息由参数补。
+        调用方必须随后 delete 主表同批行（同一事务）。
+    -->
+    <insert id="archiveFromSeq">
+        insert into sys_file_dev_process_hist (
+            process_id, file_id, assign_id, task_id, line_type,
+            process_code, process_name, seq_no, need_attach, status,
+            attach_path, attach_name, dev_user_id, dev_user_name,
+            dev_finish_time, dev_remark,
+            verify_by, verify_name, verify_time, verify_remark,
+            create_by, create_time,
+            archived_by, archived_time, archived_reason, rework_round, archived_task_no
+        )
+        select p.process_id, p.file_id, p.assign_id, p.task_id, p.line_type,
+               p.process_code, p.process_name, p.seq_no, p.need_attach, p.status,
+               p.attach_path, p.attach_name, p.dev_user_id, p.dev_user_name,
+               p.dev_finish_time, p.dev_remark,
+               p.verify_by, p.verify_name, p.verify_time, p.verify_remark,
+               p.create_by, p.create_time,
+               #{archivedBy}, GETDATE(), #{archivedReason}, #{reworkRound}, #{archivedTaskNo}
+          from sys_file_dev_process p
+         where p.task_id = #{taskId}
+           and p.seq_no &gt;= #{fromSeqNo}
+    </insert>
+
+    <!--
+        把某任务在某张表上的全部工序整行搬到历史表（移除需求表时用）。
+        与 archiveFromSeq 同一口径，只是过滤条件是 file_id 而非 seq_no。
+    -->
+    <insert id="archiveByTaskAndFile">
+        insert into sys_file_dev_process_hist (
+            process_id, file_id, assign_id, task_id, line_type,
+            process_code, process_name, seq_no, need_attach, status,
+            attach_path, attach_name, dev_user_id, dev_user_name,
+            dev_finish_time, dev_remark,
+            verify_by, verify_name, verify_time, verify_remark,
+            create_by, create_time,
+            archived_by, archived_time, archived_reason, rework_round, archived_task_no
+        )
+        select p.process_id, p.file_id, p.assign_id, p.task_id, p.line_type,
+               p.process_code, p.process_name, p.seq_no, p.need_attach, p.status,
+               p.attach_path, p.attach_name, p.dev_user_id, p.dev_user_name,
+               p.dev_finish_time, p.dev_remark,
+               p.verify_by, p.verify_name, p.verify_time, p.verify_remark,
+               p.create_by, p.create_time,
+               #{archivedBy}, GETDATE(), #{archivedReason}, #{reworkRound}, #{archivedTaskNo}
+          from sys_file_dev_process p
+         where p.task_id = #{taskId}
+           and p.file_id = #{fileId}
+    </insert>
+
+    <!-- 某任务的全部历史工序：先按轮次，再按序号 -->
+    <select id="selectByTaskId" resultMap="FileDevProcessHistResult">
+        <include refid="selectHistVo"/>
+         where h.task_id = #{taskId}
+         order by case when h.rework_round is null then 0 else h.rework_round end asc,
+                  h.seq_no asc,
+                  h.hist_id asc
+    </select>
+
+    <!-- 按原工序ID查：附件下载在主表查不到时回落这里；同一 id 多次归档时取最新一条 -->
+    <select id="selectByProcessId" resultMap="FileDevProcessHistResult">
+        select top 1
+               h.hist_id, h.process_id, h.file_id, h.assign_id, h.task_id, h.line_type,
+               h.process_code, h.process_name, h.seq_no, h.need_attach, h.status,
+               h.attach_path, h.attach_name, h.dev_user_id, h.dev_user_name,
+               h.dev_finish_time, h.dev_remark,
+               h.verify_by, h.verify_name, h.verify_time, h.verify_remark,
+               h.create_by, h.create_time,
+               h.archived_by, h.archived_time, h.archived_reason,
+               h.rework_round, h.archived_task_no,
+               u.nick_name as dev_user_nick_name
+          from sys_file_dev_process_hist h
+          left join sys_user u on u.user_id = h.dev_user_id
+         where h.process_id = #{processId}
+         order by h.hist_id desc
+    </select>
+
+    <!-- 已归档的最大返工轮次；从未返工返回 0 -->
+    <select id="maxRoundByTaskId" resultType="int">
+        select isnull(max(rework_round), 0)
+          from sys_file_dev_process_hist
+         where task_id = #{taskId}
+    </select>
+
+</mapper>

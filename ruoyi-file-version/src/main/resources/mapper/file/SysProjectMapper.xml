@@ -107,8 +107,19 @@
           ) lt
     </select>
 
-    <insert id="insertSysProject" parameterType="SysProject">
-        insert into sys_project (project_id, project_name, remark, create_by, create_time, del_flag)
+    <!--
+      项目自身的属性：取该项目最近一个任务的项目类型 / 分类 / 施工单号。
+      与 searchCandidates 里的 lt 子查询同口径，只是不限条数（单个项目）。
+    -->
+    <select id="selectLatestTaskAttrs" resultType="java.util.HashMap">
+        select top 1 t.project_type as projectType, t.category, t.order_no as orderNo
+          from sys_dev_task t
+         where t.project_id = #{projectId}
+           and (t.del_flag is null or t.del_flag = '0')
+         order by t.create_time desc
+    </select>
+
+    <insert id="insertSysProject" parameterType="SysProject">        insert into sys_project (project_id, project_name, remark, create_by, create_time, del_flag)
         values (#{projectId}, #{projectName}, #{remark}, #{createBy}, #{createTime}, '0')
     </insert>
 

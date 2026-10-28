@@ -81,12 +81,19 @@ public class SysDevTaskController extends BaseController
 
   /**
    * 开发需求列表预填（逐工序派发页的编辑器）。
+   * <p>
+   * {@code data} 仍是字符串数组（不改前端解析）；
+   * 顶层额外带 {@code source}，取值 task / file / project / none，
+   * 前端据此在走了项目级兼底时提示“本表未录入”。
    */
   @PreAuthorize("@ss.hasPermi('system:file:assign:staff')")
   @GetMapping("/reqItems")
   public AjaxResult reqItems(String fileId, String lineType)
   {
-      return AjaxResult.success(sysDevTaskService.listRequirementPrefill(fileId, lineType));
+      Map<String, Object> detail = sysDevTaskService.prefillRequirementDetail(fileId, lineType);
+      AjaxResult result = AjaxResult.success(detail.get("items"));
+      result.put("source", detail.get("source"));
+      return result;
   }
 
   /**
@@ -295,6 +302,48 @@ public class SysDevTaskController extends BaseController
   public AjaxResult searchFiles(String keyword)
   {
       return AjaxResult.success(sysDevTaskService.searchDispatchableFiles(keyword));
+  }
+
+  /**
+   * 编辑任务：保存基本信息、增减需求表、重算编号。
+   */
+  @PreAuthorize("@ss.hasPermi('system:file:assign:staff')")
+  @Log(title = "开发任务", businessType = BusinessType.UPDATE)
+  @PostMapping("/updateInfo")
+  public AjaxResult updateInfo(@RequestBody Map<String, Object> body)
+  {
+      log.info("[DevTaskAPI] >>> 编辑任务：{}", body);
+      return sysDevTaskService.updateTaskInfo(body);
+  }
+
+  /**
+   * 编辑任务：「添加需求表」候选。
+   */
+  @PreAuthorize("@ss.hasPermi('system:file:assign:staff')")
+  @GetMapping("/searchAttachable/{taskId}")
+  public AjaxResult searchAttachable(@PathVariable("taskId") Long taskId, String keyword)
+  {
+      return AjaxResult.success(sysDevTaskService.searchAttachableFiles(taskId, keyword));
+  }
+
+  /**
+   * 某任务的编辑变更记录（详情页「修改记录」用）。
+   */
+  @PreAuthorize("@ss.hasPermi('system:file:task:list')")
+  @GetMapping("/changeLogs/{taskId}")
+  public AjaxResult changeLogs(@PathVariable("taskId") Long taskId)
+  {
+      return AjaxResult.success(sysDevTaskService.listChangeLogs(taskId));
+  }
+
+  /**
+   * 临时派单多选：同项目下的其他已归档需求表。
+   */
+  @PreAuthorize("@ss.hasPermi('system:file:assign:staff')")
+  @GetMapping("/searchArchivedByProject")
+  public AjaxResult searchArchivedByProject(String projectId, String excludeFileId)
+  {
+      return AjaxResult.success(sysDevTaskService.searchArchivedByProject(projectId, excludeFileId));
   }
 
   /**

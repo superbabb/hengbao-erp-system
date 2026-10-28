@@ -98,6 +98,12 @@ public class DevAssignVo
      */
     private Integer projectFileCount;
 
+    /**
+     * 该需求表是否已有未结单任务（'1' / '0'）。
+     * 临时派单多选时用它置灰：勾了也派不出去。
+     */
+    private String inProgress;
+
     /** 当前路径 */
     private String currentPath;
 

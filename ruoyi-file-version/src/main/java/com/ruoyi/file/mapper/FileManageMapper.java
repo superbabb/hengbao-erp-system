@@ -120,6 +120,19 @@ public interface FileManageMapper {
                                                              @Param("createBy") String createBy);
 
     /**
+     * 已归档需求表的替换候选（按文件名模糊匹配）。
+     * <p>
+     * 用 {@code charindex} 而不是 LIKE：文件名里的 {@code _ % [} 在 LIKE 中是通配符，
+     * 会把「外包」与「外包_送检」误当成同一个系列。
+     *
+     * @param keyword 关键词；为空时返回最近更新的若干条供直接浏览
+     * @param limit   返回条数上限
+     * @return 候选（含当前版本的 original_name 与 version_number）
+     */
+    public List<FileManage> selectReplaceCandidates(@Param("keyword") String keyword,
+                                                    @Param("limit") int limit);
+
+    /**
      * 列出某个目录下的文件 —— 归档时选「并入需求」的候选（直接按 parentId 查，不过滤 req_code）。
      *
      * @param parentId 目录ID

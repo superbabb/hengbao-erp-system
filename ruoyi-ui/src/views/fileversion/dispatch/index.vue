@@ -158,6 +158,10 @@
             -->
             <div v-if="showRequirementEditor" class="field field-full">
               <label>开发需求列表 <i class="req">*</i></label>
+              <!-- 走了项目级兜底：明确告知内容不是本表的，避免误以为是本表需求 -->
+              <div v-if="reqPrefillSource === 'project'" class="req-prefill-tip">
+                本表未录入需求，以下沿用同项目其他表的内容
+              </div>
               <div class="soft-req-list">
                 <div v-for="(item, idx) in form.requirementList" :key="idx" class="soft-req-row">
                   <span class="soft-req-no">{{ idx + 1 }}</span>
@@ -292,7 +296,8 @@
  *   fileId / assignId / groupCode / fileName / reqCode
  * fileId 可为空（「无需求表建任务」），此时后端不做工序串行校验。
  */
-import { processDefs, dispatchTasks, nextTaskNo, pendingDispatch, reqItems } from '@/api/fileversion/devtask'
+import { processDefs, dispatchTasks, nextTaskNo, pendingDispatch, reqItems,
+  searchArchivedByProject } from '@/api/fileversion/devtask'
 import { terminateLine } from '@/api/fileversion/mytask'
 import { listDevUsers } from '@/api/fileversion/reqcenter'
 import { listFileOperLog } from '@/api/fileversion/fileOperLog'
@@ -347,6 +352,8 @@ export default {
       reqCode: '',
       // 临时派单（返工）入口进来：允许给已有需求表补写开发需求列表
       isTempDispatch: false,
+      // 需求列表预填的来源：task / file / project / none（project 时界面提示兜底）
+      reqPrefillSource: 'none',
       // 无需求表：本次进页已派过的工序编码。刷新即重置，只用于防误点
       noFileDispatched: [],
 
@@ -372,8 +379,12 @@ export default {
       hasProjectAttrs: false,
       // 本组「待派发」列表 —— 「一起派」清单的数据源；进页时取一次
       pendingList: [],
+      // 临时派单：「一起派」清单的数据源 —— 同项目下的其他已归档表
+      tempProjectFiles: [],
       // 勾选一起派发的其他表（当前表恒派，不在此列）
       checkedFileIds: [],
+      // 从 query 带下来的初选表：init 后会重新回填一次
+      presetFileIds: [],
       // 当前支线：工业化线由开关在「开发 / 测试」间切换，左侧只展示它的工序
       activeLine: null,
       form: {
@@ -416,13 +427,24 @@ export default {
      * 已派过本线的表、以及无需求表的派发。
      */
     otherFiles() {
-      if (!this.isSystemLine || !this.fileId || !this.pendingList.length) {
+      if (!this.isSystemLine || !this.fileId) {
+        return []
+      }
+      /*
+       * 候选源：
+       *   待分派 → pendingList（已派到本组、还没派人）
+       *   临时派单 → tempProjectFiles（同项目已归档表）
+       *     临时派单不经过待派发列表，用 pendingList 永远是空的。
+       */
+      const source = this.isTempDispatch ? this.tempProjectFiles : this.pendingList
+      if (!source || !source.length) {
         return []
       }
       // 系统线的支线码取自工序定义，不硬编码
       const lineCode = (this.lines[0] && this.lines[0].lineType) || 'system'
-      return this.pendingList.filter(
+      return source.filter(
         f => f.fileId !== this.fileId &&
+          f.inProgress !== '1' &&
           String(f.dispatchedLines || '').split(',').indexOf(lineCode) < 0 &&
           // 只允许「尚无项目」或「已属本项目」的表，避免跨项目搬表
           (!f.projectId || f.projectId === this.form.projectId))
@@ -599,6 +621,18 @@ export default {
        * 复位表单：先清空与本次文件无关的派发参数与项目选择，再按 query 预填。
        */
       this.resetForm()
+      /*
+       * 多表：临时派单弹窗一次勾了多张时，query 里是逗号分隔的 fileIds。
+       * 必须在 resetForm 之后写：它会清空 checkedFileIds。
+       * 第一张作为主表（已由调用方放进 fileId），其余进勾选清单。
+       */
+      const ids = String(q.fileIds || '')
+        .split(',')
+        .map(s => s.trim())
+        .filter(s => s && s !== this.fileId)
+      this.checkedFileIds = ids
+      // pickDefault 会再 resetForm 一次，所以要留一份，init 完成后回填
+      this.presetFileIds = ids.slice()
       this.hasProjectAttrs = false
       this.form.projectType = ''
       this.form.category = ''
@@ -610,6 +644,7 @@ export default {
       // 换表就重算本次派发记录
       this.noFileDispatched = []
       // 需求列表随表变：换表时先清空，再由 loadRequirementPrefill 预填
+      this.reqPrefillSource = 'none'
       this.form.requirementList = ['']
       /*
        * 从待分派合并行进来时带项目（projectId + projectName），预填为已选中项目；
@@ -637,11 +672,14 @@ export default {
       this.loadDevUsers()
       this.loadLogs()
       this.loadPendingList()
+      this.loadTempProjectFiles()
       this.loadRequirementPrefill()
       // 每条支线的工序定义并发拉，全部回来后再定位「当前可派的那一道」
       Promise.all(this.lines.map(line => this.loadProcessDefs(line))).then(() => {
         this.loading = false
         this.pickDefault()
+        // pickDefault 会 resetForm 清空勾选，这里把 query 带下来的初选回填
+        this.checkedFileIds = this.presetFileIds.slice()
       }).catch(() => {
         this.loading = false
       })
@@ -696,7 +734,7 @@ export default {
         this.devUsers = []
       })
     },
-    /** 预填开发需求列表：任务级条目优先，没有则回退到需求表级 */
+    /** 预填开发需求列表：任务级 → 表级 → 项目级兜底；记录来源以便界面提示 */
     loadRequirementPrefill() {
       if (!this.showRequirementEditor || !this.fileId) {
         return
@@ -704,12 +742,15 @@ export default {
       const lineType = (this.lines[0] && this.lines[0].lineType) || this.groupCode
       reqItems(this.fileId, lineType).then(res => {
         const rows = (res.data || []).map(s => (s == null ? '' : String(s)))
+        // source 由后端给：task / file / project / none
+        this.reqPrefillSource = res.source || 'none'
         // 用户已动手编辑时不覆盖
         const untouched = this.form.requirementList.length === 1 && !this.form.requirementList[0]
         if (rows.length && untouched) {
           this.form.requirementList = rows
         }
       }).catch(() => {
+        this.reqPrefillSource = 'none'
       })
     },
     /**
@@ -758,6 +799,8 @@ export default {
       // 项目类型与分类都是必填项，须两者齐备才锁定三个字段
       this.hasProjectAttrs = !!(item.projectType && item.category)
       this.refreshNextNo()
+      // 临时派单的「一起派」候选跟着项目走
+      this.loadTempProjectFiles()
     },
     /**
      * 项目名称手工改动：与所选项目名不一致时解除绑定并清掉带出的属性。
@@ -815,6 +858,21 @@ export default {
         this.pendingList = res.data || []
       }).catch(() => {
         this.pendingList = []
+      })
+    },
+    /**
+     * 临时派单：「一起派」候选改为同项目下的其他已归档表。
+     * 临时派单不经过待派发列表，pendingList 永远是空的。
+     */
+    loadTempProjectFiles() {
+      if (!this.isSystemLine || !this.isTempDispatch || !this.form.projectId) {
+        this.tempProjectFiles = []
+        return
+      }
+      searchArchivedByProject(this.form.projectId, this.fileId).then(res => {
+        this.tempProjectFiles = res.data || []
+      }).catch(() => {
+        this.tempProjectFiles = []
       })
     },
     /**
@@ -1406,6 +1464,15 @@ export default {
   align-items: flex-start;
   gap: 6px;
   margin-bottom: 6px;
+}
+/* 项目级兜底提示：内容不是本表的，单独一行框起来 */
+.dispatch-page .req-prefill-tip {
+  margin: 2px 0 8px;
+  padding: 5px 8px;
+  border-left: 3px solid #d97706;
+  background: #fffbeb;
+  font-size: 12px;
+  color: #92400e;
 }
 .dispatch-page .soft-req-no {
   flex: 0 0 20px;

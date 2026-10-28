@@ -64,6 +64,18 @@ module.exports = {
         '@': resolve('src')
       }
     },
+    /*
+      体积告警阈值：vue-cli 默认 244 KiB，对后台管理系统不适用 ——
+      element-ui 整包就有 750 KB，入口三个 initial chunk 合计 1.9 MB。
+      下面按实际基线设预算，并保留 warning：超过这个值（比如以后又引了
+      大库）依旧会提示。
+      ECharts 已改成按需引入（src/utils/echarts.js），单个 chunk 从 1 MB 降到 400 KB 级别。
+    */
+    performance: {
+      hints: 'warning',
+      maxAssetSize: 800 * 1024,
+      maxEntrypointSize: 2200 * 1024
+    },
     plugins: [
       // http://doc.ruoyi.vip/ruoyi-vue/other/faq.html#使用gzip解压缩静态文件
       new CompressionPlugin({

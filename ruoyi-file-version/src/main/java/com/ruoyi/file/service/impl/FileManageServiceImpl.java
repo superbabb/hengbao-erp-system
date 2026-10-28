@@ -1819,6 +1819,8 @@ public class FileManageServiceImpl implements IFileManageService {
     @Transactional(rollbackFor = Exception.class)
     public AjaxResult uploadFileVersion(MultipartFile file, String fileId, String versionName, String versionDesc, String tags) {
         try {
+            // 与替换归档件串行化：两者都会算版本号并挪 is_current，不锁会撞号
+            fileManageMapper.lockRowByFileId(fileId);
             // 查询文件信息
             FileManage fileManage = fileManageMapper.selectFileManageById(fileId);
             if (fileManage == null) {
@@ -1974,6 +1976,186 @@ public class FileManageServiceImpl implements IFileManageService {
                     .currentTransactionStatus().setRollbackOnly();
             log.error("上传新版本失败：fileId={}", fileId, e);
             return AjaxResult.error(e.getMessage());
+        }
+    }
+
+    /**
+     * 替换已归档需求表的附件。
+     * <p>
+     * 新增一个版本行而不是就地改旧行：旧版本与旧物理文件全部保留，
+     * 任务、派发、需求编号、目录都只认 file_id，因此天然继承。
+     * 未关闭的派发记录改绑新版本，否则派发判重（需求 + 组 + 版本）会失效。
+     */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public AjaxResult replaceArchivedFile(MultipartFile file, String fileId) {
+        if (file == null || file.isEmpty()) {
+            return AjaxResult.error("请选择要替换的文件");
+        }
+        // 行锁串行化并发替换，与收口一致
+        fileManageMapper.lockRowByFileId(fileId);
+
+        FileManage fileManage = fileManageMapper.selectFileManageById(fileId);
+        if (fileManage == null) {
+            return AjaxResult.error("需求表不存在");
+        }
+        if ("1".equals(fileManage.getIsFolder())) {
+            return AjaxResult.error("文件夹不支持替换");
+        }
+        if ("1".equals(fileManage.getDeleteFlag())) {
+            return AjaxResult.error("该需求已作废，不能替换");
+        }
+        if (!ReqStatusEnum.isArchivedOrAbove(fileManage.getAuditStatus())) {
+            return AjaxResult.error("只有已归档的需求表可以替换");
+        }
+        // 已有待审核新版本时拒绝：两条都要抢「当前版本」会互相覆盖
+        if (fileVersionMapper.countPendingVersionByFileId(fileId) > 0) {
+            return AjaxResult.error("该需求已有待审核的新版本，请等审核完成后再替换");
+        }
+
+        String newFilePath = null;
+        try {
+            FileVersion oldVersion = fileVersionService.selectCurrentVersionByFileId(fileId);
+            String oldVersionNumber = oldVersion == null ? null : oldVersion.getVersionNumber();
+
+            // 物理文件落在原目录，保留旧文件不覆盖
+            String oldPath = (oldVersion != null && StringUtils.isNotEmpty(oldVersion.getFilePath()))
+                    ? oldVersion.getFilePath() : fileManage.getFilePath();
+            if (StringUtils.isEmpty(oldPath)) {
+                return AjaxResult.error("原文件路径缺失，无法替换");
+            }
+            FileInfo fileInfo = FileInfo.fromMultipartFile(file);
+            String uploadDirPath = FilenameUtils.getFullPath(oldPath);
+            /*
+             * 历史数据的 file_path 可能是纯文件名（不含目录），
+             * getFullPath 会返回空串，直接上传会落到盘符根目录，
+             * 而主表又会被写成 "/xxx"，下载就找不到文件了。
+             * 与 uploadFileVersion 一致：回退到默认上传目录。
+             */
+            if (StringUtils.isEmpty(uploadDirPath)) {
+                uploadDirPath = RuoYiConfig.getUploadPath() + DateUtils.datePathByWeek();
+            }
+            String extSuffix = StringUtils.isEmpty(fileInfo.getExtension()) ? "" : "." + fileInfo.getExtension();
+
+            // 版本号递增：数值 max 与总行数取大者，避免历史非数字版本号撞号
+            String maxVersionNumber = fileVersionService.getMaxVersionNumberByFileId(fileId);
+            int maxNum = 0;
+            if (StringUtils.isNotEmpty(maxVersionNumber)) {
+                try {
+                    maxNum = Integer.parseInt(maxVersionNumber.trim());
+                } catch (NumberFormatException ignored) {
+                    maxNum = 0;
+                }
+            }
+            int versionCnt = fileVersionService.countVersionsByFileId(fileId);
+            int newSeq = Math.max(maxNum, versionCnt) + 1;
+            String versionSeq = String.format("%04d", newSeq);
+            String timestamp = TIMESTAMP_FORMAT.format(new Date());
+            String newFileName = fileInfo.getBaseName() + "_" + timestamp + "_" + versionSeq + extSuffix;
+            FileUploadUtils.upload(uploadDirPath, file, newFileName);
+
+            String dir = uploadDirPath.endsWith("/") || uploadDirPath.endsWith("\\")
+                    ? uploadDirPath : uploadDirPath + "/";
+            newFilePath = dir + newFileName;
+
+            // 旧版本置非当前：不删行、不删物理文件
+            fileVersionMapper.updateFileVersionToNonCurrent(fileId);
+
+            FileVersion version = new FileVersion();
+            version.setVersionId(String.valueOf(IdUtil.getSnowflake().nextId()));
+            version.setFileId(fileId);
+            version.setFileName(newFileName);
+            version.setOriginalName(fileInfo.getFullFileName());
+            version.setIsCurrent("1");
+            /*
+             * 状态继承旧版本行，而不是取主表：版本级状态参与多处筛选
+             * （待派发要求版本级=40），用旧值保持口径完全不变；
+             * 旧版本行缺失时（历史脏数据）才回退到主表。
+             */
+            version.setAuditStatus(oldVersion != null && StringUtils.isNotEmpty(oldVersion.getAuditStatus())
+                    ? oldVersion.getAuditStatus() : fileManage.getAuditStatus());
+            String parsedName = parseVersionFromFileName(fileInfo.getFullFileName());
+            version.setVersionName(StringUtils.isNotEmpty(parsedName) ? parsedName : ("版本" + newSeq));
+            version.setVersionNumber(String.valueOf(newSeq));
+            version.setVersionDesc("归档件替换");
+            version.setFileSize(file.getSize());
+            version.setFilePath(newFilePath);
+            fileVersionService.insertFileVersion(version);
+
+            // 标签跟着走：版本级优先，为空时回退文件级
+            List<String> tags = oldVersion != null
+                    ? selectVersionTags(oldVersion.getVersionId())
+                    : null;
+            if (tags == null || tags.isEmpty()) {
+                tags = selectFileTags(fileId);
+            }
+            if (tags != null && !tags.isEmpty()) {
+                saveVersionTags(version.getVersionId(), fileId, tags);
+            }
+
+            // 主表只改路径与大小：文件名、目录、状态、需求编号均不动
+            FileManage update = new FileManage();
+            update.setFileId(fileId);
+            update.setFilePath(newFilePath);
+            update.setFileSize(file.getSize());
+            update.setFileType(fileInfo.getExtension());
+            update.setUpdateBy(SecurityUtils.getUsername());
+            update.setUpdateTime(DateUtils.getNowDate());
+            fileManageMapper.updateFileManage(update);
+
+            /*
+             * 派发记录整体改绑到新版本（含已关闭的）。
+             * 派发判重按「需求 + 组 + 版本」且让已关闭记录参与，
+             * 只改未关闭的会让关闭保护失效，已终止的组可被重复派发。
+             */
+            List<String> oldVersionIds = new ArrayList<>();
+            List<FileVersion> allVersions = fileVersionService.selectFileVersionByFileId(fileId);
+            if (allVersions != null) {
+                for (FileVersion v : allVersions) {
+                    if (StringUtils.isNotEmpty(v.getVersionId())
+                            && !v.getVersionId().equals(version.getVersionId())) {
+                        oldVersionIds.add(v.getVersionId());
+                    }
+                }
+            }
+            int rebound = fileAssignMapper.rebindAssignVersion(fileId, version.getVersionId(), oldVersionIds);
+
+            String remark = "替换归档件："
+                    + (StringUtils.isEmpty(oldVersionNumber) ? "原版本" : ("旧 V" + oldVersionNumber))
+                    + " → 新 V" + newSeq + "（" + fileInfo.getFullFileName() + "）";
+            FileManage logTarget = fileManageMapper.selectFileManageById(fileId);
+            if (logTarget == null) {
+                // 理论上不会发生（刚更新过），仅为避开 buildFileOperLog 的空指针
+                logTarget = fileManage;
+            }
+            fileOperLogService.insertFileOperLog(logTarget, "replace_archived",
+                    version.getVersionId(), version.getVersionNumber(), remark);
+
+            log.info("替换归档件成功：fileId={} 旧版本={} 新版本={} 改绑派发={}",
+                    fileId, oldVersionNumber, newSeq, rebound);
+            AjaxResult result = AjaxResult.success("已替换");
+            result.put("versionNumber", version.getVersionNumber());
+            result.put("reboundAssigns", rebound);
+            return result;
+        } catch (Exception e) {
+            org.springframework.transaction.interceptor.TransactionAspectSupport
+                    .currentTransactionStatus().setRollbackOnly();
+            /*
+             * 事务回滚不会删磁盘上的新文件，这里补一手，
+             * 否则替换失败一次就在原目录遗留一个孤儿文件。
+             */
+            if (newFilePath != null) {
+                try {
+                    File leftover = new File(newFilePath);
+                    if (leftover.exists() && !leftover.delete()) {
+                        log.warn("替换归档件失败后未能清理新文件：{}", newFilePath);
+                    }
+                } catch (Exception ignored) {
+                    log.warn("替换归档件失败后清理新文件异常：{}", newFilePath);
+                }
+            }
+            log.error("替换归档件失败：fileId={}", fileId, e);
+            return AjaxResult.error("替换失败：" + e.getMessage());
         }
     }
 

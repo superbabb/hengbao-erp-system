@@ -39,6 +39,8 @@ export const OPER_TYPE_LABELS = {
   edit_req: '修改需求',
   verify_reject: '验收退回',
   replace_file: '替换附件',
+  // 审核用户在需求表管理页按文件名匹配后替换已归档件（新增版本，旧版本留档）
+  replace_archived: '替换归档件',
   set_tag: '设置标签',
   move: '修改路径',
   download: '下载',

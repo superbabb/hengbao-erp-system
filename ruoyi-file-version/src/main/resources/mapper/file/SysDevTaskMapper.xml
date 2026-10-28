@@ -323,6 +323,13 @@
                             where task_id = #{taskId} and file_id = #{fileId})
     </insert>
 
+    <!-- 编辑任务时移除需求表：解除任务与表的关联 -->
+    <delete id="deleteTaskFile">
+        delete from sys_dev_task_file
+         where task_id = #{taskId} and file_id = #{fileId}
+    </delete>
+
+
     <!--
       某任务关联的全部需求表 ID，结单时按它逐张推进需求状态并写结单日志。
       按 create_time 升序，第一个元素即主文件（source_file_id）。
@@ -438,6 +445,8 @@
      <result property="projectFileCount" column="project_file_count" />
      <result property="currentPath"    column="current_path"     />
      <result property="lineType"       column="line_type"        />
+     <!-- 临时派单多选：该表是否已有未结单任务（'1' 时置灰不可勾） -->
+     <result property="inProgress"     column="in_progress"      />
  </resultMap>
 
  <!--
@@ -538,9 +547,19 @@
      select top 50
             '' as assign_id, sf.file_id, '' as version_id, '' as group_code, '' as line_type,
             '' as assign_by_name, null as assign_time,
-            sf.req_code, sf.project_name, sf.current_path,
+            sf.req_code, sf.project_name, sf.project_id, sf.current_path,
             coalesce(fv.original_name, sf.file_name) as show_file_name,
-            '' as assigned_groups
+            '' as assigned_groups,
+            /*
+              该表是否已有未结单任务。临时派单是多选入口，
+              已在进行中的表要让弹窗置灰，否则勾了也派不出去。
+            */
+            case when exists (select 1 from sys_dev_task_file tf
+                                join sys_dev_task t on t.task_id = tf.task_id
+                               where tf.file_id = sf.file_id
+                                 and t.task_status &lt;&gt; '40'
+                                 and (t.del_flag is null or t.del_flag = '0'))
+                 then '1' else '0' end as in_progress
        from sys_file sf
        left join (
            select file_id, original_name from (
@@ -557,6 +576,94 @@
           and (sf.file_name like '%' + #{keyword} + '%'
                or sf.project_name like '%' + #{keyword} + '%'
                or sf.req_code like '%' + #{keyword} + '%')
+        </if>
+      order by sf.update_time desc
+ </select>
+
+ <!--
+    编辑任务时的「添加需求表」候选。
+    排除两类：已在本任务里的；已在同支线其他未结单任务里的（否则会两处并行）。
+
+    项目名优先取业务项目（sys_project）的名，join 不上再回退需求表上的冗余名 ——
+    早期批量上传把文件夹名写进了 project_name（如「测试文件夹」），那类词条
+    不对应任何业务项目，只在没有项目 ID 时才作为显示值。
+ -->
+ <select id="searchAttachableFiles" resultMap="PendingDispatchResult">
+     select top 50
+            '' as assign_id, sf.file_id, '' as version_id, '' as group_code, '' as line_type,
+            '' as assign_by_name, null as assign_time,
+            sf.req_code,
+            coalesce(sp.project_name, sf.project_name) as project_name,
+            sf.project_id, sf.current_path,
+            coalesce(fv.original_name, sf.file_name) as show_file_name,
+            '' as assigned_groups,
+            '0' as in_progress
+       from sys_file sf
+       left join sys_project sp
+              on sp.project_id = sf.project_id
+             and (sp.del_flag is null or sp.del_flag = '0')
+       left join (
+           select file_id, original_name from (
+               select file_id, original_name,
+                      row_number() over (partition by file_id order by create_time desc) rn
+                 from sys_file_version
+                where (delete_flag is null or delete_flag = '0')
+           ) t where t.rn = 1
+       ) fv on fv.file_id = sf.file_id
+      where (sf.delete_flag is null or sf.delete_flag = '0')
+        and sf.is_folder = '0'
+        and sf.audit_status &gt;= '40'
+        and not exists (select 1 from sys_dev_task_file tf
+                         where tf.task_id = #{taskId} and tf.file_id = sf.file_id)
+        and not exists (select 1 from sys_dev_task_file tf2
+                          join sys_dev_task t2 on t2.task_id = tf2.task_id
+                         where tf2.file_id = sf.file_id
+                           and t2.line_type = #{lineType}
+                           and t2.task_status &lt;&gt; '40'
+                           and t2.task_id &lt;&gt; #{taskId}
+                           and (t2.del_flag is null or t2.del_flag = '0'))
+        <if test="keyword != null and keyword != ''">
+          and (sf.file_name like '%' + #{keyword} + '%'
+               or sf.project_name like '%' + #{keyword} + '%'
+               or sp.project_name like '%' + #{keyword} + '%'
+               or sf.req_code like '%' + #{keyword} + '%')
+        </if>
+      order by sf.update_time desc
+ </select>
+
+ <!--
+    临时派单多选：同项目下的其他已归档需求表。
+    用于逐工序页的「一起派」清单 —— 临时派单入口不经过待分派列表，
+    候选源不能复用 pendingDispatch。
+ -->
+ <select id="searchArchivedByProject" resultMap="PendingDispatchResult">
+     select
+            '' as assign_id, sf.file_id, '' as version_id, '' as group_code, '' as line_type,
+            '' as assign_by_name, null as assign_time,
+            sf.req_code, sf.project_name, sf.project_id, sf.current_path,
+            coalesce(fv.original_name, sf.file_name) as show_file_name,
+            '' as assigned_groups,
+            case when exists (select 1 from sys_dev_task_file tf
+                                join sys_dev_task t on t.task_id = tf.task_id
+                               where tf.file_id = sf.file_id
+                                 and t.task_status &lt;&gt; '40'
+                                 and (t.del_flag is null or t.del_flag = '0'))
+                 then '1' else '0' end as in_progress
+       from sys_file sf
+       left join (
+           select file_id, original_name from (
+               select file_id, original_name,
+                      row_number() over (partition by file_id order by create_time desc) rn
+                 from sys_file_version
+                where (delete_flag is null or delete_flag = '0')
+           ) t where t.rn = 1
+       ) fv on fv.file_id = sf.file_id
+      where (sf.delete_flag is null or sf.delete_flag = '0')
+        and sf.is_folder = '0'
+        and sf.audit_status in ('40','60')
+        and sf.project_id = #{projectId}
+        <if test="excludeFileId != null and excludeFileId != ''">
+          and sf.file_id &lt;&gt; #{excludeFileId}
         </if>
       order by sf.update_time desc
  </select>

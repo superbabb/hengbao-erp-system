@@ -620,8 +620,10 @@
                 <div>{{ parseTime(row.expectFinishTime, '{y}-{m}-{d} {h}:{i}') || '--' }}</div>
                 <div>
                   <el-button type="text" size="mini" @click="handleOpenTaskDetail(row)">详情</el-button>
-                </div>
-              </div>
+                  <!-- 编辑：跳详情页并自动开编辑弹窗，复用同一套表单 -->
+                  <el-button v-if="row.taskStatus !== '40'" type="text" size="mini"
+                    @click="handleEditTask(row)">编辑</el-button>
+                </div>              </div>
             </div>
           </div>
           <div v-if="adminLoadingMore" class="admin-more-tip">加载中…</div>
@@ -660,7 +662,7 @@
 
     <!-- 临时派单 · 选需求：挑一个已归档需求后进入「逐工序派人」；
          assignId 留空，由后端查本组那条 -->
-    <el-dialog title="临时派单" :visible.sync="tempDispatchVisible" width="820px" append-to-body
+    <el-dialog title="临时派单" :visible.sync="tempDispatchVisible" width="900px" append-to-body
       :close-on-click-modal="false">
       <el-form :inline="true" size="small" style="margin-bottom:6px">
         <el-form-item label="关键词">
@@ -677,18 +679,41 @@
           <el-button type="primary" icon="el-icon-search" @click="searchTempFiles">搜索</el-button>
         </el-form-item>
       </el-form>
-      <el-table v-loading="tempLoading" :data="tempFiles" size="small" border height="330">
+      <!--
+        多选：已归档需求表可以一次派多张（系统线一任务覆盖多表）。
+        置灰规则（见 tempSelectable）：已在进行中的表；跨项目的表。
+      -->
+      <el-table ref="tempTable" v-loading="tempLoading" :data="tempFiles" size="small" border height="330"
+        row-key="fileId" @selection-change="onTempSelectionChange">
+        <el-table-column type="selection" width="44" align="center" :selectable="tempSelectable" />
         <el-table-column label="需求名称" prop="fileName" min-width="200" show-overflow-tooltip />
         <el-table-column label="需求编号" prop="reqCode" width="140" align="center" />
-        <el-table-column label="项目名称" prop="projectName" min-width="130" show-overflow-tooltip />
+        <el-table-column label="项目名称" prop="projectName" min-width="130" show-overflow-tooltip>
+          <template slot-scope="scope">{{ scope.row.projectName || '--' }}</template>
+        </el-table-column>
         <el-table-column label="存放路径" prop="currentPath" min-width="150" show-overflow-tooltip />
-        <el-table-column label="操作" width="90" align="center" fixed="right">
+        <el-table-column label="状态" width="110" align="center">
           <template slot-scope="scope">
-            <el-button size="mini" type="primary" @click="pickTempFile(scope.row)">选择</el-button>
+            <el-tag v-if="scope.row.inProgress === '1'" size="mini" type="warning">
+              已在进行中
+            </el-tag>
+            <span v-else>--</span>
           </template>
         </el-table-column>
       </el-table>
       <div v-if="!tempLoading && !tempFiles.length" class="empty-tip">没有匹配的已归档需求</div>
+      <!-- 先点的那张决定项目；跨项目的行会被置灰 -->
+      <div v-if="tempSelected.length" class="temp-picked-tip">
+        已选 {{ tempSelected.length }} 张
+        <span v-if="tempSelectedProjectName">· {{ tempSelectedProjectName }}</span>
+      </div>
+
+      <div slot="footer">
+        <el-button type="primary" :disabled="!tempSelected.length" @click="pickTempFiles">
+          去派发{{ tempSelected.length ? ('（' + tempSelected.length + ' 张）') : '' }}
+        </el-button>
+        <el-button @click="tempDispatchVisible = false">取消</el-button>
+      </div>
     </el-dialog>
 
 
@@ -991,6 +1016,8 @@ export default {
       tempDispatchVisible: false,
       tempLoading: false,
       tempFiles: [],
+      // 临时派单多选：选中行（同一项目）
+      tempSelected: [],
       tempKeyword: '',
       tempGroup: '',
       // S3.5 二级验收：工序已全验完、等组长关闭的任务
@@ -1323,6 +1350,23 @@ export default {
         // 数据组只监看、不派人，故不给「逐工序派人」按钮
         { key: 'data', title: '数据组', rows: this.flt(this.pendingAssignDataRows), showAction: false }
       ].filter(b => b.rows.length)
+    },
+    /** 临时派单要派的组：只有一个时直接用 myGroups[0] */
+    tempGroupCode() {
+      return this.tempGroup || (this.myGroups[0] && this.myGroups[0].groupCode) || ''
+    },
+    /** 只有系统组支持一次派多张表（一任务覆盖多表），其余线一表一派 */
+    tempMultiSelect() {
+      return this.tempGroupCode === 'system'
+    },
+    /** 先点的那张决定项目：跨项目的行置灰 */
+    tempSelectedProjectId() {
+      const first = this.tempSelected[0]
+      return first ? (first.projectId || '') : ''
+    },
+    tempSelectedProjectName() {
+      const first = this.tempSelected[0]
+      return first ? (first.projectName || '') : ''
     }
   },
   created() {
@@ -1567,35 +1611,83 @@ export default {
     handleOpenTempDispatch() {
       this.tempKeyword = ''
       this.tempFiles = []
+      this.tempSelected = []
       this.tempGroup = (this.myGroups[0] && this.myGroups[0].groupCode) || ''
       this.tempDispatchVisible = true
       this.searchTempFiles()
     },
-    /** 搜可派发的需求（已归档） */
+    /** 搜可派发的需求（已归档）；同项目的行排在一起，便于成组勾选 */
     searchTempFiles() {
       this.tempLoading = true
+      this.tempSelected = []
       searchFiles(this.tempKeyword).then(res => {
-        this.tempFiles = res.data || []
+        const rows = res.data || []
+        // 按项目稳定排序：同项目的表相邻，视觉上就是一组
+        rows.sort((a, b) => String(a.projectId || a.fileId)
+          .localeCompare(String(b.projectId || b.fileId)))
+        this.tempFiles = rows
         this.tempLoading = false
       }).catch((err) => {
         this.tempFiles = []
         this.tempLoading = false
       })
     },
-    /** 选中一个需求后直接进「逐工序派人」；assignId 留空，由后端查本组的组级派发记录 */
-    pickTempFile(row) {
-      const groupCode = this.tempGroup || (this.myGroups[0] && this.myGroups[0].groupCode) || ''
+    /** 能不能勾：已在进行中的不能；系统组还要求同项目 */
+    tempSelectable(row) {
+      if (row.inProgress === '1') {
+        return false
+      }
+      if (!this.tempMultiSelect) {
+        return true
+      }
+      const pid = this.tempSelectedProjectId
+      return !pid || (row.projectId || '') === pid
+    },
+    onTempSelectionChange(rows) {
+      const list = rows || []
+      // 非系统组只允许单选：保留最后点的那一行
+      if (!this.tempMultiSelect && list.length > 1) {
+        const last = list[list.length - 1]
+        this.tempSelected = [last]
+        this.$nextTick(() => {
+          const t = this.$refs.tempTable
+          if (!t) {
+            return
+          }
+          t.clearSelection()
+          t.toggleRowSelection(last, true)
+        })
+        return
+      }
+      this.tempSelected = list
+    },
+    /** 选中一张或多张后进「逐工序派人」；assignId 留空，由后端查本组的组级派发记录 */
+    pickTempFiles() {
+      const rows = this.tempSelected || []
+      if (!rows.length) {
+        this.$message.warning('请先勾选要派发的需求表')
+        return
+      }
+      const groupCode = this.tempGroupCode
       if (!groupCode) {
         this.$message.warning('你不在任何可派发的组里，无法临时派单')
         return
       }
+      // 非系统组只派第一张（已置灰，正常情况下只会选中一行）
+      const picked = this.tempMultiSelect ? rows : [rows[0]]
+      const first = picked[0]
+      const fileIds = picked.map(r => r.fileId).filter(Boolean)
       this.tempDispatchVisible = false
       this.handleOpenDispatch({
-        fileId: row.fileId,
+        fileId: first.fileId,
         assignId: null,
-        fileName: row.fileName,
-        reqCode: row.reqCode,
+        // 多张时标题用项目名，单张时用需求名
+        fileName: picked.length > 1 ? (first.projectName || first.fileName) : first.fileName,
+        reqCode: picked.length > 1 ? null : first.reqCode,
         groupCode: groupCode,
+        projectId: first.projectId,
+        projectName: first.projectName,
+        fileIds: fileIds,
         // 临时派单：逐工序页允许补写开发需求列表
         temp: 1
       })
@@ -1642,6 +1734,8 @@ export default {
       if (row.projectName) q.projectName = row.projectName
       // 临时派单标记：只对系统线有意义（补写需求列表）
       if (row.temp) q.temp = 1
+      // 多表派发：逗号分隔。单表时不传，保持与原有行为一致
+      if (row.fileIds && row.fileIds.length > 1) q.fileIds = row.fileIds.join(',')
       this.$router.push({ path: '/aux/processdispatch', query: q })
     },
     /**
@@ -2328,6 +2422,13 @@ export default {
       }
       this.$router.push({ path: '/aux/taskdetail', query: { taskId: row.taskId } })
     },
+    /** 编辑：走详情页，带 edit=1 让它自动开弹窗 */
+    handleEditTask(row) {
+      if (!row || !row.taskId) {
+        return
+      }
+      this.$router.push({ path: '/aux/taskdetail', query: { taskId: row.taskId, edit: 1 } })
+    },
     handleComplete(row) {
       this.completeForm = {
         processId: row.processId,
@@ -2597,6 +2698,13 @@ export default {
   text-align: center;
   color: #8993A4;
   font-size: 13px;
+}
+
+/* 临时派单多选：已选提示 */
+.my-task .temp-picked-tip {
+  margin-top: 8px;
+  font-size: 12px;
+  color: #2563EB;
 }
 
 /* T26 报告汇总 */
