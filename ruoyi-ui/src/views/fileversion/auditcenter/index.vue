@@ -441,7 +441,9 @@ export default {
         // S12：审核通过即自动归档，归档路径随审核一起提交
         targetPath: '',
         // 目标目录 ID（目录树选中后回填）
-        targetDirId: null
+        targetDirId: null,
+        // 同系列命中时自动并入该需求，作为它的新版本
+        mergeIntoFileId: null
       },
       checkRules: {
         checkResult: [{ required: true, message: '请选择审核结果', trigger: 'change' }],
@@ -558,6 +560,18 @@ export default {
     }
   },
   watch: {
+    /**
+     * 首页快捷入口二次跳转：组件被 keep-alive 复用，created 不会重跑，
+     * 靠 query.tab 变化切分池。
+     */
+    '$route.query.tab'(tab) {
+      if (this.$route.path !== '/auditcenter') return
+      const valid = ['pending', 'toAssign', 'assigned', 'invalid']
+      if (!tab || valid.indexOf(tab) === -1) return
+      this.activeTab = tab
+      this.ensureQuery(this.activeTab)
+      this.getList()
+    },
     /** 目录搜索框 → 过滤两棵目录树（归档 dirTree / 审核 dirTreeCheck） */
     dirFilter(val) {
       this.$nextTick(() => {
@@ -838,7 +852,9 @@ export default {
           checkResult: this.checkForm.checkResult,
           remark: this.checkForm.remark,
           // 驳回时后端不会用到
-          targetPath: passed ? this.checkForm.targetPath : null
+          targetPath: passed ? this.checkForm.targetPath : null,
+          // 通过时若命中同系列则并入该需求作为新版本，不生成新编号
+          mergeIntoFileId: passed ? (this.checkForm.mergeIntoFileId || null) : null
         }).then(() => {
           this.$modal.msgSuccess('审核完成')
           this.checkVisible = false
@@ -894,10 +910,13 @@ export default {
           target.targetDirId = info.targetDirId
         }
         /*
-         * 命中同系列文档时顺手设为并入目标（作为它的新版本）。只是预选，审核可以清掉。
+         * 命中同系列文档时自动并入（作为它的新版本）。
+         * canMerge 为 false 表示版本相同，并入会被同名检查拒掉，保持新建需求。
          */
-        if (info.fileId) {
+        if (info.fileId && info.canMerge !== false) {
           target.mergeIntoFileId = info.fileId
+        } else {
+          target.mergeIntoFileId = null
         }
         this.loadMergeTargets(target.targetDirId)
         this.$nextTick(() => {
@@ -1069,12 +1088,12 @@ export default {
       if (toCheck)
       {
         /*
-         * 审核侧：同步路径、目录 ID 与并入目标（旧选择一并清掉）。
+         * 审核侧：同步路径与目录 ID；路径被手动改过就不再沿用自动匹配的并入目标。
          */
         this.checkForm.targetPath = pickedPath
         this.checkForm.targetDirId = node.id
         this.autoFilledPath = ''
-        // 审核弹窗没有「并入需求」，既不用查候选、也不用清并入目标
+        this.checkForm.mergeIntoFileId = null
       }
       else
       {

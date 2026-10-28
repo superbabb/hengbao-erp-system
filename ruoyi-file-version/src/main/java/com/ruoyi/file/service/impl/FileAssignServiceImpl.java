@@ -132,6 +132,10 @@ public class FileAssignServiceImpl implements IFileAssignService
     @Autowired
     private com.ruoyi.file.mapper.FileDevProcessHistMapper fileDevProcessHistMapper;
 
+    /** 站内通知：工序提交后提醒本组派发人员 */
+    @Autowired
+    private com.ruoyi.file.service.ISysUserNoticeService sysUserNoticeService;
+
     /* ================================================================
        第 1 层：审核派发到组
        ================================================================ */
@@ -298,7 +302,27 @@ public class FileAssignServiceImpl implements IFileAssignService
             }
         }
 
+        notifyAssignNewQuietly(groupCodes, fileId, fileManage.getFileName());
         return AjaxResult.success("已派发到「" + String.join("」「", assignedLabels) + "」");
+    }
+
+    /**
+     * 需求落到本组后提醒该组派发人员。通知属于附加能力，异常不能影响派发结果。
+     *
+     * @param groupCodes 派发去向的组编码
+     * @param fileId     需求表ID
+     * @param fileName   需求表名称
+     */
+    private void notifyAssignNewQuietly(List<String> groupCodes, String fileId, String fileName)
+    {
+        try
+        {
+            sysUserNoticeService.notifyAssignNew(groupCodes, fileId, fileName);
+        }
+        catch (Exception e)
+        {
+            log.warn("[AssignSvc] 到组通知写入失败 fileId={}", fileId, e);
+        }
     }
 
     /**
@@ -724,6 +748,7 @@ public class FileAssignServiceImpl implements IFileAssignService
 
         if (!selfService)
         {
+            notifyProcessSubmittedQuietly(process);
             return AjaxResult.success("已提交，等待派发人员验收");
         }
 
@@ -739,6 +764,33 @@ public class FileAssignServiceImpl implements IFileAssignService
     /* ================================================================
        派发人员：验收过程
        ================================================================ */
+
+    /**
+     * 工序提交后提醒本组派发人员验收。通知属于附加能力，异常不能影响提交结果。
+     *
+     * @param process 已提交的工序
+     */
+    private void notifyProcessSubmittedQuietly(FileDevProcess process)
+    {
+        try
+        {
+            if (process.getTaskId() == null)
+            {
+                return;
+            }
+            com.ruoyi.file.domain.SysDevTask task = sysDevTaskMapper.selectSysDevTaskById(process.getTaskId());
+            if (task == null)
+            {
+                return;
+            }
+            sysUserNoticeService.notifyProcessSubmitted(task.getGroupCode(), task.getTaskNo(),
+                    task.getProjectName(), currentNickName());
+        }
+        catch (Exception e)
+        {
+            log.warn("[AssignSvc] 验收通知写入失败 processId={}", process.getProcessId(), e);
+        }
+    }
 
     /** 某任务下的全部工序（复用 fileDevProcessMapper.selectByTaskId） */
     @Override

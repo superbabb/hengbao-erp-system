@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <div class="app-container my-task">
     <!--
       单层标签：
@@ -718,7 +718,7 @@
 
 
     <!-- 完成弹窗 -->
-    <el-dialog title="提交完成" :visible.sync="completeVisible" width="520px" append-to-body
+    <el-dialog title="提交完成" :visible.sync="completeVisible" width="760px" append-to-body
       :close-on-click-modal="false" :destroy-on-close="true"
       @open="onDialogOpen('完成弹窗')" @opened="onDialogOpened('完成弹窗')"
       @close="onDialogClose('完成弹窗')" @closed="onDialogClosed('完成弹窗')">
@@ -748,7 +748,7 @@
             </div>
           </el-form-item>
           <el-form-item label="开发说明">
-            <el-input v-model="completeForm.remark" type="textarea" :rows="3" maxlength="500" show-word-limit
+            <el-input v-model="completeForm.remark" type="textarea" :rows="5" maxlength="500" show-word-limit
               placeholder="可选。会记入过程记录" />
           </el-form-item>
         </template>

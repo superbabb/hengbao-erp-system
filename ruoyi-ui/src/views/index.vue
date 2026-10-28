@@ -11,8 +11,6 @@
       </div>
     </el-card>
 
-    </el-card>
-
     <!--
       流程发起入口（整行），位于欢迎横幅与快捷入口之间。
       权限：system:file:req:submit；落点独立页面 /aux/reqlaunch。
@@ -181,6 +179,11 @@ export default {
             key: "toAssign", name: "待派发", count: this.num(d.toAssign),
             desc: "已归档，待派发开发", icon: "el-icon-s-promotion",
             path: "/auditcenter", query: { tab: "toAssign" }
+          },
+          {
+            key: "toInvalid", name: "作废审核", count: this.num(d.toInvalid),
+            desc: "待处理作废申请", icon: "el-icon-document-delete",
+            path: "/auditcenter", query: { tab: "invalid" }
           }
         ];
       }

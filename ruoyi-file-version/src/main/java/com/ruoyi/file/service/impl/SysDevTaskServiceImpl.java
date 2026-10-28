@@ -95,6 +95,10 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
   @Autowired
   private com.ruoyi.file.service.ISysProjectService sysProjectService;
 
+  /** 站内通知：派发后提醒开发人员 */
+  @Autowired
+  private com.ruoyi.file.service.ISysUserNoticeService sysUserNoticeService;
+
   /** 工序历史表：移除需求表时先归档再删 */
   @Autowired
   private com.ruoyi.file.mapper.FileDevProcessHistMapper fileDevProcessHistMapper;
@@ -1784,6 +1788,7 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
                   existTask.getTaskNo(), newProcesses.size(), String.join("；", done));
           AjaxResult appended = AjaxResult.success("已派发：" + String.join("；", done));
           appended.put("taskNo", existTask.getTaskNo());
+          notifyTaskNewQuietly(existTask.getTaskNo(), existTask.getProjectName(), newProcesses);
           return appended;
       }
 
@@ -1845,7 +1850,43 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
 
       AjaxResult created = AjaxResult.success("已派发：" + String.join("；", done));
       created.put("taskNo", taskNo);
+      notifyTaskNewQuietly(taskNo, task.getProjectName(), newProcesses);
       return created;
+  }
+
+  /**
+   * 派发后提醒开发人员。通知属于附加能力，异常不能影响派发结果。
+   *
+   * @param taskNo    任务编号
+   * @param taskName  任务名称
+   * @param processes 本次派出的工序
+   */
+  private void notifyTaskNewQuietly(String taskNo, String taskName,
+                                    java.util.List<FileDevProcess> processes)
+  {
+      if (processes == null || processes.isEmpty())
+      {
+          return;
+      }
+      try
+      {
+          java.util.Set<Long> devIds = new java.util.LinkedHashSet<>();
+          for (FileDevProcess p : processes)
+          {
+              if (p.getDevUserId() != null)
+              {
+                  devIds.add(p.getDevUserId());
+              }
+          }
+          if (!devIds.isEmpty())
+          {
+              sysUserNoticeService.notifyTaskNew(devIds, taskNo, taskName, processes.size());
+          }
+      }
+      catch (Exception e)
+      {
+          log.warn("[DevTask] 派发通知写入失败 taskNo={}", taskNo, e);
+      }
   }
 
   @Override

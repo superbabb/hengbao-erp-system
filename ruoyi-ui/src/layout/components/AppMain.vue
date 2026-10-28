@@ -6,6 +6,7 @@
       </keep-alive>
     </transition>
     <iframe-toggle />
+    <notice-bell />
     <copyright />
   </section>
 </template>
@@ -13,10 +14,11 @@
 <script>
 import copyright from "./Copyright/index"
 import iframeToggle from "./IframeToggle/index"
+import NoticeBell from "@/components/NoticeBell/index"
 
 export default {
   name: 'AppMain',
-  components: { iframeToggle, copyright },
+  components: { iframeToggle, copyright, NoticeBell },
   computed: {
     cachedViews() {
       return this.$store.state.tagsView.cachedViews

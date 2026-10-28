@@ -65,6 +65,10 @@ public class FileManageServiceImpl implements IFileManageService {
     @Autowired
     private com.ruoyi.file.mapper.FileDevProcessMapper fileDevProcessMapper;
 
+    /** 站内通知：新需求提交后提醒审核人员 */
+    @Autowired
+    private com.ruoyi.file.service.ISysUserNoticeService sysUserNoticeService;
+
     // 定义时间戳格式（yyyyMMddHHmmss：年-月-日-时-分-秒，比如20260106134906）
     private static final SimpleDateFormat TIMESTAMP_FORMAT = new SimpleDateFormat("yyyyMMddHHmmss");
 
@@ -564,6 +568,12 @@ public class FileManageServiceImpl implements IFileManageService {
         {
             // 版本提示失败时静默跳过
         }
+
+        /* 能否并入：与命中文件版本号不同才可并入，同版本会被目标需求下的同名检查拒掉 */
+        String selfVersion = IFileManageService.extractVersionLabel(displayName);
+        String hitVersion = IFileManageService.extractVersionLabel(hit.getCurrentVersionOriginalName());
+        result.put("canMerge", StringUtils.isNotEmpty(selfVersion) && StringUtils.isNotEmpty(hitVersion)
+                && !selfVersion.equals(hitVersion));
         return result;
     }
 
@@ -1683,12 +1693,43 @@ public class FileManageServiceImpl implements IFileManageService {
         {
             // 固定置「待审核」(10)：提交需求入口固定走审核，不使用 resolveInitialAuditStatus()
             // 单文件提交无目录：起始目录固定为 root
-            return createNewFile(file, fileInfo, fileManage, ReqStatusEnum.PENDING.getCode(), "root");
+            AjaxResult created = createNewFile(file, fileInfo, fileManage, ReqStatusEnum.PENDING.getCode(), "root");
+            if (created != null && created.isSuccess())
+            {
+                notifyReqSubmitQuietly(displayName);
+            }
+            return created;
         }
         catch (Exception e)
         {
             log.error("提交需求失败：{}", fileName, e);
             return AjaxResult.error("上传失败：" + e.getMessage());
+        }
+    }
+
+    /**
+     * 新需求提交后提醒审核人员。通知属于附加能力，异常不能影响提交结果。
+     *
+     * @param fileName 需求展示名
+     */
+    private void notifyReqSubmitQuietly(String fileName)
+    {
+        try
+        {
+            String who;
+            try
+            {
+                who = SecurityUtils.getLoginUser().getUser().getNickName();
+            }
+            catch (Exception ignored)
+            {
+                who = SecurityUtils.getUsername();
+            }
+            sysUserNoticeService.notifyReqSubmit(fileName, fileName, who);
+        }
+        catch (Exception e)
+        {
+            log.warn("[FileManage] 审核提醒写入失败 fileName={}", fileName, e);
         }
     }
 

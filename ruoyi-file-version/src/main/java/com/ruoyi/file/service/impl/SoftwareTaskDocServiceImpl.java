@@ -169,9 +169,9 @@ public class SoftwareTaskDocServiceImpl implements ISoftwareTaskDocService
         data.put("taskNo", nvl(taskNo));
         // 程序名称即项目名称
         data.put("programName", nvl(projectName));
-        data.put("releaseTime", new SimpleDateFormat("yyyyMMdd HH:mm").format(new Date()));
+        data.put("releaseTime", new SimpleDateFormat("yyyy-MM-dd HH:mm").format(new Date()));
         data.put("expectFinishTime", expectFinishTime == null ? ""
-                : new SimpleDateFormat("yyyyMMdd HH:mm").format(expectFinishTime));
+                : new SimpleDateFormat("yyyy-MM-dd HH:mm").format(expectFinishTime));
         data.put("applicant", "");
         data.put("requirementDesc", "");
         data.put("developer", "");

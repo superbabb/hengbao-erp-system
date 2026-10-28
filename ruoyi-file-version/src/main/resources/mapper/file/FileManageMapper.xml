@@ -506,7 +506,9 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             isnull(sum(case when lv.audit_status = '10' then 1 else 0 end), 0) as pending,
             /* 待派发：文件级 = 40 且最新版本级 = 40，与审核中心「待派发」一致 */
             isnull(sum(case when lv.audit_status = '40' and sf.audit_status = '40'
-                            then 1 else 0 end), 0) as toAssign
+                            then 1 else 0 end), 0) as toAssign,
+            /* 作废审核：与审核中心「作废审核」页签同源（sys_file_audit 待处理） */
+            isnull((select count(*) from sys_file_audit a where a.audit_status = '0'), 0) as toInvalid
         from sys_file sf
         <include refid="latestVersionJoin"/>
         where sf.is_folder = '0'
