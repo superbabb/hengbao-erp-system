@@ -17,7 +17,7 @@ public interface FileOperLogMapper {
      * @param operId 文件操作记录主键
      * @return 文件操作记录
      */
-    public FileOperLog selectFileOperLogByOperId(Long operId);
+    FileOperLog selectFileOperLogByOperId(Long operId);
 
     /**
      * 查询文件操作记录列表
@@ -25,7 +25,7 @@ public interface FileOperLogMapper {
      * @param fileOperLog 文件操作记录
      * @return 文件操作记录集合
      */
-    public List<FileOperLog> selectFileOperLogList(FileOperLog fileOperLog);
+    List<FileOperLog> selectFileOperLogList(FileOperLog fileOperLog);
 
     /**
      * 新增文件操作记录
@@ -33,7 +33,7 @@ public interface FileOperLogMapper {
      * @param fileOperLog 文件操作记录
      * @return 结果
      */
-    public int insertFileOperLog(FileOperLog fileOperLog);
+    int insertFileOperLog(FileOperLog fileOperLog);
 
     /**
      * 修改文件操作记录
@@ -41,7 +41,7 @@ public interface FileOperLogMapper {
      * @param fileOperLog 文件操作记录
      * @return 结果
      */
-    public int updateFileOperLog(FileOperLog fileOperLog);
+    int updateFileOperLog(FileOperLog fileOperLog);
 
     /**
      * 删除文件操作记录
@@ -49,7 +49,7 @@ public interface FileOperLogMapper {
      * @param operId 文件操作记录主键
      * @return 结果
      */
-    public int deleteFileOperLogByOperId(Long operId);
+    int deleteFileOperLogByOperId(Long operId);
 
     /**
      * 批量删除文件操作记录
@@ -57,14 +57,14 @@ public interface FileOperLogMapper {
      * @param operIds 需要删除的数据主键集合
      * @return 结果
      */
-    public int deleteFileOperLogByOperIds(Long[] operIds);
+    int deleteFileOperLogByOperIds(Long[] operIds);
 
     /**
      * 清空文件操作记录
      * 
      * @return 结果
      */
-    public int cleanFileOperLog();
+    int cleanFileOperLog();
 
     /**
      * 统计文件操作记录
@@ -72,5 +72,5 @@ public interface FileOperLogMapper {
      * @param fileOperLog 文件操作记录
      * @return 统计结果
      */
-    public FileOperLogStatsVo selectFileOperLogStats(FileOperLog fileOperLog);
+    FileOperLogStatsVo selectFileOperLogStats(FileOperLog fileOperLog);
 }

@@ -17,7 +17,7 @@ public interface FileManageMapper {
      * @param fileId 文件管理ID
      * @return 文件管理
      */
-    public FileManage selectFileManageById(String fileId);
+    FileManage selectFileManageById(String fileId);
 
     /**
      * 把需求行锁住（SQL Server 的 UPDLOCK），用于把并发的收口请求串行化。
@@ -27,7 +27,7 @@ public interface FileManageMapper {
      * @param fileId 文件管理ID
      * @return 主键行数（0 表示需求不存在）
      */
-    public int lockRowByFileId(@Param("fileId") String fileId);
+    int lockRowByFileId(@Param("fileId") String fileId);
 
     /**
      * 查询文件管理列表
@@ -35,7 +35,7 @@ public interface FileManageMapper {
      * @param fileManage 文件管理
      * @return 文件管理集合
      */
-    public List<FileManage> selectFileManageList(FileManage fileManage);
+    List<FileManage> selectFileManageList(FileManage fileManage);
 
     /**
      * 查询需求中心列表（扁平分页，不含文件夹）；
@@ -52,7 +52,7 @@ public interface FileManageMapper {
      * @param fileManage 查询条件（需设 params.auditTab、params.currentUser）
      * @return 需求集合
      */
-    public List<FileManage> selectAuditCenterList(FileManage fileManage);
+    List<FileManage> selectAuditCenterList(FileManage fileManage);
 
 
     /**
@@ -63,7 +63,7 @@ public interface FileManageMapper {
      * @param fileManage 查询条件
      * @return 需求集合
      */
-    public List<FileManage> selectMySubmitList(FileManage fileManage);
+    List<FileManage> selectMySubmitList(FileManage fileManage);
 
     /**
      * 首页统计：提交方（商务 / 技术）视角，仅统计本人上传的需求，按最新版本状态计数。
@@ -74,7 +74,7 @@ public interface FileManageMapper {
      * @param fileManage 查询条件（需设 params.onlyMine）
      * @return 统计结果（auditing / rejected / archived / finished）
      */
-    public Map<String, Object> countSubmitterSummary(FileManage fileManage);
+    Map<String, Object> countSubmitterSummary(FileManage fileManage);
 
     /**
      * 首页统计：审核方视角（全局待办池，不限本人），按最新版本状态计数。
@@ -84,7 +84,7 @@ public interface FileManageMapper {
      *
      * @return 统计结果
      */
-    public Map<String, Object> countAuditorSummary();
+    Map<String, Object> countAuditorSummary();
 
     /**
      * 查询当天已生成的最大需求编号（用于归档时递增序号）
@@ -92,7 +92,7 @@ public interface FileManageMapper {
      * @param prefix 编号前缀，如 {@code REQ-20260915-}
      * @return 最大编号；当天尚无编号时返回 null
      */
-    public String selectMaxReqCode(String prefix);
+    String selectMaxReqCode(String prefix);
 
     /**
      * 按「原始文件名前缀」找同系列文档 —— 归档时自动定位目录用。
@@ -103,8 +103,8 @@ public interface FileManageMapper {
      * @param excludeFileId 排除的文件ID（通常是被归档那个自身）
      * @return 匹配到的文件（含 current_path / project_name，供自动填路径用）
      */
-    public List<FileManage> selectByOriginalNamePrefix(@Param("prefix") String prefix,
-                                                       @Param("excludeFileId") String excludeFileId);
+    List<FileManage> selectByOriginalNamePrefix(@Param("prefix") String prefix,
+                                                @Param("excludeFileId") String excludeFileId);
 
     /**
      * 按「原始文件名前缀」查同系列文件 —— 流程发起页的同系列展示与版本查重用。
@@ -116,8 +116,8 @@ public interface FileManageMapper {
      * @param createBy 上传人（null / 空 = 不限）
      * @return 同系列文件（含 current_version_original_name，供解析版本号用）
      */
-    public List<FileManage> selectSeriesByOriginalNamePrefix(@Param("prefix") String prefix,
-                                                             @Param("createBy") String createBy);
+    List<FileManage> selectSeriesByOriginalNamePrefix(@Param("prefix") String prefix,
+                                                      @Param("createBy") String createBy);
 
     /**
      * 已归档需求表的替换候选（按文件名模糊匹配）。
@@ -129,8 +129,8 @@ public interface FileManageMapper {
      * @param limit   返回条数上限
      * @return 候选（含当前版本的 original_name 与 version_number）
      */
-    public List<FileManage> selectReplaceCandidates(@Param("keyword") String keyword,
-                                                    @Param("limit") int limit);
+    List<FileManage> selectReplaceCandidates(@Param("keyword") String keyword,
+                                             @Param("limit") int limit);
 
     /**
      * 列出某个目录下的文件 —— 归档时选「并入需求」的候选（直接按 parentId 查，不过滤 req_code）。
@@ -138,14 +138,14 @@ public interface FileManageMapper {
      * @param parentId 目录ID
      * @return 该目录下的文件（含需求名；req_code 可能为空）
      */
-    public List<FileManage> selectArchivedFilesByParentId(@Param("parentId") String parentId);
+    List<FileManage> selectArchivedFilesByParentId(@Param("parentId") String parentId);
 
     /**
      * 全部目录（只含文件夹），供归档时选「目标路径」用；不分页、不带状态过滤。
      *
      * @return 目录列表（含 root 的直接子目录）
      */
-    public List<FileManage> selectAllFolders();
+    List<FileManage> selectAllFolders();
 
     /**
      * 写入需求编号
@@ -154,8 +154,8 @@ public interface FileManageMapper {
      * @param reqCode 需求编号（REQ-yyyyMMdd-0001）
      * @return 结果
      */
-    public int updateReqCode(@org.apache.ibatis.annotations.Param("fileId") String fileId,
-                             @org.apache.ibatis.annotations.Param("reqCode") String reqCode);
+    int updateReqCode(@org.apache.ibatis.annotations.Param("fileId") String fileId,
+                      @org.apache.ibatis.annotations.Param("reqCode") String reqCode);
 
     /**
      * 新增文件管理
@@ -163,7 +163,7 @@ public interface FileManageMapper {
      * @param fileManage 文件管理
      * @return 结果
      */
-    public int insertFileManage(FileManage fileManage);
+    int insertFileManage(FileManage fileManage);
 
     /**
      * 修改文件管理
@@ -171,7 +171,7 @@ public interface FileManageMapper {
      * @param fileManage 文件管理
      * @return 结果
      */
-    public int updateFileManage(FileManage fileManage);
+    int updateFileManage(FileManage fileManage);
 
     /**
      * 删除文件管理
@@ -179,7 +179,7 @@ public interface FileManageMapper {
      * @param fileId 文件管理ID
      * @return 结果
      */
-    public int deleteFileManageById(String fileId);
+    int deleteFileManageById(String fileId);
 
     /**
      * 批量删除文件管理
@@ -187,7 +187,7 @@ public interface FileManageMapper {
      * @param fileIds 需要删除的数据ID
      * @return 结果
      */
-    public int deleteFileManageByIds(String[] fileIds);
+    int deleteFileManageByIds(String[] fileIds);
 
     /*
      * 根据项目ID查询文件列表
@@ -202,7 +202,7 @@ public interface FileManageMapper {
      * @param fileIds 需要作废的文件ID
      * @return 结果
      */
-    public int invalidFileByIds(String[] fileIds);
+    int invalidFileByIds(String[] fileIds);
 
     /**
      * 恢复文件（取消作废）
@@ -210,7 +210,7 @@ public interface FileManageMapper {
      * @param fileIds 需要恢复的文件ID
      * @return 结果
      */
-    public int restoreFileByIds(String[] fileIds);
+    int restoreFileByIds(String[] fileIds);
 
     /**
      * 按当前状态 CAS 更新需求流转状态（并发安全：仅当库中状态与期望值一致时才更新）
@@ -220,9 +220,9 @@ public interface FileManageMapper {
      * @param toStatus   目标状态
      * @return 影响行数；0 表示状态已被并发修改
      */
-    public int updateAuditStatusCas(@Param("fileId") String fileId,
-                                    @Param("fromStatus") String fromStatus,
-                                    @Param("toStatus") String toStatus);
+    int updateAuditStatusCas(@Param("fileId") String fileId,
+                             @Param("fromStatus") String fromStatus,
+                             @Param("toStatus") String toStatus);
 
     /**
      * 根据路径和名称查询目录
@@ -230,7 +230,7 @@ public interface FileManageMapper {
      * @param fileManage 文件管理
      * @return 文件管理
      */
-    public FileManage selectDirectoryByPathAndName(FileManage fileManage);
+    FileManage selectDirectoryByPathAndName(FileManage fileManage);
 
     /**
      * 根据父目录ID和文件名精确查询文件/文件夹（用于移动同名冲突检测）

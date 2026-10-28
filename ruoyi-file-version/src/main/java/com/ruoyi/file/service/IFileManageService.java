@@ -22,7 +22,7 @@ public interface IFileManageService
      * @param fileId 文件管理ID
      * @return 文件管理
      */
-    public FileManage selectFileManageById(String fileId);
+    FileManage selectFileManageById(String fileId);
 
     /**
      * 查询文件管理列表（带分页）
@@ -32,7 +32,7 @@ public interface IFileManageService
      * @param pageSize 每页数量
      * @return 文件管理集合
      */
-    public List<FileManage> selectFileManageList(FileManage fileManage, Integer pageNum, Integer pageSize);
+    List<FileManage> selectFileManageList(FileManage fileManage, Integer pageNum, Integer pageSize);
     
     /**
      * 查询文件管理列表（不带分页）
@@ -40,14 +40,14 @@ public interface IFileManageService
      * @param fileManage 文件管理
      * @return 文件管理集合
      */
-    public List<FileManage> selectFileManageList(FileManage fileManage);
+    List<FileManage> selectFileManageList(FileManage fileManage);
 
     /**
      * 全部目录（只含文件夹），供归档时选「目标路径」用；不分页。
      *
      * @return 目录列表
      */
-    public List<FileManage> listAllFolders();
+    List<FileManage> listAllFolders();
 
     /**
      * 归档自动填路径用：按文件名前缀（截断 V 之前）匹配库里已有的同系列文件。
@@ -57,7 +57,7 @@ public interface IFileManageService
      * @param fileId 待归档的文件（会从它的当前版本名里取前缀，并排除它自身）
      * @return {matched, fileId, fileName, targetPath, projectName, tags, reqCode}
      */
-    public Map<String, Object> matchExistingByName(String fileId);
+    Map<String, Object> matchExistingByName(String fileId);
 
     /**
      * 归档时选「并入需求」的候选：某个目录下的文件（按 parentId 直接查，不过滤 req_code）。
@@ -65,7 +65,7 @@ public interface IFileManageService
      * @param parentId 目录ID
      * @return 该目录下的文件
      */
-    public List<FileManage> listMergeTargets(String parentId);
+    List<FileManage> listMergeTargets(String parentId);
 
     /**
      * 归档用：解析目录路径，不存在则逐级自动创建；根目录返回 null。
@@ -73,7 +73,7 @@ public interface IFileManageService
      * @param path 逻辑路径，如 {@code /项目A/业务1/}
      * @return 目录ID；路径无效时返回 null
      */
-    public String resolveOrCreateDirectoryPath(String path);
+    String resolveOrCreateDirectoryPath(String path);
 
     /**
      * 解析目录路径 → 目录ID，不创建；路径不存在时返回 null。
@@ -82,7 +82,7 @@ public interface IFileManageService
      * @param createBy 创建者（保留参数，与另一版签名对齐）
      * @return 目录ID；路径不存在或无效时返回 null
      */
-    public String resolveDirectoryPath(String path, String createBy);
+    String resolveDirectoryPath(String path, String createBy);
 
     /**
      * 从文件名里截出「版本号之前」的前缀，用于匹配同系列文档。
@@ -93,7 +93,7 @@ public interface IFileManageService
      * @param fileName 展示文件名（可带扩展名）
      * @return 前缀；入参为空时返回空串
      */
-    public static String extractNamePrefix(String fileName)
+    static String extractNamePrefix(String fileName)
     {
         if (StringUtils.isEmpty(fileName))
         {
@@ -124,7 +124,7 @@ public interface IFileManageService
      * @param fileName 展示文件名（可带扩展名）
      * @return 版本标签；取不到时返回 {@code null}
      */
-    public static String extractVersionLabel(String fileName)
+    static String extractVersionLabel(String fileName)
     {
         if (StringUtils.isEmpty(fileName))
         {
@@ -167,7 +167,7 @@ public interface IFileManageService
      * @param fileName 用户在流程发起页填的文件名
      * @return 含 prefix / versionLabel / series / duplicated / duplicatedWith 的结果
      */
-    public AjaxResult checkReqSeries(String fileName);
+    AjaxResult checkReqSeries(String fileName);
 
     /**
      * 同系列版本查重（「流程发起」与「重新提交」共用同一套判定）。
@@ -176,14 +176,14 @@ public interface IFileManageService
      * @param excludeFileId 要排除的文件 —— 重新提交时传自己那份的 fileId；新建提交传 {@code null}
      * @return 命中重复时返回错误结果；无重复返回 {@code null}（调用方继续走）
      */
-    public AjaxResult checkSeriesDuplicate(String displayName, String excludeFileId);
+    AjaxResult checkSeriesDuplicate(String displayName, String excludeFileId);
 
     /**
      * 首页统计：按登录角色返回对应分组的一组数量，供首页快捷入口展示。
      *
      * @return 含 role 与对应分组统计的 Map
      */
-    public Map<String, Object> homeSummary();
+    Map<String, Object> homeSummary();
 
     /**
      * 审核中心列表：查与当前审核人员相关的需求，不做状态可见性过滤。
@@ -194,7 +194,7 @@ public interface IFileManageService
      * @param fileManage 查询条件（auditTab、分页参数）
      * @return 需求集合
      */
-    public List<FileManage> selectAuditCenterList(FileManage fileManage);
+    List<FileManage> selectAuditCenterList(FileManage fileManage);
 
     /**
      * 我的提交：查本人上传的需求（扁平分页，不含文件夹，不做状态可见性过滤）。
@@ -204,7 +204,7 @@ public interface IFileManageService
      * @param fileManage 查询条件（auditStatus 为空表示「全部状态」）
      * @return 需求集合
      */
-    public List<FileManage> selectMySubmitList(FileManage fileManage);
+    List<FileManage> selectMySubmitList(FileManage fileManage);
 
     /**
      * 新增文件管理
@@ -212,7 +212,7 @@ public interface IFileManageService
      * @param fileManage 文件管理
      * @return 结果
      */
-    public int insertFileManage(FileManage fileManage);
+    int insertFileManage(FileManage fileManage);
 
     /**
      * 新建文件夹
@@ -221,7 +221,7 @@ public interface IFileManageService
      * @param parentPath 父目录路径
      * @return 结果
      */
-    public AjaxResult createFolder(FileManage fileManage, String parentPath);
+    AjaxResult createFolder(FileManage fileManage, String parentPath);
 
     /**
      * 修改文件管理
@@ -229,7 +229,7 @@ public interface IFileManageService
      * @param fileManage 文件管理
      * @return 结果
      */
-    public int updateFileManage(FileManage fileManage);
+    int updateFileManage(FileManage fileManage);
 
     /**
      * 批量删除文件管理（包括版本和物理文件）
@@ -237,7 +237,7 @@ public interface IFileManageService
      * @param fileIds 需要删除的文件管理ID
      * @return 结果
      */
-    public int deleteFileManageAndFileByIds(String[] fileIds);
+    int deleteFileManageAndFileByIds(String[] fileIds);
 
     /**
      * 删除文件夹及其所有内容（包括子文件夹、文件、版本和物理文件）
@@ -245,7 +245,7 @@ public interface IFileManageService
      * @param folderId 文件夹ID
      * @return 结果
      */
-    public int deleteFolderAndAllContent(String folderId);
+    int deleteFolderAndAllContent(String folderId);
 
     /**
      * 删除文件管理信息
@@ -253,7 +253,7 @@ public interface IFileManageService
      * @param fileId 文件管理ID
      * @return 结果
      */
-    public int deleteFileManageById(String fileId);
+    int deleteFileManageById(String fileId);
 
     /**
      * 上传文件并保存记录
@@ -265,7 +265,7 @@ public interface IFileManageService
      *                   那会被上一个文件写回的目录污染，导致后续顶层目录挂到上一个目录下面
      * @return 结果
      */
-    public AjaxResult uploadFile(MultipartFile file, FileManage fileManage, String startDirId);
+    AjaxResult uploadFile(MultipartFile file, FileManage fileManage, String startDirId);
 
     /**
      * 在指定目录下上传文件并保存记录
@@ -276,7 +276,7 @@ public interface IFileManageService
      * @param parentPath 父目录路径
      * @return 结果
      */
-    public AjaxResult uploadFileInDirectory(MultipartFile file, FileManage fileManage, String parentId, String parentPath);
+    AjaxResult uploadFileInDirectory(MultipartFile file, FileManage fileManage, String parentId, String parentPath);
 
     /**
      * @param file 上传的文件
@@ -286,7 +286,7 @@ public interface IFileManageService
      * @param tags 新版本标签（逗号分隔，可为空）
      * @return 结果
      */
-    public AjaxResult uploadFileVersion(MultipartFile file, String fileId, String versionName, String versionDesc, String tags);
+    AjaxResult uploadFileVersion(MultipartFile file, String fileId, String versionName, String versionDesc, String tags);
 
     /**
      * 替换已归档需求表的附件（审核用户按文件名匹配）。
@@ -299,7 +299,7 @@ public interface IFileManageService
      * @param fileId 目标需求表 ID
      * @return 结果（含新版本号）
      */
-    public AjaxResult replaceArchivedFile(MultipartFile file, String fileId);
+    AjaxResult replaceArchivedFile(MultipartFile file, String fileId);
 
     /**
      * 提交需求（「我的提交」页顶端入口）—— 单个文件，直接进审核。
@@ -311,7 +311,7 @@ public interface IFileManageService
      * @param remark   备注（可选）
      * @return 结果
      */
-    public AjaxResult submitNewRequirement(MultipartFile file, String fileName, String remark);
+    AjaxResult submitNewRequirement(MultipartFile file, String fileName, String remark);
 
     /**
      * 作废文件
@@ -319,7 +319,7 @@ public interface IFileManageService
      * @param fileIds 需要作废的文件ID
      * @return 结果
      */
-    public int invalidFileByIds(String[] fileIds);
+    int invalidFileByIds(String[] fileIds);
 
     /**
      * 恢复文件（取消作废）
@@ -327,7 +327,7 @@ public interface IFileManageService
      * @param fileIds 需要恢复的文件ID
      * @return 结果
      */
-    public int restoreFileByIds(String[] fileIds);
+    int restoreFileByIds(String[] fileIds);
 
     /**
      * 修改文件路径（移动到目标目录）
@@ -336,7 +336,7 @@ public interface IFileManageService
      * @param targetPath 目标目录路径（以 / 开头、以 / 结尾）
      * @return 结果
      */
-    public AjaxResult moveFile(String fileId, String targetPath);
+    AjaxResult moveFile(String fileId, String targetPath);
 
     /**
      * 保存文件标签（全量覆盖）
@@ -345,7 +345,7 @@ public interface IFileManageService
      * @param tags   标签值列表
      * @return 结果
      */
-    public int saveFileTags(String fileId, List<String> tags);
+    int saveFileTags(String fileId, List<String> tags);
 
     /**
      * 保存版本标签（全量覆盖，仅作用于指定版本）
@@ -355,7 +355,7 @@ public interface IFileManageService
      * @param tags      标签值列表
      * @return 结果
      */
-    public int saveVersionTags(String versionId, String fileId, List<String> tags);
+    int saveVersionTags(String versionId, String fileId, List<String> tags);
 
     /**
      * 设置文件夹标签并级联到所有子文件/子文件夹：新增的向下追加，移除的向下删除
@@ -364,7 +364,7 @@ public interface IFileManageService
      * @param tags     标签值列表
      * @return 结果
      */
-    public int saveFolderTagsWithCascade(String folderId, List<String> tags);
+    int saveFolderTagsWithCascade(String folderId, List<String> tags);
 
     /**
      * 查询文件标签值列表
@@ -372,7 +372,7 @@ public interface IFileManageService
      * @param fileId 文件ID
      * @return 标签值列表
      */
-    public List<String> selectFileTags(String fileId);
+    List<String> selectFileTags(String fileId);
 
     /**
      * 查询指定版本的标签值列表
@@ -380,7 +380,7 @@ public interface IFileManageService
      * @param versionId 版本ID
      * @return 标签值列表
      */
-    public List<String> selectVersionTags(String versionId);
+    List<String> selectVersionTags(String versionId);
 
     /**
      * 递归收集文件夹下的所有文件（含子文件夹），用于下载打包
@@ -388,7 +388,7 @@ public interface IFileManageService
      * @param folderId 文件夹ID
      * @return 有序 Map：zip 内相对路径（含文件夹名/文件名） -> 文件信息
      */
-    public LinkedHashMap<String, FileManage> collectFolderFilesForDownload(String folderId);
+    LinkedHashMap<String, FileManage> collectFolderFilesForDownload(String folderId);
 
   /**
    * 取某个需求的归档信息六项，含预测值 {@code preSubmitLabel}（「文件名（版本 x+1）」）。

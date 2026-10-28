@@ -16,12 +16,12 @@ import java.util.List;
 public enum DevLineEnum
 {
     /** 系统线 */
-    SYSTEM("system", "系统线", "system", Arrays.asList(
+    SYSTEM("system", "系统线", "system", Collections.singletonList(
             new ProcessDef("sys_dev", "", false)
     )),
 
     /** 数据组线：走完「更新生产配置」即结束 */
-    DATA("data", "数据组", "data", Arrays.asList(
+    DATA("data", "数据组", "data", Collections.singletonList(
             new ProcessDef("data_deploy", "更新生产配置", false)
     )),
 
@@ -36,7 +36,7 @@ public enum DevLineEnum
     )),
 
     /** 工业化线·支线②「测试」 */
-    INDUSTRIAL_TEST("industrial_test", "工业化线·测试", "industrial", Arrays.asList(
+    INDUSTRIAL_TEST("industrial_test", "工业化线·测试", "industrial", Collections.singletonList(
             new ProcessDef("ind_ppt_test", "PPT测试", true)
     ));
 

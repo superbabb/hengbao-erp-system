@@ -735,7 +735,7 @@ public class FileAssignController extends BaseController
         String name = sb.toString();
         int i = 1;
         while (used.contains(name)) {
-            name = sb.toString() + "(" + i + ")";
+            name = sb + "(" + i + ")";
             i++;
         }
         used.add(name);

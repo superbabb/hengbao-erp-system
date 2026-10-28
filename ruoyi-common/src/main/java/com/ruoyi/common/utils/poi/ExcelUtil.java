@@ -164,12 +164,12 @@ public class ExcelUtil<T>
     /**
      * 合并后最后行数
      */
-    private int subMergedLastRowNum = 0;
+    private final int subMergedLastRowNum = 0;
 
     /**
      * 合并后开始行数
      */
-    private int subMergedFirstRowNum = 1;
+    private final int subMergedFirstRowNum = 1;
 
     /**
      * 对象的子列表方法
@@ -184,7 +184,7 @@ public class ExcelUtil<T>
     /**
      * 统计列表
      */
-    private Map<Integer, Double> statistics = new HashMap<Integer, Double>();
+    private final Map<Integer, Double> statistics = new HashMap<Integer, Double>();
 
     /**
      * 实体对象
@@ -736,7 +736,7 @@ public class ExcelUtil<T>
         for (int i = startNo; i < endNo; i++)
         {
             Row row = sheet.createRow(currentRowNum);
-            T vo = (T) list.get(i);
+            T vo = list.get(i);
             int column = 0;
             int maxSubListSize = getCurrentMaxSubListSize(vo);
             for (Object[] os : fields)
@@ -1426,7 +1426,7 @@ public class ExcelUtil<T>
         try
         {
             Object instance = excel.handler().newInstance();
-            Method formatMethod = excel.handler().getMethod("format", new Class[] { Object.class, String[].class, Cell.class, Workbook.class });
+            Method formatMethod = excel.handler().getMethod("format", Object.class, String[].class, Cell.class, Workbook.class);
             value = formatMethod.invoke(instance, value, excel.args(), cell, this.wb);
         }
         catch (Exception e)
@@ -1932,7 +1932,7 @@ public class ExcelUtil<T>
         Method method = null;
         try
         {
-            method = pojoClass.getMethod(getMethodName.toString(), new Class[] {});
+            method = pojoClass.getMethod(getMethodName.toString());
         }
         catch (Exception e)
         {

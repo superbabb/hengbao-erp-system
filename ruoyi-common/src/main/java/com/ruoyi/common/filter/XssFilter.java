@@ -2,6 +2,7 @@ package com.ruoyi.common.filter;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import javax.servlet.Filter;
 import javax.servlet.FilterChain;
@@ -33,10 +34,7 @@ public class XssFilter implements Filter
         if (StringUtils.isNotEmpty(tempExcludes))
         {
             String[] urls = tempExcludes.split(",");
-            for (String url : urls)
-            {
-                excludes.add(url);
-            }
+            Collections.addAll(excludes, urls);
         }
     }
 

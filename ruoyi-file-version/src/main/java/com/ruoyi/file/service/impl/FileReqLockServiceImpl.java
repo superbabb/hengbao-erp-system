@@ -45,7 +45,7 @@ public class FileReqLockServiceImpl implements IFileReqLockService
     @Override
     public AjaxResult checkUnlocked(String[] fileIds)
     {
-        if (fileIds == null || fileIds.length == 0)
+        if (fileIds == null)
         {
             return null;
         }

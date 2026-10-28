@@ -20,7 +20,7 @@ public interface IFileOperLogService
      * @param operId 文件操作记录主键
      * @return 文件操作记录
      */
-    public FileOperLog selectFileOperLogByOperId(Long operId);
+    FileOperLog selectFileOperLogByOperId(Long operId);
 
     /**
      * 查询文件操作记录列表
@@ -28,7 +28,7 @@ public interface IFileOperLogService
      * @param fileOperLog 文件操作记录
      * @return 文件操作记录集合
      */
-    public List<FileOperLog> selectFileOperLogList(FileOperLog fileOperLog);
+    List<FileOperLog> selectFileOperLogList(FileOperLog fileOperLog);
 
     /**
      * 新增文件操作记录
@@ -36,8 +36,8 @@ public interface IFileOperLogService
      * @param fileOperLog 文件操作记录
      * @return 结果
      */
-    public int insertFileOperLog(FileOperLog fileOperLog);
-    public int insertFileOperLog(FileManage fileManage,String logType,String versionId,String versionNumber,String versionName) ;
+    int insertFileOperLog(FileOperLog fileOperLog);
+    int insertFileOperLog(FileManage fileManage, String logType, String versionId, String versionNumber, String versionName) ;
 
     /**
      * 写入带「流转前后状态」的业务日志（用于审核 / 归档 / 派发 / 完成等流转类操作）
@@ -51,8 +51,8 @@ public interface IFileOperLogService
      * @param afterStatus  流转后状态（字典 req_status，可为空）
      * @return 结果
      */
-    public int insertFileOperLog(FileManage fileManage, String logType, String versionId, String versionNumber,
-                                 String remark, String beforeStatus, String afterStatus);
+    int insertFileOperLog(FileManage fileManage, String logType, String versionId, String versionNumber,
+                          String remark, String beforeStatus, String afterStatus);
 
     /**
      * 修改文件操作记录
@@ -60,7 +60,7 @@ public interface IFileOperLogService
      * @param fileOperLog 文件操作记录
      * @return 结果
      */
-    public int updateFileOperLog(FileOperLog fileOperLog);
+    int updateFileOperLog(FileOperLog fileOperLog);
 
     /**
      * 批量删除文件操作记录
@@ -68,14 +68,14 @@ public interface IFileOperLogService
      * @param operIds 需要删除的文件操作记录主键集合
      * @return 结果
      */
-    public int deleteFileOperLogByOperIds(Long[] operIds);
+    int deleteFileOperLogByOperIds(Long[] operIds);
 
     /**
      * 清空文件操作记录
      * 
      * @return 结果
      */
-    public int cleanFileOperLog();
+    int cleanFileOperLog();
 
     /**
      * 删除文件操作记录信息
@@ -83,7 +83,7 @@ public interface IFileOperLogService
      * @param operId 文件操作记录主键
      * @return 结果
      */
-    public int deleteFileOperLogByOperId(Long operId);
+    int deleteFileOperLogByOperId(Long operId);
 
     /**
      * 统计文件操作记录
@@ -91,5 +91,5 @@ public interface IFileOperLogService
      * @param fileOperLog 文件操作记录
      * @return 统计结果
      */
-    public FileOperLogStatsVo selectFileOperLogStats(FileOperLog fileOperLog);
+    FileOperLogStatsVo selectFileOperLogStats(FileOperLog fileOperLog);
 }

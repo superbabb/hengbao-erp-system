@@ -970,10 +970,7 @@ public class FileManageServiceImpl implements IFileManageService {
             }
         }
         // 日期范围
-        if (hasDateRange(query) && !inDateRange(node, query)) {
-            return false;
-        }
-        return true;
+        return !hasDateRange(query) || inDateRange(node, query);
     }
 
     /**
@@ -990,10 +987,7 @@ public class FileManageServiceImpl implements IFileManageService {
         if (StringUtils.isNotEmpty(begin) && nodeDate.compareTo(begin.replace("-", "")) < 0) {
             return false;
         }
-        if (StringUtils.isNotEmpty(end) && nodeDate.compareTo(end.replace("-", "")) > 0) {
-            return false;
-        }
-        return true;
+        return !StringUtils.isNotEmpty(end) || nodeDate.compareTo(end.replace("-", "")) <= 0;
     }
 
     private String toStringSafe(Object o) {
@@ -1888,7 +1882,6 @@ public class FileManageServiceImpl implements IFileManageService {
             else {
                 // 如果原路径为空，使用新文件名作为完整路径
                 newFilePath = RuoYiConfig.getUploadPath() + DateUtils.datePathByWeek();
-                ;
             }
             FileUploadUtils.upload(newFilePath, file, newFileName);
 

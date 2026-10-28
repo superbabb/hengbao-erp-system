@@ -1157,9 +1157,9 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
               dispatchable = !isDispatched;
               for (int j = 0; dispatchable && j < i; j++)
               {
-                  if (!finished.contains(defs.get(j).getCode()))
-                  {
+                  if (!finished.contains(defs.get(j).getCode())) {
                       dispatchable = false;
+                      break;
                   }
               }
           }
