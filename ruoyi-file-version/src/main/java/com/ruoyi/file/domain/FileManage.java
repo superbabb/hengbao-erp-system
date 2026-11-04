@@ -3,6 +3,7 @@ package com.ruoyi.file.domain;
 import com.ruoyi.common.core.domain.BaseEntity;
 import lombok.Data;
 
+import java.util.Date;
 import java.util.List;
 
 /**
@@ -83,6 +84,15 @@ public class FileManage extends BaseEntity
      * 不是需求名里那个 5.1 / 5.2。只用于让审核看出「并入后会成为第几版」。
      */
     private String currentVersionNumber;
+
+    /** 最新版本的上传人（登录账号） */
+    private String currentVersionCreateBy;
+
+    /** 最新版本的上传人昵称 */
+    private String currentVersionCreateByNickName;
+
+    /** 最新版本的上传时间 */
+    private Date currentVersionCreateTime;
     
     /** 是否有待审核的作废申请(0:无 1:有) */
     private String hasPendingAudit;

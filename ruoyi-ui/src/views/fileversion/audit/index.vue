@@ -126,10 +126,9 @@
     </div>
 
     <!-- 审核对话框 - 优化样式 -->
-    <el-dialog
+    <el-dialog custom-class="app-dialog"
       :title="auditTitle"
       :visible.sync="auditDialogVisible"
-      width="480px"
       center
       class="audit-dialog"
     >
@@ -154,7 +153,7 @@
             type="textarea"
             :rows="4"
             placeholder="请输入审核意见（可选）"
-            maxlength="200"
+            maxlength="1000"
             show-word-limit
           />
         </el-form-item>

@@ -789,8 +789,28 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
      * @return 可复用的任务；没有则返回 {@code null}（调用方据此新建）
      */
   private SysDevTask findTaskByLine(String projectId, String sourceAssignId, String lineType,
-                                    String fileId)
+                                    String fileId, Long explicitTaskId)
   {
+      /*
+       * 前端显式指定了任务（无需求表补派）：直接用它，不做任何推测。
+       * 必须是未结单的工业化线任务 —— 已结单说明那条线已经结束，
+       * 应走新建；支线不一致时也拒绝，避免把工序挂错线。
+       */
+      if (explicitTaskId != null)
+      {
+          SysDevTask hit = sysDevTaskMapper.selectSysDevTaskById(explicitTaskId);
+          if (hit == null || TASK_CLOSED.equals(hit.getTaskStatus()))
+          {
+              return null;
+          }
+          if (StringUtils.isNotEmpty(lineType) && !lineType.equals(hit.getLineType()))
+          {
+              log.warn("[DevTask] 指定任务 {} 的支线是 {}，与本次派发的 {} 不一致，忽略指定任务",
+                      hit.getTaskNo(), hit.getLineType(), lineType);
+              return null;
+          }
+          return hit;
+      }
       if (StringUtils.isEmpty(lineType))
       {
           return null;
@@ -924,10 +944,28 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
       {
           query.getParams().put("keyword", kw);
       }
-      // 管理员不限制组；派发人员按本组线路过滤
+      // 管理员默认不限组；但前端按组拆表时会显式指定组，此时按指定组过滤
       if (!admin)
       {
           query.getParams().put("groupCodes", scopeGroups);
+      }
+      else
+      {
+          java.util.List<String> requested = new java.util.ArrayList<>();
+          if (groupCodes != null)
+          {
+              for (String gc : groupCodes)
+              {
+                  if (gc != null && !gc.trim().isEmpty())
+                  {
+                      requested.add(gc.trim());
+                  }
+              }
+          }
+          if (!requested.isEmpty())
+          {
+              query.getParams().put("groupCodes", requested);
+          }
       }
       // 附加筛选：列表参数由逗号分隔串拆成 List，空值不写入（SQL 里按缺失处理）
       applyAdminFilters(query.getParams(), filters);
@@ -1094,7 +1132,7 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
   }
 
   @Override
-  public List<Map<String, Object>> listProcessDefs(String fileId, String lineType)
+  public List<Map<String, Object>> listProcessDefs(String fileId, String lineType, Long taskId)
   {
       DevLineEnum line = DevLineEnum.of(lineType);
       if (line == null)
@@ -1107,8 +1145,28 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
       Map<String, FileDevProcess> recordByCode = new java.util.HashMap<>();
       // 上一轮已结束（有历史任务但无未结单任务）：本次展示的是新一轮
       boolean previousRoundClosed = false;
+      // 开发人昵称缓存：一条支线最多几道工序，同一人可能重复出现
+      Map<Long, String> nickCache = new java.util.HashMap<>();
 
-      if (StringUtils.isNotEmpty(fileId))
+      if (taskId != null)
+      {
+          /*
+           * 无需求表补派：直接按指定任务取本轮工序。
+           * 与有表任务的「未结单任务」分支同一口径：
+           * dispatched 排除「不适用」，finished 含全部。
+           * 指定任务的支线与请求不一致时返回空 —— 否则页面会把另一条支线
+           * 当成可派，提交时后端又因支线不符而新建任务。
+           */
+          SysDevTask scopeTask = sysDevTaskMapper.selectSysDevTaskById(taskId);
+          if (scopeTask == null || !lineType.equals(scopeTask.getLineType()))
+          {
+              return new java.util.ArrayList<>();
+          }
+          addAll(dispatched, sysDevTaskMapper.selectActiveProcessCodesByTask(taskId, lineType));
+          addAll(finished, sysDevTaskMapper.selectFinishedCodesByTask(taskId, lineType));
+          indexByCode(recordByCode, fileDevProcessMapper.selectByTaskId(taskId), lineType);
+      }
+      else if (StringUtils.isNotEmpty(fileId))
       {
           /*
            * 局次级：只看当前这一轮。
@@ -1150,9 +1208,10 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
           DevLineEnum.ProcessDef def = defs.get(i);
           boolean isDispatched = dispatched.contains(def.getCode());
           boolean isFinished = finished.contains(def.getCode());
-          // 可派判定：无需求表时每道都可派（不校验前序，也不看历史任务）；有需求表时要求本轮未派过且前序工序本轮均已完结
+          // 可派判定：无需求表且未指定任务时每道都可派（新建任务入口）；
+          // 其余情况要求本轮未派过且前序工序本轮均已完结
           boolean dispatchable;
-          if (StringUtils.isEmpty(fileId))
+          if (StringUtils.isEmpty(fileId) && taskId == null)
           {
               dispatchable = true;
           }
@@ -1183,6 +1242,8 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
           row.put("seqNo", rec == null ? null : rec.getSeqNo());
           row.put("status", rec == null ? null : rec.getStatus());
           row.put("devUserName", rec == null ? null : rec.getDevUserName());
+          // 昵称供前端显示「昵称（账号）」：工序表无此列，按 dev_user_id 现查
+          row.put("devUserNickName", nickNameOfProcess(rec, nickCache));
           row.put("devFinishTime", rec == null || rec.getDevFinishTime() == null
                   ? null
                   : new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss").format(rec.getDevFinishTime()));
@@ -1199,6 +1260,41 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
       {
           target.addAll(codes);
       }
+  }
+
+  /**
+   * 工序承接人的昵称。
+   * <p>
+   * 工序表没有昵称列，按 {@code dev_user_id} 现查；
+   * 账号改过或用户已删时查不到，返回 null 由调用方回落到账号。
+   *
+   * @param rec       工序记录
+   * @param nickCache devUserId → 昵称
+   * @return 昵称；取不到返回 null
+   */
+  private String nickNameOfProcess(FileDevProcess rec, Map<Long, String> nickCache)
+  {
+      Long uid = rec == null ? null : rec.getDevUserId();
+      if (uid == null)
+      {
+          return null;
+      }
+      if (nickCache.containsKey(uid))
+      {
+          return nickCache.get(uid);
+      }
+      String nick = null;
+      try
+      {
+          SysUser u = sysUserMapper.selectUserById(uid);
+          nick = u == null ? null : u.getNickName();
+      }
+      catch (Exception e)
+      {
+          log.warn("[DevTask] 取工序承接人昵称失败：devUserId={}", uid, e);
+      }
+      nickCache.put(uid, nick);
+      return nick;
   }
 
   /** 按 processCode 索引工序记录，只收本支线的行 */
@@ -1279,10 +1375,10 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
                                   String projectName,
                                   java.util.List<String> fileIds,
                                   java.util.List<java.util.Map<String, Object>> items, String remark,
-                                  java.util.List<String> requirements)
+                                  java.util.List<String> requirements, Long explicitTaskId)
   {
-      log.info("[DevTask] 按工序派人：fileId={} lineType={} projectType={} category={} orderNo={} projectName={} fileIds={} 工序数={} 需求条目数={} 用户={}",
-              fileId, lineType, projectType, category, orderNo, projectName,
+      log.info("[DevTask] 按工序派人：fileId={} explicitTaskId={} lineType={} projectType={} category={} orderNo={} projectName={} fileIds={} 工序数={} 需求条目数={} 用户={}",
+              fileId, explicitTaskId, lineType, projectType, category, orderNo, projectName,
               fileIds, items == null ? 0 : items.size(), requirements == null ? 0 : requirements.size(), curUser());
       if (StringUtils.isEmpty(lineType))
       {
@@ -1466,10 +1562,12 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
 
       /*
        * 定位可以复用的任务：
+       * 指定了 taskId（无需求表补派）→ 直接用该任务；
        * 系统线 → 该表在本支线上的未结单任务（同一张表分步派工序沿用同一条）；
        * 工业化线 → 来源派发记录（source_assign_id）对应的任务。
        */
-      SysDevTask existTask = findTaskByLine(effectiveProjectId, sourceAssignId, lineType, fileId);
+      SysDevTask existTask = findTaskByLine(effectiveProjectId, sourceAssignId, lineType, fileId,
+              explicitTaskId);
       Long taskId = existTask != null ? existTask.getTaskId() : IdUtil.getSnowflake().nextId();
 
       /*
@@ -1495,7 +1593,7 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
           /*
            * 派发判重不能把「不适用」的工序算作已派：
            * 派发人员结束本线后又要真派某一工序时，必须能重新派。
-           * 无需求表时 existTask 恒为空，本轮集合留空 —— 无表派发每次都是新任务。
+           * 无表且未指定任务的（新建入口）existTask 为空，本轮集合留空。
            */
           addAll(dispatched, sysDevTaskMapper.selectActiveProcessCodesByTask(existTask.getTaskId(), lineType));
           addAll(finished, sysDevTaskMapper.selectFinishedCodesByTask(existTask.getTaskId(), lineType));
@@ -1536,9 +1634,12 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
       /*
        * 工序串行校验：本次要派的每道工序，其在 DevLineEnum 里前面的工序必须
        * 已在**本轮**完结（'2' 验收通过 / '9' 已作废；旧轮不算）。返工不走这里。
+       * <p>
+       * 无需求表补派（existTask 非空）也要校：指定了任务就说明是往已有线里追加，
+       * 不能跳道。真正不校验的只有「无表且无任务」的新建入口。
        */
       java.util.List<DevLineEnum.ProcessDef> defs = line.getProcesses();
-      if (StringUtils.isNotEmpty(fileId))
+      if (StringUtils.isNotEmpty(fileId) || existTask != null)
       {
           for (java.util.Map<String, Object> item : items)
           {

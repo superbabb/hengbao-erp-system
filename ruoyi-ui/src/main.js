@@ -78,6 +78,21 @@ Vue.use(Element, {
 
 Vue.config.productionTip = false
 
+/*
+  前端异常捕获：把渲染期报错、未处理 Promise、全局脚本错误都打到控制台。
+  排查「接口有返回但页面不显示」时看这三类日志。
+  定位完后可整体删除或改为只在开发环境启用。
+*/
+Vue.config.errorHandler = function(err, vm, info) {
+  console.error('[Vue错误] 组件=' + (vm && vm.$options && vm.$options.name) + ' 阶段=' + info, err)
+}
+window.addEventListener('error', function(e) {
+  console.error('[JS错误] ' + (e && e.message) + ' @ ' + (e && e.filename) + ':' + (e && e.lineno), e && e.error)
+})
+window.addEventListener('unhandledrejection', function(e) {
+  console.error('[未处理Promise] ' + (e && e.reason && e.reason.message), e && e.reason)
+})
+
 new Vue({
   el: '#app',
   router,

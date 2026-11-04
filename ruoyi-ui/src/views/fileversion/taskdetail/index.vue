@@ -131,12 +131,12 @@
               </el-col>
             </el-row>
             <el-form-item label="备注">
-              <el-input v-model="editForm.remark" type="textarea" :rows="2" maxlength="500"
-                show-word-limit placeholder="可选" />
+              <el-input v-model="editForm.remark" type="textarea" :autosize="{ minRows: 8, maxRows: 16 }"
+                maxlength="1000" show-word-limit placeholder="可选" />
             </el-form-item>
             <el-form-item label="开发备注">
-              <el-input v-model="editForm.workerRemark" type="textarea" :rows="2" maxlength="500"
-                show-word-limit placeholder="可选" />
+              <el-input v-model="editForm.workerRemark" type="textarea" :autosize="{ minRows: 8, maxRows: 16 }"
+                maxlength="1000" show-word-limit placeholder="可选" />
             </el-form-item>
           </el-form>
         </div>
@@ -188,9 +188,9 @@
             <el-table-column label="承接人" width="160" align="center">
               <template slot-scope="s">{{ devLabel(s.row.devUserName, s.row.devUserNickName) }}</template>
             </el-table-column>
-            <el-table-column label="备注" min-width="360">
+            <el-table-column label="备注" min-width="420" class-name="cell-remark">
               <template slot-scope="s">
-                <div v-if="s.row.devRemark" class="remark-cell">{{ s.row.devRemark }}</div>
+                <span v-if="s.row.devRemark">{{ s.row.devRemark }}</span>
                 <span v-else class="none-text">--</span>
               </template>
             </el-table-column>
@@ -221,9 +221,9 @@
             <el-table-column label="开发完成时间" width="180" align="center">
               <template slot-scope="s">{{ parseTime(s.row.devFinishTime, '{y}-{m}-{d} {h}:{i}') || '--' }}</template>
             </el-table-column>
-            <el-table-column label="备注" min-width="280">
+            <el-table-column label="备注" min-width="420" class-name="cell-remark">
               <template slot-scope="s">
-                <div v-if="s.row.devRemark" class="remark-cell">{{ s.row.devRemark }}</div>
+                <span v-if="s.row.devRemark">{{ s.row.devRemark }}</span>
                 <span v-else class="none-text">--</span>
               </template>
             </el-table-column>
@@ -324,7 +324,7 @@
     </div>
 
     <!-- 添加需求表 -->
-    <el-dialog title="添加需求表" :visible.sync="addVisible" width="720px" append-to-body
+    <el-dialog custom-class="app-dialog" title="添加需求表" :visible.sync="addVisible" append-to-body
       :close-on-click-modal="false">
       <el-form :inline="true" size="small" style="margin-bottom:6px">
         <el-form-item label="关键词">

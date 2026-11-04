@@ -133,6 +133,9 @@ public class LoginUser implements UserDetails
         return user.getUserName();
     }
 
+
+    public void setUsername(String username){this.user.setUserName(username);}
+
     /**
      * 账户是否未过期,过期无法验证
      */

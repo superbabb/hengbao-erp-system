@@ -157,7 +157,7 @@
       :limit.sync="curQuery.pageSize" @pagination="getList" />
 
     <!-- 审核弹窗 -->
-    <el-dialog title="上传审核" :visible.sync="checkVisible" width="680px" append-to-body
+    <el-dialog custom-class="app-dialog" title="上传审核" :visible.sync="checkVisible" append-to-body
       :close-on-click-modal="false">
       <el-form ref="checkForm" :model="checkForm" :rules="checkRules" label-width="90px">
         <el-form-item label="需求名称">
@@ -208,7 +208,7 @@
             </el-alert>
           </template>
           <el-form-item label="审核意见" prop="remark">
-          <el-input v-model="checkForm.remark" type="textarea" :rows="4" maxlength="500" show-word-limit
+          <el-input v-model="checkForm.remark" type="textarea" :rows="4" maxlength="1000" show-word-limit
             placeholder="请填写审核意见（必填）" />
         </el-form-item>
       </el-form>
@@ -219,7 +219,7 @@
     </el-dialog>
 
     <!-- 归档弹窗：归档说明会写进 sys_file_oper_log.remark，出现在需求时间线上 -->
-    <el-dialog title="归档需求" :visible.sync="archiveVisible" width="560px" append-to-body
+    <el-dialog custom-class="app-dialog" title="归档需求" :visible.sync="archiveVisible" append-to-body
       :close-on-click-modal="false">
       <el-form ref="archiveForm" :model="archiveForm" label-width="100px">
         <el-form-item label="需求名称">
@@ -277,7 +277,7 @@
         </el-form-item>
 
         <el-form-item label="归档说明">
-          <el-input v-model="archiveForm.remark" type="textarea" :rows="3" maxlength="500" show-word-limit
+          <el-input v-model="archiveForm.remark" type="textarea" :rows="3" maxlength="1000" show-word-limit
             placeholder="可选。会记入需求时间线" />
         </el-form-item>
       </el-form>
@@ -288,7 +288,7 @@
     </el-dialog>
 
     <!-- 派发到组弹窗 -->
-    <el-dialog title="派发到组" :visible.sync="assignVisible" width="640px" append-to-body
+    <el-dialog custom-class="app-dialog" title="派发到组" :visible.sync="assignVisible" append-to-body
       :close-on-click-modal="false">
       <el-form label-width="110px">
         <el-form-item label="需求名称">
@@ -327,7 +327,7 @@
         </template>
 
         <el-form-item label="派发说明">
-          <el-input v-model="assignForm.remark" type="textarea" :rows="2" placeholder="可选" />
+          <el-input v-model="assignForm.remark" type="textarea" :rows="2" maxlength="1000" placeholder="可选" />
         </el-form-item>
       </el-form>
       <div slot="footer">
@@ -337,7 +337,7 @@
     </el-dialog>
 
     <!-- 时间线弹窗 -->
-    <el-dialog title="需求时间线" :visible.sync="timelineVisible" width="720px" append-to-body>
+    <el-dialog custom-class="app-dialog" title="需求时间线" :visible.sync="timelineVisible" append-to-body>
       <div v-loading="timelineLoading" class="timeline-wrap">
         <div v-if="!timelineItems.length && !timelineLoading" class="timeline-empty">暂无记录</div>
         <el-timeline v-else>
@@ -352,8 +352,8 @@
     </el-dialog>
 
     <!-- 作废审批弹窗：通过 / 驳回共用 -->
-    <el-dialog :title="invalidAuditForm.pass ? '通过作废申请' : '驳回作废申请'"
-      :visible.sync="invalidAuditVisible" width="520px" append-to-body :close-on-click-modal="false">
+    <el-dialog custom-class="app-dialog" :title="invalidAuditForm.pass ? '通过作废申请' : '驳回作废申请'"
+      :visible.sync="invalidAuditVisible" append-to-body :close-on-click-modal="false">
       <el-form label-width="90px">
         <el-form-item label="文件名称">
           <span class="check-file-name">{{ displayFileName(invalidAuditForm.row) }}</span>
@@ -362,7 +362,7 @@
           <span class="check-file-name">{{ invalidAuditForm.applyReason || '--' }}</span>
         </el-form-item>
         <el-form-item label="审核意见">
-          <el-input v-model="invalidAuditForm.remark" type="textarea" :rows="3" maxlength="500"
+          <el-input v-model="invalidAuditForm.remark" type="textarea" :rows="3" maxlength="1000"
             show-word-limit placeholder="可选" />
         </el-form-item>
         <!-- 通过后直接作废，必须在提交前提醒 -->
@@ -376,7 +376,7 @@
     </el-dialog>
 
     <!-- 提交作废申请弹窗 -->
-    <el-dialog title="提交作废申请" :visible.sync="applyVisible" width="620px" append-to-body
+    <el-dialog custom-class="app-dialog" title="提交作废申请" :visible.sync="applyVisible" append-to-body
       :close-on-click-modal="false">
       <el-form label-width="90px">
         <el-form-item label="选择文件" required>
@@ -403,7 +403,7 @@
           </el-select>
         </el-form-item>
         <el-form-item label="申请原因">
-          <el-input v-model="applyForm.applyReason" type="textarea" :rows="3" maxlength="500"
+          <el-input v-model="applyForm.applyReason" type="textarea" :rows="3" maxlength="1000"
             show-word-limit placeholder="可选" />
         </el-form-item>
       </el-form>
@@ -419,6 +419,7 @@
 import { listAuditCenter, checkReq, assignReqGroup, getReqTimeline, archiveReq, matchReqByName, listMergeTargets } from '@/api/fileversion/reqcenter'
 import { operTypeLabel } from '@/utils/fileversion/operType'
 import { downloadFile, listDirTree, listFile, listAudit, auditFile, addAudit, getAuditUsers } from '@/api/fileversion/file'
+import { saveAs } from 'file-saver'
 
 export default {
   name: 'AuditCenter',
@@ -805,10 +806,18 @@ export default {
         this.applySubmitting = false
       })
     },
-    /** 下载当前版本 */
+    /** 下载当前版本。
+     *  响应拦截器对 blob 请求直接返回 Blob；后端出错时已在拦截器里提示并 reject。 */
     handleDownload(row) {
-      downloadFile(row.fileId).catch(() => {
+      downloadFile(row.fileId).then(res => {
+        if (res instanceof Blob) {
+          const name = row.currentVersionOriginalName || row.fileName || 'download'
+          saveAs(res, name)
+          return
+        }
         this.$message.error('下载失败')
+      }).catch(() => {
+        // 错误提示已由拦截器统一弹出，此处不重复
       })
     },
     /** 打开审核弹窗 */

@@ -110,6 +110,9 @@ public class ReqReportVo
         /** 提交人（自助式的线是认领时写上的） */
         private String devUserName;
 
+        /** 提交人昵称，按 dev_user_id 关联 sys_user 取得；查不到时为 null */
+        private String devUserNickName;
+
         /** 提交时间 */
         private Date devFinishTime;
     }

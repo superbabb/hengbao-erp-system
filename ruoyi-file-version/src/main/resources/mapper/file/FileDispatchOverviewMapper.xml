@@ -1,0 +1,144 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.file.mapper.FileDispatchOverviewMapper">
+
+    <resultMap type="DispatchOverviewVo" id="OverviewResult">
+        <id     property="fileId"         column="file_id"          />
+        <result property="fileName"       column="file_name"        />
+        <result property="reqCode"        column="req_code"         />
+        <result property="projectName"    column="project_name"     />
+        <result property="auditStatus"    column="audit_status"     />
+        <result property="assignCount"    column="assign_count"     />
+        <result property="groupCount"     column="group_count"      />
+        <result property="lastAssignTime" column="last_assign_time" />
+    </resultMap>
+
+    <resultMap type="DispatchLineVo" id="LineResult">
+        <id     property="assignId"        column="assign_id"          />
+        <result property="fileId"          column="file_id"            />
+        <result property="groupCode"       column="group_code"         />
+        <result property="closeFlag"       column="close_flag"         />
+        <result property="assignByName"    column="assign_by_name"     />
+        <result property="assignTime"      column="assign_time"        />
+        <result property="closeByName"     column="close_by_name"      />
+        <result property="closeTime"       column="close_time"         />
+        <result property="finishTime"      column="finish_time"        />
+        <result property="devUserNickName" column="dev_user_nick_name" />
+        <result property="staffCount"      column="staff_count"        />
+        <result property="staffOpen"       column="staff_open"         />
+        <result property="taskTotal"       column="task_total"         />
+        <result property="taskOpen"        column="task_open"          />
+        <result property="taskLines"       column="task_lines"         />
+    </resultMap>
+
+    <!--
+      有派发记录的需求表清单。
+      需求名称优先取最新版本的原始名，取不到回落主表 file_name。
+      派发数量按组级记录数统计（人员级是组级之下的细分，重复计入会虚高）。
+    -->
+    <select id="selectDispatchFileList" resultMap="OverviewResult">
+        select sf.file_id,
+               coalesce(fv.original_name, sf.file_name) as file_name,
+               sf.req_code,
+               sf.project_name,
+               sf.audit_status,
+               ag.assign_count,
+               ag.group_count,
+               ag.last_assign_time
+          from sys_file sf
+          inner join (
+              select file_id,
+                     count(1) as assign_count,
+                     sum(case when assign_level = 'group' then 1 else 0 end) as group_count,
+                     max(assign_time) as last_assign_time
+                from sys_file_assign
+               group by file_id
+          ) ag on ag.file_id = sf.file_id
+          left join (
+              select file_id, original_name from (
+                  select file_id, original_name,
+                         row_number() over (partition by file_id order by create_time desc) rn
+                    from sys_file_version
+                   where (delete_flag is null or delete_flag = '0')
+              ) v where v.rn = 1
+          ) fv on fv.file_id = sf.file_id
+         where (sf.delete_flag is null or sf.delete_flag = '0')
+           and (sf.is_folder is null or sf.is_folder = '0')
+        <if test="fileName != null and fileName != ''">
+           and (coalesce(fv.original_name, sf.file_name) like concat('%', #{fileName}, '%')
+                or sf.file_name like concat('%', #{fileName}, '%'))
+        </if>
+         order by ag.last_assign_time desc, sf.create_time desc
+    </select>
+
+    <!--
+      任务归属范围。优先按 source_assign_id 命中本轮派发；
+      来源派发为空、已悬空或不属于本需求同组时，回落到「需求 + 组」，且只算该组最新一轮派发，
+      避免同组多轮派发共用同一批任务。
+    -->
+    <sql id="taskOfCurrentAssign">
+              (t.del_flag is null or t.del_flag = '0')
+              and (t.source_assign_id = a.assign_id
+                   or (not exists (select 1 from sys_file_assign sa
+                                    where sa.assign_id = t.source_assign_id
+                                      and sa.file_id = a.file_id
+                                      and sa.group_code = a.group_code)
+                       and t.group_code = a.group_code
+                       and exists (select 1 from sys_dev_task_file tf
+                                    where tf.task_id = t.task_id and tf.file_id = a.file_id)
+                       and a.assign_time = (select max(a2.assign_time)
+                                              from sys_file_assign a2
+                                             where a2.file_id = a.file_id
+                                               and a2.group_code = a.group_code
+                                               and a2.assign_level = 'group')))
+    </sql>
+
+    <!--
+      组级派发明细。
+      staff_* 统计该组下人员级派发（数据组自助线）的工序进度；
+      task_*  统计归属本轮派发的任务，口径见 taskOfCurrentAssign。
+      task_lines 拼出该组本轮已建的支线编码，未派人时为空。
+    -->
+    <select id="selectDispatchLines" resultMap="LineResult">
+        select a.assign_id,
+               a.file_id,
+               a.group_code,
+               a.assign_by_name,
+               a.assign_time,
+               a.close_by_name,
+               a.close_time,
+               a.close_flag,
+               a.finish_time,
+               (select count(1) from sys_file_assign s
+                 where s.parent_assign_id = a.assign_id
+                   and s.assign_level in ('staff', 'rework')) as staff_count,
+               (select count(1) from sys_file_dev_process p
+                  join sys_file_assign s on s.assign_id = p.assign_id
+                 where s.parent_assign_id = a.assign_id
+                   and s.assign_level in ('staff', 'rework')
+                   and p.status not in ('2', '9')) as staff_open,
+               (select count(1) from sys_dev_task t
+                 where <include refid="taskOfCurrentAssign"/>) as task_total,
+               (select count(1) from sys_dev_task t
+                 where <include refid="taskOfCurrentAssign"/>
+                   and t.task_status &lt;&gt; '40') as task_open,
+               (select stuff((select ',' + lt.line_type
+                                from (select distinct t.line_type
+                                        from sys_dev_task t
+                                       where t.line_type is not null
+                                         and <include refid="taskOfCurrentAssign"/>) lt
+                               for xml path('')), 1, 1, '')) as task_lines,
+               (select top 1 t.develop_user_nick_name
+                  from sys_dev_task t
+                 where <include refid="taskOfCurrentAssign"/>
+                 order by t.create_time desc) as dev_user_nick_name
+          from sys_file_assign a
+         where a.assign_level = 'group'
+           and a.file_id in
+        <foreach collection="fileIds" item="fid" open="(" separator="," close=")">
+            #{fid}
+        </foreach>
+         order by a.file_id, a.assign_time asc
+    </select>
+
+</mapper>

@@ -643,17 +643,30 @@ public class FileManageServiceImpl implements IFileManageService {
     @Override
     public List<FileManage> selectFileManageList(FileManage fileManage) {
         // 不带分页：解析父目录ID后直接查询
+        long t0 = System.currentTimeMillis();
         if (!resolveParentId(fileManage)) {
+            log.info("[FileList] 父目录解析失败，返回空 parentPath={} 耗时={}ms",
+                    fileManage.getParams() == null ? null : fileManage.getParams().get("parentPath"),
+                    System.currentTimeMillis() - t0);
             return Collections.emptyList();
         }
+        long t1 = System.currentTimeMillis();
         PageHelper.clearPage();
         // 搜索态：递归命中子孙，但按“逐层浏览”返回当前目录直属的命中项 + 含命中文件夹
         if (isSearchMode(fileManage)) {
-            return searchFileList(fileManage);
+            List<FileManage> hit = searchFileList(fileManage);
+            log.info("[FileList] 搜索态 rows={} 解析={}ms 递归={}ms",
+                    hit.size(), t1 - t0, System.currentTimeMillis() - t1);
+            return hit;
         }
         // 浏览态：仅当前目录直属子项
+        long t2 = System.currentTimeMillis();
         List<FileManage> list = fileManageMapper.selectFileManageList(fileManage);
+        long t3 = System.currentTimeMillis();
         fillEffectiveTags(list);
+        long t4 = System.currentTimeMillis();
+        log.info("[FileList] 浏览态 parentId={} rows={} 解析={}ms SQL={}ms 标签={}ms",
+                fileManage.getParentId(), list.size(), t1 - t0, t3 - t2, t4 - t3);
         return list;
     }
 
@@ -961,6 +974,12 @@ public class FileManageServiceImpl implements IFileManageService {
         if (minAuditStatus != null && StringUtils.isNotEmpty(String.valueOf(minAuditStatus))
                 && !"1".equals(node.getIsFolder())
                 && !ReqStatusEnum.isArchivedOrAbove(node.getAuditStatus())) {
+            return false;
+        }
+        // 已作废隐藏：与 selectFileManageList 的 hideInvalid 条件同一口径，搜索态在此处判定
+        Object hideInvalid = query.getParams() == null ? null : query.getParams().get("hideInvalid");
+        if (hideInvalid != null && "1".equals(String.valueOf(hideInvalid))
+                && "1".equals(node.getDeleteFlag())) {
             return false;
         }
         // 标签：节点标签与筛选标签有交集

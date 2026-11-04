@@ -66,6 +66,7 @@ public interface ISysDevTaskService
    * @param items       每项 {@code {processCode, devUserId, expectFinishTime}}
    * @param remark      派发说明（可选）
    * @param requirements 开发需求列表（无需求表建任务、或临时派单补写时由派发人员填写；null 表示不修改）
+   * @param taskId      无需求表补派的目构任务 ID；有表任务传 null
    * @return 结果
    */
   AjaxResult dispatchTasks(String fileId, String assignId, String lineType,
@@ -73,7 +74,7 @@ public interface ISysDevTaskService
                            String projectName,
                            java.util.List<String> fileIds,
                            java.util.List<java.util.Map<String, Object>> items, String remark,
-                           java.util.List<String> requirements);
+                           java.util.List<String> requirements, Long taskId);
 
   /**
    * 某支线的工序定义清单（带「已派 / 可派」标记）。
@@ -82,9 +83,10 @@ public interface ISysDevTaskService
    *
    * @param fileId   需求ID（可空）
    * @param lineType 支线编码
+   * @param taskId   无需求表补派时的目构任务 ID；有表任务传 null
    * @return 每项 {@code {processCode, processName, needAttach, dispatched, finished, dispatchable}}
    */
-  java.util.List<java.util.Map<String, Object>> listProcessDefs(String fileId, String lineType);
+  java.util.List<java.util.Map<String, Object>> listProcessDefs(String fileId, String lineType, Long taskId);
 
   /**
    * 开发需求列表预填。

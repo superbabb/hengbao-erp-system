@@ -32,6 +32,9 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <result property="currentVersionDeleteFlag" column="current_version_delete_flag" />
         <result property="currentVersionOriginalName" column="current_version_original_name" />
         <result property="currentVersionNumber" column="current_version_number" />
+        <result property="currentVersionCreateBy" column="current_version_create_by" />
+        <result property="currentVersionCreateByNickName" column="current_version_create_by_nick_name" />
+        <result property="currentVersionCreateTime" column="current_version_create_time" />
         <result property="hasPendingAudit" column="has_pending_audit" />
         <result property="hasPendingVersion" column="has_pending_version" />
 
@@ -153,16 +156,48 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
          order by v.create_time desc
     )</sql>
 
+    <!--
+      最新版本（按 create_time 倒序取第一条，排除已作废）。
+      别名固定 lv，取全字段，供各列表查询按需引用 lv.xxx。
+      注意：selectReplaceCandidates 不能用本片段 —— 下载与替换必须指向 is_current='1'
+      的生效版本，而不是时间上最新的那一条。
+    -->
     <sql id="latestVersionJoin">
         left join (
-            select file_id, audit_status from (
-                select file_id, audit_status,
+            select file_id, version_id, file_name, original_name, version_name,
+                   version_number, file_size, audit_status, create_by, create_time
+              from (
+                select file_id, version_id, file_name, original_name, version_name,
+                       version_number, file_size, audit_status, create_by, create_time,
                        row_number() over (partition by file_id order by create_time desc) rn
                   from sys_file_version
                  where (delete_flag is null or delete_flag = '0')
             ) t where t.rn = 1
         ) lv on lv.file_id = sf.file_id
     </sql>
+
+    <!-- 当前生效版本（is_current='1'），下载 / 替换专用，别名 cv。
+         top 1 保证单行：即便历史数据里同一文件多条 is_current，也不会把结果行翻倍。 -->
+    <sql id="currentVersionJoin">
+        outer apply (
+            select top 1 v.original_name, v.version_number
+              from sys_file_version v
+             where v.file_id = sf.file_id and v.is_current = '1'
+             order by v.create_time desc
+        ) cv
+    </sql>
+
+    <!--
+      最新版本（含已作废）的删除标记。
+      latestVersionJoin 已排除作废，但前端需要知道「有没有比当前有效版更新的作废版」，
+      以便提示“最新版本已作废”并禁用下载，所以这一个字段单独取不过滤的。
+    -->
+    <sql id="latestVersionDeleteFlag">(
+        select top 1 v.delete_flag
+          from sys_file_version v
+         where v.file_id = sf.file_id
+         order by v.create_time desc
+    )</sql>
 
     <sql id="selectFileManageVo">
         select sf.file_id,
@@ -189,8 +224,11 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                sf.update_time,
 
                su.nick_name as create_by_nick_name,
-               fv.delete_flag as current_version_delete_flag,
-               fv.original_name as current_version_original_name,
+               <include refid="latestVersionDeleteFlag"/> as current_version_delete_flag,
+               lv.original_name as current_version_original_name,
+               lv.create_by as current_version_create_by,
+               lv.create_time as current_version_create_time,
+               svu.nick_name as current_version_create_by_nick_name,
         case when EXISTS (select 1 from sys_file_audit fa where fa.file_id = sf.file_id and fa.audit_status = '0') then '1' else '0' end as has_pending_audit,
         case when EXISTS (select 1 from sys_file_version pv where pv.file_id = sf.file_id and pv.audit_status = '10') then '1' else '0' end as has_pending_version
         from sys_file sf 
@@ -207,37 +245,26 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                   from sys_user
             ) t where t.rn = 1
         ) su on sf.create_by = su.user_name
-        <!--
-          关联最新版本（按 create_time 倒序取第一条，与 latestVersionJoin 同一套取法）。
-          这里不过滤 delete_flag：当前版本可能是已作废的那条。
-        -->
+        <include refid="latestVersionJoin"/>
+        <!-- 最新版本上传人的昵称，与上面 su 同一个去重口径 -->
         left join (
-            select file_id, file_name, original_name, delete_flag from (
-                select file_id, file_name, original_name, delete_flag,
-                       row_number() over (partition by file_id order by create_time desc) rn
-                  from sys_file_version
+            select user_name, nick_name from (
+                select user_name, nick_name,
+                       row_number() over (partition by user_name
+                                          order by case when del_flag = '0' then 0 else 1 end,
+                                                   user_id) rn
+                  from sys_user
             ) t where t.rn = 1
-        ) fv on sf.file_id = fv.file_id
+        ) svu on lv.create_by = svu.user_name
     </sql>
 
     <select id="selectArchivedFilesByParentId" resultMap="FileManageResult">
         select sf.file_id, sf.file_name, sf.current_path, sf.project_name, sf.req_code,
                sf.audit_status, sf.file_size, sf.create_by, sf.create_time, sf.update_time,
-               fv.original_name as current_version_original_name,
-               fv.version_number as current_version_number
+               lv.original_name as current_version_original_name,
+               lv.version_number as current_version_number
         from sys_file sf
-        <!--
-          关联最新版本（按 create_time 倒序取第一条），取它的原始名。
-          version_number 供「并入需求」候选显示当前最新版本号。
-        -->
-        left join (
-            select file_id, original_name, audit_status, version_number from (
-                select file_id, original_name, audit_status, version_number,
-                       row_number() over (partition by file_id order by create_time desc) rn
-                  from sys_file_version
-                 where (delete_flag is null or delete_flag = '0')
-            ) t where t.rn = 1
-        ) fv on fv.file_id = sf.file_id
+        <include refid="latestVersionJoin"/>
         where sf.is_folder = '0'
           and (sf.delete_flag is null or sf.delete_flag = '0')
           and sf.parent_id = #{parentId}
@@ -247,17 +274,9 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <select id="selectByOriginalNamePrefix" resultMap="FileManageResult">
         select sf.file_id, sf.parent_id, sf.file_name, sf.current_path, sf.project_name, sf.req_code,
                sf.audit_status, sf.file_size, sf.create_by, sf.create_time, sf.update_time,
-               fv.original_name as current_version_original_name
+               lv.original_name as current_version_original_name
         from sys_file sf
-        <!-- 同 selectArchivedFilesByParentId：取最新版本 -->
-        left join (
-            select file_id, original_name from (
-                select file_id, original_name,
-                       row_number() over (partition by file_id order by create_time desc) rn
-                  from sys_file_version
-                 where (delete_flag is null or delete_flag = '0')
-            ) t where t.rn = 1
-        ) fv on fv.file_id = sf.file_id
+        <include refid="latestVersionJoin"/>
         where sf.is_folder = '0'
           and (sf.delete_flag is null or sf.delete_flag = '0')
           and sf.audit_status &gt;= '40'   <!-- 只认已归档的：未归档的 current_path 是 '/'，填进目标路径会导致归档失败 -->
@@ -265,7 +284,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             字面前缀匹配。不用 LIKE：文件名里的 _ % [ ] 在 LIKE 中是通配符，
             会把「外包」与「外包-送检」这类不同系列误认为同系列。
           -->
-          and left(fv.original_name, len(#{prefix})) = #{prefix}
+          and left(lv.original_name, len(#{prefix})) = #{prefix}
         <if test="excludeFileId != null and excludeFileId != ''">
             and sf.file_id != #{excludeFileId}
         </if>
@@ -279,24 +298,16 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <select id="selectSeriesByOriginalNamePrefix" resultMap="FileManageResult">
         select sf.file_id, sf.parent_id, sf.file_name, sf.current_path, sf.project_name, sf.req_code,
                sf.audit_status, sf.file_size, sf.create_by, sf.create_time, sf.update_time,
-               fv.original_name as current_version_original_name
+               lv.original_name as current_version_original_name
         from sys_file sf
-        <!-- 同 selectArchivedFilesByParentId：取最新版本 -->
-        left join (
-            select file_id, original_name from (
-                select file_id, original_name,
-                       row_number() over (partition by file_id order by create_time desc) rn
-                  from sys_file_version
-                 where (delete_flag is null or delete_flag = '0')
-            ) t where t.rn = 1
-        ) fv on fv.file_id = sf.file_id
+        <include refid="latestVersionJoin"/>
         where sf.is_folder = '0'
           and (sf.delete_flag is null or sf.delete_flag = '0')
           <!--
             字面前缀匹配。不用 LIKE：文件名里的 _ % [ ] 在 LIKE 中是通配符，
             会把「外包」与「外包-送检」这类不同系列误判为同系列。
           -->
-          and left(fv.original_name, len(#{prefix})) = #{prefix}
+          and left(lv.original_name, len(#{prefix})) = #{prefix}
         <if test="createBy != null and createBy != ''">
             and sf.create_by = #{createBy}
         </if>
@@ -318,22 +329,17 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         from (
             select sf.file_id, sf.parent_id, sf.file_name, sf.current_path, sf.project_name, sf.req_code,
                    sf.audit_status, sf.file_size, sf.create_by, sf.create_time, sf.update_time,
-                   fv.original_name  as current_version_original_name,
-                   fv.version_number as current_version_number,
+                   cv.original_name  as current_version_original_name,
+                   cv.version_number as current_version_number,
                    row_number() over (order by sf.update_time desc, sf.create_time desc) as rn
             from sys_file sf
-            outer apply (
-                select top 1 v.original_name, v.version_number
-                  from sys_file_version v
-                 where v.file_id = sf.file_id and v.is_current = '1'
-                 order by v.create_time desc
-            ) fv
+            <include refid="currentVersionJoin"/>
             where sf.is_folder = '0'
               and (sf.delete_flag is null or sf.delete_flag = '0')
               and sf.audit_status &gt;= '40'
               <if test="keyword != null and keyword != ''">
                 and (
-                      charindex(lower(#{keyword}), lower(isnull(fv.original_name, ''))) &gt; 0
+                      charindex(lower(#{keyword}), lower(isnull(cv.original_name, ''))) &gt; 0
                       or charindex(lower(#{keyword}), lower(isnull(sf.file_name, ''))) &gt; 0
                       or charindex(lower(#{keyword}), lower(isnull(sf.req_code, ''))) &gt; 0
                     )
@@ -402,6 +408,11 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                     </if>
                 </otherwise>
             </choose>
+            <!-- 传 hideInvalid="1" 时不展示已作废的需求表（列表页默认）；
+                 内部调用（标签级联、归档锁定）不传，不受影响。 -->
+            <if test='params.hideInvalid != null and params.hideInvalid == "1"'>
+                AND (sf.delete_flag IS NULL OR sf.delete_flag = '0')
+            </if>
             <if test="tags != null and tags.size > 0">
                 AND EXISTS (SELECT 1 FROM file_dict fd WHERE fd.file_id = sf.file_id AND fd.dict_value IN
                 <foreach collection="tags" item="tag" open="(" separator="," close=")">#{tag}</foreach>)
@@ -414,7 +425,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             </if>
             <if test="fileName != null and fileName != ''">
                 AND (sf.file_name like concat('%', #{fileName}, '%')
-                     OR fv.original_name like concat('%', #{fileName}, '%'))
+                     OR lv.original_name like concat('%', #{fileName}, '%'))
             </if>
             <if test="isFolder != null and isFolder != ''">
                 AND sf.is_folder =  #{isFolder}
@@ -475,7 +486,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             </if>
             <if test="fileName != null and fileName != ''">
                 AND (sf.file_name like concat('%', #{fileName}, '%')
-                     OR fv.original_name like concat('%', #{fileName}, '%'))
+                     OR lv.original_name like concat('%', #{fileName}, '%'))
             </if>
             <if test="projectName != null and projectName != ''">
                 AND sf.project_name like concat('%', #{projectName}, '%')
@@ -552,7 +563,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             </if>
             <if test="fileName != null and fileName != ''">
                 AND (sf.file_name like concat('%', #{fileName}, '%')
-                     OR fv.original_name like concat('%', #{fileName}, '%'))
+                     OR lv.original_name like concat('%', #{fileName}, '%'))
             </if>
             <if test="projectName != null and projectName != ''">
                 AND sf.project_name like concat('%', #{projectName}, '%')

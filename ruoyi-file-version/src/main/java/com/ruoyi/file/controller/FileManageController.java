@@ -14,7 +14,6 @@ import com.ruoyi.common.core.controller.BaseController;
 import com.ruoyi.common.core.domain.AjaxResult;
 import com.ruoyi.common.core.page.TableDataInfo;
 import com.ruoyi.common.enums.BusinessType;
-import com.ruoyi.common.utils.SecurityUtils;
 import com.ruoyi.common.utils.ServletUtils;
 import com.ruoyi.common.utils.StringUtils;
 import com.ruoyi.common.utils.file.FileUtils;
@@ -664,13 +663,55 @@ public class FileManageController extends BaseController
 
     /**
      * 查询文件管理列表（只含已归档及以上的需求）。
+     * <p>
+     * 已作废需求表是否展示由前端按角色传 hideInvalid 决定。
      */
     @PreAuthorize("@ss.hasPermi('system:file:list')")
     @GetMapping("/list")
     public TableDataInfo list(FileManage fileManage) {
+        long t0 = System.currentTimeMillis();
         fileManage.getParams().put("minAuditStatus", ReqStatusEnum.ARCHIVED.getCode());
+        log.info("[FileList] >>> 入参 parentId={} parentPath={} fileName={} auditTab={} hideInvalid={} pageNum={} pageSize={}",
+                fileManage.getParentId(), fileManage.getParams().get("parentPath"),
+                fileManage.getFileName(), fileManage.getParams().get("auditTab"),
+                fileManage.getParams().get("hideInvalid"),
+                fileManage.getParams().get("pageNum"), fileManage.getParams().get("pageSize"));
+        long t1 = System.currentTimeMillis();
         List<FileManage> list = fileManageService.selectFileManageList(fileManage);
-        return getDataTable(list);
+        long t2 = System.currentTimeMillis();
+        int rows = list == null ? -1 : list.size();
+        logReturnedRows(list);
+        TableDataInfo data = getDataTable(list);
+        long t3 = System.currentTimeMillis();
+        log.info("[FileList] <<< rows={} total={} 查询={}ms 组装={}ms 合计={}ms",
+                rows, data == null ? -1 : data.getTotal(), t2 - t1, t3 - t2, t3 - t0);
+        return data;
+    }
+
+    /**
+     * 打印本次返回的每一行关键字段，不超过 20 行。
+     * 排查「后端说有数据、页面却不显示」时，用它确认到底返回了什么。
+     */
+    private void logReturnedRows(List<FileManage> list) {
+        if (list == null || list.isEmpty()) {
+            return;
+        }
+        int limit = Math.min(list.size(), 20);
+        for (int i = 0; i < limit; i++) {
+            FileManage f = list.get(i);
+            if (f == null) {
+                log.info("[FileList]   [{}] null", i);
+                continue;
+            }
+            log.info("[FileList]   [{}] id={} folder={} status={} del={} type={} size={} name={} verName={} uploader={} verTime={}",
+                    i, f.getFileId(), f.getIsFolder(), f.getAuditStatus(), f.getDeleteFlag(),
+                    f.getFileType(), f.getFileSize(), f.getFileName(),
+                    f.getCurrentVersionOriginalName(), f.getCurrentVersionCreateBy(),
+                    f.getCurrentVersionCreateTime());
+        }
+        if (list.size() > limit) {
+            log.info("[FileList]   其余 {} 行略", list.size() - limit);
+        }
     }
 
 

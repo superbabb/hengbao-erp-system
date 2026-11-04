@@ -103,7 +103,7 @@
     <!-- 流程发起走独立页面 launch.vue（路由 /aux/reqlaunch） -->
 
     <!-- 版本列表弹窗：各版本状态一览（T28 决策 C1） -->
-    <el-dialog title="版本记录" :visible.sync="versionsVisible" width="820px" append-to-body>
+    <el-dialog custom-class="app-dialog" title="版本记录" :visible.sync="versionsVisible" append-to-body>
       <div class="version-file-name">{{ versionFileLabel }}</div>
       <el-table v-loading="versionsLoading" :data="versionList" size="mini" border max-height="420">
         <el-table-column label="版本号" prop="versionNumber" width="80" align="center" />
@@ -140,7 +140,7 @@
     </el-dialog>
 
     <!-- 时间线弹窗 -->
-    <el-dialog title="需求时间线" :visible.sync="timelineVisible" width="720px" append-to-body>
+    <el-dialog custom-class="app-dialog" title="需求时间线" :visible.sync="timelineVisible" append-to-body>
       <div v-loading="timelineLoading" class="timeline-wrap">
         <div v-if="!timelineItems.length && !timelineLoading" class="timeline-empty">暂无记录</div>
         <el-timeline v-else>

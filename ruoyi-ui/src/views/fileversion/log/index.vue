@@ -212,7 +212,7 @@
     <pagination v-show="total>0" :total="total" :page.sync="queryParams.pageNum" :limit.sync="queryParams.pageSize" @pagination="getList"/>
 
     <!-- 详情对话框 -->
-    <el-dialog title="操作详情" :visible.sync="detailVisible" width="560px" append-to-body custom-class="modern-dialog detail-dialog">
+    <el-dialog title="操作详情" :visible.sync="detailVisible" append-to-body custom-class="modern-dialog detail-dialog app-dialog">
       <div class="detail-content" v-if="detailData">
         <div :class="['detail-type-banner', detailData.operType]">
           <i :class="getOperIcon(detailData.operType)"></i>

@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <div class="app-container my-task">
     <!--
       单层标签：
@@ -99,9 +99,11 @@
             {{ scope.row.developUserNickName || scope.row.developUserName || '--' }}
           </template>
         </el-table-column>
-        <el-table-column label="开发完成时间" width="150" align="center">
+        <!-- 待验收提交时间：取待验收工序的 dev_finish_time。
+             工业化线任务的 real_finish_time 不写入（恒为空），不能用。 -->
+        <el-table-column label="待验收提交时间" width="150" align="center">
           <template slot-scope="scope">
-            {{ parseTime(scope.row.realFinishTime, '{y}-{m}-{d} {h}:{i}') || '--' }}
+            {{ parseTime(pendingProcessOf(scope.row).devFinishTime, '{y}-{m}-{d} {h}:{i}') || '--' }}
           </template>
         </el-table-column>
         <el-table-column label="操作" min-width="240" align="center" class-name="op-col">
@@ -139,7 +141,13 @@
                 <el-table-column label="提交人" width="110" align="center">
                   <template slot-scope="s">{{ s.row.devUserName || '--' }}</template>
                 </el-table-column>
-                <el-table-column label="开发说明" min-width="160" show-overflow-tooltip>
+                <!-- 开发人员点「完成」后写入的时间；未提交的工序为空 -->
+                <el-table-column label="完成时间" width="150" align="center">
+                  <template slot-scope="s">
+                    {{ parseTime(s.row.devFinishTime, '{y}-{m}-{d} {h}:{i}') || '--' }}
+                  </template>
+                </el-table-column>
+                <el-table-column label="开发说明" min-width="420" class-name="cell-remark">
                   <template slot-scope="s">{{ s.row.devRemark || '--' }}</template>
                 </el-table-column>
                 <el-table-column label="状态" width="100" align="center">
@@ -219,7 +227,7 @@
           <el-tag :type="statusType(scope.row.status)" size="mini">{{ statusLabel(scope.row.status) }}</el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="说明 / 意见" min-width="180" show-overflow-tooltip>
+      <el-table-column label="说明 / 意见" min-width="420" class-name="cell-remark">
         <template slot-scope="scope">
           <span v-if="scope.row.status === '2' && scope.row.verifyRemark">{{ scope.row.verifyRemark }}</span>
           <span v-else-if="scope.row.devRemark">{{ scope.row.devRemark }}</span>
@@ -300,7 +308,7 @@
           <el-table v-loading="dispatchLoading" :data="blk.rows" size="small" border>
             <el-table-column label="需求名称" prop="fileName" min-width="200" show-overflow-tooltip>
               <template slot-scope="scope">
-                <el-link v-if="scope.row.fileId" type="primary" :underline="false"
+                <el-link v-if="hasRealFile(scope.row)" type="primary" :underline="false"
                   @click.stop="handleDownloadFile(scope.row)">{{ scope.row.fileName || '--' }}</el-link>
                 <span v-else>{{ scope.row.fileName || '--' }}</span>
               </template>
@@ -535,15 +543,13 @@
               </el-tag>
             </template>
           </el-table-column>
-          <el-table-column label="执行备注" prop="workerRemark" min-width="160" show-overflow-tooltip>
+          <el-table-column label="执行备注" prop="workerRemark" min-width="420" class-name="cell-remark">
             <template slot-scope="scope">{{ scope.row.workerRemark || '--' }}</template>
           </el-table-column>
         </el-table>
     </div>
 
     <div v-else-if="activeTab === 'adminAll'" key="tab-admin-all">
-      <div class="section-title">任务与工序</div>
-
       <div class="admin-search-bar">
         <el-input v-model="adminKeyword" size="small" clearable
           placeholder="搜索任务编号 / 需求名称 / 施工单号"
@@ -554,7 +560,7 @@
       </div>
 
       <!--
-        筛选栏：与关键字叠加生效
+        筛选栏：与关键字叠加生效，两张表共用
       -->
       <div class="admin-filter-bar">
         <el-select v-model="adminFilter.categories" multiple collapse-tags size="mini"
@@ -578,58 +584,110 @@
         <el-button size="mini" @click="resetAdminFilter">重置</el-button>
       </div>
 
-      <!-- 虚拟滚动 -->
-      <div class="admin-task-scroll" ref="adminScroll" @scroll="onAdminScroll">
-        <div class="admin-head">
-          <div>任务编号</div>
-          <div>需求</div>
-          <div>支线</div>
-          <div>项目类型</div>
-          <div>分类</div>
-          <div>开发人员</div>
-          <div>任务状态</div>
-          <div>期望完成时间</div>
-          <div>详情</div>
-        </div>
-        <div v-if="adminLoading" class="admin-more-tip">加载中…</div>
-        <div v-else-if="!adminTasks.length" class="empty-tip">当前没有任何任务</div>
-        <template v-else>
-          <div class="admin-virtual-inner" :style="{ height: adminTotalHeight + 'px' }">
-            <div class="admin-virtual-content" :style="{ transform: 'translateY(' + adminOffsetY + 'px)' }">
-              <div v-for="row in adminVisibleRows" :key="row.taskId" class="admin-row">
-                <div>{{ row.taskNo || '--' }}</div>
-                <div class="ac-req">
-                  <span class="ac-ellipsis" :title="row.projectName || ''">{{ row.projectName || '--' }}</span>
-                  <!--
-                    一项目多任务后，同一项目名下会有多条任务，项目名完全相同。
-                    把任务编号作为副标题带一份，区分「这是哪一批」。
-                  -->
-                  <span class="ac-sub">{{ row.taskNo || '' }}</span>
-                  <el-tag v-if="row.lineType === 'system' && row.projectId" size="mini" type="info" effect="plain">项目</el-tag>
-                </div>
-                <div>
-                  <el-tag v-if="row.lineType" size="mini" effect="plain">{{ lineLabel(row.lineType) }}</el-tag>
-                  <span v-else>--</span>
-                </div>
-                <div>{{ row.projectType || '--' }}</div>
-                <div>{{ categoryLabel(row.category) }}</div>
-                <div class="ac-ellipsis" :title="row.developUserNickName || row.developUserName || ''">{{ row.developUserNickName || row.developUserName || '--' }}</div>
-                <div>
-                  <el-tag size="mini" :type="taskStatusType(row.taskStatus)">{{ taskStatusLabel(row.taskStatus) }}</el-tag>
-                </div>
-                <div>{{ parseTime(row.expectFinishTime, '{y}-{m}-{d} {h}:{i}') || '--' }}</div>
-                <div>
-                  <el-button type="text" size="mini" @click="handleOpenTaskDetail(row)">详情</el-button>
-                  <!-- 编辑：跳详情页并自动开编辑弹窗，复用同一套表单 -->
-                  <el-button v-if="row.taskStatus !== '40'" type="text" size="mini"
-                    @click="handleEditTask(row)">编辑</el-button>
-                </div>              </div>
-            </div>
+      <!-- 系统组任务与工序：仅系统组分派人员可见 -->
+      <template v-if="showSystemTaskTable">
+        <div class="section-title">任务与工序</div>
+        <div class="admin-task-scroll" ref="adminScrollSystem" @scroll="onAdminScroll('system', $event)">
+          <div class="admin-head">
+            <div>任务编号</div>
+            <div>需求</div>
+            <div>支线</div>
+            <div>项目类型</div>
+            <div>分类</div>
+            <div>开发人员</div>
+            <div>任务状态</div>
+            <div>期望完成时间</div>
+            <div>详情</div>
           </div>
-          <div v-if="adminLoadingMore" class="admin-more-tip">加载中…</div>
-          <div v-else-if="adminNoMore" class="admin-more-tip">没有更多了</div>
-        </template>
-      </div>
+          <div v-if="adminStateOf('system').loading" class="admin-more-tip">加载中…</div>
+          <div v-else-if="!adminTasksOf('system').length" class="empty-tip">当前没有任何任务</div>
+          <template v-else>
+            <div class="admin-virtual-inner" :style="{ height: adminTotalHeightOf('system') + 'px' }">
+              <div class="admin-virtual-content" :style="{ transform: 'translateY(' + adminOffsetYOf('system') + 'px)' }">
+                <div v-for="row in adminRowsOf('system')" :key="row.taskId" class="admin-row">
+                  <div>{{ row.taskNo || '--' }}</div>
+                  <div class="ac-req">
+                    <span class="ac-ellipsis" :title="row.projectName || ''">{{ row.projectName || '--' }}</span>
+                    <!--
+                      一项目多任务后，同一项目名下会有多条任务，项目名完全相同。
+                      把任务编号作为副标题带一份，区分「这是哪一批」。
+                    -->
+                    <span class="ac-sub">{{ row.taskNo || '' }}</span>
+                    <el-tag v-if="row.lineType === 'system' && row.projectId" size="mini" type="info" effect="plain">项目</el-tag>
+                  </div>
+                  <div>
+                    <el-tag v-if="row.lineType" size="mini" effect="plain">{{ lineLabel(row.lineType) }}</el-tag>
+                    <span v-else>--</span>
+                  </div>
+                  <div>{{ row.projectType || '--' }}</div>
+                  <div>{{ categoryLabel(row.category) }}</div>
+                  <div class="ac-ellipsis"
+                    :title="latestDevText(row)">{{ latestDevText(row) }}</div>
+                  <div>
+                    <el-tag size="mini" :type="taskStatusType(row.taskStatus)">{{ taskStatusLabel(row.taskStatus) }}</el-tag>
+                  </div>
+                  <div>{{ parseTime(row.expectFinishTime, '{y}-{m}-{d} {h}:{i}') || '--' }}</div>
+                  <div>
+                    <el-button type="text" size="mini" @click="handleOpenTaskDetail(row)">详情</el-button>
+                    <!-- 编辑：跳详情页并自动开编辑弹窗，复用同一套表单 -->
+                    <el-button v-if="row.taskStatus !== '40'" type="text" size="mini"
+                      @click="handleEditTask(row)">编辑</el-button>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div v-if="adminStateOf('system').loadingMore" class="admin-more-tip">加载中…</div>
+            <div v-else-if="adminStateOf('system').noMore" class="admin-more-tip">没有更多了</div>
+          </template>
+        </div>
+      </template>
+
+      <!-- 工业化组任务与工序：仅工业化组分派人员可见 -->
+      <template v-if="showIndustrialTaskTable">
+        <div class="section-title" :style="showSystemTaskTable ? 'margin-top:18px' : ''">任务与工序</div>
+        <div class="admin-task-scroll" ref="adminScrollIndustrial" @scroll="onAdminScroll('industrial', $event)">
+          <div class="admin-head admin-head-industrial">
+            <div>任务编号</div>
+            <div>需求</div>
+            <div>支线</div>
+            <div>开发人员</div>
+            <div>任务状态</div>
+            <div>期望完成时间</div>
+            <div>详情</div>
+          </div>
+          <div v-if="adminStateOf('industrial').loading" class="admin-more-tip">加载中…</div>
+          <div v-else-if="!adminTasksOf('industrial').length" class="empty-tip">当前没有任何任务</div>
+          <template v-else>
+            <div class="admin-virtual-inner" :style="{ height: adminTotalHeightOf('industrial') + 'px' }">
+              <div class="admin-virtual-content" :style="{ transform: 'translateY(' + adminOffsetYOf('industrial') + 'px)' }">
+                <div v-for="row in adminRowsOf('industrial')" :key="row.taskId" class="admin-row admin-row-industrial">
+                  <div>{{ row.taskNo || '--' }}</div>
+                  <div class="ac-req">
+                    <span class="ac-ellipsis" :title="row.projectName || ''">{{ row.projectName || '--' }}</span>
+                  </div>
+                  <div>
+                    <el-tag v-if="row.lineType" size="mini" effect="plain">{{ lineLabel(row.lineType) }}</el-tag>
+                    <span v-else>--</span>
+                  </div>
+                  <div class="ac-ellipsis"
+                    :title="latestDevText(row)">{{ latestDevText(row) }}</div>
+                  <div>
+                    <el-tag size="mini" :type="taskStatusType(row.taskStatus)">{{ taskStatusLabel(row.taskStatus) }}</el-tag>
+                  </div>
+                  <div>{{ parseTime(row.expectFinishTime, '{y}-{m}-{d} {h}:{i}') || '--' }}</div>
+                  <div>
+                    <el-button type="text" size="mini" @click="handleOpenTaskDetail(row)">详情</el-button>
+                    <el-button v-if="row.taskStatus !== '40'" type="text" size="mini"
+                      @click="handleEditTask(row)">编辑</el-button>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div v-if="adminStateOf('industrial').loadingMore" class="admin-more-tip">加载中…</div>
+            <div v-else-if="adminStateOf('industrial').noMore" class="admin-more-tip">没有更多了</div>
+          </template>
+        </div>
+      </template>
 
       <div class="section-title" v-if="isAdmin"  style="margin-top:18px">
         数据组工序
@@ -637,7 +695,9 @@
           {{ adminDataProcesses.length }} 道
         </el-tag>
       </div>
-      <el-table v-if="adminDataProcesses.length && isAdmin" :data="adminDataProcesses" size="small" border>
+      <!-- 数据组工序：固定高度内滚动（略低于 15 行，保证出现滚动条），每次多载 15 条 -->
+      <el-table v-if="adminDataProcesses.length && isAdmin" ref="dataProcTable"
+        :data="adminDataProcesses.slice(0, dataProcLimit)" size="small" border max-height="560">
         <el-table-column label="需求" prop="fileName" min-width="200" show-overflow-tooltip>
           <template slot-scope="scope">{{ scope.row.fileName || '--' }}</template>
         </el-table-column>
@@ -660,9 +720,10 @@
       </el-table>
     </div>
 
+
     <!-- 临时派单 · 选需求：挑一个已归档需求后进入「逐工序派人」；
          assignId 留空，由后端查本组那条 -->
-    <el-dialog title="临时派单" :visible.sync="tempDispatchVisible" width="900px" append-to-body
+    <el-dialog custom-class="app-dialog" title="临时派单" :visible.sync="tempDispatchVisible" append-to-body
       :close-on-click-modal="false">
       <el-form :inline="true" size="small" style="margin-bottom:6px">
         <el-form-item label="关键词">
@@ -686,19 +747,10 @@
       <el-table ref="tempTable" v-loading="tempLoading" :data="tempFiles" size="small" border height="330"
         row-key="fileId" @selection-change="onTempSelectionChange">
         <el-table-column type="selection" width="44" align="center" :selectable="tempSelectable" />
-        <el-table-column label="需求名称" prop="fileName" min-width="200" show-overflow-tooltip />
+        <el-table-column label="需求名称" prop="fileName" min-width="520" show-overflow-tooltip />
         <el-table-column label="需求编号" prop="reqCode" width="140" align="center" />
-        <el-table-column label="项目名称" prop="projectName" min-width="130" show-overflow-tooltip>
+        <el-table-column label="项目名称" prop="projectName" min-width="220" show-overflow-tooltip>
           <template slot-scope="scope">{{ scope.row.projectName || '--' }}</template>
-        </el-table-column>
-        <el-table-column label="存放路径" prop="currentPath" min-width="150" show-overflow-tooltip />
-        <el-table-column label="状态" width="110" align="center">
-          <template slot-scope="scope">
-            <el-tag v-if="scope.row.inProgress === '1'" size="mini" type="warning">
-              已在进行中
-            </el-tag>
-            <span v-else>--</span>
-          </template>
         </el-table-column>
       </el-table>
       <div v-if="!tempLoading && !tempFiles.length" class="empty-tip">没有匹配的已归档需求</div>
@@ -718,7 +770,7 @@
 
 
     <!-- 完成弹窗 -->
-    <el-dialog title="提交完成" :visible.sync="completeVisible" width="760px" append-to-body
+    <el-dialog custom-class="app-dialog" title="提交完成" :visible.sync="completeVisible" append-to-body
       :close-on-click-modal="false" :destroy-on-close="true"
       @open="onDialogOpen('完成弹窗')" @opened="onDialogOpened('完成弹窗')"
       @close="onDialogClose('完成弹窗')" @closed="onDialogClosed('完成弹窗')">
@@ -748,8 +800,8 @@
             </div>
           </el-form-item>
           <el-form-item label="开发说明">
-            <el-input v-model="completeForm.remark" type="textarea" :rows="5" maxlength="500" show-word-limit
-              placeholder="可选。会记入过程记录" />
+            <el-input v-model="completeForm.remark" type="textarea" :autosize="{ minRows: 8, maxRows: 16 }"
+              maxlength="1000" show-word-limit placeholder="可选。会记入过程记录" />
           </el-form-item>
         </template>
       </el-form>
@@ -760,7 +812,7 @@
     </el-dialog>
 
     <!-- 更换开发人员弹窗 -->
-    <el-dialog title="更换开发人员" :visible.sync="reassignVisible" width="480px" append-to-body
+    <el-dialog custom-class="app-dialog" title="更换开发人员" :visible.sync="reassignVisible" append-to-body
       :close-on-click-modal="false" :destroy-on-close="true"
       @open="onDialogOpen('更换人员弹窗')" @opened="onDialogOpened('更换人员弹窗')"
       @close="onDialogClose('更换人员弹窗')" @closed="onDialogClosed('更换人员弹窗')">
@@ -789,8 +841,8 @@
           该组暂无可派发的开发人员（需先为用户分配成员角色）
         </div>
         <el-form-item label="更换说明">
-          <el-input v-model="reassignForm.remark" type="textarea" :rows="3" maxlength="500"
-            show-word-limit placeholder="可选。会记入时间线" />
+          <el-input v-model="reassignForm.remark" type="textarea" :autosize="{ minRows: 8, maxRows: 16 }"
+            maxlength="1000" show-word-limit placeholder="可选。会记入时间线" />
         </el-form-item>
       </el-form>
       <div slot="footer">
@@ -800,7 +852,7 @@
     </el-dialog>
 
     <!-- 报告汇总弹窗 -->
-    <el-dialog title="报告汇总" :visible.sync="reportVisible" width="780px" append-to-body
+    <el-dialog custom-class="app-dialog" title="报告汇总" :visible.sync="reportVisible" append-to-body
       :close-on-click-modal="false" :destroy-on-close="true"
       @open="onDialogOpen('汇总弹窗')" @opened="onDialogOpened('汇总弹窗')"
       @close="onDialogClose('汇总弹窗')" @closed="onDialogClosed('汇总弹窗')">
@@ -841,7 +893,7 @@
                 </span>
               </template>
             </el-table-column>
-            <el-table-column label="说明 / 意见" min-width="150" show-overflow-tooltip>
+            <el-table-column label="说明 / 意见" min-width="420" class-name="cell-remark">
               <template slot-scope="scope">
                 {{ scope.row.verifyRemark || scope.row.devRemark || '--' }}
               </template>
@@ -862,8 +914,8 @@
     </el-dialog>
 
     <!-- 临时派单 -->
-    <el-dialog :title="reworkForm.processLevel ? '逐工序返工' : '临时派单（返工）'"
-      :visible.sync="reworkVisible" width="500px" append-to-body
+    <el-dialog custom-class="app-dialog" :title="reworkForm.processLevel ? '逐工序返工' : '临时派单（返工）'"
+      :visible.sync="reworkVisible" append-to-body
       :close-on-click-modal="false" :destroy-on-close="true"
       @open="onDialogOpen('返工弹窗')" @opened="onDialogOpened('返工弹窗')"
       @close="onDialogClose('返工弹窗')" @closed="onDialogClosed('返工弹窗')">
@@ -898,8 +950,8 @@
           </el-select>
         </el-form-item>
         <el-form-item label="返工说明">
-          <el-input v-model="reworkForm.remark" type="textarea" :rows="3" maxlength="500"
-            show-word-limit placeholder="可选。会记入时间线" />
+          <el-input v-model="reworkForm.remark" type="textarea" :autosize="{ minRows: 8, maxRows: 16 }"
+            maxlength="1000" show-word-limit placeholder="可选。会记入时间线" />
         </el-form-item>
       </el-form>
       <div slot="footer">
@@ -960,6 +1012,24 @@ const CATEGORY_OPTIONS = TASK_CATEGORIES.map(c => ({ value: c.value, label: c.la
 const ADMIN_ROW_H = 52
 const ADMIN_HEAD_H = 40
 const ADMIN_OVERSCAN = 8
+// 数据组工序表格：每批显示条数
+const DATA_PROC_STEP = 15
+
+/** 任务视图一组（系统组或工业化组）的初始状态 */
+function adminEmptyView() {
+  return {
+    tasks: [],
+    page: 0,
+    noMore: false,
+    loading: false,
+    loadingMore: false,
+    scrollTop: 0,
+    viewportH: 480,
+    reqSeq: 0,
+    loadedKeyword: '',
+    loadedFilter: null
+  }
+}
 
 export default {
   name: 'MyTask',
@@ -981,18 +1051,14 @@ export default {
       // 待派发：已派到本组、还没建过任务的需求
       dispatchLoading: false,
       dispatchList: [],
-      // 管理员专用视图
-      adminLoading: false,
-      // 虚拟滚动：已加载的任务累积在这里，渲染时只取可视行
-      adminTasks: [],
-      adminPage: 1,
+      // 管理员专用视图：系统组 / 工业化组各存一份状态
+      adminView: {
+        system: adminEmptyView(),
+        industrial: adminEmptyView()
+      },
       adminPageSize: 50,
-      adminLoadingMore: false,
-      adminNoMore: false,
       adminKeyword: '',
-      // 当前列表结果对应的关键词：追加下一页时用它，避免用输入框里未回车的新词
-      adminLoadedKeyword: '',
-      // 任务视图筛选条件
+      // 任务视图筛选条件（两张表共用）
       adminFilter: {
         categories: [],
         developUserId: null,
@@ -1001,15 +1067,11 @@ export default {
         finishRange: null,
         sortBy: ''
       },
-      // 当前列表结果对应的筛选条件：追加下一页时用它，避免用刚改过但还没生效的新值
-      adminLoadedFilter: null,
       // 开发人员下拉选项（系统组 + 工业化组合并去重）
       adminDevOptions: [],
-      adminScrollTop: 0,
-      adminViewportH: 480,
-      // 请求序号：只采纳最新一次请求的结果
-      adminReqSeq: 0,
       adminDataProcesses: [],
+      // 数据组工序滚动加载：首屏与每次追加均为 15 条
+      dataProcLimit: DATA_PROC_STEP,
       // 我管的叶子组（后端 dispatcher/tasks 给的）—— 待派发要按组查
       myGroups: [],
       // S3.5 第 4 项：临时派单（主动挑一个需求来派）
@@ -1093,29 +1155,6 @@ export default {
     }
   },
   computed: {
-    /* ---------- 任务视图：虚拟滚动 ---------- */
-    /** 可视区首行下标（滚动量里扣掉表头占位） */
-    adminVisibleStart() {
-      const top = Math.max(0, this.adminScrollTop - ADMIN_HEAD_H)
-      return Math.max(0, Math.floor(top / ADMIN_ROW_H) - ADMIN_OVERSCAN)
-    },
-    /** 可视区末行下标（不含） */
-    adminVisibleEnd() {
-      const bottom = this.adminScrollTop + this.adminViewportH - ADMIN_HEAD_H
-      return Math.min(this.adminTasks.length, Math.ceil(Math.max(0, bottom) / ADMIN_ROW_H) + ADMIN_OVERSCAN)
-    },
-    /** 当前需要渲染的行 */
-    adminVisibleRows() {
-      return this.adminTasks.slice(this.adminVisibleStart, this.adminVisibleEnd)
-    },
-    /** 撑开滚动条的总高度 */
-    adminTotalHeight() {
-      return this.adminTasks.length * ADMIN_ROW_H
-    },
-    /** 渲染块相对列表顶部的偏移 */
-    adminOffsetY() {
-      return this.adminVisibleStart * ADMIN_ROW_H
-    },
     /* 筛选栏的下拉选项（常量在模块作用域，模板需要经由 computed 访问） */
     CATEGORY_OPTIONS() { return CATEGORY_OPTIONS },
     /** 开发人员（有 develop 的公共权限）—— 决定四个过程标签是否出现 */
@@ -1157,6 +1196,18 @@ export default {
      */
     isLineDispatcher() {
       return checkRole(['system_leader', 'industrial_leader'])
+    },
+    /** 是否系统组分派人员（管理员按全角色处理） */
+    isSystemDispatcher() {
+      return checkRole(['system_leader'])
+    },
+    /** 任务与工序 · 系统组表：仅系统组分派人员可见 */
+    showSystemTaskTable() {
+      return this.isSystemDispatcher
+    },
+    /** 任务与工序 · 工业化组表：仅工业化组分派人员可见 */
+    showIndustrialTaskTable() {
+      return this.isIndustrialDispatcher
     },
     /**
      * 任务视图的可见组范围。
@@ -1410,15 +1461,19 @@ export default {
     document.addEventListener('click', this.logClickHandler, true)
     this.dumpOverlay('mounted')
     // 窗口尺寸变化会影响虚拟滚动的可视区高度
-    window.addEventListener('resize', this.updateAdminViewport)
+    window.addEventListener('resize', this.onWindowResize)
   },
   beforeDestroy() {
     if (this.logClickHandler) {
       document.removeEventListener('click', this.logClickHandler, true)
     }
-    window.removeEventListener('resize', this.updateAdminViewport)
+    window.removeEventListener('resize', this.onWindowResize)
   },
   methods: {
+    /** 窗口尺寸变化：两张任务表各自重算可视区高度 */
+    onWindowResize() {
+      this.adminGroups().forEach(g => this.updateAdminViewport(g))
+    },
     // 以下四个是方法，必须放在 methods 里（模板按函数调用它们）
     /** 期望完成时间的时间戳；没设或解析不出时返回 null */
     expectTime(row) {
@@ -1725,8 +1780,11 @@ export default {
      */
     handleOpenDispatch(row) {
       const q = { groupCode: row.groupCode || 'system' }
-      if (row.fileId) q.fileId = row.fileId
+      // NOFILE: 是无表任务的占位 ID，不能当真实需求表传下去
+      if (row.fileId && row.fileId.indexOf('NOFILE:') !== 0) q.fileId = row.fileId
       if (row.assignId) q.assignId = row.assignId
+      // 无需求表补派：带上目标任务，后端据此往已有任务追加工序
+      if (row.taskId) q.taskId = row.taskId
       if (row.fileName) q.fileName = row.fileName
       if (row.reqCode) q.reqCode = row.reqCode
       // 合并行代表一个已存在的项目：把项目带下去，派发页据此预填「已选中项目」
@@ -1772,6 +1830,11 @@ export default {
           return
         }
       })
+    },
+    /** 行里是否指向真实需求表（无表任务的 file_id 是 NOFILE: 占位，不能下载） */
+    hasRealFile(row) {
+      const id = row && row.fileId
+      return !!id && id.indexOf('NOFILE:') !== 0
     },
     /** 无需求表建任务：fileId / assignId 留空，后端不做工序串行校验 */
     handleOpenNoReqDispatch() {
@@ -2023,83 +2086,159 @@ export default {
         this.adminDevOptions = opts
       })
     },
-    getAdminAll(append = false) {
-      const seq = ++this.adminReqSeq
+    /** 当前可见的任务表：系统组在上，工业化组在下 */
+    adminGroups() {
+      const out = []
+      if (this.showSystemTaskTable) out.push('system')
+      if (this.showIndustrialTaskTable) out.push('industrial')
+      return out
+    },
+    /** 某组的任务视图状态 */
+    adminStateOf(group) {
+      if (!this.adminView[group]) {
+        this.$set(this.adminView, group, adminEmptyView())
+      }
+      return this.adminView[group]
+    },
+    /** 某组已加载的任务 */
+    adminTasksOf(group) {
+      return this.adminStateOf(group).tasks
+    },
+    /** 滚动容器（两张表各一个 ref） */
+    adminScrollEl(group) {
+      const name = group === 'system' ? 'adminScrollSystem' : 'adminScrollIndustrial'
+      return this.$refs[name] || null
+    },
+    /** 某组可视区首行下标（滚动量里扣掉表头占位） */
+    adminVisibleStartOf(group) {
+      const top = Math.max(0, this.adminStateOf(group).scrollTop - ADMIN_HEAD_H)
+      return Math.max(0, Math.floor(top / ADMIN_ROW_H) - ADMIN_OVERSCAN)
+    },
+    /** 某组当前需要渲染的行 */
+    adminRowsOf(group) {
+      const st = this.adminStateOf(group)
+      const bottom = st.scrollTop + st.viewportH - ADMIN_HEAD_H
+      const end = Math.min(st.tasks.length,
+        Math.ceil(Math.max(0, bottom) / ADMIN_ROW_H) + ADMIN_OVERSCAN)
+      return st.tasks.slice(this.adminVisibleStartOf(group), end)
+    },
+    /** 某组撑开滚动条的总高度 */
+    adminTotalHeightOf(group) {
+      return this.adminStateOf(group).tasks.length * ADMIN_ROW_H
+    },
+    /** 某组渲染块相对列表顶部的偏移 */
+    adminOffsetYOf(group) {
+      return this.adminVisibleStartOf(group) * ADMIN_ROW_H
+    },
+    /** 刷新所有可见的任务表（搜索 / 筛选 / 重置共用） */
+    getAdminAll() {
+      return Promise.all(this.adminGroups().map(g => this.loadAdminGroup(g, false)))
+    },
+    /**
+     * 加载某组的任务。
+     * append=false 重置并拉第一页；true 追加下一页。
+     */
+    loadAdminGroup(group, append) {
+      if (!group) return Promise.resolve()
+      const st = this.adminStateOf(group)
+      const seq = ++st.reqSeq
       if (append) {
-        this.adminLoadingMore = true
+        st.loadingMore = true
       } else {
         // 重置：清空累积结果，回到第一页与列表顶部
-        this.adminTasks = []
-        this.adminPage = 1
-        this.adminNoMore = false
-        this.adminScrollTop = 0
-        this.adminLoading = true
-        this.adminLoadingMore = false
+        st.tasks = []
+        st.page = 0
+        st.noMore = false
+        st.scrollTop = 0
+        st.loading = true
+        st.loadingMore = false
       }
-      const page = append ? this.adminPage + 1 : 1
+      const page = append ? st.page + 1 : 1
       // 追加时沿用当前结果的关键词与筛选条件：输入框/下拉里的新值未点「筛选」不应混入
-      const kw = append ? this.adminLoadedKeyword : this.adminKeyword
-      const filter = append ? (this.adminLoadedFilter || {}) : this.buildAdminFilter()
-      return adminAllTasks(page, this.adminPageSize, kw, this.taskScopeGroups, filter).then(res => {
-        if (seq !== this.adminReqSeq) {
-          return
-        }
+      const kw = append ? st.loadedKeyword : this.adminKeyword
+      const filter = append ? (st.loadedFilter || {}) : this.buildAdminFilter()
+      return adminAllTasks(page, this.adminPageSize, kw, [group], filter).then(res => {
+        if (seq !== st.reqSeq) return
         const d = res.data || {}
         const rows = d.tasks || []
-        this.adminTasks = append ? this.adminTasks.concat(rows) : rows
-        // 数据组工序只在第一页回传，避免追加时重复叠加
+        st.tasks = append ? st.tasks.concat(rows) : rows
         if (!append) {
-          this.adminDataProcesses = d.dataProcesses || []
-          this.adminLoadedKeyword = kw
-          this.adminLoadedFilter = filter
+          st.loadedKeyword = kw
+          st.loadedFilter = filter
+          // 数据组工序只回传一次：由第一张表的结果填充
+          if (this.isAdmin && group === this.adminGroups()[0]) {
+            this.adminDataProcesses = d.dataProcesses || []
+            this.dataProcLimit = DATA_PROC_STEP
+            this.$nextTick(() => this.bindDataProcScroll())
+          }
         }
-        this.adminPage = page
-        this.adminNoMore = !d.hasMore
+        st.page = page
+        st.noMore = !d.hasMore
       }).catch(() => {
-        if (seq !== this.adminReqSeq) {
-          return
-        }
+        if (seq !== st.reqSeq) return
         // 失败时不再自动重试，避免滚动到底反复报错；已有结果保留，不清空
-        this.adminNoMore = true
+        st.noMore = true
       }).finally(() => {
-        if (seq !== this.adminReqSeq) {
-          return
-        }
-        this.adminLoading = false
-        this.adminLoadingMore = false
+        if (seq !== st.reqSeq) return
+        st.loading = false
+        st.loadingMore = false
         this.$nextTick(() => {
-          this.updateAdminViewport()
+          this.updateAdminViewport(group)
           if (!append) {
-            const el = this.$refs.adminScroll
-            if (el) {
-              el.scrollTop = 0
-            }
-            this.adminScrollTop = 0
+            const el = this.adminScrollEl(group)
+            if (el) el.scrollTop = 0
+            st.scrollTop = 0
           }
         })
       })
     },
     /** 任务视图：滚动时更新可视区，接近底部自动取下一页 */
-    onAdminScroll(e) {
+    onAdminScroll(group, e) {
+      const st = this.adminStateOf(group)
       const el = e.target
-      this.adminScrollTop = el.scrollTop
-      if (this.adminLoading || this.adminLoadingMore || this.adminNoMore) {
-        return
-      }
+      st.scrollTop = el.scrollTop
+      if (st.loading || st.loadingMore || st.noMore) return
       // 距底部不足两行时取下一页
       if (el.scrollHeight - el.scrollTop - el.clientHeight < ADMIN_ROW_H * 2) {
-        this.getAdminAll(true)
+        this.loadAdminGroup(group, true)
       }
     },
-    /** 重算虚拟滚动的可视区高度 */
-    updateAdminViewport() {
-      const el = this.$refs.adminScroll
-      this.adminViewportH = el ? el.clientHeight : 480
+    /** 重算某组虚拟滚动的可视区高度 */
+    updateAdminViewport(group) {
+      const el = this.adminScrollEl(group)
+      this.adminStateOf(group).viewportH = el ? el.clientHeight : 480
+    },
+    /** 数据组工序表：绑定内部滚动容器的监听（只绑一次） */
+    bindDataProcScroll() {
+      const table = this.$refs.dataProcTable
+      const wrap = table && table.bodyWrapper
+      if (!wrap || wrap.__dataProcBound) return
+      wrap.__dataProcBound = true
+      wrap.addEventListener('scroll', this.onDataProcScroll)
+    },
+    /** 数据组工序表：滚到底再多显示 15 条 */
+    onDataProcScroll(e) {
+      const el = e.target
+      if (el.scrollHeight - el.scrollTop - el.clientHeight > 40) return
+      if (this.dataProcLimit < this.adminDataProcesses.length) {
+        this.dataProcLimit += DATA_PROC_STEP
+      }
     },
     /** 分类码 → 中文（与写死的 TASK_CATEGORIES 同源） */
     categoryLabel(code) {
       const hit = TASK_CATEGORIES.find(c => c.value === code)
       return hit ? hit.label : (code || '--')
+    },
+    /**
+     * 任务表「开发人员」列的展示文本。
+     * <p>
+     * 优先取最新一道工序的承接人（后端 latestDev*），任务级字段作兜底 ——
+     * 任务级的 develop_user_* 只在建任务时写一次，后续派新工序不更新。
+     */
+    latestDevText(row) {
+      if (!row) return '--'
+      return row.latestDevNickName || row.latestDevUserName
+        || row.developUserNickName || row.developUserName || '--'
     },
     /** 任务状态码 → 中文 */
     taskStatusLabel(s) {
@@ -2356,6 +2495,10 @@ export default {
       const ps = (task && task.processes) || []
       return ps.find(p => String(p.status) === '1') || null
     },
+    /** 同 verifiableProcessOf，但恒返回对象，模板里可直接取字段不判空 */
+    pendingProcessOf(task) {
+      return this.verifiableProcessOf(task) || {}
+    },
     /** 一级验收：组派发人员验收过程 */
     handleVerifyProcess(row, pass) {
       const tip = pass
@@ -2577,6 +2720,13 @@ export default {
 .my-task .admin-row {
   display: grid;
   grid-template-columns: 130px minmax(150px, 1fr) 96px 88px 96px 110px 88px 138px 64px;
+}
+
+/* 工业化组表：无项目类型 / 分类两列，列宽相应减少 */
+.my-task .admin-head-industrial,
+.my-task .admin-row-industrial {
+  display: grid;
+  grid-template-columns: 130px minmax(150px, 1fr) 96px 110px 88px 138px 64px;
   align-items: center;
   gap: 8px;
   padding: 0 12px;

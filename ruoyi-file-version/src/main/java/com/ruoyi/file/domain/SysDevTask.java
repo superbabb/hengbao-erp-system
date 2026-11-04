@@ -154,4 +154,15 @@ public class SysDevTask extends BaseEntity
      * 该任务关联的需求表数（{@code sys_dev_task_file} 行数）—— 非表字段。
      */
     private Integer fileCount;
+
+    /**
+     * 最新一道工序的承接人昵称 —— 非表字段。
+     * <p>
+     * 「最新」指 seq_no 最大、且已派了人（dev_user_id 非空）、且不是「不适用」的那道。
+     * 任务级 develop_user_* 只在建任务时写一次，后续派新工序不更新，不能拿来展示。
+     */
+    private String latestDevNickName;
+
+    /** 最新一道工序的承接人账号，昵称取不到时兜底 —— 非表字段 */
+    private String latestDevUserName;
 }

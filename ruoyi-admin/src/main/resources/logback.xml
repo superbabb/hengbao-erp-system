@@ -1,11 +1,20 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <configuration>
-    <property name="log.path" value="\\ProjectMana\\logs" />
+    <!--
+      日志目录。默认写 jar 同级 logs 目录，可用 -DLOG_PATH=D:/logs 覆盖。
+      不要指到 UNC 网络共享（\\host\share）：共享失联时 FileOutputStream.writeBytes
+      会挂起在 TCP 重传上，写日志的线程持有 OutputStreamAppender 的锁，
+      全站请求随之排队打不出去。
+    -->
+    <property name="log.path" value="${LOG_PATH:-./logs}" />
 
     <!-- 日志输出格式 -->
     <property name="log.pattern" value="%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level %logger{30} - [%method,%line] - %msg%n" />
 
-    <!-- 控制台输出 -->
+    <!--
+      控制台输出。服务器上通常无终端消费 stdout，管道写满会永久阻塞，
+      因此默认不挂到 root；本地调试需要时把下面 root 里的 console-ref 打开。
+    -->
     <appender name="console" class="ch.qos.logback.core.ConsoleAppender">
         <encoder>
             <pattern>${log.pattern}</pattern>
@@ -19,6 +28,7 @@
         <rollingPolicy class="ch.qos.logback.core.rolling.TimeBasedRollingPolicy">
             <fileNamePattern>${log.path}/sys-info.%d{yyyy-MM-dd}.log</fileNamePattern>
             <maxHistory>60</maxHistory>
+            <totalSizeCap>2GB</totalSizeCap>
         </rollingPolicy>
         <encoder>
             <pattern>${log.pattern}</pattern>
@@ -37,6 +47,7 @@
         <rollingPolicy class="ch.qos.logback.core.rolling.TimeBasedRollingPolicy">
             <fileNamePattern>${log.path}/sys-error.%d{yyyy-MM-dd}.log</fileNamePattern>
             <maxHistory>60</maxHistory>
+            <totalSizeCap>2GB</totalSizeCap>
         </rollingPolicy>
         <encoder>
             <pattern>${log.pattern}</pattern>
@@ -55,11 +66,34 @@
         <rollingPolicy class="ch.qos.logback.core.rolling.TimeBasedRollingPolicy">
             <fileNamePattern>${log.path}/sys-user.%d{yyyy-MM-dd}.log</fileNamePattern>
             <maxHistory>60</maxHistory>
+            <totalSizeCap>2GB</totalSizeCap>
         </rollingPolicy>
         <encoder>
             <pattern>${log.pattern}</pattern>
             <charset>UTF-8</charset>
         </encoder>
+    </appender>
+
+    <!--
+      异步包装：写盘在独立线程里做，neverBlock 保证队列满时丢日志而不是让业务线程等 I/O。
+      磁盘慢、网络盘抖动、滚动重命名被占用，都不会再堵住请求线程。
+    -->
+    <appender name="async_info" class="ch.qos.logback.classic.AsyncAppender">
+        <queueSize>2048</queueSize>
+        <neverBlock>true</neverBlock>
+        <appender-ref ref="file_info" />
+    </appender>
+
+    <appender name="async_error" class="ch.qos.logback.classic.AsyncAppender">
+        <queueSize>2048</queueSize>
+        <neverBlock>true</neverBlock>
+        <appender-ref ref="file_error" />
+    </appender>
+
+    <appender name="async_user" class="ch.qos.logback.classic.AsyncAppender">
+        <queueSize>1024</queueSize>
+        <neverBlock>true</neverBlock>
+        <appender-ref ref="sys-user" />
     </appender>
 
     <!-- 系统模块日志级别 -->
@@ -74,16 +108,49 @@
     <logger name="org.apache.coyote" level="info" />
 
     <!--
-      根日志
+      需求表列表的 SQL 追踪。排查「后端有数据、页面不显示」时看 sys-sql.log：
+      MyBatis 会把实际 SQL、绑定参数、结果行数各打一行。
+      定位完把下面 FileManageMapper 的 level 改回 info，否则日志量很大。
+    -->
+    <appender name="file_sql" class="ch.qos.logback.core.rolling.RollingFileAppender">
+        <file>${log.path}/sys-sql.log</file>
+        <rollingPolicy class="ch.qos.logback.core.rolling.TimeBasedRollingPolicy">
+            <fileNamePattern>${log.path}/sys-sql.%d{yyyy-MM-dd}.log</fileNamePattern>
+            <maxHistory>7</maxHistory>
+            <totalSizeCap>512MB</totalSizeCap>
+        </rollingPolicy>
+        <encoder>
+            <pattern>${log.pattern}</pattern>
+            <charset>UTF-8</charset>
+        </encoder>
+        <filter class="ch.qos.logback.classic.filter.ThresholdFilter">
+            <level>DEBUG</level>
+        </filter>
+    </appender>
+
+    <appender name="async_sql" class="ch.qos.logback.classic.AsyncAppender">
+        <queueSize>2048</queueSize>
+        <neverBlock>true</neverBlock>
+        <appender-ref ref="file_sql" />
+    </appender>
+
+    <!-- 只开需求表 Mapper 的 SQL 日志 -->
+    <logger name="com.ruoyi.file.mapper.FileManageMapper" level="debug">
+        <appender-ref ref="async_sql" />
+    </logger>
+
+    <!--
+      根日志。console-ref 留空：服务器无终端时 stdout 写满会阻塞；
+      本地调试放开这一行即可同时看到控制台输出。
     -->
     <root level="info">
         <appender-ref ref="console" />
-        <appender-ref ref="file_info" />
-        <appender-ref ref="file_error" />
+        <appender-ref ref="async_info" />
+        <appender-ref ref="async_error" />
     </root>
 
     <!-- 系统用户操作日志 -->
     <logger name="sys-user" level="info">
-        <appender-ref ref="sys-user" />
+        <appender-ref ref="async_user" />
     </logger>
 </configuration>

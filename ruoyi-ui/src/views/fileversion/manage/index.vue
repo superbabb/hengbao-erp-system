@@ -30,6 +30,9 @@
           <el-button type="primary" icon="el-icon-search" size="small" @click="handleQuery" class="btn-search">搜索
           </el-button>
           <el-button icon="el-icon-refresh" size="small" @click="resetQuery" class="btn-reset">重置</el-button>
+          <!--
+            已作废需求表：管理员看得到，其他角色看不到。不需要开关，按角色自动决定。
+          -->
         </el-form-item>
       </el-form>
     </div>
@@ -155,12 +158,12 @@
               </div>
               <div class="card-info">
                 <span class="info-item"><i class="el-icon-user"></i>
-                  <el-tooltip :content="item.createByNickName + '(' + item.createBy + ')'" placement="top"
+                  <el-tooltip :content="uploaderText(item)" placement="top"
                     :open-delay="300">
-                    <span>{{ item.createByNickName }}({{ item.createBy }})</span>
+                    <span>{{ uploaderText(item) }}</span>
                   </el-tooltip>
                 </span>
-                <span class="info-item"><i class="el-icon-time"></i> {{ parseTime(item.createTime, '{y}-{m}-{d}') }}</span>
+                <span class="info-item"><i class="el-icon-time"></i> {{ uploadTimeText(item) }}</span>
               </div>
             </div>
             <div class="card-footer">
@@ -183,14 +186,11 @@
                   <button class="action-btn" @click.stop="handleVersion(item)" :disabled="item.deleteFlag === '1'"
                     v-hasPermi="['system:file:version:list']"><i class="el-icon-copy-document"></i></button>
                 </el-tooltip>
-                <el-tooltip content="时间线" placement="top">
-                  <button class="action-btn" @click.stop="handleOpenTimeline(item)"><i
-                    class="el-icon-time"></i></button>
-                </el-tooltip>
                 <el-dropdown trigger="click" @command="handleFileMore($event, item)"
-                  v-hasPermi="['system:file:move', 'system:file:tag']">
+                  v-hasPermi="['system:file:list']">
                   <button class="action-btn" title="更多操作" @click.stop><i class="el-icon-more"></i></button>
                   <el-dropdown-menu slot="dropdown">
+                    <el-dropdown-item command="timeline">时间线</el-dropdown-item>
                     <el-dropdown-item command="move" :disabled="item.deleteFlag === '1'"
                       v-hasPermi="['system:file:move']">修改路径</el-dropdown-item>
                     <el-dropdown-item command="tag" :disabled="item.deleteFlag === '1'"
@@ -280,24 +280,23 @@
             </div>
             <div class="list-size">{{ item.isFolder === '1' ? '--' : formatFileSize(item.fileSize) }}</div>
             <div class="list-user">
-              <el-tooltip :content="item.createByNickName + '(' + item.createBy + ')'" placement="top"
+              <el-tooltip :content="uploaderText(item)" placement="top"
                 :open-delay="300">
-                <span>{{ item.createByNickName }}({{ item.createBy }})</span>
+                <span>{{ uploaderText(item) }}</span>
               </el-tooltip>
             </div>
-            <div class="list-time">{{ parseTime(item.createTime, '{y}-{m}-{d}') }}</div>
+            <div class="list-time">{{ uploadTimeText(item) }}</div>
             <!--        <div class="list-downloads"><i class="el-icon-download"></i> {{ item.downloadCount || 0 }}</div>-->
             <div class="list-actions" v-if="item.isFolder !== '1'">
               <el-button size="mini" type="text" icon="el-icon-download" @click.stop="handleDownload(item)"
                 v-hasPermi="['system:file:download']"
                 :disabled="item.deleteFlag === '1' || item.currentVersionDeleteFlag === '1'">下载
               </el-button>
-              <el-button size="mini" type="text" icon="el-icon-time" @click.stop="handleOpenTimeline(item)">时间线
-              </el-button>
               <el-dropdown trigger="click" @command="handleFileMore($event, item)"
-                v-hasPermi="['system:file:version', 'system:file:move', 'system:file:tag', 'system:file:invalid', 'system:file:restore', 'system:file:remove']">
+                v-hasPermi="['system:file:list']">
                 <el-button size="mini" type="text" icon="el-icon-more" @click.stop>更多</el-button>
                 <el-dropdown-menu slot="dropdown">
+                  <el-dropdown-item command="timeline">时间线</el-dropdown-item>
                   <el-dropdown-item command="version" :disabled="item.deleteFlag === '1'"
                     v-hasPermi="['system:file:version:list']">版本</el-dropdown-item>
                   <el-dropdown-item command="move" :disabled="item.deleteFlag === '1'"
@@ -334,8 +333,8 @@
     <!-- 替换归档件已改为独立页面 /aux/replacereq，本页不再弹窗 -->
 
     <!-- 新建文件夹对话框 -->
-    <el-dialog title="新建文件夹" :visible.sync="createFolderVisible" width="480px" append-to-body
-      :close-on-click-modal="false" custom-class="modern-dialog">
+    <el-dialog title="新建文件夹" :visible.sync="createFolderVisible" append-to-body
+      :close-on-click-modal="false" custom-class="modern-dialog app-dialog">
       <el-form ref="createFolderForm" :model="folderForm" label-width="100px">
         <el-form-item label="当前目录">
           <span style="color: #606266">{{ currentPath }}</span>
@@ -352,7 +351,7 @@
           <el-input v-model="folderForm.folderName" placeholder="请输入文件夹名称" maxlength="100" show-word-limit />
         </el-form-item>
         <el-form-item label="备注">
-          <el-input v-model="folderForm.remark" type="textarea" :rows="2" maxlength="200" show-word-limit />
+          <el-input v-model="folderForm.remark" type="textarea" :rows="2" maxlength="1000" show-word-limit />
         </el-form-item>
       </el-form>
       <div slot="footer">
@@ -363,8 +362,8 @@
     </el-dialog>
 
     <!-- 上传文件对话框 -->
-    <el-dialog title="上传文件" :visible.sync="singleUploadVisible" width="560px" append-to-body
-      :close-on-click-modal="false" @close="beforeCloseSingleUploadDialog" custom-class="modern-dialog">
+    <el-dialog title="上传文件" :visible.sync="singleUploadVisible" append-to-body
+      :close-on-click-modal="false" @close="beforeCloseSingleUploadDialog" custom-class="modern-dialog app-dialog">
       <el-form ref="singleUploadForm" :model="singleFileForm" label-width="100px">
         <el-form-item v-if="!currentDirId" label="业务类型" >
           <el-select v-model="singleFileForm.tags" multiple collapse-tags placeholder="请选择">
@@ -396,7 +395,7 @@
           </el-input>
         </el-form-item>
         <el-form-item label="备注">
-          <el-input v-model="singleFileForm.remark" type="textarea" :rows="2" maxlength="200" show-word-limit />
+          <el-input v-model="singleFileForm.remark" type="textarea" :rows="2" maxlength="1000" show-word-limit />
         </el-form-item>
       </el-form>
       <div slot="footer">
@@ -408,8 +407,8 @@
     </el-dialog>
 
     <!-- 上传主对话框 -->
-    <el-dialog :title="stripTopLevel ? '批量上传' : '上传文件夹'" :visible.sync="uploadVisible" width="700px" append-to-body
-      :close-on-click-modal="false" @close="beforeCloseUploadDialog" custom-class="modern-dialog">
+    <el-dialog :title="stripTopLevel ? '批量上传' : '上传文件夹'" :visible.sync="uploadVisible" append-to-body
+      :close-on-click-modal="false" @close="beforeCloseUploadDialog" custom-class="modern-dialog app-dialog">
       <el-form ref="uploadForm" :model="folderFormData" label-width="100px">
         <el-form-item label="当前目录">
           <span style="color: #606266">{{ currentPath }}</span>
@@ -452,7 +451,7 @@
           </el-table-column>
         </el-table>
         <el-form-item label="备注">
-          <el-input v-model="folderFormData.remark" type="textarea" :rows="2" maxlength="200" show-word-limit />
+          <el-input v-model="folderFormData.remark" type="textarea" :rows="2" maxlength="1000" show-word-limit />
         </el-form-item>
       </el-form>
       <div slot="footer">
@@ -464,8 +463,8 @@
     </el-dialog>
 
     <!-- 修改路径对话框 -->
-    <el-dialog title="修改路径" :visible.sync="moveDialogVisible" width="480px" append-to-body :close-on-click-modal="false"
-      custom-class="modern-dialog">
+    <el-dialog title="修改路径" :visible.sync="moveDialogVisible" append-to-body :close-on-click-modal="false"
+      custom-class="modern-dialog app-dialog">
       <el-form label-width="90px">
         <el-form-item label="文件名称">
           <span style="color:#606266">{{ moveForm.fileName }}</span>
@@ -500,8 +499,8 @@
     </el-dialog>
 
     <!-- 设置标签对话框 -->
-    <el-dialog title="设置标签" :visible.sync="tagDialogVisible" width="480px" append-to-body :close-on-click-modal="false"
-      custom-class="modern-dialog">
+    <el-dialog title="设置标签" :visible.sync="tagDialogVisible" append-to-body :close-on-click-modal="false"
+      custom-class="modern-dialog app-dialog">
       <el-form label-width="90px">
         <el-form-item label="标签" required>
           <el-select v-model="tagForm.tags" multiple placeholder="请选择标签" style="width:100%">
@@ -516,8 +515,8 @@
     </el-dialog>
 
     <!-- 版本管理 -->
-    <el-dialog :title="versionTitle" :visible.sync="versionVisible" width="1200px" append-to-body
-      :close-on-click-modal="false" custom-class="modern-dialog version-dialog"
+    <el-dialog :title="versionTitle" :visible.sync="versionVisible" append-to-body
+      :close-on-click-modal="false" custom-class="modern-dialog version-dialog app-dialog"
       @close="handleVersionDialogClose">
       <div class="version-header">
         <div class="version-file-info">
@@ -589,6 +588,8 @@
               <span>{{ v.fileName }}</span>
             </div>
             <div class="version-meta-row">
+              <span class="meta-item"><i class="el-icon-user"></i> {{ v.createBy || '--' }}</span>
+              <span class="version-meta-sep">|</span>
               <span class="meta-item"><i class="el-icon-folder-opened"></i> {{ formatFileSize(v.fileSize) }}</span>
               <span class="version-meta-sep">|</span>
               <span class="meta-item"><i class="el-icon-download"></i> {{ v.downloadCount || 0 }} 次下载</span>
@@ -601,8 +602,8 @@
     </el-dialog>
 
     <!-- 上传新版本 -->
-    <el-dialog title="上传新版本" :visible.sync="addVersionVisible" width="560px" append-to-body
-      :close-on-click-modal="false" custom-class="modern-dialog">
+    <el-dialog title="上传新版本" :visible.sync="addVersionVisible" append-to-body
+      :close-on-click-modal="false" custom-class="modern-dialog app-dialog">
       <el-form ref="versionForm" :model="versionForm" label-width="100px">
         <el-form-item label="文件">
           <el-upload ref="versionUpload" :action="versionUploadUrl" :headers="{ Authorization: getToken() }"
@@ -627,8 +628,7 @@
     </el-dialog>
 
     <!-- 作废审核申请 -->
-    <el-dialog :title="auditType === 'version' ? '版本作废审核申请' : '文件作废审核申请'" :visible.sync="auditDialogVisible"
-      width="480px" append-to-body :close-on-click-modal="false" custom-class="modern-dialog">
+    <el-dialog :title="auditType === 'version' ? '版本作废审核申请' : '文件作废审核申请'" :visible.sync="auditDialogVisible" append-to-body :close-on-click-modal="false" custom-class="modern-dialog app-dialog">
       <el-form :model="auditForm" label-width="100px">
         <el-form-item label="文件名称">
           <el-input :value="auditForm.fileName" disabled />
@@ -646,7 +646,7 @@
           </el-select>
         </el-form-item>
         <el-form-item label="申请理由">
-          <el-input v-model="auditForm.applyReason" type="textarea" :rows="3" placeholder="请输入作废理由（可选）" maxlength="200"
+          <el-input v-model="auditForm.applyReason" type="textarea" :rows="3" placeholder="请输入作废理由（可选）" maxlength="1000"
             show-word-limit />
         </el-form-item>
       </el-form>
@@ -661,7 +661,7 @@
       与审核中心的区别：这里传 scope=public，后端只下发上传/归档日志 + 审核记录，
       派发/返工/完成等内部动作不下发 —— 这是服务端保证，不是前端隐藏。
     -->
-    <el-dialog title="需求时间线" :visible.sync="timelineVisible" width="720px" append-to-body>
+    <el-dialog custom-class="app-dialog" title="需求时间线" :visible.sync="timelineVisible" append-to-body>
       <div v-loading="timelineLoading" class="timeline-wrap">
         <div v-if="!timelineItems.length && !timelineLoading" class="timeline-empty">暂无记录</div>
         <el-timeline v-else>
@@ -751,6 +751,7 @@ export default {
         pageNum: 1,
         pageSize: 10,
         fileName: null,
+        // hideInvalid 由 getList 按角色写入：管理员不传，其他角色传 '1'
         params: { parentPath: '/' }
       },
       uploadVisible: false,
@@ -843,6 +844,10 @@ export default {
     isGhost() {
       return Array.isArray(this.roles) && this.roles.includes('ghost');
     },
+    /** 是否管理员：管理员看得到已作废需求表，其他角色看不到 */
+    isAdmin() {
+      return Array.isArray(this.roles) && this.roles.includes('admin');
+    },
     // 批量操作相关权限（用于“合并/不合并”判断）
     canBatchDownload() {
       return checkPermi(['system:file:batchDownload']);
@@ -906,6 +911,30 @@ export default {
     this.updateGridColumns();
     window.addEventListener('resize', this.handleResize);
   },
+  updated() {
+    // 渲染态快照：只在关键值变化时打印，避免刷屏
+    const sig = [this.viewMode, this.loading, this.fileList.length,
+      this.listVisibleItems.length, this.gridVisibleItems.length,
+      this.viewportHeight].join('|')
+    if (sig === this.listRenderSig) return
+    this.listRenderSig = sig
+    console.log('[需求表] 渲染态', {
+      viewMode: this.viewMode,
+      loading: this.loading,
+      fileList: this.fileList.length,
+      listVisible: this.listVisibleItems.length,
+      gridVisible: this.gridVisibleItems.length,
+      viewportHeight: this.viewportHeight,
+      scrollTop: this.scrollTop,
+      listOffsetY: this.listOffsetY,
+      gridOffsetY: this.gridOffsetY
+    })
+    if (this.fileList.length && !this.listRenderSigDumped) {
+      this.listRenderSigDumped = true
+      // 第一行样本：字段名与类型对不上时，页面会渲染成空白
+      console.log('[需求表] 首行样本', JSON.stringify(this.fileList[0]))
+    }
+  },
   beforeDestroy() {
     window.removeEventListener('resize', this.handleResize);
   },
@@ -946,9 +975,15 @@ export default {
       const prevScrollTop = scrollContainer ? scrollContainer.scrollTop : 0;
       this.loading = true
       this.queryParams.params.parentPath = this.currentPath;
+      // 已作废需求表：管理员不传 hideInvalid（照常展示），其他角色传 '1' 过滤
+      this.queryParams.params.hideInvalid = this.isAdmin ? null : '1';
+      const t0 = Date.now()
+      console.log('[需求表] 发起查询', JSON.stringify(this.queryParams))
       listFile(this.queryParams).then(res => {
-        this.fileList = res.rows;
-        this.total = res.total;
+        const rows = (res && res.rows) || []
+        console.log('[需求表] 返回', Date.now() - t0, 'ms, rows =', rows.length, 'total =', res && res.total)
+        this.fileList = rows;
+        this.total = (res && res.total) || rows.length;
         this.loading = false
         // 虚拟滚动：数据更新后回到顶部，并重算可视区高度/网格列数
         this.scrollTop = 0;
@@ -960,6 +995,12 @@ export default {
           this.updateViewport();
           this.updateGridColumns();
         });
+      }).catch(err => {
+        console.error('[需求表] 查询失败', Date.now() - t0, 'ms', err)
+        this.fileList = [];
+        this.total = 0;
+        this.loading = false
+        this.$modal.msgError('需求表加载失败，请查看控制台日志')
       })
     },
     handleQuery() {
@@ -2118,9 +2159,11 @@ export default {
         this.selectedIds = [];
       }
     },
-    // 文件卡片/列表“更多”下拉：修改路径 / 设置标签
+    // 文件卡片/列表“更多”下拉
     handleFileMore(cmd, item) {
-      if (cmd === 'version') {
+      if (cmd === 'timeline') {
+        this.handleOpenTimeline(item);
+      } else if (cmd === 'version') {
         this.handleVersion(item);
       } else if (cmd === 'move') {
         this.handleMovePath(item);
@@ -2222,6 +2265,23 @@ export default {
     },
     getAllTagText(tags) {
       return this.getTagLabels(tags).join('、');
+    },
+    /** 最新版本上传人；无版本记录时回退文件创建人 */
+    uploaderText(item) {
+      const name = item.currentVersionCreateBy;
+      if (name) {
+        const nick = item.currentVersionCreateByNickName || name;
+        return nick + '(' + name + ')';
+      }
+      if (item.createBy) {
+        return (item.createByNickName || item.createBy) + '(' + item.createBy + ')';
+      }
+      return '--';
+    },
+    /** 最新版本上传时间（精确到分）；无版本记录时回退文件创建时间 */
+    uploadTimeText(item) {
+      const t = item.currentVersionCreateTime || item.createTime;
+      return t ? this.parseTime(t, '{y}-{m}-{d} {h}:{i}') : '--';
     },
     handleSetTags(item) {
       this.tagForm = { fileId: item.fileId, versionId: null, tags: (item.tags || []).slice() };
@@ -2839,8 +2899,9 @@ export default {
 }
 
 .list-user {
-  width: 72px;
-  flex: 1 0 72px;
+  /* 展示最新版本上传人，放宽以容纳「昵称(账号)」 */
+  width: 112px;
+  flex: 1 0 112px;
   text-align: center;
   font-size: 13px;
   color: var(--text-secondary);
@@ -2850,8 +2911,9 @@ export default {
 }
 
 .list-time {
-  width: 82px;
-  flex: 1 0 82px;
+  /* 上传时间精确到分，放宽以容纳「yyyy-MM-dd HH:mm」 */
+  width: 132px;
+  flex: 1 0 132px;
   text-align: center;
   font-size: 13px;
   color: var(--text-light);

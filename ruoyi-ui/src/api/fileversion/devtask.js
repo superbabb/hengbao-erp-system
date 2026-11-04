@@ -190,11 +190,11 @@ export function taskChangeLogs(taskId) {
 // 来源是后端的 DevLineEnum，与建任务时用的是同一份定义。
 // 带 fileId 时每道工序会多出 dispatched / dispatchable 两个标记，
 // 前端据此只让「当前可派」的那一道能选人（工序串行）。
-export function processDefs(lineType, fileId) {
+export function processDefs(lineType, fileId, taskId) {
   return request({
     url: '/system/file/devtask/processDefs',
     method: 'get',
-    params: { lineType: lineType, fileId: fileId }
+    params: { lineType: lineType, fileId: fileId, taskId: taskId }
   })
 }
 

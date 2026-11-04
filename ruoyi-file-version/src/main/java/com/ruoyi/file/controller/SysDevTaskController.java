@@ -70,13 +70,13 @@ public class SysDevTaskController extends BaseController
    */
   @PreAuthorize("@ss.hasPermi('system:file:assign:staff')")
   @GetMapping("/processDefs")
-  public AjaxResult processDefs(String lineType, String fileId)
+  public AjaxResult processDefs(String lineType, String fileId, Long taskId)
   {
       if (DevLineEnum.of(lineType) == null)
       {
           return AjaxResult.error("未知支线：" + lineType);
       }
-      return AjaxResult.success(sysDevTaskService.listProcessDefs(fileId, lineType));
+      return AjaxResult.success(sysDevTaskService.listProcessDefs(fileId, lineType, taskId));
   }
 
   /**
@@ -231,6 +231,8 @@ public class SysDevTaskController extends BaseController
       // 项目名称：系统线派发时传入，其他线为 null
       String projectName = str(body.get("projectName"));
       String remark = str(body.get("remark"));
+      // 无需求表补派：指定要追加工序的目标任务；有表任务不传
+      Long taskId = longVal(body.get("taskId"));
       // 系统线可一次派发项目下多张表，经 fileIds 传入；其余线不传。
       java.util.List<String> fileIds = new java.util.ArrayList<>();
       Object rawIds = body.get("fileIds");
@@ -275,7 +277,33 @@ public class SysDevTaskController extends BaseController
       }
       return sysDevTaskService.dispatchTasks(fileId, assignId, lineType,
               projectType, category, orderNo, projectName,
-              fileIds, items, remark, requirements);
+              fileIds, items, remark, requirements, taskId);
+  }
+
+  /** 请求体里的数字字段：支持 number 与数字字符串，空值返回 null */
+  private Long longVal(Object v)
+  {
+      if (v == null)
+      {
+          return null;
+      }
+      if (v instanceof Number)
+      {
+          return ((Number) v).longValue();
+      }
+      String s = String.valueOf(v).trim();
+      if (s.isEmpty())
+      {
+          return null;
+      }
+      try
+      {
+          return Long.valueOf(s);
+      }
+      catch (NumberFormatException e)
+      {
+          return null;
+      }
   }
 
   /** 待派发：已派到本组、还没建过任务的需求 */

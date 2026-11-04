@@ -229,3 +229,26 @@ aside {
     margin-bottom: 10px;
   }
 }
+
+/*
+ * 业务弹窗统一宽度。
+ * 按视口百分比，不写死像素 —— 大屏上自动变大，小屏自动收窄。
+ * 用法：el-dialog 不写 width，加 custom-class="app-dialog"（可与外观类共存）。
+ * 不写 width 时 Element UI 不会生成行内宽度，这里的规则才能生效，
+ * 所以保留 !important 防止被组件默认的 50% 抢走。
+ */
+.app-dialog {
+  width: 80% !important;
+}
+
+/*
+ * 长文本备注单元格。
+ * 用法：el-table-column 加 class-name="cell-remark"，不要同时用 show-overflow-tooltip。
+ * 限高是为了 550 字这类备注不把单行撑到十几行高。
+ */
+.el-table .cell-remark .cell {
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 240px;
+  overflow-y: auto;
+}

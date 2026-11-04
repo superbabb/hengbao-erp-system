@@ -100,6 +100,12 @@ public class FileAssignServiceImpl implements IFileAssignService
     /** 无需求表任务的工序归属占位前缀（与 SysDevTaskServiceImpl 保持一致） */
     private static final String NO_FILE_KEY_PREFIX = "NOFILE:";
 
+    /**
+     * 无需求表任务在待分派列表里的合成身份前缀。
+     * 这类任务没有 sys_file_assign 行，用 {@code TASK:<taskId>} 与真实派发记录区分。
+     */
+    private static final String TASK_ID_PREFIX = "TASK:";
+
     @Autowired
     private FileManageMapper fileManageMapper;
 
@@ -2050,6 +2056,14 @@ public class FileAssignServiceImpl implements IFileAssignService
         {
             return AjaxResult.error("派发记录不能为空");
         }
+        /*
+         * 无需求表任务：待分派列表用 'TASK:<taskId>' 作为合成身份。
+         * 这类任务没有组级派发记录，终止只能直接作用在任务上。
+         */
+        if (assignId.startsWith(TASK_ID_PREFIX))
+        {
+            return terminateNoFileTask(assignId.substring(TASK_ID_PREFIX.length()), lineType, remark);
+        }
         FileAssign assign = fileAssignMapper.selectFileAssignById(assignId);
         if (assign == null)
         {
@@ -2155,6 +2169,62 @@ public class FileAssignServiceImpl implements IFileAssignService
 
         log.info("[AssignSvc]   terminateLine 结果：结束任务 {} 个（跳过 {} 道），关闭派发 {} 条，退回归档 {} 张",
                 endedTasks, skipped, closed, reverted);
+        return AjaxResult.success("已终止");
+    }
+
+    /**
+     * 终止无需求表任务。
+     * <p>
+     * 这类任务没有组级派发记录，待分派列表用 {@code TASK:<taskId>} 传上来。
+     * 与有表任务的「已建任务」分支同路：补建后续工序为【不适用】后结单。
+     *
+     * @param taskIdStr 任务 ID 字符串
+     * @param lineType  支线（可空；不为空时须与任务一致）
+     * @param remark    终止原因
+     * @return 结果
+     */
+    private AjaxResult terminateNoFileTask(String taskIdStr, String lineType, String remark)
+    {
+        Long taskId;
+        try
+        {
+            taskId = Long.valueOf(taskIdStr.trim());
+        }
+        catch (Exception e)
+        {
+            return AjaxResult.error("任务标识无效，请刷新后重试");
+        }
+        com.ruoyi.file.domain.SysDevTask task = sysDevTaskMapper.selectSysDevTaskById(taskId);
+        if (task == null)
+        {
+            return AjaxResult.error("任务不存在，请刷新后重试");
+        }
+        if (TASK_CLOSED.equals(task.getTaskStatus()))
+        {
+            return AjaxResult.error("任务已结单，无需终止");
+        }
+        if (StringUtils.isNotEmpty(lineType) && !lineType.equals(task.getLineType()))
+        {
+            return AjaxResult.error("支线与任务不一致，请刷新后重试");
+        }
+        // 权限：本组派发人员或管理员
+        DevGroupEnum group = DevGroupEnum.of(task.getGroupCode());
+        if (group == null)
+        {
+            return AjaxResult.error("无效的开发组：" + task.getGroupCode());
+        }
+        if (!SecurityUtils.isAdmin() && !SecurityUtils.hasRole(group.getDispatcherRole()))
+        {
+            return AjaxResult.error("你不是本组派发人员");
+        }
+        int[] stats = new int[1];
+        AjaxResult r = endLineOfTask(task, remark, stats);
+        if (!isSuccess(r))
+        {
+            markRollbackOnly();
+            return r;
+        }
+        log.info("[AssignSvc]   无表任务 {} 终止：补建不适用工序 {} 道", task.getTaskNo(), stats[0]);
         return AjaxResult.success("已终止");
     }
 
@@ -2482,6 +2552,8 @@ public class FileAssignServiceImpl implements IFileAssignService
        * 有 task_id 的过程按任务归位，没有的（数据组 / 过渡期老数据）按派发记录归位。
        */
       List<FileDevProcess> processes = fileDevProcessMapper.selectByFileId(fileId);
+      // 开发人昵称缓存：同一人常出现在多道工序，避免逐条查库
+      Map<Long, String> nickCache = new HashMap<>();
       Map<Long, List<FileDevProcess>> byTask = new HashMap<>();
       Map<String, List<FileDevProcess>> byAssign = new HashMap<>();
       if (processes != null)
@@ -2573,6 +2645,7 @@ public class FileAssignServiceImpl implements IFileAssignService
                   pv.setDevRemark(p.getDevRemark());
                   pv.setVerifyRemark(p.getVerifyRemark());
                   pv.setDevUserName(p.getDevUserName());
+                  pv.setDevUserNickName(nickNameOf(p, nickCache));
                   pv.setDevFinishTime(p.getDevFinishTime());
                   if (!StringUtils.isEmpty(p.getAttachPath()))
                   {
@@ -2635,6 +2708,7 @@ public class FileAssignServiceImpl implements IFileAssignService
       line.setDone(TASK_CLOSED.equals(task.getTaskStatus()));
 
       List<FileDevProcess> ps = fileDevProcessMapper.selectByTaskId(tid);
+      Map<Long, String> nickCache = new HashMap<>();
       int attachCount = 0;
       if (ps != null)
       {
@@ -2651,6 +2725,7 @@ public class FileAssignServiceImpl implements IFileAssignService
               pv.setDevRemark(p.getDevRemark());
               pv.setVerifyRemark(p.getVerifyRemark());
               pv.setDevUserName(p.getDevUserName());
+              pv.setDevUserNickName(nickNameOf(p, nickCache));
               pv.setDevFinishTime(p.getDevFinishTime());
               if (!StringUtils.isEmpty(p.getAttachPath()))
               {
@@ -2668,6 +2743,41 @@ public class FileAssignServiceImpl implements IFileAssignService
       log.info("[AssignSvc] getReqReport（按任务）taskId={} 过程={} 附件={}",
               taskId, line.getProcesses().size(), attachCount);
       return vo;
+  }
+
+  /**
+   * 工序开发人昵称。
+   * <p>
+   * 按 {@code dev_user_id} 关联 sys_user：{@code dev_user_name} 存的是账号，
+   * 用户改过账号或已删时按账号取不到人。结果进 cache，同一人多道工序只查一次。
+   *
+   * @param p     工序记录
+   * @param cache devUserId → 昵称
+   * @return 昵称；取不到返回 null
+   */
+  private String nickNameOf(FileDevProcess p, Map<Long, String> cache)
+  {
+      Long uid = p == null ? null : p.getDevUserId();
+      if (uid == null)
+      {
+          return null;
+      }
+      if (cache.containsKey(uid))
+      {
+          return cache.get(uid);
+      }
+      String nick = null;
+      try
+      {
+          SysUser user = sysUserMapper.selectUserById(uid);
+          nick = user == null ? null : user.getNickName();
+      }
+      catch (Exception e)
+      {
+          log.warn("[AssignSvc] 取工序开发人昵称失败：devUserId={}", uid, e);
+      }
+      cache.put(uid, nick);
+      return nick;
   }
 
   @Override
@@ -2797,13 +2907,15 @@ public class FileAssignServiceImpl implements IFileAssignService
 
         /*
          * ② 该组名下的开发任务（系统组 / 工业化组）：经中间表统计覆盖该文件的
-         * 全部任务，全部已结单（40）才算完成；没有任务算未完成。
+         * 全部任务，全部已结单（40）才算完成。
+         * 一条任务都没有时：该组派发已关闭算完成（派发方已明确终止这条线），
+         * 否则算未完成。不区分的话，派了组却从不派人建任务，需求会永远卡在开发中。
          */
         String groupCode = groupAssign.getGroupCode();
         int total = sysDevTaskMapper.countTaskByFileAndGroup(fileId, groupCode);
         if (total <= 0)
         {
-            return false;
+            return "1".equals(groupAssign.getCloseFlag());
         }
         return sysDevTaskMapper.countUnfinishedTaskByFileAndGroup(fileId, groupCode) == 0;
     }

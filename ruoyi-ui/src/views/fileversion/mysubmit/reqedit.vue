@@ -45,7 +45,7 @@
           标签编辑入口已移除，此处不传 tags。
         -->
         <el-form-item label="修改备注">
-          <el-input v-model="form.remark" type="textarea" :rows="3" maxlength="200" show-word-limit
+          <el-input v-model="form.remark" type="textarea" :rows="3" maxlength="1000" show-word-limit
             placeholder="选填" />
         </el-form-item>
       </el-form>

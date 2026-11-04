@@ -213,7 +213,7 @@
               </div>
               <div class="field field-full">
                 <label>备注</label>
-                <textarea v-model="form.remark" rows="2" maxlength="500"
+                <textarea v-model="form.remark" rows="2" maxlength="1000"
                   placeholder="可选。"></textarea>
               </div>
             </div>
@@ -241,27 +241,28 @@
           <div class="card-head">
             <h3>工序明细表</h3>
           </div>
-          <!-- 工序明细表：只列当前支线的工序 -->
-          <el-table :data="activeProcesses" size="mini" border style="width:100%">
-            <el-table-column label="序" width="52" align="center">
+          <!-- 工序明细表：只列当前支线的工序；单元格自动换行，备注完整展示 -->
+          <el-table :data="activeProcesses" size="mini" border style="width:100%" class="process-table">
+            <el-table-column label="序" width="52" align="center" :show-overflow-tooltip="false">
               <template slot-scope="s">{{ s.row.seqNo || '--' }}</template>
             </el-table-column>
-            <el-table-column label="工序" min-width="150">
+            <el-table-column label="工序" min-width="110" :show-overflow-tooltip="false">
               <template slot-scope="s">{{ s.row.processName }}</template>
             </el-table-column>
-            <el-table-column label="状态" width="110" align="center">
+            <el-table-column label="状态" width="110" align="center" :show-overflow-tooltip="false">
               <template slot-scope="s">
                 <span class="state-chip" :class="'state-' + s.row.rawState">{{ processStateText(s.row) }}</span>
               </template>
             </el-table-column>
-            <el-table-column label="承接人" width="140" align="center">
-              <template slot-scope="s">{{ s.row.devUserName || '--' }}</template>
+            <!-- 承接人显示「昵称（用户名）」，与任务详情页一致；老数据无昵称时只显示账号 -->
+            <el-table-column label="承接人" width="150" align="center" :show-overflow-tooltip="false">
+              <template slot-scope="s">{{ devLabel(s.row.devUserName, s.row.devUserNickName) }}</template>
             </el-table-column>
             <!-- 完成时间取自工序的 dev_finish_time；期望完成时间在任务上，工序级没有 -->
-            <el-table-column label="完成时间" width="150" align="center">
+            <el-table-column label="完成时间" width="150" align="center" :show-overflow-tooltip="false">
               <template slot-scope="s">{{ s.row.devFinishTime || '--' }}</template>
             </el-table-column>
-            <el-table-column label="备注" min-width="140" show-overflow-tooltip>
+            <el-table-column label="备注" min-width="420" class-name="cell-remark">
               <template slot-scope="s">{{ s.row.devRemark || '--' }}</template>
             </el-table-column>
           </el-table>
@@ -347,6 +348,8 @@ export default {
       // 入参（从 query 拿）
       fileId: null,
       assignId: null,
+      // 无需求表补派：目标任务 ID（有表任务为 null）
+      taskId: null,
       groupCode: 'system',
       fileName: '',
       reqCode: '',
@@ -612,7 +615,9 @@ export default {
     /** 把 query 同步到组件状态并重新初始化 */
     applyQuery(q) {
       this.fileId = q.fileId || null
-      this.assignId = q.assignId || null
+      // 'TASK:' 是待派发列表给无表任务合成的身份，不是真实派发记录，不能当 assignId 用
+      this.assignId = (q.assignId && String(q.assignId).indexOf('TASK:') !== 0) ? q.assignId : null
+      this.taskId = q.taskId || null
       this.groupCode = q.groupCode || 'system'
       this.fileName = q.fileName || ''
       this.reqCode = q.reqCode || ''
@@ -687,7 +692,7 @@ export default {
     },
     /** 取某条支线的工序定义；派发可用性（dispatchable）由后端算好 */
     loadProcessDefs(line) {
-      return processDefs(line.lineType, this.fileId).then(res => {
+      return processDefs(line.lineType, this.fileId, this.taskId).then(res => {
         const defs = res.data || []
         line.processes = defs.map(d => ({
           processId: d.processId || null,
@@ -708,14 +713,17 @@ export default {
           // 下面几个是工序记录里的（没派过时后端返回 null）
           status: d.status == null ? null : String(d.status),
           devUserName: d.devUserName || '',
+          // 工序开发人昵称，后端按 dev_user_id 关联 sys_user 给出
+          devUserNickName: d.devUserNickName || '',
           devFinishTime: d.devFinishTime || '',
           devRemark: d.devRemark || ''
         }))
         /*
-         * 无需求表：后端不返回「已派」（每次进页都是干净的），
+         * 无需求表且本次为新建（无 taskId）：后端不返回「已派」（每次进页都是干净的），
          * 本次已派过的工序由本地标记锁住，避免连点建出多条任务。
+         * 补派到已有任务时后端直接给了真实状态，不需要本地标记。
          */
-        if (!this.fileId && this.noFileDispatched.length) {
+        if (!this.fileId && !this.taskId && this.noFileDispatched.length) {
           line.processes.forEach(p => {
             if (this.noFileDispatched.indexOf(p.processCode) >= 0) {
               p.dispatched = true
@@ -985,6 +993,21 @@ export default {
       this.checkedFileIds = []
     },
     /**
+     * 承接人展示：昵称（用户名）。
+     * 与任务详情页同一口径：没昵称或昵称等于账号时只显示账号。
+     */
+    devLabel(account, nick) {
+      const a = (account || '').trim()
+      const n = (nick || '').trim()
+      if (!a && !n) {
+        return '--'
+      }
+      if (!n || n === a) {
+        return a || n
+      }
+      return n + (a ? '（' + a + '）' : '')
+    },
+    /**
      * 工序状态文案。
      * status 以工序记录为准；没派过（记录不存在）时回退到 dispatchable 推导。
      */
@@ -1125,6 +1148,8 @@ export default {
       dispatchTasks({
         fileId: this.fileId,
         assignId: this.assignId,
+        // 无需求表补派：目标任务，后端往它追加工序而不是新建
+        taskId: this.taskId,
         lineType: p.lineType,
         // 项目类型 / 分类 / 施工单号：系统线专属，非系统线一律发 null
         projectType: this.isSystemLine ? (this.form.projectType || null) : null,
@@ -1237,8 +1262,8 @@ export default {
 /* ---------- 布局 ---------- */
 .layout { display: flex; gap: 14px; align-items: flex-start; }
 .sidebar {
-  width: 250px;
-  flex: 0 0 250px;
+  width: 210px;
+  flex: 0 0 210px;
   background: #fff;
   border-radius: 8px;
   box-shadow: 0 1px 3px rgba(0, 0, 0, .08);
@@ -1255,10 +1280,11 @@ export default {
 }
 .ls-item {
   flex: 1;
+  min-width: 0;
   border: 0;
   background: transparent;
-  padding: 6px 8px;
-  font-size: 13px;
+  padding: 6px 4px;
+  font-size: 12px;
   line-height: 1.2;
   color: #6b7280;
   border-radius: 6px;
@@ -1370,6 +1396,22 @@ export default {
 }
 .card-head h3 { font-size: 14px; font-weight: 600; }
 .card-sub { font-size: 12px; color: #9ca3af; }
+
+/*
+  工序明细表：单元格自动换行，备注列完整展示。
+  全局把 showOverflowTooltip 默认为 true（main.js），这里各列已显式关掉，
+  再用样式兜底，避免内容被单行省略。
+*/
+::v-deep .process-table .cell {
+  white-space: normal;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+  padding-top: 5px;
+  padding-bottom: 5px;
+}
+/* 备注保留用户输入的换行 */
+::v-deep .process-table .cell-remark .cell { white-space: pre-wrap; }
 
 .form-grid {
   display: grid;
