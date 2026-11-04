@@ -3,8 +3,6 @@ package com.ruoyi.file.service.impl;
 import java.io.File;
 import java.text.SimpleDateFormat;
 import java.util.*;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 import cn.hutool.core.util.IdUtil;
 import com.github.pagehelper.PageHelper;
@@ -27,6 +25,7 @@ import com.ruoyi.file.service.IFileVersionService;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.io.FilenameUtils;
 import com.ruoyi.file.domain.vo.FileInfo;
+import com.ruoyi.file.util.VersionParser;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -534,8 +533,8 @@ public class FileManageServiceImpl implements IFileManageService {
         result.put("projectName", hit.getProjectName());
         result.put("reqCode", hit.getReqCode());
         result.put("tags", selectFileTags(hit.getFileId()));
-        /* 本次归档的版本号：优先取当前版本的 version_name（去掉 V 前缀），
-           无版本名时退回系统版本号；计算失败则留空 */
+        /* 本次归档的版本号：优先取当前版本的 version_name（去掉版本字母前缀），
+           无版本名时退回系统版本序号；计算失败则留空 */
         try
         {
             String shown = null;
@@ -543,7 +542,12 @@ public class FileManageServiceImpl implements IFileManageService {
             if (cur != null && StringUtils.isNotEmpty(cur.getVersionName()))
             {
                 String vn = cur.getVersionName().trim();
-                shown = (vn.startsWith("V") || vn.startsWith("v")) ? vn.substring(1) : vn;
+                /*
+                 * 只取出纯数字标签：V1.3 → 1.3、S1.5 → 1.5、V1.4_20261021 → 1.4。
+                 * 「版本2」这类不是版本号格式，解析不到标签，原样保留由前端按序号展示。
+                 */
+                String label = VersionParser.parse(vn).getLabel();
+                shown = label != null ? label : vn;
             }
             if (StringUtils.isEmpty(shown))
             {
@@ -563,6 +567,12 @@ public class FileManageServiceImpl implements IFileManageService {
                     // 不是纯数字：只给当前值、不给下一版
                 }
             }
+            /*
+             * 展示名：直接取当前版本原始文件名的解析结果（如 V1.3 / S1.5）。
+             * 前端不再自己拼字母 —— 拼 V 会把 S1.5 显示成 VS1.5。
+             */
+            String originName = hit.getCurrentVersionOriginalName();
+            result.put("currentVersionDisplay", VersionParser.parse(originName).getDisplay());
         }
         catch (Exception e)
         {
@@ -1358,6 +1368,9 @@ public class FileManageServiceImpl implements IFileManageService {
                 row.put("originalName", f.getCurrentVersionOriginalName());
                 row.put("versionLabel",
                         IFileManageService.extractVersionLabel(f.getCurrentVersionOriginalName()));
+                // 完整展示名（V1.3 / S1.5）：前端不再自己拼字母
+                row.put("versionDisplay",
+                        VersionParser.parse(f.getCurrentVersionOriginalName()).getDisplay());
                 row.put("auditStatus", displayStatus(f.getAuditStatus()));
                 row.put("auditStatusLabel", ReqStatusEnum.labelOf(displayStatus(f.getAuditStatus())));
                 row.put("reqCode", f.getReqCode());
@@ -1799,23 +1812,13 @@ public class FileManageServiceImpl implements IFileManageService {
     //=======================================================查询文件=====================================================
 
     /**
-     * 从原始文件名解析版本号：{@code [Vv] + 数字（可带 . 或 _ 分隔的多段）}，
-     * 取最后一个匹配（紧挨扩展名的那个），统一为大写 V 前缀；解析不到返回 {@code null}。
+     * 从原始文件名解析版本名，如 {@code V1.3}、{@code S1.2}。
+     * <p>
+     * 保留原字母与大小写；解析不到返回 {@code null}。规则见 {@link VersionParser}。
      */
     private static String parseVersionFromFileName(String originalName)
     {
-        if (StringUtils.isEmpty(originalName))
-        {
-            return null;
-        }
-        Matcher m =
-                Pattern.compile("[Vv](\\d+(?:[._]\\d+)*)").matcher(originalName);
-        String last = null;
-        while (m.find())
-        {
-            last = m.group(1);
-        }
-        return last == null ? null : "V" + last;
+        return VersionParser.parse(originalName).getDisplay();
     }
 
     /**

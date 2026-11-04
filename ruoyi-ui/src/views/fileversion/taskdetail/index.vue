@@ -292,7 +292,8 @@
           <div v-if="changeOpen">
             <div v-for="(g, i) in changeLogs" :key="g.logId" class="change-row">
               <div class="change-head">
-                第 {{ changeLogs.length - i }} 次 · {{ g.changedBy || '--' }} ·
+                {{ g.changeType === 'terminate' ? '终止本线' : ('第 ' + (changeLogs.length - i) + ' 次') }} ·
+                {{ g.changedBy || '--' }} ·
                 {{ parseTime(g.changedTime, '{y}-{m}-{d} {h}:{i}') }}
               </div>
               <div v-for="d in diffOf(g)" :key="d.key" class="diff-line">
@@ -365,28 +366,14 @@ import { downloadFile } from '@/api/fileversion/file'
 import { downloadProcessAttachBlob } from '@/api/fileversion/mytask'
 import { searchProjects } from '@/api/fileversion/project'
 import { checkPermi } from '@/utils/permission'
-
-const LINE_LABELS = {
-  system: '系统线',
-  data: '数据组线',
-  industrial_dev: '工业化·开发',
-  industrial_test: '工业化·测试'
-}
-
-// 与派发页保持同一套选项
-const PROJECT_TYPES = [
-  { value: 'A', label: 'A 类' },
-  { value: 'B', label: 'B 类' },
-  { value: 'C', label: 'C 类' },
-  { value: 'D', label: 'D 类' }
-]
-const CATEGORIES = [
-  { value: 'COMM', label: '通讯' },
-  { value: 'SOCIAL', label: '社保' },
-  { value: 'FINANCE', label: '金融' },
-  { value: 'BOXLABEL', label: '箱盒贴' },
-  { value: 'OTHER', label: '其它' }
-]
+import {
+  lineLabel, taskStatusLabel, taskStatusType,
+  processStatusLabel, processStatusType,
+  categoryLabel as dictCategoryLabel,
+  PROJECT_TYPES_SHORT as PROJECT_TYPES,
+  TASK_CATEGORIES_SHORT as CATEGORIES
+} from '@/utils/fileversion/dict'
+import { devLabel } from '@/utils/fileversion/format'
 
 // 变更日志快照的字段中文名（顺序即展示顺序）
 const SNAPSHOT_LABELS = {
@@ -399,7 +386,10 @@ const SNAPSHOT_LABELS = {
   expectFinishTime: '期望完成时间',
   remark: '备注',
   workerRemark: '开发备注',
-  fileIds: '需求表'
+  fileIds: '需求表',
+  // 终止本线的日志用这两个字段（见 FileAssignServiceImpl.buildTerminateSnapshot）
+  taskStatus: '任务状态',
+  terminateReason: '终止原因'
 }
 
 export default {
@@ -564,39 +554,12 @@ export default {
         this.$router.push('/mytask?tab=adminAll').catch(() => {})
       }
     },
-    lineLabel(code) {
-      return LINE_LABELS[code] || code || '--'
-    },
-    taskStatusLabel(s) {
-      return { '10': '待派发', '20': '进行中', '30': '待结单', '40': '已结单' }[s] || s || '--'
-    },
-    taskStatusType(s) {
-      return { '10': 'info', '20': 'primary', '30': 'warning', '40': 'success' }[s] || 'info'
-    },
-    processStatusLabel(s, row) {
-      // '9' 有两种来源：派发人员结束本线跳过的（不适用）与历史强行关闭的（已作废）
-      if (s === '9') {
-        return (row && /^【不适用】/.test(row.devRemark || '')) ? '不适用' : '已作废'
-      }
-      return { '0': '待完成', '1': '待验收', '2': '已完成' }[s] || s || '--'
-    },
-    processStatusType(s, row) {
-      if (s === '9') {
-        return (row && /^【不适用】/.test(row.devRemark || '')) ? 'info' : 'danger'
-      }
-      return { '0': 'warning', '1': 'primary', '2': 'success' }[s] || 'info'
-    },
-    devLabel(account, nick) {
-      const a = (account || '').trim()
-      const n = (nick || '').trim()
-      if (!a && !n) {
-        return '--'
-      }
-      if (!n || n === a) {
-        return a || n
-      }
-      return n + (a ? '（' + a + '）' : '')
-    },
+    lineLabel,
+    taskStatusLabel,
+    taskStatusType,
+    processStatusLabel,
+    processStatusType,
+    devLabel,
     downloadReqFile(row) {
       if (!row || !row.fileId) {
         return
@@ -686,10 +649,9 @@ export default {
       this.addSelected = []
       this.addKeyword = ''
     },
-    /** 分类中文名 */
+    /** 分类码 → 中文。详情页用短文案 */
     categoryLabel(v) {
-      const hit = CATEGORIES.find(c => c.value === v)
-      return hit ? hit.label : (v || '--')
+      return dictCategoryLabel(v, true)
     },
     /** 项目名称远程检索（与新建任务同一接口） */
     fetchProjects(qs, cb) {
@@ -789,6 +751,10 @@ export default {
       const show = (k, v) => {
         if (k === 'fileIds') {
           return Array.isArray(v) && v.length ? (v.length + ' 张') : '--'
+        }
+        // 任务状态存的是码，转中文再展示
+        if (k === 'taskStatus') {
+          return v == null || v === '' ? '--' : this.taskStatusLabel(String(v))
         }
         return norm(v) || '--'
       }

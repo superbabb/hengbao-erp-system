@@ -5,18 +5,18 @@
     <div class="search-section">
       <el-form :model="queryParams" ref="queryForm" size="small" :inline="true" v-show="showSearch" label-width="80px">
         <el-form-item label="项目名称" prop="projectName">
-          <el-input v-model="queryParams.projectName" placeholder="搜索项目..." clearable @keyup.enter.native="handleQuery" class="modern-input"/>
+          <el-input id="projectName" v-model="queryParams.projectName" placeholder="搜索项目..." clearable @keyup.enter.native="handleQuery" class="modern-input"/>
         </el-form-item>
         <el-form-item label="业务类型" prop="businessType">
-          <el-select v-model="queryParams.businessType" placeholder="全部类型" clearable class="modern-select">
+          <el-select id="businessType" v-model="queryParams.businessType" placeholder="全部类型" clearable class="modern-select">
             <el-option v-for="d in dict.type.sys_business_type" :key="d.value" :label="d.label" :value="d.value"/>
           </el-select>
         </el-form-item>
         <el-form-item label="文件名称" prop="fileName">
-          <el-input v-model="queryParams.fileName" placeholder="搜索文件..." clearable @keyup.enter.native="handleQuery" prefix-icon="el-icon-search" class="modern-input"/>
+          <el-input id="fileName" v-model="queryParams.fileName" placeholder="搜索文件..." clearable @keyup.enter.native="handleQuery" prefix-icon="el-icon-search" class="modern-input"/>
         </el-form-item>
         <el-form-item label="操作类型" prop="operType">
-          <el-select v-model="queryParams.operType" placeholder="全部类型" clearable class="modern-select">
+          <el-select id="operType" v-model="queryParams.operType" placeholder="全部类型" clearable class="modern-select">
             <el-option label="上传" value="upload"/>
             <el-option label="下载" value="download"/>
             <el-option label="删除" value="delete"/>
@@ -42,10 +42,10 @@
           </el-select>
         </el-form-item>
         <el-form-item label="操作人" prop="operUserName">
-          <el-input v-model="queryParams.operUserName" placeholder="输入操作人" clearable @keyup.enter.native="handleQuery" class="modern-input"/>
+          <el-input id="operUserName" v-model="queryParams.operUserName" placeholder="输入操作人" clearable @keyup.enter.native="handleQuery" class="modern-input"/>
         </el-form-item>
-        <el-form-item label="操作时间" prop="dateRange">
-          <el-date-picker v-model="dateRange" type="daterange" range-separator="至" start-placeholder="开始日期" end-placeholder="结束日期" value-format="yyyy-MM-dd" class="modern-date"/>
+        <el-form-item label="操作时间" prop="dateRange" for="dateRangeStart">
+          <el-date-picker :id="['dateRangeStart', 'dateRangeEnd']" v-model="dateRange" type="daterange" range-separator="至" start-placeholder="开始日期" end-placeholder="结束日期" value-format="yyyy-MM-dd" class="modern-date"/>
         </el-form-item>
         <el-form-item>
           <el-button type="primary" icon="el-icon-search" size="small" @click="handleQuery" class="btn-search">搜索</el-button>
@@ -267,6 +267,8 @@
 
 <script>
 import { listFileOperLog, delFileOperLog, delFileOperLogs, statsFileOperLog, cleanFileOperLog } from '@/api/fileversion/fileOperLog'
+import { formatFileSize } from '@/utils/fileversion/format'
+
 export default {
   name: 'FileOperLog',
   dicts: ['sys_business_type'],
@@ -429,7 +431,7 @@ export default {
       this.clearSelection();
     },
     resetQuery() { this.dateRange = []; this.resetForm('queryForm'); this.queryParams.params.beginTime = null; this.queryParams.params.endTime = null; this.handleQuery() },
-    formatFileSize(s) { if (!s) return '0 B'; const k = 1024, m = ['B', 'KB', 'MB', 'GB'], i = Math.floor(Math.log(s) / Math.log(k)); return (s / Math.pow(k, i)).toPrecision(3) + ' ' + m[i] },
+    formatFileSize,
     toggleSelect(item) {
       const idx = this.ids.indexOf(item.operId);
       if (idx > -1) { this.ids.splice(idx, 1); } else { this.ids.push(item.operId); }

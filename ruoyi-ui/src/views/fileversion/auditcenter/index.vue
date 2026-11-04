@@ -82,11 +82,11 @@
     <el-form v-if="!isInvalidTab" :model="curQuery" ref="queryForm" size="small" :inline="true" v-show="showSearch"
       label-width="80px" style="margin-top: 4px">
       <el-form-item label="需求名称" prop="fileName">
-        <el-input v-model="curQuery.fileName" placeholder="输入需求名称" clearable style="width: 200px"
+        <el-input id="fileName" v-model="curQuery.fileName" placeholder="输入需求名称" clearable style="width: 200px"
           @keyup.enter.native="handleQuery" />
       </el-form-item>
       <el-form-item label="项目名称" prop="projectName">
-        <el-input v-model="curQuery.projectName" placeholder="输入项目名称" clearable style="width: 200px"
+        <el-input id="projectName" v-model="curQuery.projectName" placeholder="输入项目名称" clearable style="width: 200px"
           @keyup.enter.native="handleQuery" />
       </el-form-item>
       <el-form-item>
@@ -164,7 +164,9 @@
           <span class="check-file-name">{{ checkForm.fileName }}</span>
         </el-form-item>
         <el-form-item label="审核结果" prop="checkResult">
-          <el-radio-group v-model="checkForm.checkResult">
+          <!-- id 与 form-item 的 prop 同名：Element UI 的 label for 直接取 prop，
+               没有对应 id 时浏览器会报无障碍警告 -->
+          <el-radio-group id="checkResult" v-model="checkForm.checkResult">
             <el-radio label="1">通过</el-radio>
             <el-radio label="2">驳回</el-radio>
           </el-radio-group>
@@ -196,10 +198,16 @@
                 检测到同系列文件：{{ matchInfo.fileName || '--' }}
               </div>
               <div>
-                已有最新版本
-                <b>{{ matchInfo.currentVersionNumber ? ('V' + matchInfo.currentVersionNumber) : '未知' }}</b>
+                已有版本
+                <template v-if="matchInfo.currentVersionDisplay">
+                  <b>{{ matchInfo.currentVersionDisplay }}</b>
+                </template>
+                <template v-else-if="matchInfo.currentVersionNumber">
+                  <b>第 {{ matchInfo.currentVersionNumber }} 版</b>
+                </template>
+                <template v-else><b>未知</b></template>
                 <template v-if="matchInfo.nextVersionNumber">
-                  ，本次归档将成为 <b>V{{ matchInfo.nextVersionNumber }}</b>
+                  ，本次归档将成为第 <b>{{ matchInfo.nextVersionNumber }}</b> 版
                 </template>
                 <template v-if="matchInfo.reqCode">
                   ；所属需求编号 {{ matchInfo.reqCode }}
@@ -208,7 +216,7 @@
             </el-alert>
           </template>
           <el-form-item label="审核意见" prop="remark">
-          <el-input v-model="checkForm.remark" type="textarea" :rows="4" maxlength="1000" show-word-limit
+          <el-input id="remark" v-model="checkForm.remark" type="textarea" :rows="4" maxlength="1000" show-word-limit
             placeholder="请填写审核意见（必填）" />
         </el-form-item>
       </el-form>
@@ -418,6 +426,7 @@
 <script>
 import { listAuditCenter, checkReq, assignReqGroup, getReqTimeline, archiveReq, matchReqByName, listMergeTargets } from '@/api/fileversion/reqcenter'
 import { operTypeLabel } from '@/utils/fileversion/operType'
+import { GROUP_LABELS } from '@/utils/fileversion/dict'
 import { downloadFile, listDirTree, listFile, listAudit, auditFile, addAudit, getAuditUsers } from '@/api/fileversion/file'
 import { saveAs } from 'file-saver'
 
@@ -1300,12 +1309,11 @@ export default {
       return items
     },
     /**
-     * 组编码 → 中文名。与 mytask 页的 GROUP_LABELS 同一口径。
-     * 保留 develop 一项，历史数据仍能显示中文名。
+     * 组编码 → 中文名。
+     * 空值返回空串（这里拼在提示文案里，不需要 -- 占位）。
      */
     groupLabel(code) {
-      const map = { data: '数据组', develop: '开发组', system: '系统组', industrial: '工业化组' }
-      return map[code] || code || ''
+      return GROUP_LABELS[code] || code || ''
     }
   }
 }

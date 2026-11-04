@@ -45,7 +45,8 @@
         </el-table-column>
         <el-table-column label="版本" width="90" align="center">
           <template slot-scope="scope">
-            {{ scope.row.versionNumber ? ('V' + scope.row.versionNumber) : '--' }}
+            <!-- 这里是系统版本序号（第几个版本），不是文件名里的版本号 -->
+            {{ scope.row.versionNumber ? ('第 ' + scope.row.versionNumber + ' 版') : '--' }}
           </template>
         </el-table-column>
         <el-table-column label="项目" prop="projectName" min-width="140" show-overflow-tooltip>
