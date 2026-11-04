@@ -24,11 +24,11 @@
     <el-form :model="curQuery" ref="queryForm" size="small" :inline="true" v-show="showSearch"
       label-width="80px" style="margin-top: 4px">
       <el-form-item label="需求名称" prop="fileName">
-        <el-input v-model="curQuery.fileName" placeholder="输入需求名称" clearable style="width: 200px"
+        <el-input id="fileName" v-model="curQuery.fileName" placeholder="输入需求名称" clearable style="width: 200px"
           @keyup.enter.native="handleQuery" />
       </el-form-item>
       <el-form-item label="项目名称" prop="projectName">
-        <el-input v-model="curQuery.projectName" placeholder="输入项目名称" clearable style="width: 200px"
+        <el-input id="projectName" v-model="curQuery.projectName" placeholder="输入项目名称" clearable style="width: 200px"
           @keyup.enter.native="handleQuery" />
       </el-form-item>
       <el-form-item>
@@ -161,6 +161,7 @@ import { listMySubmit } from '@/api/fileversion/mysubmit'
 import { downloadFile, downloadVersionFile, getFileVersionList } from '@/api/fileversion/file'
 import { getReqTimeline } from '@/api/fileversion/reqcenter'
 import { operTypeLabel } from '@/utils/fileversion/operType'
+import { versionStatusLabel, versionStatusType } from '@/utils/fileversion/dict'
 
 export default {
   name: 'MySubmit',
@@ -355,12 +356,8 @@ export default {
       }).catch(() => {})
     },
     /** 版本级状态中文名（版本级只承载审核流转 10/20/30/40） */
-    versionStatusLabel(status) {
-      return { '10': '待审核', '20': '已驳回', '30': '待归档', '40': '已归档' }[status] || status || '--'
-    },
-    versionStatusType(status) {
-      return { '10': 'warning', '20': 'danger', '30': 'primary', '40': 'success' }[status] || 'info'
-    },
+    versionStatusLabel,
+    versionStatusType,
     /** 打开时间线 */
     handleOpenTimeline(row) {
       this.timelineVisible = true

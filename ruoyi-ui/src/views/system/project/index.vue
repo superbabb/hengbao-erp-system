@@ -3,6 +3,7 @@
     <el-form :model="queryParams" ref="queryForm" size="small" :inline="true" v-show="showSearch" label-width="68px">
       <el-form-item label="项目名称" prop="projectName">
         <el-input
+          id="projectName"
           v-model="queryParams.projectName"
           placeholder="请输入项目名称"
           clearable
@@ -33,8 +34,8 @@
             </el-table-column>
             <el-table-column label="需求状态" width="110" align="center">
               <template slot-scope="s">
-                <el-tag size="mini" :type="statusType(s.row.auditStatus)">
-                  {{ statusLabel(s.row.auditStatus) }}
+                <el-tag size="mini" :type="reqStatusType(s.row.auditStatus)">
+                  {{ reqStatusLabel(s.row.auditStatus) }}
                 </el-tag>
               </template>
             </el-table-column>
@@ -56,8 +57,9 @@
       </el-table-column>
       <el-table-column label="项目状态" width="110" align="center">
         <template slot-scope="scope">
-          <el-tag size="mini" :type="statusType(scope.row.projectStatus)">
-            {{ statusLabel(scope.row.projectStatus) }}
+          <!-- 项目状态是派生的，取值域与需求 6 态相同 -->
+          <el-tag size="mini" :type="reqStatusType(scope.row.projectStatus)">
+            {{ reqStatusLabel(scope.row.projectStatus) }}
           </el-tag>
         </template>
       </el-table-column>
@@ -86,6 +88,7 @@
 
 <script>
 import { listProject, listProjectFiles } from '@/api/system/project'
+import { reqStatusLabel, reqStatusType } from '@/utils/fileversion/dict'
 
 export default {
   name: 'Project',
@@ -156,20 +159,11 @@ export default {
       this.handleQuery()
     },
     /**
-     * 状态码 → 中文（需求 6 态）；项目状态是派生的，取值域相同。
+     * 状态码 → 中文（需求 6 态）。
+     * 项目状态是派生值，取值域相同，用同一张表。
      */
-    statusLabel(s) {
-      return {
-        '10': '待审核', '20': '已驳回', '30': '审核通过',
-        '40': '已归档', '50': '开发中', '60': '已完成'
-      }[s] || '--'
-    },
-    statusType(s) {
-      return {
-        '10': 'warning', '20': 'danger', '30': 'warning',
-        '40': 'info', '50': 'primary', '60': 'success'
-      }[s] || 'info'
-    }
+    reqStatusLabel,
+    reqStatusType
   }
 }
 </script>

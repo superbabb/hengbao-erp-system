@@ -23,7 +23,7 @@
     <div class="search-section">
       <el-form :model="queryParams" ref="queryForm" size="small" :inline="true" v-show="showSearch" label-width="80px">
         <el-form-item label="文件名称" prop="fileName">
-          <el-input v-model="queryParams.fileName" placeholder="搜索文件..." clearable @keyup.enter.native="handleQuery"
+          <el-input id="fileName" v-model="queryParams.fileName" placeholder="搜索文件..." clearable @keyup.enter.native="handleQuery"
             prefix-icon="el-icon-search" class="modern-input" />
         </el-form-item>
         <el-form-item>
@@ -348,7 +348,7 @@
           <el-input v-model="folderForm.projectName" placeholder="请输入" />
         </el-form-item>
         <el-form-item label="文件夹名称" prop="folderName" required>
-          <el-input v-model="folderForm.folderName" placeholder="请输入文件夹名称" maxlength="100" show-word-limit />
+          <el-input id="folderName" v-model="folderForm.folderName" placeholder="请输入文件夹名称" maxlength="100" show-word-limit />
         </el-form-item>
         <el-form-item label="备注">
           <el-input v-model="folderForm.remark" type="textarea" :rows="2" maxlength="1000" show-word-limit />
@@ -707,6 +707,8 @@ import { operTypeLabel } from '@/utils/fileversion/operType'
 import { getReqTimeline } from '@/api/fileversion/reqcenter'
 import { getToken } from '@/utils/auth'
 import { checkPermi } from '@/utils/permission'
+import { formatFileSize } from '@/utils/fileversion/format'
+import { versionStatusLabel, versionStatusType } from '@/utils/fileversion/dict'
 import { mapGetters } from 'vuex'
 
 // 大批量上传时按批次拆分请求：每批最多 100 个文件，
@@ -1037,11 +1039,7 @@ export default {
       }
       return m[(type || '').toLowerCase()] || ''
     },
-    formatFileSize(s) {
-      if (!s) return '0 B';
-      const k = 1024, m = ['B', 'KB', 'MB', 'GB'], i = Math.floor(Math.log(s) / Math.log(k));
-      return (s / Math.pow(k, i)).toPrecision(3) + ' ' + m[i]
-    },
+    formatFileSize,
     getFileIcon(t) {
       const m = {
         pdf: 'el-icon-document',
@@ -1852,13 +1850,9 @@ export default {
      * 版本审核状态的中文名（T28）。
      * 版本级只承载审核流转（10/20/30/40），不含开发阶段的 50/60。
      */
-    versionStatusLabel(status) {
-      return { '10': '待审核', '20': '已驳回', '30': '待归档', '40': '已归档' }[status] || status
-    },
+    versionStatusLabel,
     /** 版本审核状态的标签配色（T28） */
-    versionStatusType(status) {
-      return { '10': 'warning', '20': 'danger', '30': 'primary', '40': 'success' }[status] || 'info'
-    },
+    versionStatusType,
     /**
      * 已归档需求是否允许提交新版本（T28）。
      * 规则：限上传本人；管理员不受限。未归档需求不限制。

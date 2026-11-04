@@ -7,6 +7,8 @@ import java.util.Map;
 import com.ruoyi.common.core.domain.AjaxResult;
 import com.ruoyi.common.utils.StringUtils;
 import com.ruoyi.file.domain.FileManage;
+import com.ruoyi.file.util.VersionInfo;
+import com.ruoyi.file.util.VersionParser;
 import org.springframework.web.multipart.MultipartFile;
 
 /**
@@ -87,78 +89,28 @@ public interface IFileManageService
     /**
      * 从文件名里截出「版本号之前」的前缀，用于匹配同系列文档。
      * <p>
-     * 取最后一个「V/v 后面紧跟数字」的位置之前的部分；V 在开头或没有版本号时
-     * 返回去扩展名后的全名。
+     * 具体规则见 {@link VersionParser}；无版本号时返回去扩展名后的全名。
      *
      * @param fileName 展示文件名（可带扩展名）
      * @return 前缀；入参为空时返回空串
      */
     static String extractNamePrefix(String fileName)
     {
-        if (StringUtils.isEmpty(fileName))
-        {
-            return "";
-        }
-        // 去扩展名：只认最后一个点，且点不在首位（.gitignore 这类不应被截）
-        int dot = fileName.lastIndexOf('.');
-        String base = dot > 0 ? fileName.substring(0, dot) : fileName;
-
-        int cut = -1;
-        for (int i = 0; i < base.length() - 1; i++)
-        {
-            char c = base.charAt(i);
-            if ((c == 'V' || c == 'v') && Character.isDigit(base.charAt(i + 1)))
-            {
-                cut = i;   // 持续覆盖，最终停在最后一个
-            }
-        }
-        return cut > 0 ? base.substring(0, cut) : base;
+        return VersionParser.parse(fileName).getPrefix();
     }
 
     /**
-     * 从文件名里取出「版本标签」（紧跟 V/v 的数字与点），用于判断同系列里是否已有同一版本。
+     * 从文件名里取出「版本标签」（版本字母后的数字与点），用于判断同系列里是否已有同一版本。
      * <p>
-     * 只做大小写归一，不做数值等价：{@code V1.3} 与 {@code v1.3} 视为同一版本，
-     * 但 {@code V1.30} 与 {@code V1.3} 视为不同。
+     * 只返回数字部分，因此 {@code V1.3} 与 {@code v1.3}、{@code S1.3} 都视为同一版本；
+     * 但 {@code V1.30} 与 {@code V1.3} 视为不同。规则见 {@link VersionParser}。
      *
      * @param fileName 展示文件名（可带扩展名）
      * @return 版本标签；取不到时返回 {@code null}
      */
     static String extractVersionLabel(String fileName)
     {
-        if (StringUtils.isEmpty(fileName))
-        {
-            return null;
-        }
-        // 去扩展名，与 extractNamePrefix 同规则
-        int dot = fileName.lastIndexOf('.');
-        String base = dot > 0 ? fileName.substring(0, dot) : fileName;
-
-        String prefix = extractNamePrefix(fileName);
-        // 没找到版本号时 prefix == base；V 在首位时 cut <= 0，同样 prefix == base
-        if (prefix.length() >= base.length())
-        {
-            return null;
-        }
-        // prefix 是「V 之前的部分」，所以 base 在 prefix.length() 处就应该是 V/v
-        int i = prefix.length();
-        if (base.charAt(i) != 'V' && base.charAt(i) != 'v')
-        {
-            return null;
-        }
-        int end = i + 1;
-        while (end < base.length()
-                && (Character.isDigit(base.charAt(end)) || base.charAt(end) == '.'))
-        {
-            end++;
-        }
-        String label = base.substring(i + 1, end);
-        // 去掉尾部多余的点（如 V1. → 1）
-        while (label.endsWith("."))
-        {
-            label = label.substring(0, label.length() - 1);
-        }
-        return label.isEmpty() ? null : label;
+        return VersionParser.parse(fileName).getLabel();
     }
 
     /**

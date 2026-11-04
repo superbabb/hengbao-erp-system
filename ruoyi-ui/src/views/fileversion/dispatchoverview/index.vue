@@ -3,6 +3,7 @@
     <el-form :model="queryParams" ref="queryForm" size="small" :inline="true" v-show="showSearch" label-width="68px">
       <el-form-item label="需求名称" prop="fileName">
         <el-input
+          id="fileName"
           v-model="queryParams.fileName"
           placeholder="请输入需求名称"
           clearable
@@ -72,8 +73,8 @@
       </el-table-column>
       <el-table-column label="需求表状态" width="110" align="center">
         <template slot-scope="scope">
-          <el-tag size="mini" :type="statusType(scope.row.auditStatus)">
-            {{ statusLabel(scope.row.auditStatus) }}
+          <el-tag size="mini" :type="reqStatusType(scope.row.auditStatus)">
+            {{ reqStatusLabel(scope.row.auditStatus) }}
           </el-tag>
         </template>
       </el-table-column>
@@ -94,6 +95,7 @@
 
 <script>
 import { listDispatchOverview, listDispatchLines } from '@/api/fileversion/dispatchoverview'
+import { reqStatusLabel, reqStatusType } from '@/utils/fileversion/dict'
 
 export default {
   name: 'DispatchOverview',
@@ -157,18 +159,8 @@ export default {
       this.handleQuery()
     },
     /** 需求表状态码 → 中文 */
-    statusLabel(s) {
-      return {
-        '10': '待审核', '20': '已驳回', '30': '审核通过',
-        '40': '已归档', '50': '开发中', '60': '已完成'
-      }[s] || '--'
-    },
-    statusType(s) {
-      return {
-        '10': 'warning', '20': 'danger', '30': 'warning',
-        '40': 'info', '50': 'primary', '60': 'success'
-      }[s] || 'info'
-    },
+    reqStatusLabel,
+    reqStatusType,
     /** 派发完成状态 → 中文 */
     stateLabel(s) {
       return {

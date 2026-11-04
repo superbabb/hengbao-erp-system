@@ -142,6 +142,10 @@ public class FileAssignServiceImpl implements IFileAssignService
     @Autowired
     private com.ruoyi.file.service.ISysUserNoticeService sysUserNoticeService;
 
+    /** 任务变更日志：终止本线时补一条快照，供详情页「修改记录」查看 */
+    @Autowired
+    private com.ruoyi.file.mapper.SysDevTaskChangeLogMapper sysDevTaskChangeLogMapper;
+
     /* ================================================================
        第 1 层：审核派发到组
        ================================================================ */
@@ -2340,6 +2344,8 @@ public class FileAssignServiceImpl implements IFileAssignService
         }
 
         Long taskId = task.getTaskId();
+        // 终止前的快照：补建工序与结单都会改状态，必须提前取
+        String beforeSnapshot = buildTerminateSnapshot(task, remark, false);
         List<FileDevProcess> existing = fileDevProcessMapper.selectByTaskId(taskId);
         if (existing == null || existing.isEmpty())
         {
@@ -2373,6 +2379,22 @@ public class FileAssignServiceImpl implements IFileAssignService
             if (StringUtils.isNotEmpty(task.getSourceFileId()))
             {
                 fileIds.add(task.getSourceFileId());
+            }
+        }
+        /*
+         * 无需求表任务：既没有中间表行、也没有 source_file_id。
+         * 它的工序用 NOFILE:<taskId> 作 file_id 占位，补建的不适用工序沿用它，
+         * 与已有工序保持同一个归属键（recalcTaskClose 会按 1 张表算预期工序数）。
+         */
+        if (fileIds.isEmpty())
+        {
+            for (FileDevProcess p : existing)
+            {
+                if (StringUtils.isNotEmpty(p.getFileId()))
+                {
+                    fileIds.add(p.getFileId());
+                    break;
+                }
             }
         }
         if (fileIds.isEmpty())
@@ -2420,6 +2442,8 @@ public class FileAssignServiceImpl implements IFileAssignService
             log.info("[AssignSvc] 任务 {} 的支线 {} 已全部标记不适用，幂等返回（重试结单判定）",
                     taskId, task.getLineType());
             advanceTaskIfProcessesDone(existing.get(0));
+            // 上次可能因中途失败停在 20，本次结单成功也要留下记录
+            writeTerminateLog(task, beforeSnapshot, remark);
             return AjaxResult.success();
         }
         fileDevProcessMapper.batchInsertFileDevProcess(created);
@@ -2441,7 +2465,63 @@ public class FileAssignServiceImpl implements IFileAssignService
 
         // 补建的工序正好可以作为结单判定的入口
         advanceTaskIfProcessesDone(created.get(0));
+        writeTerminateLog(task, beforeSnapshot, remark);
         return AjaxResult.success();
+    }
+
+    /**
+     * 终止本线的快照，供详情页「修改记录」展示。
+     * <p>
+     * 只放终止这件事相关的字段，与编辑日志的快照格式保持同类：
+     * taskStatus 体现 20 → 40，terminateReason 体现原因。
+     * 不取 fileIds：无表任务没有关联表，取也只会是 NOFILE 占位。
+     *
+     * @param task     任务
+     * @param remark   终止原因
+     * @param isAfter  true = 终止后的快照，false = 终止前
+     * @return JSON 字符串
+     */
+    private String buildTerminateSnapshot(com.ruoyi.file.domain.SysDevTask task, String remark, boolean isAfter)
+    {
+        java.util.Map<String, Object> m = new java.util.LinkedHashMap<>();
+        m.put("taskNo", task == null ? null : task.getTaskNo());
+        m.put("taskStatus", isAfter ? TASK_CLOSED
+                : (task == null ? null : task.getTaskStatus()));
+        m.put("terminateReason", isAfter
+                ? (StringUtils.isEmpty(remark) ? "（未填）" : remark) : null);
+        return cn.hutool.json.JSONUtil.toJsonStr(m);
+    }
+
+    /**
+     * 终止成功后写一条变更日志。
+     * <p>
+     * 有表任务终止本来就不写这个表（靠 end_line 业务日志留痕），
+     * 无表任务没有需求表可挂业务日志，所以两类都补上，让详情页可追溯。
+     * 写失败不影响终止本身：日志是辅助信息，不应回滚已完成的业务操作。
+     */
+    private void writeTerminateLog(com.ruoyi.file.domain.SysDevTask task, String beforeSnapshot, String remark)
+    {
+        if (task == null || task.getTaskId() == null)
+        {
+            return;
+        }
+        try
+        {
+            com.ruoyi.file.domain.SysDevTaskChangeLog changeLog =
+                    new com.ruoyi.file.domain.SysDevTaskChangeLog();
+            changeLog.setTaskId(task.getTaskId());
+            changeLog.setTaskNo(task.getTaskNo());
+            changeLog.setChangeType("terminate");
+            changeLog.setBeforeJson(beforeSnapshot);
+            changeLog.setAfterJson(buildTerminateSnapshot(task, remark, true));
+            changeLog.setChangedBy(SecurityUtils.getUsername());
+            sysDevTaskChangeLogMapper.insert(changeLog);
+            log.info("[AssignSvc] 任务 {} 终止日志已写入", task.getTaskNo());
+        }
+        catch (Exception e)
+        {
+            log.warn("[AssignSvc] 任务 {} 终止日志写入失败，不影响终止结果", task.getTaskNo(), e);
+        }
     }
 
     /**

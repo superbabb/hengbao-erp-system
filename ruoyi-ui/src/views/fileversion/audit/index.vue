@@ -9,6 +9,7 @@
       <el-form :inline="true" :model="queryParams" class="search-form">
         <el-form-item label="文件名称" prop="fileName">
           <el-input
+            id="fileName"
             v-model="queryParams.fileName"
             placeholder="请输入文件名称"
             clearable

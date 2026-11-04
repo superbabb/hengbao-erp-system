@@ -304,42 +304,16 @@ import { listDevUsers } from '@/api/fileversion/reqcenter'
 import { listFileOperLog } from '@/api/fileversion/fileOperLog'
 import { operTypeLabel as operTypeLabelOf } from '@/utils/fileversion/operType'
 import { searchProjects } from '@/api/fileversion/project'
+import {
+  GROUP_LINES,
+  groupLabel as groupLabelOf,
+  PROJECT_TYPES as PROJECT_TYPE_OPTIONS,
+  TASK_CATEGORIES as TASK_CATEGORY_OPTIONS
+} from '@/utils/fileversion/dict'
+import { devLabel } from '@/utils/fileversion/format'
 
-// 支线 / 组编码 → 中文名，与后端 DevLineEnum / DevGroupEnum 保持一致。
-const LINE_LABELS = {
-  system: '系统线',
-  data: '数据组线',
-  industrial_dev: '工业化·开发',
-  industrial_test: '工业化·测试'
-}
-const GROUP_LINES = {
-  system: [{ lineType: 'system', label: '系统线' }],
-  industrial: [
-    { lineType: 'industrial_dev', label: '工业化·开发' },
-    { lineType: 'industrial_test', label: '工业化·测试' }
-  ],
-  data: [{ lineType: 'data', label: '数据组线' }]
-}
-const GROUP_LABELS = {
-  data: '数据组',
-  system: '系统组',
-  industrial: '工业化组'
-}
 // 操作日志里排除的类型（下载类与逐工序派发无关）
 const HIDDEN_OPER_TYPES = ['download', 'download_version']
-const PROJECT_TYPES = [
-  { value: 'A', label: 'A 类项目' },
-  { value: 'B', label: 'B 类项目' },
-  { value: 'C', label: 'C 类项目' },
-  { value: 'D', label: 'D 类项目' }
-]
-const TASK_CATEGORIES = [
-  { value: 'COMM', label: '通讯项目' },
-  { value: 'SOCIAL', label: '社保项目' },
-  { value: 'FINANCE', label: '金融项目' },
-  { value: 'BOXLABEL', label: '箱盒贴' },
-  { value: 'OTHER', label: '其它' }
-]
 
 export default {
   name: 'DispatchWorkbench',
@@ -406,8 +380,8 @@ export default {
     }
   },
   computed: {
-    PROJECT_TYPES() { return PROJECT_TYPES },
-    TASK_CATEGORIES() { return TASK_CATEGORIES },
+    PROJECT_TYPES() { return PROJECT_TYPE_OPTIONS },
+    TASK_CATEGORIES() { return TASK_CATEGORY_OPTIONS },
     /*
      * 开发需求列表编辑器：系统线且（临时派单、或无需求表建任务）时显示。
      * 普通逐工序派发不显示 —— 条目在审核派发时已录入，避免两处来源打架。
@@ -453,7 +427,7 @@ export default {
           (!f.projectId || f.projectId === this.form.projectId))
     },
     groupLabel() {
-      return GROUP_LABELS[this.groupCode] || this.groupCode || '--'
+      return groupLabelOf(this.groupCode)
     },
     /** 本次要派的支线（按组固定，工业化组两条都列出来，由用户选一条） */
     lineSummary() {
@@ -996,17 +970,7 @@ export default {
      * 承接人展示：昵称（用户名）。
      * 与任务详情页同一口径：没昵称或昵称等于账号时只显示账号。
      */
-    devLabel(account, nick) {
-      const a = (account || '').trim()
-      const n = (nick || '').trim()
-      if (!a && !n) {
-        return '--'
-      }
-      if (!n || n === a) {
-        return a || n
-      }
-      return n + (a ? '（' + a + '）' : '')
-    },
+    devLabel,
     /**
      * 工序状态文案。
      * status 以工序记录为准；没派过（记录不存在）时回退到 dispatchable 推导。

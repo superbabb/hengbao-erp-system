@@ -152,7 +152,7 @@
                 </el-table-column>
                 <el-table-column label="状态" width="100" align="center">
                   <template slot-scope="s">
-                    <el-tag size="mini" :type="statusType(s.row.status)">{{ statusLabel(s.row.status) }}</el-tag>
+                    <el-tag size="mini" :type="processStatusType(s.row.status, s.row)">{{ processStatusLabel(s.row.status, s.row) }}</el-tag>
                   </template>
                 </el-table-column>
                 <el-table-column label="操作" width="170" align="center">
@@ -224,7 +224,7 @@
       </el-table-column>
       <el-table-column label="状态" width="100" align="center">
         <template slot-scope="scope">
-          <el-tag :type="statusType(scope.row.status)" size="mini">{{ statusLabel(scope.row.status) }}</el-tag>
+          <el-tag :type="processStatusType(scope.row.status, scope.row)" size="mini">{{ processStatusLabel(scope.row.status, scope.row) }}</el-tag>
         </template>
       </el-table-column>
       <el-table-column label="说明 / 意见" min-width="420" class-name="cell-remark">
@@ -706,7 +706,7 @@
         </el-table-column>
         <el-table-column label="状态" width="100" align="center">
           <template slot-scope="scope">
-            <el-tag size="mini" :type="statusType(scope.row.status)">{{ statusLabel(scope.row.status) }}</el-tag>
+            <el-tag size="mini" :type="processStatusType(scope.row.status, scope.row)">{{ processStatusLabel(scope.row.status, scope.row) }}</el-tag>
           </template>
         </el-table-column>
         <el-table-column label="开发人员" width="110" align="center">
@@ -881,7 +881,7 @@
             </el-table-column>
             <el-table-column v-if="isIndustrialDispatcher" label="状态" width="80" align="center">
               <template slot-scope="scope">
-                <el-tag :type="statusType(scope.row.status)" size="mini">{{ statusLabel(scope.row.status) }}</el-tag>
+                <el-tag :type="processStatusType(scope.row.status, scope.row)" size="mini">{{ processStatusLabel(scope.row.status, scope.row) }}</el-tag>
               </template>
             </el-table-column>
             <el-table-column label="附件" min-width="190" show-overflow-tooltip>
@@ -975,35 +975,16 @@ import { listDevTask, pendingDispatch, pendingUpperVerify, searchFiles, myDevTas
 // 数据组「提交完成」里下载需求表
 import { downloadFile } from '@/api/fileversion/file'
 import { checkPermi, checkRole } from '@/utils/permission'
-
-// 线路编码 → 中文名。与后端 DevLineEnum 的 label 保持一致。
-const LINE_LABELS = {
-  system: '系统组',
-  data: '数据组',
-  industrial_dev: '工业化开发',
-  industrial_test: 'PPT测试'
-}
-
-// 组编码 → 中文名（开发组派发页显示「已派往」用）
-const GROUP_LABELS = {
-  data: '数据组',
-  develop: '开发组',
-  system: '系统组',
-  industrial: '工业化组'
-}
-
-/*
-  项目类型 / 分类。
-
-  分类决定任务编号前缀：BOXLABEL → QS，其余四种 → DS（见后端 buildNextTaskNo）。
-*/
-const TASK_CATEGORIES = [
-  { value: 'COMM', label: '通讯项目' },
-  { value: 'SOCIAL', label: '社保项目' },
-  { value: 'FINANCE', label: '金融项目' },
-  { value: 'BOXLABEL', label: '箱盒贴' },
-  { value: 'OTHER', label: '其它' }
-]
+import {
+  taskLineLabel as lineLabel,
+  TASK_CATEGORIES,
+  taskStatusLabel,
+  taskStatusType,
+  processStatusLabel,
+  processStatusType,
+  categoryLabel as dictCategoryLabel
+} from '@/utils/fileversion/dict'
+import { devLabel } from '@/utils/fileversion/format'
 
 /* 任务视图筛选栏的下拉选项：值必须与库里已有数据对得上 */
 const CATEGORY_OPTIONS = TASK_CATEGORIES.map(c => ({ value: c.value, label: c.label }))
@@ -2224,11 +2205,8 @@ export default {
         this.dataProcLimit += DATA_PROC_STEP
       }
     },
-    /** 分类码 → 中文（与写死的 TASK_CATEGORIES 同源） */
-    categoryLabel(code) {
-      const hit = TASK_CATEGORIES.find(c => c.value === code)
-      return hit ? hit.label : (code || '--')
-    },
+    /** 分类码 → 中文（长文案） */
+    categoryLabel: dictCategoryLabel,
     /**
      * 任务表「开发人员」列的展示文本。
      * <p>
@@ -2241,33 +2219,11 @@ export default {
         || row.developUserNickName || row.developUserName || '--'
     },
     /** 任务状态码 → 中文 */
-    taskStatusLabel(s) {
-      return { '10': '待派发', '20': '进行中', '30': '待结单', '40': '已结单' }[s] || s || '--'
-    },
-    /**
-     * 开发人员的展示文本：昵称（账号）。
-     * <p>
-     * 账号形如 D4746 / 01703，单看不知道是谁；昵称是中文姓名。
-     * 昵称缺失或与账号相同时只显示一次，避免「丰鹏飞（丰鹏飞）」。
-     */
-    devLabel(account, nick) {
-      const a = (account || '').trim()
-      const n = (nick || '').trim()
-      if (!a && !n) {
-        return '--'
-      }
-      if (!n || n === a) {
-        return a || n
-      }
-      if (!a) {
-        return n
-      }
-      return n + '（' + a + '）'
-    },
+    taskStatusLabel,
+    /** 开发人员的展示文本：昵称（账号） */
+    devLabel,
     /** 任务状态的标签配色 */
-    taskStatusType(s) {
-      return { '10': 'info', '20': 'primary', '30': 'warning', '40': 'success' }[s] || 'info'
-    },
+    taskStatusType,
     /**
      * 打开报告汇总。
      * <p>
@@ -2480,11 +2436,6 @@ export default {
       })
     },
 
-    /* ---------- 组名标签（模板多处在用） ---------- */
-
-    groupLabel(code) {
-      return GROUP_LABELS[code] || code || '--'
-    },
     /**
      * 该任务下**待验收**（status='1'）的工序；没有则返回 null（按钮据此显隐）。
      *
@@ -2542,15 +2493,10 @@ export default {
         const s = window.getComputedStyle(m)
       })
     },
-    lineLabel(code) {
-      return LINE_LABELS[code] || code || '--'
-    },
-    statusLabel(status) {
-      return { '0': '待完成', '1': '待验收', '2': '已完成' }[status] || status
-    },
-    statusType(status) {
-      return { '0': 'warning', '1': 'primary', '2': 'success' }[status] || 'info'
-    },
+    lineLabel,
+    /** 工序状态 → 中文（9 区分不适用 / 已作废） */
+    processStatusLabel,
+    processStatusType,
     /** 打开完成弹窗 */
     /**
      * 跳转「任务详情」独立页面。

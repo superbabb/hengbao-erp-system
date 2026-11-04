@@ -52,9 +52,14 @@
       -->
       <el-table v-if="seriesList.length" v-loading="seriesLoading" :data="seriesList" size="small" border
         max-height="420">
-        <el-table-column label="版本" width="100" align="center">
+        <el-table-column label="版本" width="110" align="center">
           <template slot-scope="scope">
-            {{ scope.row.versionLabel ? ('V' + scope.row.versionLabel) : '无版本号' }}
+            <!--
+              只用后端解析出的完整版本名（V1.3 / S1.5）。
+              versionLabel 只有数字，自己拼字母会把 S 版本显示成 V 版本。
+              两者同源（VersionParser），versionDisplay 为空即表示文件名里没有版本号。
+            -->
+            {{ scope.row.versionDisplay || '无版本号' }}
           </template>
         </el-table-column>
         <el-table-column label="文件名" prop="originalName" min-width="240" show-overflow-tooltip>
