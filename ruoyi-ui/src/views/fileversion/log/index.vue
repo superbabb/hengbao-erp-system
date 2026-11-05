@@ -18,6 +18,7 @@
         <el-form-item label="操作类型" prop="operType">
           <el-select id="operType" v-model="queryParams.operType" placeholder="全部类型" clearable class="modern-select">
             <el-option label="上传" value="upload"/>
+            <el-option label="上传失败" value="upload_fail"/>
             <el-option label="下载" value="download"/>
             <el-option label="删除" value="delete"/>
             <el-option label="修改路径" value="move"/>
@@ -313,7 +314,8 @@ export default {
         'archive': '归档入库',
         'assign': '派发开发',
         'finish': '标记完成',
-        'replace_file': '替换附件'
+        'replace_file': '替换附件',
+        'upload_fail': '上传失败'
       }
       return typeMap[operType] || '未知操作'
     },
@@ -341,7 +343,8 @@ export default {
         'archive': 'el-icon-folder-opened',
         'assign': 'el-icon-s-promotion',
         'finish': 'el-icon-circle-check',
-        'replace_file': 'el-icon-upload2'
+        'replace_file': 'el-icon-upload2',
+        'upload_fail': 'el-icon-warning-outline'
       }
 
       console.log(iconMap[operType] || 'el-icon-help')
@@ -372,7 +375,8 @@ export default {
         'archive': 'success',
         'assign': 'primary',
         'finish': 'success',
-        'replace_file': 'warning'
+        'replace_file': 'warning',
+        'upload_fail': 'danger'
       }
       return typeMap[operType] || 'default'
     },
@@ -400,7 +404,8 @@ export default {
         'archive': '归档',
         'assign': '派发',
         'finish': '完成',
-        'replace_file': '替换附件'
+        'replace_file': '替换附件',
+        'upload_fail': '上传失败'
       }
       return labelMap[operType] || '未知'
     },

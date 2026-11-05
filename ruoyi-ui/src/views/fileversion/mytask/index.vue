@@ -306,11 +306,22 @@
             <el-tag size="mini" type="success" effect="plain">{{ blk.rows.length }} 条</el-tag>
           </div>
           <el-table v-loading="dispatchLoading" :data="blk.rows" size="small" border>
-            <el-table-column label="需求名称" prop="fileName" min-width="200" show-overflow-tooltip>
+            <el-table-column label="需求名称" prop="fileName" min-width="240">
               <template slot-scope="scope">
-                <el-link v-if="hasRealFile(scope.row)" type="primary" :underline="false"
-                  @click.stop="handleDownloadFile(scope.row)">{{ scope.row.fileName || '--' }}</el-link>
-                <span v-else>{{ scope.row.fileName || '--' }}</span>
+                <!-- 组合行：整体一行，列出全部成员，按组合派人 -->
+                <div v-if="scope.row.comboId" class="combo-cell">
+                  <el-tag size="mini" type="warning" effect="plain">
+                    组合 {{ scope.row.comboFileCount }} 张
+                  </el-tag>
+                  <div v-for="(n, i) in comboMemberNames(scope.row)" :key="i" class="combo-member">
+                    {{ i + 1 }}. {{ n }}
+                  </div>
+                </div>
+                <template v-else>
+                  <el-link v-if="hasRealFile(scope.row)" type="primary" :underline="false"
+                    @click.stop="handleDownloadFile(scope.row)">{{ scope.row.fileName || '--' }}</el-link>
+                  <span v-else>{{ scope.row.fileName || '--' }}</span>
+                </template>
               </template>
             </el-table-column>
             <el-table-column label="需求编号" width="150" align="center">
@@ -740,6 +751,31 @@
           <el-button type="primary" icon="el-icon-search" @click="searchTempFiles">搜索</el-button>
         </el-form-item>
       </el-form>
+
+      <!-- 工业化组的临时派单：按组合整单派，替代逐张勾选 -->
+      <div v-if="canTempPickCombo" class="combo-pick-bar">
+        <span class="combo-pick-label">按组合</span>
+        <el-select v-model="tempComboId" size="small" clearable filterable
+          placeholder="选择组合（含已派发的，用于返工）" style="width:400px"
+          @change="onTempComboChange">
+          <el-option v-for="c in tempCombos" :key="c.comboId" :value="c.comboId"
+            :label="c.comboLabel">
+            <span class="combo-opt-name">{{ c.comboLabel }}</span>
+            <span class="combo-opt-meta">{{ c.elemCount }} 张 · {{ c.status === '1' ? '已派发' : '未派发' }}</span>
+          </el-option>
+        </el-select>
+        <span v-if="tempCombo" class="combo-pick-tip">
+          共 {{ tempComboMembers.length }} 张，将整体派发
+        </span>
+      </div>
+
+      <!-- 选中组合后列成员，避免只看组合名不知道派哪几张 -->
+      <div v-if="tempCombo" class="combo-member-box">
+        <div v-for="(m, i) in tempComboMembers" :key="m.fileId" class="combo-member-line">
+          {{ i + 1 }}. {{ m.fileName }}
+          <span v-if="m.reqCode" class="combo-member-code">{{ m.reqCode }}</span>
+        </div>
+      </div>
       <!--
         多选：已归档需求表可以一次派多张（系统线一任务覆盖多表）。
         置灰规则（见 tempSelectable）：已在进行中的表；跨项目的表。
@@ -761,8 +797,8 @@
       </div>
 
       <div slot="footer">
-        <el-button type="primary" :disabled="!tempSelected.length" @click="pickTempFiles">
-          去派发{{ tempSelected.length ? ('（' + tempSelected.length + ' 张）') : '' }}
+        <el-button type="primary" :disabled="!tempSelected.length && !tempCombo" @click="pickTempFiles">
+          去派发{{ tempDispatchCount ? ('（' + tempDispatchCount + ' 张）') : '' }}
         </el-button>
         <el-button @click="tempDispatchVisible = false">取消</el-button>
       </div>
@@ -974,6 +1010,7 @@ import { listDevUsers, listReqProcess } from '@/api/fileversion/reqcenter'
 import { listDevTask, pendingDispatch, pendingUpperVerify, searchFiles, myDevTasks, reassignProcess, downloadTaskAttachZip, adminAllTasks } from '@/api/fileversion/devtask'
 // 数据组「提交完成」里下载需求表
 import { downloadFile } from '@/api/fileversion/file'
+import { listCombo, getComboDetail } from '@/api/fileversion/combo'
 import { checkPermi, checkRole } from '@/utils/permission'
 import {
   taskLineLabel as lineLabel,
@@ -1063,6 +1100,10 @@ export default {
       tempSelected: [],
       tempKeyword: '',
       tempGroup: '',
+      // 工业化组临时派单：按组合整单派
+      tempComboId: null,
+      tempCombos: [],
+      tempCombo: null,
       // S3.5 二级验收：工序已全验完、等组长关闭的任务
       upperVerifyTasks: [],
       upperVerifyLoading: false,
@@ -1391,6 +1432,21 @@ export default {
     tempMultiSelect() {
       return this.tempGroupCode === 'system'
     },
+    /** 工业化组的临时派单可按组合整单派 */
+    canTempPickCombo() {
+      return this.tempGroupCode === 'industrial'
+    },
+    /** 选中组合的成员表，按槽位顺序 */
+    tempComboMembers() {
+      return (this.tempCombo && this.tempCombo.items) || []
+    },
+    /** 底部按钮的派发张数：组合优先，其次表格勾选 */
+    tempDispatchCount() {
+      if (this.tempCombo) {
+        return this.tempComboMembers.length
+      }
+      return this.tempSelected.length
+    },
     /** 先点的那张决定项目：跨项目的行置灰 */
     tempSelectedProjectId() {
       const first = this.tempSelected[0]
@@ -1399,6 +1455,17 @@ export default {
     tempSelectedProjectName() {
       const first = this.tempSelected[0]
       return first ? (first.projectName || '') : ''
+    }
+  },
+  watch: {
+    /** 切组后组合列表跟着换：工业化组要拉，其他组清空 */
+    tempGroup() {
+      this.tempComboId = null
+      this.tempCombo = null
+      this.tempCombos = []
+      if (this.tempDispatchVisible) {
+        this.loadTempCombos()
+      }
     }
   },
   created() {
@@ -1648,9 +1715,41 @@ export default {
       this.tempKeyword = ''
       this.tempFiles = []
       this.tempSelected = []
+      this.tempComboId = null
+      this.tempCombo = null
+      this.tempCombos = []
       this.tempGroup = (this.myGroups[0] && this.myGroups[0].groupCode) || ''
       this.tempDispatchVisible = true
       this.searchTempFiles()
+      this.loadTempCombos()
+    },
+    /** 可选组合：全部未删除组合。已派发的也要列，临时派单本身就是为了返工 */
+    loadTempCombos() {
+      if (!this.canTempPickCombo) {
+        return
+      }
+      listCombo({ pageNum: 1, pageSize: 200 }).then(res => {
+        this.tempCombos = res.rows || []
+      }).catch(() => {
+        this.tempCombos = []
+      })
+    },
+    /** 选中组合：拉全量成员并清空表格勾选，两者不混用 */
+    onTempComboChange(comboId) {
+      if (!comboId) {
+        this.tempCombo = null
+        return
+      }
+      this.tempSelected = []
+      const t = this.$refs.tempTable
+      if (t) {
+        t.clearSelection()
+      }
+      getComboDetail(comboId).then(res => {
+        this.tempCombo = res.data || null
+      }).catch(() => {
+        this.tempCombo = null
+      })
     },
     /** 搜可派发的需求（已归档）；同项目的行排在一起，便于成组勾选 */
     searchTempFiles() {
@@ -1699,14 +1798,36 @@ export default {
     },
     /** 选中一张或多张后进「逐工序派人」；assignId 留空，由后端查本组的组级派发记录 */
     pickTempFiles() {
-      const rows = this.tempSelected || []
-      if (!rows.length) {
-        this.$message.warning('请先勾选要派发的需求表')
-        return
-      }
       const groupCode = this.tempGroupCode
       if (!groupCode) {
         this.$message.warning('你不在任何可派发的组里，无法临时派单')
+        return
+      }
+
+      // 组合分支：整单派，成员全部带入；不依赖表格勾选
+      if (this.tempCombo) {
+        const members = this.tempComboMembers || []
+        if (!members.length) {
+          this.$message.warning('该组合没有成员表')
+          return
+        }
+        const first = members[0]
+        this.tempDispatchVisible = false
+        this.handleOpenDispatch({
+          fileId: first.fileId,
+          assignId: null,
+          fileName: first.fileName,
+          reqCode: first.reqCode,
+          groupCode: groupCode,
+          fileIds: members.map(m => m.fileId).filter(Boolean),
+          temp: 1
+        })
+        return
+      }
+
+      const rows = this.tempSelected || []
+      if (!rows.length) {
+        this.$message.warning('请先勾选要派发的需求表')
         return
       }
       // 非系统组只派第一张（已置灰，正常情况下只会选中一行）
@@ -1773,8 +1894,11 @@ export default {
       if (row.projectName) q.projectName = row.projectName
       // 临时派单标记：只对系统线有意义（补写需求列表）
       if (row.temp) q.temp = 1
-      // 多表派发：逗号分隔。单表时不传，保持与原有行为一致
-      if (row.fileIds && row.fileIds.length > 1) q.fileIds = row.fileIds.join(',')
+      // 多表派发：fileIds 为逗号分隔字符串（组合行为全部成员）。单表时不传
+      if (row.fileIds) {
+        const ids = String(row.fileIds).split(',').filter(Boolean)
+        if (ids.length > 1) q.fileIds = ids.join(',')
+      }
       this.$router.push({ path: '/aux/processdispatch', query: q })
     },
     /**
@@ -1816,6 +1940,10 @@ export default {
     hasRealFile(row) {
       const id = row && row.fileId
       return !!id && id.indexOf('NOFILE:') !== 0
+    },
+    /** 组合成员名：后端用 $ 拼接，拆开展示 */
+    comboMemberNames(row) {
+      return String((row && row.comboLabel) || '').split('$').filter(Boolean)
     },
     /** 无需求表建任务：fileId / assignId 留空，后端不做工序串行校验 */
     handleOpenNoReqDispatch() {
@@ -2605,6 +2733,67 @@ export default {
 .my-task .check-file-name {
   color: #172B4D;
   font-weight: 500;
+}
+
+/* 待派发组合行：成员逐条列出，一行读完整组 */
+.my-task .combo-cell .combo-member {
+  font-size: 12px;
+  line-height: 18px;
+  color: #606266;
+  word-break: break-all;
+}
+
+/* 临时派单的组合选择区 */
+.my-task .combo-pick-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  margin-bottom: 8px;
+  background: #fdf6ec;
+  border: 1px solid #faecd8;
+  border-radius: 4px;
+}
+.my-task .combo-pick-label {
+  font-size: 12px;
+  color: #b88230;
+  font-weight: 600;
+  flex: 0 0 auto;
+}
+.my-task .combo-pick-tip {
+  font-size: 12px;
+  color: #b88230;
+}
+.my-task .combo-opt-name {
+  float: left;
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.my-task .combo-opt-meta {
+  float: right;
+  color: #909399;
+  font-size: 12px;
+  margin-left: 10px;
+}
+.my-task .combo-member-box {
+  max-height: 120px;
+  overflow-y: auto;
+  padding: 6px 10px;
+  margin-bottom: 8px;
+  background: #fafafa;
+  border-radius: 4px;
+}
+.my-task .combo-member-line {
+  font-size: 12px;
+  line-height: 20px;
+  color: #606266;
+  word-break: break-all;
+}
+.my-task .combo-member-code {
+  color: #909399;
+  margin-left: 8px;
 }
 
 .my-task .none-text {

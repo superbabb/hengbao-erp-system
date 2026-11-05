@@ -1,0 +1,80 @@
+import request from '@/utils/request'
+
+// 组合派发：要素配置、按要素选表生成组合、历史组合
+
+export function listComboElem(query) {
+  return request({
+    url: '/system/file/combo/elem/list',
+    method: 'get',
+    params: query
+  })
+}
+
+export function saveComboElem(data) {
+  return request({
+    url: '/system/file/combo/elem/save',
+    method: 'post',
+    data: data
+  })
+}
+
+export function disableComboElem(elemId) {
+  return request({
+    url: '/system/file/combo/elem/disable/' + elemId,
+    method: 'post'
+  })
+}
+
+export function listComboCandidates(keyword) {
+  return request({
+    url: '/system/file/combo/candidates',
+    method: 'get',
+    params: { keyword: keyword }
+  })
+}
+
+export function generateCombo(data) {
+  return request({
+    url: '/system/file/combo/generate',
+    method: 'post',
+    data: data
+  })
+}
+
+export function listCombo(query) {
+  return request({
+    url: '/system/file/combo/list',
+    method: 'get',
+    params: query
+  })
+}
+
+export function getComboDetail(comboId) {
+  return request({
+    url: '/system/file/combo/detail/' + comboId,
+    method: 'get'
+  })
+}
+
+export function getComboByFile(fileId) {
+  return request({
+    url: '/system/file/combo/byFile/' + fileId,
+    method: 'get'
+  })
+}
+
+export function deleteCombo(comboId) {
+  return request({
+    url: '/system/file/combo/' + comboId,
+    method: 'delete'
+  })
+}
+
+// 按组合派发到组（目前仅工业化组）
+export function assignCombo(comboId, groupCode, remark) {
+  return request({
+    url: '/system/file/combo/assign',
+    method: 'post',
+    data: { comboId: comboId, groupCode: groupCode || 'industrial', remark: remark }
+  })
+}

@@ -55,6 +55,16 @@ public interface IFileOperLogService
                           String remark, String beforeStatus, String afterStatus);
 
     /**
+     * 记录上传失败。失败日志独立事务，业务回滚时仍需留痕。
+     *
+     * @param fileManage 请求上下文，可为空
+     * @param fileName   上传的原始文件名
+     * @param reason     失败原因
+     * @return 结果
+     */
+    int insertUploadFailLog(FileManage fileManage, String fileName, String reason);
+
+    /**
      * 修改文件操作记录
      * 
      * @param fileOperLog 文件操作记录

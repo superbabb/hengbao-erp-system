@@ -1,0 +1,48 @@
+package com.ruoyi.file.domain;
+
+import java.util.Date;
+import java.util.List;
+
+import com.ruoyi.common.core.domain.BaseEntity;
+import lombok.Data;
+
+/**
+ * 组合结果 sys_req_combo
+ *
+ * @author ruoyi
+ */
+@Data
+public class SysReqCombo extends BaseEntity
+{
+    private static final long serialVersionUID = 1L;
+
+    /** 组合ID */
+    private String comboId;
+
+    /** 成员 file_id 按 elem_seq 升序用 $ 拼接 */
+    private String comboKey;
+
+    /** 成员需求表名用 $ 拼接，展示用 */
+    private String comboLabel;
+
+    /** 成员数 */
+    private Integer elemCount;
+
+    /** 工业化编号，由派发人员手填 */
+    private String industrialCode;
+
+    /** 状态：0 未派发 1 已派发 */
+    private String status;
+
+    /** 派发后对应的组级派发记录 */
+    private String assignId;
+    private String assignBy;
+    private Date assignTime;
+    private String groupCode;
+
+    /** 删除标记：0 正常 1 已删 */
+    private String delFlag;
+
+    /** 成员清单，仅查询时填充 */
+    private List<SysReqComboItem> items;
+}

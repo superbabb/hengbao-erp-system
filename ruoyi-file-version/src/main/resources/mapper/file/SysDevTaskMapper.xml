@@ -492,6 +492,12 @@
      <!-- 无需求表任务的真实任务 ID / 编号（有表任务为 null） -->
      <result property="taskId"         column="task_id"          />
      <result property="taskNo"         column="task_no"          />
+     <!-- 组合行：组合整体一行，前端按 fileIds 一次派发 -->
+     <result property="comboId"        column="combo_id"         />
+     <result property="comboKey"       column="combo_key"        />
+     <result property="comboLabel"     column="combo_label"      />
+     <result property="comboFileCount" column="combo_file_count" />
+     <result property="fileIds"        column="file_ids"         />
  </resultMap>
 
  <!--
@@ -520,12 +526,25 @@
                                   and t.line_type is not null
                                   and (t.del_flag is null or t.del_flag = '0')) dl
                         for xml path('')), 1, 1, '') as dispatched_lines,
-                case when a.group_code = 'system' and sf.project_id is not null
+                cb.combo_id, cb.combo_key, cb.combo_label, cb.elem_seq,
+                <!--
+                  分组键：工业化组的表若在未删除组合中，按组合聚合（组合整体一行）；
+                  否则沿用系统线按项目、其余按需求表。
+                -->
+                case when cb.combo_id is not null then 'COMBO:' + cb.combo_id
+                     when a.group_code = 'system' and sf.project_id is not null
                      then sf.project_id else a.file_id end as part_key,
                 cast(null as bigint) as task_id,
                 cast(null as varchar(40)) as task_no
            from sys_file_assign a
            join sys_file sf on sf.file_id = a.file_id
+           <!-- 组合只对工业化组生效；组合成员共享是笛卡尔积的常态 -->
+           left join (
+               select i.file_id, i.elem_seq, c.combo_id, c.combo_key, c.combo_label
+                 from sys_req_combo_item i
+                 join sys_req_combo c on c.combo_id = i.combo_id
+                where c.del_flag = '0'
+           ) cb on cb.file_id = a.file_id and a.group_code = 'industrial'
            left join (
                select file_id, original_name from (
                    select file_id, original_name,
@@ -621,6 +640,10 @@
                          else t.task_no + ':' + t.remark end as nvarchar(1000)) as show_file_name,
                '' as assigned_groups,
                t.line_type as dispatched_lines,
+               cast(null as varchar(50)) as combo_id,
+               cast(null as varchar(600)) as combo_key,
+               cast(null as nvarchar(2000)) as combo_label,
+               cast(null as int) as elem_seq,
                'TASK:' + cast(t.task_id as varchar(50)) as part_key,
                t.task_id,
                t.task_no
@@ -641,15 +664,31 @@
             b.req_code, b.project_name, b.current_path, b.project_id,
             b.show_file_name, b.assigned_groups, b.dispatched_lines,
             b.task_id, b.task_no,
-            pc.cnt as project_file_count
+            b.combo_id, b.combo_key, b.combo_label,
+            pc.cnt as project_file_count,
+            case when b.combo_id is not null then pc.cnt else null end as combo_file_count,
+            fa.file_ids
        from (select base.*,
+                    /* 组合行的主行取槽位最小的成员，保证主文件与 assign_id 稳定 */
                     row_number() over (partition by base.part_key
-                                       order by base.assign_time desc, base.assign_id desc) as rn
+                                       order by case when base.combo_id is not null
+                                                     then base.elem_seq else 0 end,
+                                                base.assign_time desc, base.assign_id desc) as rn
                from base) b
        join (select base.part_key as pk, count(distinct base.file_id) as cnt
                from base group by base.part_key) pc
          on pc.pk = b.part_key
+       cross apply (select string_agg(d.fid, ',') within group (order by d.sq) as file_ids
+                      from (select x.file_id as fid, min(coalesce(x.elem_seq, 0)) as sq
+                              from base x where x.part_key = b.part_key
+                             group by x.file_id) d) fa
       where b.rn = 1
+        <!--
+          组合必须成员齐全才出现：有成员已被派走 / 任务未结时，
+          整个组合整体隐藏，避免拿残缺成员去建任务。
+        -->
+        and (b.combo_id is null
+             or pc.cnt = (select count(1) from sys_req_combo_item ci where ci.combo_id = b.combo_id))
       order by b.assign_time desc
  </select>
 

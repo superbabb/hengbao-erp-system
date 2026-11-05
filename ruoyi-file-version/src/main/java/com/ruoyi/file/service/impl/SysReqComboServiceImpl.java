@@ -1,0 +1,359 @@
+package com.ruoyi.file.service.impl;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import cn.hutool.core.util.IdUtil;
+import com.ruoyi.common.core.domain.AjaxResult;
+import com.ruoyi.common.utils.SecurityUtils;
+import com.ruoyi.common.utils.StringUtils;
+import com.ruoyi.file.domain.SysReqCombo;
+import com.ruoyi.file.domain.SysReqComboElem;
+import com.ruoyi.file.domain.SysReqComboItem;
+import com.ruoyi.file.mapper.SysReqComboMapper;
+import com.ruoyi.file.service.ISysReqComboService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * 组合派发 Service 实现
+ *
+ * @author ruoyi
+ */
+@Service
+public class SysReqComboServiceImpl implements ISysReqComboService
+{
+    private static final Logger log = LoggerFactory.getLogger(SysReqComboServiceImpl.class);
+
+    /** 单次生成的组合数上限，防止笛卡尔积膨胀 */
+    private static final int MAX_COMBO_ONE_TIME = 500;
+
+    /** 参与组合的要素数下限 */
+    private static final int MIN_ELEM_COUNT = 2;
+
+    /** 需求表已归档 */
+    private static final String STATUS_ARCHIVED = "40";
+
+    /** 需求表开发中：已派到组、尚未派完 */
+    private static final String STATUS_DEVELOPING = "50";
+
+    /** 组合键成员分隔符 */
+    private static final String KEY_SEP = "$";
+
+    @Autowired
+    private SysReqComboMapper sysReqComboMapper;
+
+    @Override
+    public List<SysReqComboElem> selectElemList(SysReqComboElem query)
+    {
+        return sysReqComboMapper.selectElemList(query == null ? new SysReqComboElem() : query);
+    }
+
+    @Override
+    public AjaxResult saveElem(SysReqComboElem elem)
+    {
+        if (elem == null || StringUtils.isEmpty(elem.getElemName()))
+        {
+            return AjaxResult.error("要素名称不能为空");
+        }
+        if (StringUtils.isEmpty(elem.getElemId()))
+        {
+            elem.setElemId(String.valueOf(IdUtil.getSnowflake().nextId()));
+            elem.setElemSeq(sysReqComboMapper.selectMaxElemSeq() + 1);
+            elem.setStatus(StringUtils.isEmpty(elem.getStatus()) ? "0" : elem.getStatus());
+            elem.setRequired(StringUtils.isEmpty(elem.getRequired()) ? "1" : elem.getRequired());
+            elem.setCreateBy(SecurityUtils.getUsername());
+            sysReqComboMapper.insertElem(elem);
+        }
+        else
+        {
+            elem.setUpdateBy(SecurityUtils.getUsername());
+            sysReqComboMapper.updateElem(elem);
+        }
+        return AjaxResult.success();
+    }
+
+    @Override
+    public AjaxResult disableElem(String elemId)
+    {
+        if (StringUtils.isEmpty(elemId))
+        {
+            return AjaxResult.error("要素不存在");
+        }
+        SysReqComboElem elem = sysReqComboMapper.selectElemById(elemId);
+        if (elem == null)
+        {
+            return AjaxResult.error("要素不存在");
+        }
+        SysReqComboElem upd = new SysReqComboElem();
+        upd.setElemId(elemId);
+        upd.setStatus("1");
+        upd.setUpdateBy(SecurityUtils.getUsername());
+        sysReqComboMapper.updateElem(upd);
+        return AjaxResult.success();
+    }
+
+    @Override
+    public List<SysReqComboItem> selectCandidates(String keyword)
+    {
+        return sysReqComboMapper.selectCandidateFiles(keyword);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public AjaxResult generate(Map<Integer, List<String>> seatFiles)
+    {
+        List<SysReqComboElem> elems = sysReqComboMapper.selectElemList(activeQuery());
+        if (elems.size() < MIN_ELEM_COUNT)
+        {
+            return AjaxResult.error("启用中的要素不足 " + MIN_ELEM_COUNT + " 个");
+        }
+
+        // 参与本次组合的槽位：必选要素必须有表；可选要素未选则不参与
+        List<SysReqComboElem> seats = new ArrayList<>();
+        Set<String> allFileIds = new LinkedHashSet<>();
+        for (SysReqComboElem elem : elems)
+        {
+            List<String> fileIds = seatFiles == null ? null : seatFiles.get(elem.getElemSeq());
+            if (fileIds == null || fileIds.isEmpty())
+            {
+                if ("1".equals(elem.getRequired()))
+                {
+                    return AjaxResult.error("要素「" + elem.getElemName() + "」未选择需求表");
+                }
+                continue;
+            }
+            for (String fid : fileIds)
+            {
+                if (StringUtils.isNotEmpty(fid) && !allFileIds.add(fid))
+                {
+                    return AjaxResult.error("同一需求表不能出现在多个要素中");
+                }
+            }
+            seats.add(elem);
+        }
+        if (seats.size() < MIN_ELEM_COUNT)
+        {
+            return AjaxResult.error("参与组合的要素不足 " + MIN_ELEM_COUNT + " 个");
+        }
+
+        // 需求表校验：存在、已归档
+        List<String> fileIdList = new ArrayList<>(allFileIds);
+        List<SysReqComboItem> files = sysReqComboMapper.selectFilesByIds(fileIdList);
+        Map<String, SysReqComboItem> fileMap = new HashMap<>();
+        for (SysReqComboItem f : files)
+        {
+            fileMap.put(f.getFileId(), f);
+        }
+        for (String fid : fileIdList)
+        {
+            SysReqComboItem f = fileMap.get(fid);
+            if (f == null)
+            {
+                return AjaxResult.error("需求表不存在：" + fid);
+            }
+            if (!STATUS_ARCHIVED.equals(f.getAuditStatus())
+                    && !STATUS_DEVELOPING.equals(f.getAuditStatus()))
+            {
+                return AjaxResult.error("需求表「" + f.getFileName() + "」尚未归档");
+            }
+        }
+
+        // 规模保护
+        long total = 1L;
+        for (SysReqComboElem elem : seats)
+        {
+            total *= seatFiles.get(elem.getElemSeq()).size();
+            if (total > MAX_COMBO_ONE_TIME)
+            {
+                return AjaxResult.error("组合数超过 " + MAX_COMBO_ONE_TIME + " 个，请减少选表数量");
+            }
+        }
+
+        // 按 elemSeq 升序展开笛卡尔积
+        List<List<SysReqComboItem>> acc = new ArrayList<>();
+        acc.add(new ArrayList<>());
+        for (SysReqComboElem elem : seats)
+        {
+            List<List<SysReqComboItem>> next = new ArrayList<>();
+            for (List<SysReqComboItem> prefix : acc)
+            {
+                for (String fid : seatFiles.get(elem.getElemSeq()))
+                {
+                    List<SysReqComboItem> row = new ArrayList<>(prefix);
+                    row.add(fileMap.get(fid));
+                    next.add(row);
+                }
+            }
+            acc = next;
+        }
+
+        // 已存在的组合键直接跳过，不参与后续校验。
+        // 笛卡尔积下同一张表必然出现在多个组合里（A$C、A$D 都含 A），
+        // 所以「一张表只属于一个组合」不能做约束，唯一性落在 combo_key 与槽位上。
+        int skipped = 0;
+        List<List<SysReqComboItem>> toCreate = new ArrayList<>();
+        for (List<SysReqComboItem> row : acc)
+        {
+            StringBuilder key = new StringBuilder();
+            for (SysReqComboItem it : row)
+            {
+                if (key.length() > 0)
+                {
+                    key.append(KEY_SEP);
+                }
+                key.append(it.getFileId());
+            }
+            if (sysReqComboMapper.selectComboByKey(key.toString()) != null)
+            {
+                skipped++;
+                continue;
+            }
+            toCreate.add(row);
+        }
+
+        int created = 0;
+        for (List<SysReqComboItem> row : toCreate)
+        {
+            StringBuilder key = new StringBuilder();
+            StringBuilder label = new StringBuilder();
+            for (SysReqComboItem it : row)
+            {
+                if (key.length() > 0)
+                {
+                    key.append(KEY_SEP);
+                    label.append(KEY_SEP);
+                }
+                key.append(it.getFileId());
+                label.append(it.getFileName());
+            }
+
+            String comboId = String.valueOf(IdUtil.getSnowflake().nextId());
+            SysReqCombo combo = new SysReqCombo();
+            combo.setComboId(comboId);
+            combo.setComboKey(key.toString());
+            combo.setComboLabel(label.toString());
+            combo.setElemCount(row.size());
+            combo.setCreateBy(SecurityUtils.getUsername());
+            sysReqComboMapper.insertCombo(combo);
+
+            List<SysReqComboItem> items = new ArrayList<>();
+            for (int i = 0; i < row.size(); i++)
+            {
+                SysReqComboItem src = row.get(i);
+                SysReqComboItem item = new SysReqComboItem();
+                item.setItemId(String.valueOf(IdUtil.getSnowflake().nextId()));
+                item.setComboId(comboId);
+                item.setElemSeq(seats.get(i).getElemSeq());
+                item.setFileId(src.getFileId());
+                item.setVersionId(src.getVersionId());
+                items.add(item);
+            }
+            sysReqComboMapper.batchInsertItems(items);
+            created++;
+        }
+
+        log.info("[Combo] 生成组合：新增 {} 个，已存在跳过 {} 个", created, skipped);
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("created", created);
+        data.put("skipped", skipped);
+        AjaxResult result = AjaxResult.success("新增 " + created + " 个组合，跳过 " + skipped + " 个");
+        result.putAll(data);
+        return result;
+    }
+
+    @Override
+    public List<SysReqCombo> selectComboList(SysReqCombo query)
+    {
+        List<SysReqCombo> list = sysReqComboMapper.selectComboList(query == null ? new SysReqCombo() : query);
+        fillItems(list);
+        return list;
+    }
+
+    @Override
+    public SysReqCombo selectComboDetail(String comboId)
+    {
+        if (StringUtils.isEmpty(comboId))
+        {
+            return null;
+        }
+        SysReqCombo combo = sysReqComboMapper.selectComboById(comboId);
+        if (combo != null)
+        {
+            combo.setItems(sysReqComboMapper.selectItemsByComboId(comboId));
+        }
+        return combo;
+    }
+
+    @Override
+    public SysReqCombo selectByFileId(String fileId)
+    {
+        if (StringUtils.isEmpty(fileId))
+        {
+            return null;
+        }
+        SysReqCombo combo = sysReqComboMapper.selectComboByFileId(fileId);
+        if (combo != null)
+        {
+            combo.setItems(sysReqComboMapper.selectItemsByComboId(combo.getComboId()));
+        }
+        return combo;
+    }
+
+    @Override
+    public AjaxResult deleteCombo(String comboId)
+    {
+        SysReqCombo combo = sysReqComboMapper.selectComboById(comboId);
+        if (combo == null || "1".equals(combo.getDelFlag()))
+        {
+            return AjaxResult.error("组合不存在");
+        }
+        if ("1".equals(combo.getStatus()))
+        {
+            return AjaxResult.error("已派发的组合不能删除");
+        }
+        sysReqComboMapper.softDeleteCombo(comboId);
+        return AjaxResult.success();
+    }
+
+    /** 列表批量填充成员，避免逐行查询 */
+    private void fillItems(List<SysReqCombo> list)
+    {
+        if (list == null || list.isEmpty())
+        {
+            return;
+        }
+        List<String> ids = new ArrayList<>();
+        for (SysReqCombo c : list)
+        {
+            ids.add(c.getComboId());
+        }
+        List<SysReqComboItem> items = sysReqComboMapper.selectItemsByComboIds(ids);
+        Map<String, List<SysReqComboItem>> grouped = new HashMap<>();
+        for (SysReqComboItem it : items)
+        {
+            grouped.computeIfAbsent(it.getComboId(), k -> new ArrayList<>()).add(it);
+        }
+        for (SysReqCombo c : list)
+        {
+            List<SysReqComboItem> own = grouped.get(c.getComboId());
+            c.setItems(own == null ? Collections.emptyList() : own);
+        }
+    }
+
+    private SysReqComboElem activeQuery()
+    {
+        SysReqComboElem q = new SysReqComboElem();
+        q.setStatus("0");
+        return q;
+    }
+}

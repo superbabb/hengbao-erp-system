@@ -32,6 +32,16 @@ public interface IFileAssignService
                              List<String> requirementList);
 
     /**
+     * 按组合派发到组：组合内全部成员表一次性派给同一组。
+     *
+     * @param comboId   组合 ID
+     * @param groupCode 目标组编码
+     * @param remark    派发说明（可空）
+     * @return 结果；有成员表无法派发时列出全部原因
+     */
+    AjaxResult assignComboToGroup(String comboId, String groupCode, String remark);
+
+    /**
      * 按组查询可派发的开发人员（只含该组角色且启用、未删除的用户）。
      *
      * @param groupCode 组编码：{@code system} / {@code data} / {@code industrial}

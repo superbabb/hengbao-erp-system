@@ -1450,12 +1450,14 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
       }
 
       /*
-       * 本任务要关联的全部需求表：系统线可一次派发项目下多张表，共用同一任务编号；
+       * 本任务要关联的全部需求表：系统线可一次派发项目下多张表，
+       * 工业化开发线可按组合派发多张表，两者共用同一任务编号；
        * 其余线恒为单表。主文件（第一个）用于 source_file_id 与工序记录的 file_id，
        * 全部表写入中间表 sys_dev_task_file。
        */
       java.util.List<String> targetFileIds = new java.util.ArrayList<>();
-      if (DevLineEnum.SYSTEM == line && fileIds != null && !fileIds.isEmpty())
+      boolean multiFileLine = DevLineEnum.SYSTEM == line || DevLineEnum.INDUSTRIAL_DEV == line;
+      if (multiFileLine && fileIds != null && !fileIds.isEmpty())
       {
           for (String fid : fileIds)
           {

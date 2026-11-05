@@ -112,6 +112,7 @@ public class FileManageController extends BaseController
                 fileOperLogService.insertFileOperLog(fileManage,"upload",null,"1","上传初始版本");
             } else {
                 log.error("文件上传失败：{}，原因：{}", file.getOriginalFilename(), uploadResult.get("msg"));
+                recordUploadFailure(file, fileManage, uploadResult.get("msg"));
             }
             uploadResults.add(uploadResult);
         }
@@ -162,6 +163,7 @@ public class FileManageController extends BaseController
                 fileOperLogService.insertFileOperLog(fileManage,"upload",null,"1","上传初始版本");
             } else {
                 log.error("文件上传失败：{}，原因：{}", file.getOriginalFilename(), uploadResult.get("msg"));
+                recordUploadFailure(file, fileManage, uploadResult.get("msg"));
             }
             uploadResults.add(uploadResult);
         }
@@ -176,6 +178,20 @@ public class FileManageController extends BaseController
     /**
      * 版本展示名：优先 originalName，其次 fileName。
      */
+    /**
+     * 上传失败入日志。记失败才看得到原因，前端只把明细打到控制台。
+     */
+    private void recordUploadFailure(MultipartFile file, FileManage fileManage, Object reason) {
+        try {
+            fileOperLogService.insertUploadFailLog(fileManage,
+                    file == null ? null : file.getOriginalFilename(),
+                    reason == null ? null : String.valueOf(reason));
+        } catch (Exception e) {
+            // 日志写入失败不能影响上传结果返回
+            log.warn("记录上传失败日志出错：{}", e.getMessage());
+        }
+    }
+
     private static String versionLabel(FileVersion v) {
         if (v == null) {
             return "";

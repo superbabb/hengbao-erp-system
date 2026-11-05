@@ -1,0 +1,90 @@
+package com.ruoyi.file.mapper;
+
+import java.util.List;
+
+import com.ruoyi.file.domain.SysReqCombo;
+import com.ruoyi.file.domain.SysReqComboElem;
+import com.ruoyi.file.domain.SysReqComboItem;
+import org.apache.ibatis.annotations.Param;
+
+/**
+ * 组合派发 Mapper
+ *
+ * @author ruoyi
+ */
+public interface SysReqComboMapper
+{
+    /* ---------------- 要素 ---------------- */
+
+    /** 要素列表，按 elem_seq 升序 */
+    List<SysReqComboElem> selectElemList(SysReqComboElem query);
+
+    SysReqComboElem selectElemById(@Param("elemId") String elemId);
+
+    int insertElem(SysReqComboElem elem);
+
+    int updateElem(SysReqComboElem elem);
+
+    /** 启用中的要素数 */
+    int countActiveElem();
+
+    /** 当前最大槽位序号，无记录时返回 0 */
+    int selectMaxElemSeq();
+
+    /* ---------------- 组合 ---------------- */
+
+    int insertCombo(SysReqCombo combo);
+
+    int updateCombo(SysReqCombo combo);
+
+    SysReqCombo selectComboById(@Param("comboId") String comboId);
+
+    /** 按组合键查未删除的组合 */
+    SysReqCombo selectComboByKey(@Param("comboKey") String comboKey);
+
+    /** 历史组合分页 */
+    List<SysReqCombo> selectComboList(SysReqCombo query);
+
+    /** 逻辑删 */
+    int softDeleteCombo(@Param("comboId") String comboId);
+
+    /** 回写派发结果 */
+    int markComboAssigned(@Param("comboId") String comboId,
+                          @Param("assignId") String assignId,
+                          @Param("assignBy") String assignBy,
+                          @Param("groupCode") String groupCode);
+
+    /** 某需求表所属的未删除组合 */
+    SysReqCombo selectComboByFileId(@Param("fileId") String fileId);
+
+    /* ---------------- 成员 ---------------- */
+
+    int batchInsertItems(@Param("items") List<SysReqComboItem> items);
+
+    /** 成员清单，带需求表名与编号 */
+    List<SysReqComboItem> selectItemsByComboId(@Param("comboId") String comboId);
+
+    List<SysReqComboItem> selectItemsByComboIds(@Param("comboIds") List<String> comboIds);
+
+    /**
+     * 这些需求表已被哪些其他组合占用。
+     *
+     * @param fileIds       待校验的需求表
+     * @param excludeComboId 排除的组合，可为空
+     * @return 命中的成员行
+     */
+    List<SysReqComboItem> selectItemsInOtherCombos(@Param("fileIds") List<String> fileIds,
+                                                   @Param("excludeComboId") String excludeComboId);
+
+    /** 按 ID 批量取需求表信息，附当前版本 */
+    List<SysReqComboItem> selectFilesByIds(@Param("fileIds") List<String> fileIds);
+
+    /* ---------------- 候选需求表 ---------------- */
+
+    /**
+     * 可选入组合的需求表：已归档且不在任何未删除组合中。
+     *
+     * @param keyword 需求表名或需求编号片段，可为空
+     */
+    List<SysReqComboItem> selectCandidateFiles(@Param("keyword") String keyword);
+}

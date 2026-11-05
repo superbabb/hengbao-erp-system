@@ -1,0 +1,49 @@
+package com.ruoyi.file.service;
+
+import java.util.List;
+import java.util.Map;
+
+import com.ruoyi.common.core.domain.AjaxResult;
+import com.ruoyi.file.domain.SysReqCombo;
+import com.ruoyi.file.domain.SysReqComboElem;
+import com.ruoyi.file.domain.SysReqComboItem;
+
+/**
+ * 组合派发 Service
+ *
+ * @author ruoyi
+ */
+public interface ISysReqComboService
+{
+    /** 要素列表 */
+    List<SysReqComboElem> selectElemList(SysReqComboElem query);
+
+    /** 新增或更新要素 */
+    AjaxResult saveElem(SysReqComboElem elem);
+
+    /** 停用要素 */
+    AjaxResult disableElem(String elemId);
+
+    /** 可选入组合的需求表 */
+    List<SysReqComboItem> selectCandidates(String keyword);
+
+    /**
+     * 按槽位选表生成组合。
+     *
+     * @param seatFiles 槽位序号 → 该槽位选中的需求表
+     * @return 新增数、跳过数
+     */
+    AjaxResult generate(Map<Integer, List<String>> seatFiles);
+
+    /** 历史组合分页 */
+    List<SysReqCombo> selectComboList(SysReqCombo query);
+
+    /** 组合详情，含成员 */
+    SysReqCombo selectComboDetail(String comboId);
+
+    /** 某需求表所属的未删除组合 */
+    SysReqCombo selectByFileId(String fileId);
+
+    /** 逻辑删。已派发的组合不允许删 */
+    AjaxResult deleteCombo(String comboId);
+}
