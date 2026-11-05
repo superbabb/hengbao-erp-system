@@ -21,3 +21,7 @@ selenium-debug.log
 
 package-lock.json
 yarn.lock
+
+# 本地 dev server 日志
+dev.out
+dev.err

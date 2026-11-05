@@ -134,6 +134,10 @@ public class FileAssignServiceImpl implements IFileAssignService
     @Autowired
     private SysDevTaskMapper sysDevTaskMapper;
 
+    /** 组合派发：读组合与成员 */
+    @Autowired
+    private com.ruoyi.file.mapper.SysReqComboMapper sysReqComboMapper;
+
     /** 返工时旧工序的归档表 */
     @Autowired
     private com.ruoyi.file.mapper.FileDevProcessHistMapper fileDevProcessHistMapper;
@@ -3117,6 +3121,113 @@ public class FileAssignServiceImpl implements IFileAssignService
     /* ================================================================
        内部辅助
        ================================================================ */
+
+    /**
+     * 按组合派发到组：成员表逐张写组级派发，再回写组合状态。
+     * <p>
+     * 先统一预检再落库，否则逐表写入后才发现冲突会留下半成品。
+     */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public AjaxResult assignComboToGroup(String comboId, String groupCode, String remark)
+    {
+        if (StringUtils.isEmpty(comboId))
+        {
+            return AjaxResult.error("组合ID不能为空");
+        }
+        DevGroupEnum group = DevGroupEnum.of(groupCode);
+        if (group == null)
+        {
+            return AjaxResult.error("无效的开发组：" + groupCode);
+        }
+        if (group != DevGroupEnum.INDUSTRIAL)
+        {
+            return AjaxResult.error("组合派发只能派给工业化组");
+        }
+
+        com.ruoyi.file.domain.SysReqCombo combo = sysReqComboMapper.selectComboById(comboId);
+        if (combo == null || "1".equals(combo.getDelFlag()))
+        {
+            return AjaxResult.error("组合不存在");
+        }
+        if ("1".equals(combo.getStatus()))
+        {
+            return AjaxResult.error("该组合已派发，不能重复下发");
+        }
+
+        java.util.List<com.ruoyi.file.domain.SysReqComboItem> items =
+                sysReqComboMapper.selectItemsByComboId(comboId);
+        if (items == null || items.isEmpty())
+        {
+            return AjaxResult.error("组合没有成员表");
+        }
+
+        // 预检：逐表收集问题，一次性列出是哪几张表。
+        java.util.List<String> problems = new java.util.ArrayList<>();
+        for (com.ruoyi.file.domain.SysReqComboItem it : items)
+        {
+            String fid = it.getFileId();
+            String name = StringUtils.isEmpty(it.getFileName()) ? fid : it.getFileName();
+            FileManage fm = fileManageMapper.selectFileManageById(fid);
+            if (fm == null)
+            {
+                problems.add("「" + name + "」需求表不存在");
+                continue;
+            }
+            if (!ReqStatusEnum.ARCHIVED.getCode().equals(fm.getAuditStatus())
+                    && !ReqStatusEnum.DEVELOPING.getCode().equals(fm.getAuditStatus()))
+            {
+                problems.add("「" + name + "」当前状态为「"
+                        + ReqStatusEnum.labelOf(fm.getAuditStatus()) + "」，不可派发");
+                continue;
+            }
+            FileAssign existing = findGroupAssign(fid, currentVersionId(fid), group.getCode());
+            if (existing != null)
+            {
+                problems.add("「" + name + "」" + ("1".equals(existing.getCloseFlag())
+                        ? "已关闭本组派发，需走临时派单" : "已派发到本组"));
+            }
+        }
+        if (!problems.isEmpty())
+        {
+            return AjaxResult.error("组合中有 " + problems.size() + " 张表无法派发："
+                    + String.join("；", problems));
+        }
+
+        // 逐表写组级派发（含状态流转 40→50）
+        java.util.List<String> groupCodes = java.util.Collections.singletonList(group.getCode());
+        for (com.ruoyi.file.domain.SysReqComboItem it : items)
+        {
+            AjaxResult r = assignToGroupInternal(it.getFileId(), groupCodes, remark, null);
+            if (!isSuccess(r))
+            {
+                return r;
+            }
+        }
+
+        // 回写组合：assign_id 取槽位最小成员的组级派发记录
+        com.ruoyi.file.domain.SysReqComboItem main = items.get(0);
+        for (com.ruoyi.file.domain.SysReqComboItem it : items)
+        {
+            if (it.getElemSeq() != null && main.getElemSeq() != null
+                    && it.getElemSeq() < main.getElemSeq())
+            {
+                main = it;
+            }
+        }
+        FileAssign mainAssign = findGroupAssign(main.getFileId(), currentVersionId(main.getFileId()),
+                group.getCode());
+        sysReqComboMapper.markComboAssigned(comboId,
+                mainAssign == null ? null : mainAssign.getAssignId(),
+                currentNickName(), group.getCode());
+
+        log.info("[AssignSvc] 组合 {} 已派发到{}，成员 {} 张，主表 {}",
+                comboId, group.getLabel(), items.size(), main.getFileId());
+        AjaxResult ok = AjaxResult.success("已派发到" + group.getLabel() + "，共 " + items.size() + " 张需求表");
+        ok.put("comboId", comboId);
+        ok.put("fileCount", items.size());
+        return ok;
+    }
 
     /**
      * 取当前版本 ID（最新已归档版本）。

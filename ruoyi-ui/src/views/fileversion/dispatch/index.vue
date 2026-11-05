@@ -18,6 +18,9 @@
       <div class="pb-item">
         <label>需求</label>
         <strong>{{ fileName || '（无需求表）' }}</strong>
+        <span v-if="multiFileCount > 1" class="multi-file-tip">
+          （本次同时派发 {{ multiFileCount }} 张表）
+        </span>
       </div>
       <div class="pb-item">
         <label>需求编号</label>
@@ -391,6 +394,11 @@ export default {
     },
     isSystemLine() {
       return this.groupCode === 'system'
+    },
+    /** 本次提交实际覆盖的需求表数；组合派发时为成员数 */
+    multiFileCount() {
+      const ids = this.effectiveFileIds()
+      return ids ? ids.length : 1
     },
     /**
      * 项目类型 / 分类 / 施工单号是否锁定。
@@ -862,6 +870,15 @@ export default {
      * 只收当前可见的勾选（与 otherFiles 求交集）；只有一张时返回 null。
      */
     effectiveFileIds() {
+      // 组合派发：query 已带全部成员，按原顺序提交，不再受系统线限制
+      // presetFileIds 不含主表（它已在 fileId 里），所以非空即代表多表
+      if (this.presetFileIds && this.presetFileIds.length > 0) {
+        const preset = []
+        const push = id => { if (id && preset.indexOf(id) === -1) preset.push(id) }
+        push(this.fileId)
+        this.presetFileIds.forEach(push)
+        return preset.length > 1 ? preset : null
+      }
       if (!this.isSystemLine || !this.fileId) {
         return null
       }
@@ -1213,6 +1230,11 @@ export default {
   margin-bottom: 4px;
 }
 .pb-item strong { font-size: 14px; font-weight: 600; }
+/* 组合派发：主表旁边标出本次一共派几张 */
+.pb-item .multi-file-tip {
+  font-size: 12px;
+  color: #e6a23c;
+}
 .badge {
   display: inline-block;
   padding: 2px 10px;

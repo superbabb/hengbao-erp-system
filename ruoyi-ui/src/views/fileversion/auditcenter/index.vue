@@ -302,15 +302,26 @@
         <el-form-item label="需求名称">
           <span class="check-file-name">{{ assignForm.fileName }}</span>
         </el-form-item>
+
+        <!-- 属于组合时整体派发，不允许只派这一张 -->
+        <el-form-item v-if="comboInfo" label="所属组合">
+          <div class="combo-block">
+            <div class="combo-tip">该需求属于组合（{{ comboInfo.items.length }} 张），将整体派发</div>
+            <div v-for="(it, i) in comboInfo.items" :key="it.itemId" class="combo-member">
+              {{ i + 1 }}. {{ it.fileName }}
+            </div>
+          </div>
+        </el-form-item>
+
         <el-form-item label="派发去向">
           <!-- 三个平级组，审核直接派到具体组 -->
           <el-checkbox-group v-model="assignForm.groupCodes">
-            <el-checkbox label="data">数据组</el-checkbox>
-            <el-checkbox label="system">系统组</el-checkbox>
+            <el-checkbox label="data" :disabled="!!comboInfo">数据组</el-checkbox>
+            <el-checkbox label="system" :disabled="!!comboInfo">系统组</el-checkbox>
             <el-checkbox label="industrial">工业化组</el-checkbox>
           </el-checkbox-group>
           <div class="tip-text">
-            可多选；同一个组、同一个版本不可重复派发。
+            {{ comboInfo ? '组合只能派给工业化组' : '可多选；同一个组、同一个版本不可重复派发。' }}
           </div>
         </el-form-item>
 
@@ -425,6 +436,7 @@
 
 <script>
 import { listAuditCenter, checkReq, assignReqGroup, getReqTimeline, archiveReq, matchReqByName, listMergeTargets } from '@/api/fileversion/reqcenter'
+import { getComboByFile, assignCombo } from '@/api/fileversion/combo'
 import { operTypeLabel } from '@/utils/fileversion/operType'
 import { GROUP_LABELS } from '@/utils/fileversion/dict'
 import { downloadFile, listDirTree, listFile, listAudit, auditFile, addAudit, getAuditUsers } from '@/api/fileversion/file'
@@ -463,6 +475,8 @@ export default {
       assignVisible: false,
       assignSubmitting: false,
       assignForm: { fileId: null, fileName: '', groupCodes: [], remark: '' },
+      // 当前表所属组合；非空时只能整体派工业化组
+      comboInfo: null,
       // 开发需求列表（勾选系统组时展开）
       softForm: {
         requirementList: ['']
@@ -1197,6 +1211,17 @@ export default {
         groupCodes: [],
         remark: ''
       }
+      // 属于组合时整个组合一起派，先查出来
+      this.comboInfo = null
+      getComboByFile(row.fileId).then(res => {
+        const combo = res && res.data
+        if (combo && combo.comboId && combo.status !== '1') {
+          this.comboInfo = combo
+          this.assignForm.groupCodes = ['industrial']
+        }
+      }).catch(() => {
+        this.comboInfo = null
+      })
       // 每次打开重置需求列表，避免沿用上一份的输入
       this.softForm = {
         requirementList: ['']
@@ -1231,6 +1256,24 @@ export default {
         requirementList = reqs.map(s => s.trim())
       }
       this.assignSubmitting = true
+      // 组合：整体派工业化组，不走单表派发
+      if (this.comboInfo) {
+        if (this.assignForm.groupCodes.indexOf('industrial') < 0
+          || this.assignForm.groupCodes.length > 1) {
+          this.assignSubmitting = false
+          this.$message.warning('组合只能派给工业化组')
+          return
+        }
+        assignCombo(this.comboInfo.comboId, 'industrial', this.assignForm.remark)
+          .then(() => {
+            this.$modal.msgSuccess('派发成功')
+            this.assignVisible = false
+            this.getList()
+          }).catch(() => {}).finally(() => {
+            this.assignSubmitting = false
+          })
+        return
+      }
       assignReqGroup(this.assignForm.fileId, this.assignForm.groupCodes, this.assignForm.remark, requirementList)
         .then(() => {
           this.$modal.msgSuccess('派发成功')
@@ -1367,6 +1410,21 @@ export default {
   color: #8993A4;
   font-size: 12px;
   line-height: 1.5;
+}
+
+/* 派发弹窗里的组合成员：整体派发前先看清楚要派哪几张 */
+.audit-center .combo-block {
+  line-height: 1.6;
+}
+.audit-center .combo-tip {
+  color: #E6A23C;
+  font-size: 12px;
+  margin-bottom: 4px;
+}
+.audit-center .combo-member {
+  font-size: 12px;
+  color: #606266;
+  word-break: break-all;
 }
 
 .audit-center .timeline-wrap {

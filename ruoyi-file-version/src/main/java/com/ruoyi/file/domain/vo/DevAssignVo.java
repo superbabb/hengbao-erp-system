@@ -122,4 +122,21 @@ public class DevAssignVo
 
     /** 当前被派的开发人员昵称 */
     private String devUserNickName;
+
+    // ---- 以下仅组合行填写 ----
+
+    /** 所属组合 ID；非组合行为空 */
+    private String comboId;
+
+    /** 组合键：成员 file_id 按槽位顺序用 $ 拼接 */
+    private String comboKey;
+
+    /** 组合展示名：成员需求表名用 $ 拼接 */
+    private String comboLabel;
+
+    /** 组合成员数 */
+    private Integer comboFileCount;
+
+    /** 本次一起派发的需求表，逗号分隔。组合行为全部成员，其余行为单表 */
+    private String fileIds;
 }
