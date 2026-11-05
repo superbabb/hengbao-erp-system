@@ -74,8 +74,8 @@ public class SoftwareTaskDocServiceImpl implements ISoftwareTaskDocService
 
     @Override
     public Map<String, String> generateForTask(String taskNo, boolean isUpgrade, String projectName,
-                                               Date expectFinishTime, List<FileRequirementItem> items,
-                                               String targetDir)
+                                               Date releaseTime, Date expectFinishTime,
+                                               List<FileRequirementItem> items, String targetDir)
     {
         Map<String, String> out = new LinkedHashMap<>();
         File dir = new File(targetDir);
@@ -90,8 +90,8 @@ public class SoftwareTaskDocServiceImpl implements ISoftwareTaskDocService
         // 去掉文件名里不允许的字符
         base = base.replaceAll("[\\\\/:*?\"<>|]", "_");
 
-        out.put("instruction", buildInstruction(taskNo, isUpgrade, projectName, expectFinishTime,
-                dir, base + "-软件开发任务指示书-" + stamp + ".docx"));
+        out.put("instruction", buildInstruction(taskNo, isUpgrade, projectName, releaseTime,
+                expectFinishTime, dir, base + "-软件开发任务指示书-" + stamp + ".docx"));
         out.put("requirements", buildRequirements(taskNo, isUpgrade, projectName, items,
                 dir, base + "-软件开发任务需求列表-" + stamp + ".docx"));
         return out;
@@ -131,7 +131,7 @@ public class SoftwareTaskDocServiceImpl implements ISoftwareTaskDocService
        ================================================================ */
 
     private String buildInstruction(String taskNo, boolean isUpgrade, String projectName,
-                                    Date expectFinishTime, File dir, String fileName)
+                                    Date releaseTime, Date expectFinishTime, File dir, String fileName)
     {
         File tplFile = resolveTemplate(templateProperties.getInstruction(), "Instruction");
         if (tplFile == null)
@@ -142,7 +142,7 @@ public class SoftwareTaskDocServiceImpl implements ISoftwareTaskDocService
         try
         {
             try (XWPFTemplate template = XWPFTemplate.compile(tplFile)
-                    .render(instructionData(taskNo, projectName, expectFinishTime)))
+                    .render(instructionData(taskNo, projectName, releaseTime, expectFinishTime)))
             {
                 template.writeToFile(outFile.getAbsolutePath());
             }
@@ -162,14 +162,18 @@ public class SoftwareTaskDocServiceImpl implements ISoftwareTaskDocService
     /**
      * 指示书的渲染数据。
      * 本次分派只确定编号、类型、程序名与时间；其余人名字段与项目编号置空（待手填）。
+     * 任务下达时间取任务创建时间，不能用当前时间——否则回打历史任务时
+     * 指示书上的下达日期会变成打印当天。
      */
-    private Map<String, Object> instructionData(String taskNo, String projectName, Date expectFinishTime)
+    private Map<String, Object> instructionData(String taskNo, String projectName, Date releaseTime,
+                                                Date expectFinishTime)
     {
         Map<String, Object> data = new HashMap<>();
         data.put("taskNo", nvl(taskNo));
         // 程序名称即项目名称
         data.put("programName", nvl(projectName));
-        data.put("releaseTime", new SimpleDateFormat("yyyy-MM-dd HH:mm").format(new Date()));
+        data.put("releaseTime", releaseTime == null ? ""
+                : new SimpleDateFormat("yyyy-MM-dd HH:mm").format(releaseTime));
         data.put("expectFinishTime", expectFinishTime == null ? ""
                 : new SimpleDateFormat("yyyy-MM-dd HH:mm").format(expectFinishTime));
         data.put("applicant", "");

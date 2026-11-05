@@ -2583,7 +2583,7 @@ public java.util.List<com.ruoyi.file.domain.vo.DevAssignVo> searchDispatchableFi
 
         java.util.Map<String, String> paths = softwareTaskDocService.generateForTask(
                 task.getTaskNo(), isUpgrade, task.getProjectName(),
-                task.getExpectFinishTime(), reqItems, dir);
+                task.getCreateTime(), task.getExpectFinishTime(), reqItems, dir);
 
         String key = "instruction".equals(kind) ? "instruction" : "requirements";
         String path = paths.get(key);
