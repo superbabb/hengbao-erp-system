@@ -419,8 +419,8 @@
         <div style="margin-bottom:10px">
           <el-button type="warning" plain size="small" icon="el-icon-plus"
             @click="handleOpenTempDispatch">临时派单</el-button>
-          <!-- 无需求表建任务-->
-          <el-button type="info" plain size="small" icon="el-icon-document-add"
+          <!-- 无需求表建任务：仅系统组派发人员使用 -->
+          <el-button v-if="!isIndustrialDispatcher" type="info" plain size="small" icon="el-icon-document-add"
             @click="handleOpenNoReqDispatch">无需求表建任务</el-button>
         </div>
         <!-- 系统组：一行 = 一个任务 -->

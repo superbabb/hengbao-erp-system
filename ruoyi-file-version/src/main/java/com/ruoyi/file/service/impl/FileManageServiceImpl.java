@@ -1454,13 +1454,31 @@ public class FileManageServiceImpl implements IFileManageService {
                 : ReqStatusEnum.PENDING.getCode();
     }
 
+    /**
+     * 目录路径统一为以 / 开头、以 / 结尾；根目录为 "/"。
+     */
+    private String normalizeDirPath(String path) {
+        if (StringUtils.isEmpty(path)) {
+            return "/";
+        }
+        String p = path.trim();
+        if (!p.startsWith("/")) {
+            p = "/" + p;
+        }
+        p = p.replaceAll("/+", "/");
+        if (!p.endsWith("/")) {
+            p = p + "/";
+        }
+        return p;
+    }
+
     private void saveFileManageInfo(FileInfo fileInfo, FileManage fileManage, String forcedAuditStatus,
                                     String startDirId) {
         // 生成唯一ID
         String fileId = String.valueOf(IdUtil.getSnowflake().nextId());
         String processedRelativePath= fileInfo.getProcessedRelativePath();
         //在processedRelativePath最前面加一个“/”
-        String currentPath = processedRelativePath.isEmpty() ? "/" : "/" + processedRelativePath;
+        String currentPath = normalizeDirPath(processedRelativePath);
 
         String fileType= fileInfo.getExtension();
         long fileSize= fileInfo.getSize();
