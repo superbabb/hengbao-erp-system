@@ -89,12 +89,13 @@ export function pendingUpperVerify() {
   })
 }
 
-// 临时派单：按关键词搜可派发的需求（已归档）
-export function searchFiles(keyword) {
+// 临时派单：按关键词搜可派发的需求（已归档 / 开发中 / 已完成）
+// groupCode 传当前派发组：本组已在进行中的表不返回
+export function searchFiles(keyword, groupCode) {
   return request({
     url: '/system/file/devtask/searchFiles',
     method: 'get',
-    params: { keyword: keyword }
+    params: { keyword: keyword, groupCode: groupCode }
   })
 }
 

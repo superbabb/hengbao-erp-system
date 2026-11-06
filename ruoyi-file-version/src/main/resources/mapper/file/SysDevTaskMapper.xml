@@ -666,14 +666,17 @@
             coalesce(fv.original_name, sf.file_name) as show_file_name,
             '' as assigned_groups,
             /*
-              该表是否已有未结单任务。临时派单是多选入口，
-              已在进行中的表要让弹窗置灰，否则勾了也派不出去。
+              该表在本组是否已有未结单任务。
+              临时派单按组计算：本组在做的排除掉，其他组在做不影响本组选表。
             */
             case when exists (select 1 from sys_dev_task_file tf
                                 join sys_dev_task t on t.task_id = tf.task_id
                                where tf.file_id = sf.file_id
                                  and t.task_status &lt;&gt; '40'
-                                 and (t.del_flag is null or t.del_flag = '0'))
+                                 and (t.del_flag is null or t.del_flag = '0')
+                                 <if test="groupCode != null and groupCode != ''">
+                                 and t.group_code = #{groupCode}
+                                 </if>)
                  then '1' else '0' end as in_progress
        from sys_file sf
        left join (
@@ -686,7 +689,21 @@
        ) fv on fv.file_id = sf.file_id
       where (sf.delete_flag is null or sf.delete_flag = '0')
         and sf.is_folder = '0'
-        and sf.audit_status in ('40','60')
+        <!--
+          50 开发中也放开：需求被其他组派走后全局状态就是 50，
+          本组仍可另开一轮（如工业化组在做、系统组未做）。
+          本组自己正在做的情况由下面的过滤排除。
+        -->
+        and sf.audit_status in ('40','50','60')
+        <!-- 本组已在进行中的表不列出：后端必拦，列出只会干扰用户 -->
+        <if test="groupCode != null and groupCode != ''">
+        and not exists (select 1 from sys_dev_task_file tf2
+                          join sys_dev_task t2 on t2.task_id = tf2.task_id
+                         where tf2.file_id = sf.file_id
+                           and t2.task_status &lt;&gt; '40'
+                           and t2.group_code = #{groupCode}
+                           and (t2.del_flag is null or t2.del_flag = '0'))
+        </if>
         <if test="keyword != null and keyword != ''">
           and (sf.file_name like '%' + #{keyword} + '%'
                or sf.project_name like '%' + #{keyword} + '%'

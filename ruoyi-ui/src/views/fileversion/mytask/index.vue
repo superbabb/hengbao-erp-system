@@ -1401,6 +1401,14 @@ export default {
       return first ? (first.projectName || '') : ''
     }
   },
+  watch: {
+    /** 切组后重搜：本组在进行中的表会因组而变，不能沿用上一个组的结果 */
+    tempGroup() {
+      if (this.tempDispatchVisible) {
+        this.searchTempFiles()
+      }
+    }
+  },
   created() {
     /*
      * 页签恢复：优先用 URL 里的 tab（刷新页面、从首页卡片进来都走这里），
