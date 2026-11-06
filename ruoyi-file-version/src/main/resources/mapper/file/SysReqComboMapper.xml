@@ -91,6 +91,17 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         select count(1) from sys_req_combo_elem where status = '0'
     </select>
 
+    <delete id="deleteElem">
+        delete from sys_req_combo_elem where elem_id = #{elemId}
+    </delete>
+
+    <select id="countItemsByElemSeq" resultType="int">
+        select count(1)
+          from sys_req_combo_item i
+          join sys_req_combo c on c.combo_id = i.combo_id
+         where i.elem_seq = #{elemSeq} and c.del_flag = '0'
+    </select>
+
     <select id="selectMaxElemSeq" resultType="int">
         select isnull(max(elem_seq), 0) from sys_req_combo_elem
     </select>
@@ -234,8 +245,9 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 
     <!-- ==================== 候选需求表 ==================== -->
     <!--
-      可选入组合的需求表：已归档（40）且非文件夹。
-      50 已派到组，不再进组合；同一张表可参与多个组合（笛卡尔积下必然共享）。
+      可选入组合的需求表：已归档（40）、非文件夹、且不在任何未删除组合中。
+      已入组的表不再作为候选：一张表一旦进了组合，下次选表就看不到它，
+      避免同一张表被反复组成新组合。删除组合后它会重新出现。
     -->
     <select id="selectCandidateFiles" resultMap="SysReqComboItemResult">
         select sf.file_id, sf.file_name, sf.req_code, sf.audit_status
@@ -243,6 +255,10 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
          where (sf.delete_flag is null or sf.delete_flag = '0')
            and isnull(sf.is_folder, '0') = '0'
            and sf.audit_status = '40'
+           and not exists (select 1
+                             from sys_req_combo_item i
+                             join sys_req_combo c on c.combo_id = i.combo_id
+                            where i.file_id = sf.file_id and c.del_flag = '0')
         <if test="keyword != null and keyword != ''">
             and (sf.file_name like concat('%', #{keyword}, '%')
                  or sf.req_code like concat('%', #{keyword}, '%'))

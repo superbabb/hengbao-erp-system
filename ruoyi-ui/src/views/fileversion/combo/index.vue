@@ -20,12 +20,16 @@
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="操作" width="140" align="center">
+      <el-table-column label="操作" width="190" align="center">
         <template slot-scope="scope">
           <el-button v-hasPermi="['system:file:combo:edit']" size="mini" type="text"
             @click="openElem(scope.row)">编辑</el-button>
           <el-button v-if="scope.row.status === '0'" v-hasPermi="['system:file:combo:edit']"
-            size="mini" type="text" class="danger-text" @click="disableElem(scope.row)">停用</el-button>
+            size="mini" type="text" @click="toggleElem(scope.row, 'disable')">停用</el-button>
+          <el-button v-else v-hasPermi="['system:file:combo:edit']"
+            size="mini" type="text" @click="toggleElem(scope.row, 'enable')">启用</el-button>
+          <el-button v-hasPermi="['system:file:combo:edit']" size="mini" type="text"
+            class="danger-text" @click="removeElem(scope.row)">删除</el-button>
         </template>
       </el-table-column>
     </el-table>
@@ -133,7 +137,7 @@
 
 <script>
 import {
-  listComboElem, saveComboElem, disableComboElem,
+  listComboElem, saveComboElem, disableComboElem, enableComboElem, deleteComboElem,
   listComboCandidates, generateCombo, listCombo, deleteCombo
 } from '@/api/fileversion/combo'
 
@@ -199,11 +203,22 @@ export default {
         this.elemSaving = false
       })
     },
-    disableElem(row) {
-      this.$modal.confirm('停用要素「' + row.elemName + '」？').then(() => {
-        return disableComboElem(row.elemId)
+    /** 启用 / 停用：只改状态，不动槽位与已有组合 */
+    toggleElem(row, action) {
+      const verb = action === 'enable' ? '启用' : '停用'
+      this.$modal.confirm(verb + '要素「' + row.elemName + '」？').then(() => {
+        return action === 'enable' ? enableComboElem(row.elemId) : disableComboElem(row.elemId)
       }).then(() => {
-        this.$modal.msgSuccess('已停用')
+        this.$modal.msgSuccess('已' + verb)
+        this.getElems()
+      }).catch(() => {})
+    },
+    /** 删除要素；已被组合使用的槽位会被后端拒绝 */
+    removeElem(row) {
+      this.$modal.confirm('删除要素「' + row.elemName + '」？删除后不可恢复').then(() => {
+        return deleteComboElem(row.elemId)
+      }).then(() => {
+        this.$modal.msgSuccess('已删除')
         this.getElems()
       }).catch(() => {})
     },

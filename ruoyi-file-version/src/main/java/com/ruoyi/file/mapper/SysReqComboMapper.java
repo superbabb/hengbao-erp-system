@@ -25,6 +25,12 @@ public interface SysReqComboMapper
 
     int updateElem(SysReqComboElem elem);
 
+    /** 物理删除要素。表无 del_flag，删前业务层需确认未被组合占用 */
+    int deleteElem(@Param("elemId") String elemId);
+
+    /** 该槽位被多少个未删除组合用到，删要素前的占用校验 */
+    int countItemsByElemSeq(@Param("elemSeq") Integer elemSeq);
+
     /** 启用中的要素数 */
     int countActiveElem();
 

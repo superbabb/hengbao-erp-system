@@ -103,6 +103,53 @@ public class SysReqComboServiceImpl implements ISysReqComboService
     }
 
     @Override
+    public AjaxResult enableElem(String elemId)
+    {
+        if (StringUtils.isEmpty(elemId))
+        {
+            return AjaxResult.error("要素不存在");
+        }
+        SysReqComboElem elem = sysReqComboMapper.selectElemById(elemId);
+        if (elem == null)
+        {
+            return AjaxResult.error("要素不存在");
+        }
+        // 槽位序号全局唯一，停用不释放，所以还原状态不会再撞号
+        SysReqComboElem upd = new SysReqComboElem();
+        upd.setElemId(elemId);
+        upd.setStatus("0");
+        upd.setUpdateBy(SecurityUtils.getUsername());
+        sysReqComboMapper.updateElem(upd);
+        return AjaxResult.success();
+    }
+
+    @Override
+    public AjaxResult deleteElem(String elemId)
+    {
+        if (StringUtils.isEmpty(elemId))
+        {
+            return AjaxResult.error("要素不存在");
+        }
+        SysReqComboElem elem = sysReqComboMapper.selectElemById(elemId);
+        if (elem == null)
+        {
+            return AjaxResult.error("要素不存在");
+        }
+        /*
+         * 槽位被未删除组合用着就不能删：组合成员数按槽位算，
+         * 删掉要素会让已有组合的成员数对不上。先停用即可达到不再生成新组合的效果。
+         */
+        int used = sysReqComboMapper.countItemsByElemSeq(elem.getElemSeq());
+        if (used > 0)
+        {
+            return AjaxResult.error("该要素已被 " + used + " 个组合使用，无法删除；"
+                    + "如需停止使用请改为停用");
+        }
+        sysReqComboMapper.deleteElem(elemId);
+        return AjaxResult.success();
+    }
+
+    @Override
     public List<SysReqComboItem> selectCandidates(String keyword)
     {
         return sysReqComboMapper.selectCandidateFiles(keyword);
@@ -197,11 +244,10 @@ public class SysReqComboServiceImpl implements ISysReqComboService
             acc = next;
         }
 
-        // 已存在的组合键直接跳过，不参与后续校验。
-        // 笛卡尔积下同一张表必然出现在多个组合里（A$C、A$D 都含 A），
-        // 所以「一张表只属于一个组合」不能做约束，唯一性落在 combo_key 与槽位上。
+        // 已存在的组合键跳过，剩下的才做跨组合占用校验
         int skipped = 0;
         List<List<SysReqComboItem>> toCreate = new ArrayList<>();
+        Set<String> newFileIds = new LinkedHashSet<>();
         for (List<SysReqComboItem> row : acc)
         {
             StringBuilder key = new StringBuilder();
@@ -219,6 +265,31 @@ public class SysReqComboServiceImpl implements ISysReqComboService
                 continue;
             }
             toCreate.add(row);
+            for (SysReqComboItem it : row)
+            {
+                newFileIds.add(it.getFileId());
+            }
+        }
+
+        /*
+         * 已入组的表不能再进新组合。候选表已经排除了它们，这里归底并给出可读提示
+         * （防前端缓存或直接调接口绕过）。
+         * 同一次生成里多个组合共享同一张表是笛卡尔积的必然，不在此列：
+         * 校验发生在写入前，此时这些表均未入组。
+         */
+        if (!newFileIds.isEmpty())
+        {
+            List<SysReqComboItem> occupied = sysReqComboMapper.selectItemsInOtherCombos(
+                    new ArrayList<>(newFileIds), null);
+            if (!occupied.isEmpty())
+            {
+                Set<String> names = new LinkedHashSet<>();
+                for (SysReqComboItem o : occupied)
+                {
+                    names.add(o.getFileName());
+                }
+                return AjaxResult.error("以下需求表已在其他组合中，不能再组合：" + String.join("、", names));
+            }
         }
 
         int created = 0;

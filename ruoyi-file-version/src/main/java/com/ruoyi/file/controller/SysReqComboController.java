@@ -59,6 +59,24 @@ public class SysReqComboController extends BaseController
         return sysReqComboService.disableElem(elemId);
     }
 
+    /** 重新启用要素 */
+    @PreAuthorize("@ss.hasPermi('system:file:combo:edit')")
+    @Log(title = "组合要素", businessType = BusinessType.UPDATE)
+    @PostMapping("/elem/enable/{elemId}")
+    public AjaxResult elemEnable(@PathVariable("elemId") String elemId)
+    {
+        return sysReqComboService.enableElem(elemId);
+    }
+
+    /** 删除要素；已被组合使用的槽位拒绝删除 */
+    @PreAuthorize("@ss.hasPermi('system:file:combo:edit')")
+    @Log(title = "组合要素", businessType = BusinessType.DELETE)
+    @DeleteMapping("/elem/{elemId}")
+    public AjaxResult elemRemove(@PathVariable("elemId") String elemId)
+    {
+        return sysReqComboService.deleteElem(elemId);
+    }
+
     /** 可选入组合的需求表 */
     @PreAuthorize("@ss.hasPermi('system:file:combo:list')")
     @GetMapping("/candidates")

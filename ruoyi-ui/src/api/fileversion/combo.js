@@ -25,6 +25,20 @@ export function disableComboElem(elemId) {
   })
 }
 
+export function enableComboElem(elemId) {
+  return request({
+    url: '/system/file/combo/elem/enable/' + elemId,
+    method: 'post'
+  })
+}
+
+export function deleteComboElem(elemId) {
+  return request({
+    url: '/system/file/combo/elem/' + elemId,
+    method: 'delete'
+  })
+}
+
 export function listComboCandidates(keyword) {
   return request({
     url: '/system/file/combo/candidates',

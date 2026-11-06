@@ -24,6 +24,14 @@ public interface ISysReqComboService
     /** 停用要素 */
     AjaxResult disableElem(String elemId);
 
+    /** 重新启用要素 */
+    AjaxResult enableElem(String elemId);
+
+    /**
+     * 删除要素。已被未删除组合用到的槽位不允许删，否则组合成员数会失真。
+     */
+    AjaxResult deleteElem(String elemId);
+
     /** 可选入组合的需求表 */
     List<SysReqComboItem> selectCandidates(String keyword);
 
