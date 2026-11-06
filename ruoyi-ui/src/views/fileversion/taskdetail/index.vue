@@ -318,7 +318,8 @@
               @click="downloadTaskDoc('instruction')">任务指示书</el-button>
             <el-button v-if="isSystemLine && task.taskNo" :loading="docLoading"
               @click="downloadTaskDoc('requirements')">需求列表</el-button>
-            <el-button type="primary" :loading="zipLoading" @click="downloadAllAttach">下载所有附件</el-button>
+            <el-button v-if="canDownloadAllAttach" type="primary" :loading="zipLoading"
+              @click="downloadAllAttach">下载所有附件</el-button>
           </template>
         </div>
       </template>
@@ -365,7 +366,7 @@ import { taskFiles, downloadTaskAllAttachZip, downloadSoftwareTaskDoc, taskProce
 import { downloadFile } from '@/api/fileversion/file'
 import { downloadProcessAttachBlob } from '@/api/fileversion/mytask'
 import { searchProjects } from '@/api/fileversion/project'
-import { checkPermi } from '@/utils/permission'
+import { checkPermi, checkRole } from '@/utils/permission'
 import {
   lineLabel, taskStatusLabel, taskStatusType,
   processStatusLabel, processStatusType,
@@ -442,6 +443,10 @@ export default {
     /** 已结单不能编辑；编辑挂派发人员权限 */
     canEdit() {
       return this.task.taskStatus !== '40' && checkPermi(['system:file:assign:staff'])
+    },
+    /** 整包下载附件：系统组派发组长与系统开发者不可见 */
+    canDownloadAllAttach() {
+      return !checkRole(['system_leader', 'system'])
     },
     /** 项目类型锁定：命中已有项目且该项目已有类型 */
     projectTypeLocked() {
