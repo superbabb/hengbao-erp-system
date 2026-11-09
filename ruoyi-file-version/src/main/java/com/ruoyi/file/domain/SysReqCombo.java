@@ -31,7 +31,7 @@ public class SysReqCombo extends BaseEntity
     /** 工业化编号，由派发人员手填 */
     private String industrialCode;
 
-    /** 状态：0 未派发 1 已派发 */
+    /** 状态：0 未派发 1 已派发 2 已完成 */
     private String status;
 
     /** 派发后对应的组级派发记录 */
@@ -45,4 +45,10 @@ public class SysReqCombo extends BaseEntity
 
     /** 成员清单，仅查询时填充 */
     private List<SysReqComboItem> items;
+
+    /** 是否可派（仅组合派发页填充）：成员齐全且状态可用 */
+    private Boolean dispatchable;
+
+    /** 不可派原因，可派时为空 */
+    private String blockedReason;
 }

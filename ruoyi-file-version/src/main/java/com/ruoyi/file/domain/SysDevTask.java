@@ -103,6 +103,9 @@ public class SysDevTask extends BaseEntity
     /** 来源派发记录ID（可空），同一需求重复派发时靠它防重复建任务 */
     private String sourceAssignId;
 
+    /** 所属组合ID（可空）；工业化组按组合派发的任务才有，任务防重按它而非表 */
+    private String comboId;
+
     /** 开发人员接受任务的时间 */
     private Date acceptTime;
 

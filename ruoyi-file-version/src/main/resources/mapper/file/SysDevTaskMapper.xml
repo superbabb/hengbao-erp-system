@@ -27,6 +27,7 @@
     <result property="workerRemark"        column="worker_remark"           />
         <result property="sourceFileId"        column="source_file_id"          />
         <result property="sourceAssignId"      column="source_assign_id"        />
+        <result property="comboId"             column="combo_id"                />
         <result property="acceptTime"          column="accept_time"             />
         <result property="attachPath"          column="attach_path"             />
         <result property="attachName"          column="attach_name"             />
@@ -53,7 +54,7 @@
                order_time, expect_finish_time, dispatch_expect_time, real_finish_time,
                develop_user_id, develop_user_name, develop_user_nick_name,
              task_status, group_code, process_code, line_type, worker_remark,
-            source_file_id, source_assign_id, accept_time,
+            source_file_id, source_assign_id, accept_time, combo_id,
                attach_path, attach_name, submit_remark,
                verify_by, verify_name, verify_time, verify_remark,
                close_by, close_time, remark,
@@ -102,7 +103,7 @@
                order_time, expect_finish_time, dispatch_expect_time, real_finish_time,
                develop_user_id, develop_user_name, develop_user_nick_name,
                task_status, group_code, process_code, line_type, worker_remark,
-               source_file_id, source_assign_id, accept_time,
+               source_file_id, source_assign_id, accept_time, combo_id,
                attach_path, attach_name, submit_remark,
                verify_by, verify_name, verify_time, verify_remark,
                close_by, close_time, remark,
@@ -336,7 +337,7 @@
             order_time, expect_finish_time, dispatch_expect_time, real_finish_time,
             develop_user_id, develop_user_name, develop_user_nick_name,
           task_status, group_code, process_code, line_type, worker_remark,
-       source_file_id, source_assign_id, accept_time,
+       source_file_id, source_assign_id, accept_time, combo_id,
             attach_path, attach_name, submit_remark,
             verify_by, verify_name, verify_time, verify_remark,
             close_by, close_time, remark,
@@ -346,7 +347,7 @@
             #{orderTime}, #{expectFinishTime}, #{dispatchExpectTime}, #{realFinishTime},
             #{developUserId}, #{developUserName}, #{developUserNickName},
          #{taskStatus}, #{groupCode}, #{processCode}, #{lineType}, #{workerRemark},
-     #{sourceFileId}, #{sourceAssignId}, #{acceptTime},
+     #{sourceFileId}, #{sourceAssignId}, #{acceptTime}, #{comboId},
             #{attachPath}, #{attachName}, #{submitRemark},
             #{verifyBy}, #{verifyName}, #{verifyTime}, #{verifyRemark},
             #{closeBy}, #{closeTime}, #{remark},
@@ -407,6 +408,7 @@
     <if test="workerRemark != null">worker_remark = #{workerRemark},</if>
             <if test="sourceFileId != null">source_file_id = #{sourceFileId},</if>
             <if test="sourceAssignId != null">source_assign_id = #{sourceAssignId},</if>
+            <if test="comboId != null">combo_id = #{comboId},</if>
             <if test="acceptTime != null">accept_time = #{acceptTime},</if>
             <if test="attachPath != null">attach_path = #{attachPath},</if>
             <if test="attachName != null">attach_name = #{attachName},</if>
@@ -526,25 +528,17 @@
                                   and t.line_type is not null
                                   and (t.del_flag is null or t.del_flag = '0')) dl
                         for xml path('')), 1, 1, '') as dispatched_lines,
-                cb.combo_id, cb.combo_key, cb.combo_label, cb.elem_seq,
-                <!--
-                  分组键：工业化组的表若在未删除组合中，按组合聚合（组合整体一行）；
-                  否则沿用系统线按项目、其余按需求表。
-                -->
-                case when cb.combo_id is not null then 'COMBO:' + cb.combo_id
-                     when a.group_code = 'system' and sf.project_id is not null
+                cast(null as varchar(50)) as combo_id,
+                cast(null as varchar(600)) as combo_key,
+                cast(null as nvarchar(2000)) as combo_label,
+                cast(null as int) as elem_seq,
+                <!-- 无组合的表按系统线项目、其余按需求表分组；组合单独成一个分支 -->
+                case when a.group_code = 'system' and sf.project_id is not null
                      then sf.project_id else a.file_id end as part_key,
                 cast(null as bigint) as task_id,
                 cast(null as varchar(40)) as task_no
            from sys_file_assign a
            join sys_file sf on sf.file_id = a.file_id
-           <!-- 组合只对工业化组生效；组合成员共享是笛卡尔积的常态 -->
-           left join (
-               select i.file_id, i.elem_seq, c.combo_id, c.combo_key, c.combo_label
-                 from sys_req_combo_item i
-                 join sys_req_combo c on c.combo_id = i.combo_id
-                where c.del_flag = '0'
-           ) cb on cb.file_id = a.file_id and a.group_code = 'industrial'
            left join (
                select file_id, original_name from (
                    select file_id, original_name,
@@ -658,6 +652,67 @@
            and not exists (select 1 from sys_file_dev_process p
                             where p.task_id = t.task_id
                               and (p.status is null or p.status not in ('2', '9')))
+         union all
+         <!--
+           组合派发行（工业化组）：有组合的成员表不写 sys_file_assign，
+           待派清单直接从组合出发。status='1' 已派发未完成；
+           已有未结单任务时不出现（正在做）；全部结单后 status='2'，也不再出现。
+           每个成员一行，交给外层 row_number 折叠成一行，file_ids 才能聚合出全部成员。
+         -->
+         select 'COMBO:' + c.combo_id as assign_id,
+                i.file_id,
+                '' as version_id,
+                c.group_code,
+                cast(null as varchar(20)) as line_type,
+                c.assign_by as assign_by_name,
+                c.assign_time,
+                '' as req_code,
+                '' as project_name,
+                '' as current_path,
+                cast(null as varchar(100)) as project_id,
+                cast(c.combo_label as nvarchar(1000)) as show_file_name,
+                '' as assigned_groups,
+                stuff((select ',' + dl.line_type
+                         from (select distinct t2.line_type
+                                 from sys_dev_task t2
+                                where t2.combo_id = c.combo_id
+                                  and t2.line_type is not null
+                                  and (t2.del_flag is null or t2.del_flag = '0')) dl
+                        for xml path('')), 1, 1, '') as dispatched_lines,
+                c.combo_id, c.combo_key, c.combo_label, i.elem_seq,
+                'COMBO:' + c.combo_id as part_key,
+                cast(null as bigint) as task_id,
+                cast(null as varchar(40)) as task_no
+           from sys_req_combo c
+           join sys_req_combo_item i on i.combo_id = c.combo_id
+          where c.del_flag = '0'
+            and c.status = '1'
+            and c.group_code = 'industrial'
+            and c.group_code = #{groupCode}
+             <!--
+              出现条件（与无组合表同口径）：
+                ① 该组合还没建过本支线任务 → 首次派；
+                ② 有未结单任务、且没有进行中/待验收的工序 → 可继续派后续工序。
+              只看①会让组合建任务后整行消失，工业化线的后续工序永远派不了。
+            -->
+            and (
+                  not exists (select 1 from sys_dev_task t3
+                               where t3.combo_id = c.combo_id
+                                 and t3.task_status &lt;&gt; '40'
+                                 and (t3.del_flag is null or t3.del_flag = '0'))
+                  or (
+                       exists (select 1 from sys_dev_task t4
+                                where t4.combo_id = c.combo_id
+                                  and t4.task_status &lt;&gt; '40'
+                                  and (t4.del_flag is null or t4.del_flag = '0'))
+                       and not exists (select 1 from sys_file_dev_process p
+                                        join sys_dev_task t5 on t5.task_id = p.task_id
+                                       where t5.combo_id = c.combo_id
+                                         and t5.task_status &lt;&gt; '40'
+                                         and (t5.del_flag is null or t5.del_flag = '0')
+                                         and (p.status is null or p.status not in ('2', '9')))
+                     )
+                  )
      )
      select b.assign_id, b.file_id, b.version_id, b.group_code, b.line_type,
             b.assign_by_name, b.assign_time,
@@ -1039,7 +1094,7 @@
             order_time, expect_finish_time, dispatch_expect_time, real_finish_time,
             develop_user_id, develop_user_name, develop_user_nick_name,
             task_status, group_code, process_code, line_type, worker_remark,
-            source_file_id, source_assign_id, accept_time,
+            source_file_id, source_assign_id, accept_time, combo_id,
             attach_path, attach_name, submit_remark,
             verify_by, verify_name, verify_time, verify_remark,
             close_by, close_time, remark,
@@ -1095,7 +1150,7 @@
                order_time, expect_finish_time, dispatch_expect_time, real_finish_time,
                develop_user_id, develop_user_name, develop_user_nick_name,
                task_status, group_code, process_code, line_type, worker_remark,
-               source_file_id, source_assign_id, accept_time,
+               source_file_id, source_assign_id, accept_time, combo_id,
                attach_path, attach_name, submit_remark,
                verify_by, verify_name, verify_time, verify_remark,
                close_by, close_time, remark,
@@ -1131,6 +1186,28 @@
          and t.group_code = #{groupCode}
          and t.task_status &lt;&gt; '40'
          and (t.del_flag is null or t.del_flag = '0')
+  </select>
+
+  <!-- 组合维度的未结单任务：工业化组的任务绑定组合，判重与结单都看它 -->
+  <select id="selectOpenTaskByCombo" resultMap="SysDevTaskResult">
+      select <include refid="selectSysDevTaskVo"/>
+        from sys_dev_task
+       where (del_flag is null or del_flag = '0')
+         and combo_id = #{comboId}
+         and line_type = #{lineType}
+         and task_status &lt;&gt; '40'
+       order by task_no desc
+  </select>
+
+  <select id="countTaskByCombo" resultType="int">
+      select count(1) from sys_dev_task
+       where combo_id = #{comboId} and (del_flag is null or del_flag = '0')
+  </select>
+
+  <select id="countUnfinishedTaskByCombo" resultType="int">
+      select count(1) from sys_dev_task
+       where combo_id = #{comboId} and task_status &lt;&gt; '40'
+         and (del_flag is null or del_flag = '0')
   </select>
 
 </mapper>

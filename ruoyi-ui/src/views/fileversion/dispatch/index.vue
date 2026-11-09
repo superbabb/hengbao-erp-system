@@ -365,6 +365,8 @@ export default {
       checkedFileIds: [],
       // 从 query 带下来的初选表：init 后会重新回填一次
       presetFileIds: [],
+      // 当前派发所属组合（组合派发时由 query 传入）
+      currentComboId: null,
       // 当前支线：工业化线由开关在「开发 / 测试」间切换，左侧只展示它的工序
       activeLine: null,
       form: {
@@ -620,6 +622,8 @@ export default {
       this.checkedFileIds = ids
       // pickDefault 会再 resetForm 一次，所以要留一份，init 完成后回填
       this.presetFileIds = ids.slice()
+      // 组合派发：任务挂到组合上，防重与结单按组合而不按表
+      this.currentComboId = q.comboId || null
       this.hasProjectAttrs = false
       this.form.projectType = ''
       this.form.category = ''
@@ -674,7 +678,7 @@ export default {
     },
     /** 取某条支线的工序定义；派发可用性（dispatchable）由后端算好 */
     loadProcessDefs(line) {
-      return processDefs(line.lineType, this.fileId, this.taskId).then(res => {
+      return processDefs(line.lineType, this.fileId, this.taskId, this.currentComboId).then(res => {
         const defs = res.data || []
         line.processes = defs.map(d => ({
           processId: d.processId || null,
@@ -1140,6 +1144,8 @@ export default {
         projectName: this.isSystemLine ? (this.form.projectName.trim() || null) : null,
         // 勾选了其他表时传一组；只一张时为 null
         fileIds: this.effectiveFileIds(),
+        // 组合派发：后端据此把任务绑到组合，并按组合判重
+        comboId: this.currentComboId,
         // 开发需求列表：编辑器显示时传；不显示时为 null，后端不动已有条目
         requirements: requirements,
         remark: this.form.remark,

@@ -92,3 +92,21 @@ export function assignCombo(comboId, groupCode, remark) {
     data: { comboId: comboId, groupCode: groupCode || 'industrial', remark: remark }
   })
 }
+
+// 多个组合一次派发，返回逐项结果
+export function assignComboBatch(comboIds, remark) {
+  return request({
+    url: '/system/file/combo/assignBatch',
+    method: 'post',
+    data: { comboIds: comboIds || [], remark: remark }
+  })
+}
+
+// 可派发的组合（含成员与阻断原因），组合派发页用
+export function listDispatchableCombo(keyword) {
+  return request({
+    url: '/system/file/combo/dispatchable',
+    method: 'get',
+    params: { keyword: keyword }
+  })
+}

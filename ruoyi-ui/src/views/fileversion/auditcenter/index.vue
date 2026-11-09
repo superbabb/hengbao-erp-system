@@ -92,6 +92,9 @@
       <el-form-item>
         <el-button type="primary" icon="el-icon-search" size="mini" @click="handleQuery">搜索</el-button>
         <el-button icon="el-icon-refresh" size="mini" @click="resetQuery">重置</el-button>
+        <!-- 工业化组只能按组合派：入口固定在这里，避免在单表弹窗里绕开组合 -->
+        <el-button icon="el-icon-s-promotion" size="mini"
+          @click="goComboPublish" v-hasPermi="['system:file:combo:list']">组合派发</el-button>
       </el-form-item>
     </el-form>
 
@@ -303,25 +306,33 @@
           <span class="check-file-name">{{ assignForm.fileName }}</span>
         </el-form-item>
 
-        <!-- 属于组合时整体派发，不允许只派这一张 -->
-        <el-form-item v-if="comboInfo" label="所属组合">
-          <div class="combo-block">
-            <div class="combo-tip">该需求属于组合（{{ comboInfo.items.length }} 张），将整体派发</div>
-            <div v-for="(it, i) in comboInfo.items" :key="it.itemId" class="combo-member">
-              {{ i + 1 }}. {{ it.fileName }}
-            </div>
-          </div>
-        </el-form-item>
-
+        <!-- 勾了工业化组且本表在组合中：工业化组只能按组合派发，不能单派这张表 -->
         <el-form-item label="派发去向">
           <!-- 三个平级组，审核直接派到具体组 -->
           <el-checkbox-group v-model="assignForm.groupCodes">
-            <el-checkbox label="data" :disabled="!!comboInfo">数据组</el-checkbox>
-            <el-checkbox label="system" :disabled="!!comboInfo">系统组</el-checkbox>
+            <el-checkbox label="data">数据组</el-checkbox>
+            <el-checkbox label="system">系统组</el-checkbox>
             <el-checkbox label="industrial">工业化组</el-checkbox>
           </el-checkbox-group>
           <div class="tip-text">
-            {{ comboInfo ? '组合只能派给工业化组' : '可多选；同一个组、同一个版本不可重复派发。' }}
+            可多选；同一个组、同一个版本不可重复派发。
+          </div>
+        </el-form-item>
+
+        <!-- 勾了工业化组且本表在组合中：改为按组合派发 -->
+        <el-form-item v-if="assignIndustrialBlocked" label="工业组合">
+          <div class="combo-block">
+            <div class="combo-tip">
+              该需求属于 {{ comboList.length }} 个组合，工业化组需按组合派发
+            </div>
+            <div v-for="(c, i) in comboList" :key="c.comboId" class="combo-member">
+              {{ i + 1 }}. {{ c.comboLabel || c.comboKey }}
+              <span v-if="c.status === '0'">（未派发）</span>
+              <span v-else-if="c.status === '1'">（进行中）</span>
+              <span v-else>（已完成）</span>
+            </div>
+            <el-button v-if="pendingCombos.length" type="text" size="mini" icon="el-icon-s-promotion"
+              @click="goComboPublishFromDialog">前往组合派发</el-button>
           </div>
         </el-form-item>
 
@@ -436,7 +447,7 @@
 
 <script>
 import { listAuditCenter, checkReq, assignReqGroup, getReqTimeline, archiveReq, matchReqByName, listMergeTargets } from '@/api/fileversion/reqcenter'
-import { getComboByFile, assignCombo } from '@/api/fileversion/combo'
+import { getComboByFile } from '@/api/fileversion/combo'
 import { operTypeLabel } from '@/utils/fileversion/operType'
 import { GROUP_LABELS } from '@/utils/fileversion/dict'
 import { downloadFile, listDirTree, listFile, listAudit, auditFile, addAudit, getAuditUsers } from '@/api/fileversion/file'
@@ -475,8 +486,8 @@ export default {
       assignVisible: false,
       assignSubmitting: false,
       assignForm: { fileId: null, fileName: '', groupCodes: [], remark: '' },
-      // 当前表所属组合；非空时只能整体派工业化组
-      comboInfo: null,
+      // 当前表所属的组合（可为多个）；存在未派发的则工业化组只能按组合派
+      comboList: [],
       // 开发需求列表（勾选系统组时展开）
       softForm: {
         requirementList: ['']
@@ -550,6 +561,19 @@ export default {
     /** 派发去向是否包含系统组：控制软件开发任务表单的展开 */
     assignToSystem() {
       return (this.assignForm.groupCodes || []).indexOf('system') >= 0
+    },
+    /** 本表所属的未派发组合 */
+    pendingCombos() {
+      return (this.comboList || []).filter(c => c && c.status === '0')
+    },
+    /**
+     * 勾了工业化组且本表属于任何未删除组合：工业化组只能按组合派。
+     * 不能只看未派发的 —— 组合派发不推进表状态，表仍在待派发池，
+     * 只看 status='0' 会让派过组合的表又能被单表派工业化组。
+     */
+    assignIndustrialBlocked() {
+      return (this.assignForm.groupCodes || []).indexOf('industrial') >= 0
+        && (this.comboList || []).length > 0
     },
     /**
      * 当前分池的查询条件：返回 queryMap 里的对象本身，模板 v-model 直接写入它。
@@ -1211,22 +1235,29 @@ export default {
         groupCodes: [],
         remark: ''
       }
-      // 属于组合时整个组合一起派，先查出来
-      this.comboInfo = null
+      // 查所属组合：有未派发的则工业化组只能按组合派，不让单表派
+      this.comboList = []
       getComboByFile(row.fileId).then(res => {
-        const combo = res && res.data
-        if (combo && combo.comboId && combo.status !== '1') {
-          this.comboInfo = combo
-          this.assignForm.groupCodes = ['industrial']
-        }
+        this.comboList = Array.isArray(res && res.data) ? res.data : []
       }).catch(() => {
-        this.comboInfo = null
+        // 加载失败不能当作「无组合」：那会直接单表派工业化组，绕过组合约束
+        this.comboList = []
+        this.$message.error('组合信息加载失败，请先派其他组，稍后重试工业化组')
       })
       // 每次打开重置需求列表，避免沿用上一份的输入
       this.softForm = {
         requirementList: ['']
       }
       this.assignVisible = true
+    },
+    /** 去组合派发页：工业化组只从组合走 */
+    goComboPublish() {
+      this.$router.push({ path: '/combopublish' })
+    },
+    /** 弹窗里的入口：带上当前表，便于定位 */
+    goComboPublishFromDialog() {
+      this.assignVisible = false
+      this.$router.push({ path: '/combopublish', query: { fileId: this.assignForm.fileId } })
     },
     /** 需求列表加一行 */
     addRequirement() {
@@ -1255,25 +1286,12 @@ export default {
         }
         requirementList = reqs.map(s => s.trim())
       }
-      this.assignSubmitting = true
-      // 组合：整体派工业化组，不走单表派发
-      if (this.comboInfo) {
-        if (this.assignForm.groupCodes.indexOf('industrial') < 0
-          || this.assignForm.groupCodes.length > 1) {
-          this.assignSubmitting = false
-          this.$message.warning('组合只能派给工业化组')
-          return
-        }
-        assignCombo(this.comboInfo.comboId, 'industrial', this.assignForm.remark)
-          .then(() => {
-            this.$modal.msgSuccess('派发成功')
-            this.assignVisible = false
-            this.getList()
-          }).catch(() => {}).finally(() => {
-            this.assignSubmitting = false
-          })
+      // 有组合时，工业化组不能单表派，否则组合会残缺
+      if (this.assignIndustrialBlocked) {
+        this.$message.warning('该需求属于组合，请点「前往组合派发」')
         return
       }
+      this.assignSubmitting = true
       assignReqGroup(this.assignForm.fileId, this.assignForm.groupCodes, this.assignForm.remark, requirementList)
         .then(() => {
           this.$modal.msgSuccess('派发成功')

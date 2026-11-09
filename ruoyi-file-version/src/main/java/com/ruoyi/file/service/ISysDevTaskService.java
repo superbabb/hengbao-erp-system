@@ -67,6 +67,7 @@ public interface ISysDevTaskService
    * @param remark      派发说明（可选）
    * @param requirements 开发需求列表（无需求表建任务、或临时派单补写时由派发人员填写；null 表示不修改）
    * @param taskId      无需求表补派的目构任务 ID；有表任务传 null
+   * @param comboId     所属组合 ID（工业化组按组合派发时传）；非空时任务防重按组合，不按表
    * @return 结果
    */
   AjaxResult dispatchTasks(String fileId, String assignId, String lineType,
@@ -74,7 +75,7 @@ public interface ISysDevTaskService
                            String projectName,
                            java.util.List<String> fileIds,
                            java.util.List<java.util.Map<String, Object>> items, String remark,
-                           java.util.List<String> requirements, Long taskId);
+                           java.util.List<String> requirements, Long taskId, String comboId);
 
   /**
    * 某支线的工序定义清单（带「已派 / 可派」标记）。
@@ -87,6 +88,14 @@ public interface ISysDevTaskService
    * @return 每项 {@code {processCode, processName, needAttach, dispatched, finished, dispatchable}}
    */
   java.util.List<java.util.Map<String, Object>> listProcessDefs(String fileId, String lineType, Long taskId);
+
+  /**
+   * 某条线的工序定义清单（组合维度）。
+   * <p>
+   * comboId 非空时只认本组合的任务，不按表查 —— 同一张表可同属多个组合。
+   */
+  java.util.List<java.util.Map<String, Object>> listProcessDefs(String fileId, String lineType, Long taskId,
+                                                                String comboId);
 
   /**
    * 开发需求列表预填。

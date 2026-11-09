@@ -49,9 +49,13 @@ public interface ISysReqComboService
     /** 组合详情，含成员 */
     SysReqCombo selectComboDetail(String comboId);
 
-    /** 某需求表所属的未删除组合 */
-    SysReqCombo selectByFileId(String fileId);
+    /** 某需求表所属的未删除组合，按未派发优先、创建时间倒序 */
+    List<SysReqCombo> selectListByFileId(String fileId);
 
-    /** 逻辑删。已派发的组合不允许删 */
+    /** 可派的组合（status='0'），含成员；供组合派发页使用。
+     *  只有成员齐全（成员表均可用）的组合才标为可选，其余附带阻断原因 */
+    List<SysReqCombo> selectDispatchableCombos(String keyword);
+
+    /** 逻辑删。已派发、已完成的组合不允许删 */
     AjaxResult deleteCombo(String comboId);
 }

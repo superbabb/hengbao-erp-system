@@ -1894,6 +1894,8 @@ export default {
       if (row.projectName) q.projectName = row.projectName
       // 临时派单标记：只对系统线有意义（补写需求列表）
       if (row.temp) q.temp = 1
+      // 组合行：任务挂到组合上，防重与结单按组合，不按表
+      if (row.comboId) q.comboId = row.comboId
       // 多表派发：fileIds 为逗号分隔字符串（组合行为全部成员）。单表时不传
       if (row.fileIds) {
         const ids = String(row.fileIds).split(',').filter(Boolean)

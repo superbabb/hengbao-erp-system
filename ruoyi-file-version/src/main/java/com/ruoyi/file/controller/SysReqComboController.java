@@ -148,13 +148,20 @@ public class SysReqComboController extends BaseController
         return combo == null ? AjaxResult.error("组合不存在") : AjaxResult.success(combo);
     }
 
-    /** 某需求表所属组合，派发弹窗用 */
+    /** 某需求表所属的组合（可为多个），派发弹窗用 */
     @PreAuthorize("@ss.hasPermi('system:file:combo:list')")
     @GetMapping("/byFile/{fileId}")
     public AjaxResult byFile(@PathVariable("fileId") String fileId)
     {
-        SysReqCombo combo = sysReqComboService.selectByFileId(fileId);
-        return AjaxResult.success(combo);
+        return AjaxResult.success(sysReqComboService.selectListByFileId(fileId));
+    }
+
+    /** 可派的组合，组合派发页用 */
+    @PreAuthorize("@ss.hasPermi('system:file:combo:list')")
+    @GetMapping("/dispatchable")
+    public AjaxResult dispatchable(String keyword)
+    {
+        return AjaxResult.success(sysReqComboService.selectDispatchableCombos(keyword));
     }
 
     /** 删除组合（逻辑删） */
@@ -182,5 +189,44 @@ public class SysReqComboController extends BaseController
         String remark = body == null || body.get("remark") == null
                 ? null : String.valueOf(body.get("remark"));
         return fileAssignService.assignComboToGroup(comboId, groupCode, remark);
+    }
+
+    /**
+     * 批量按组合派发到工业化组。
+     * 请求体：{ comboIds: [], remark }
+     * 逐组合提交，返回逐项结果；不追求跨组合原子性。
+     */
+    @PreAuthorize("@ss.hasPermi('system:file:combo:edit')")
+    @Log(title = "组合派发", businessType = BusinessType.UPDATE)
+    @PostMapping("/assignBatch")
+    public AjaxResult assignBatch(@RequestBody Map<String, Object> body)
+    {
+        Object raw = body == null ? null : body.get("comboIds");
+        if (!(raw instanceof List) || ((List<?>) raw).isEmpty())
+        {
+            return AjaxResult.error("请至少选择一个组合");
+        }
+        String remark = body.get("remark") == null ? null : String.valueOf(body.get("remark"));
+        List<Map<String, Object>> results = new ArrayList<>();
+        int ok = 0;
+        for (Object o : (List<?>) raw)
+        {
+            String comboId = String.valueOf(o);
+            AjaxResult r = fileAssignService.assignComboToGroup(comboId, "industrial", remark);
+            Map<String, Object> one = new LinkedHashMap<>();
+            one.put("comboId", comboId);
+            one.put("success", r.isSuccess());
+            one.put("msg", r.get(AjaxResult.MSG_TAG));
+            results.add(one);
+            if (Boolean.TRUE.equals(one.get("success")))
+            {
+                ok++;
+            }
+        }
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("total", results.size());
+        data.put("successCount", ok);
+        data.put("results", results);
+        return AjaxResult.success(data);
     }
 }

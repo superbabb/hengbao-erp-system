@@ -60,8 +60,24 @@ public interface SysReqComboMapper
                           @Param("assignBy") String assignBy,
                           @Param("groupCode") String groupCode);
 
-    /** 某需求表所属的未删除组合 */
-    SysReqCombo selectComboByFileId(@Param("fileId") String fileId);
+    /** 某需求表所属的未删除组合，按已派发优先、创建时间倒序 */
+    List<SysReqCombo> selectCombosByFileId(@Param("fileId") String fileId);
+
+    /**
+     * 可派的组合：未删除、未派发（status='0'）。
+     *
+     * @param keyword 组合键或名称片段，可为空
+     */
+    List<SysReqCombo> selectDispatchableCombos(@Param("keyword") String keyword);
+
+    /** 组合完成：status 1 → 2，返回更新行数 */
+    int markComboFinished(@Param("comboId") String comboId);
+
+    /** 该表所属、已派发未完成的组合数 */
+    int countUnfinishedComboByFile(@Param("fileId") String fileId);
+
+    /** 该表所属的未删除组合数，用于生成时提示 */
+    int countCombosByFile(@Param("fileId") String fileId);
 
     /* ---------------- 成员 ---------------- */
 

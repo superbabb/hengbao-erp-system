@@ -1134,6 +1134,13 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
   @Override
   public List<Map<String, Object>> listProcessDefs(String fileId, String lineType, Long taskId)
   {
+      return listProcessDefs(fileId, lineType, taskId, null);
+  }
+
+  @Override
+  public List<Map<String, Object>> listProcessDefs(String fileId, String lineType, Long taskId,
+                                                   String comboId)
+  {
       DevLineEnum line = DevLineEnum.of(lineType);
       if (line == null)
       {
@@ -1165,6 +1172,26 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
           addAll(dispatched, sysDevTaskMapper.selectActiveProcessCodesByTask(taskId, lineType));
           addAll(finished, sysDevTaskMapper.selectFinishedCodesByTask(taskId, lineType));
           indexByCode(recordByCode, fileDevProcessMapper.selectByTaskId(taskId), lineType);
+      }
+      else if (StringUtils.isNotEmpty(comboId))
+      {
+          /*
+           * 组合派发：只认本组合的任务。
+           * 不能退回按 fileId 查 —— 同一张表可同属多个组合，
+           * 按表查会把别的组合的工序当成已派，本组合就无法派工序了。
+           */
+          java.util.List<SysDevTask> open = sysDevTaskMapper.selectOpenTaskByCombo(comboId, lineType);
+          Long currentTaskId = (open == null || open.isEmpty()) ? null : open.get(0).getTaskId();
+          if (currentTaskId != null)
+          {
+              addAll(dispatched, sysDevTaskMapper.selectActiveProcessCodesByTask(currentTaskId, lineType));
+              addAll(finished, sysDevTaskMapper.selectFinishedCodesByTask(currentTaskId, lineType));
+              indexByCode(recordByCode, fileDevProcessMapper.selectByTaskId(currentTaskId), lineType);
+          }
+          else if (sysDevTaskMapper.countTaskByCombo(comboId) > 0)
+          {
+              previousRoundClosed = true;
+          }
       }
       else if (StringUtils.isNotEmpty(fileId))
       {
@@ -1375,7 +1402,8 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
                                   String projectName,
                                   java.util.List<String> fileIds,
                                   java.util.List<java.util.Map<String, Object>> items, String remark,
-                                  java.util.List<String> requirements, Long explicitTaskId)
+                                  java.util.List<String> requirements, Long explicitTaskId,
+                                  String comboId)
   {
       log.info("[DevTask] 按工序派人：fileId={} explicitTaskId={} lineType={} projectType={} category={} orderNo={} projectName={} fileIds={} 工序数={} 需求条目数={} 用户={}",
               fileId, explicitTaskId, lineType, projectType, category, orderNo, projectName,
@@ -1678,25 +1706,47 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
       java.util.List<String> done = new java.util.ArrayList<>();
 
       /*
-       * 每张目标表都只能归一条未结单任务。
-       * 多表派发时，若某张表已经在另一条未结单任务里跑着本支线，
-       * 再挂到本次任务会让同一张表在同一支线上两处并行（且工序判重会被绕过），直接拒绝。
+       * 指定组派发时防重看组合，不表：有组合的表可同时属于多个组合，
+       * 每个组合各有一条任务，按表判重会把第二个组合打回。
        */
-      for (String fid : targetFileIds)
+      if (StringUtils.isNotEmpty(comboId))
       {
-          java.util.List<SysDevTask> owned = sysDevTaskMapper.selectOpenTaskByFileAndLine(fid, lineType);
-          if (owned == null)
+          java.util.List<SysDevTask> ownedCombo = sysDevTaskMapper.selectOpenTaskByCombo(comboId, lineType);
+          if (ownedCombo != null)
           {
-              continue;
-          }
-          for (SysDevTask t : owned)
-          {
-              if (existTask == null || !t.getTaskId().equals(existTask.getTaskId()))
+              for (SysDevTask t : ownedCombo)
               {
-                  FileManage f = fileManageMapper.selectFileManageById(fid);
-                  String fname = (f == null || StringUtils.isEmpty(f.getFileName())) ? fid : f.getFileName();
-                  return AjaxResult.error("需求「" + fname + "」已在任务「" + t.getTaskNo()
-                          + "」中派过本支线，请先完成该任务，或走临时派单（返工）");
+                  if (existTask == null || !t.getTaskId().equals(existTask.getTaskId()))
+                  {
+                      return AjaxResult.error("该组合已在任务「" + t.getTaskNo()
+                              + "」中派过本支线，请先完成该任务");
+                  }
+              }
+          }
+      }
+      else
+      {
+          /*
+           * 无组合的单表派发：每张目标表都只能归一条未结单任务。
+           * 多表派发时，若某张表已经在另一条未结单任务里跑着本支线，
+           * 再挂到本次任务会让同一张表在同一支线上两处并行（且工序判重会被绕过），直接拒绝。
+           */
+          for (String fid : targetFileIds)
+          {
+              java.util.List<SysDevTask> owned = sysDevTaskMapper.selectOpenTaskByFileAndLine(fid, lineType);
+              if (owned == null)
+              {
+                  continue;
+              }
+              for (SysDevTask t : owned)
+              {
+                  if (existTask == null || !t.getTaskId().equals(existTask.getTaskId()))
+                  {
+                      FileManage f = fileManageMapper.selectFileManageById(fid);
+                      String fname = (f == null || StringUtils.isEmpty(f.getFileName())) ? fid : f.getFileName();
+                      return AjaxResult.error("需求「" + fname + "」已在任务「" + t.getTaskNo()
+                              + "」中派过本支线，请先完成该任务，或走临时派单（返工）");
+                  }
               }
           }
       }
@@ -1924,6 +1974,7 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
       task.setOrderNo(orderNo);
       task.setSourceFileId(fileId);
       task.setSourceAssignId(sourceAssignId);
+      task.setComboId(comboId);
       task.setRemark(remark);
       task.setCreateBy(SecurityUtils.getUsername());
       sysDevTaskMapper.insertSysDevTask(task);

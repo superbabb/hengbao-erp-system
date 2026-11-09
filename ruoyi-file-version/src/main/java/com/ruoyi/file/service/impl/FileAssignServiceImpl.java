@@ -33,6 +33,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.interceptor.TransactionAspectSupport;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.util.ArrayList;
@@ -208,6 +209,13 @@ public class FileAssignServiceImpl implements IFileAssignService
         if ("1".equals(fileManage.getIsFolder()))
         {
             return AjaxResult.error("文件夹不支持派发");
+        }
+
+        // 有组合的表不能单表派工业化组：组合是工业化线的派发单元
+        if (distinct.contains(DevGroupEnum.INDUSTRIAL.getCode())
+                && sysReqComboMapper.countCombosByFile(fileId) > 0)
+        {
+            return AjaxResult.error("该需求属于组合，工业化组请按组合派发");
         }
 
         String versionId = currentVersionId(fileId);
@@ -946,6 +954,7 @@ public class FileAssignServiceImpl implements IFileAssignService
             }
             int rows0 = sysDevTaskMapper.markTaskClosed(taskId, SecurityUtils.getUsername());
             log.info("[AssignSvc] 任务 {} 旧口径判定为完成 → 自动结单（影响行数={}）", taskId, rows0);
+            finishComboIfDone(task == null ? null : task.getComboId());
             return;
         }
 
@@ -973,8 +982,33 @@ public class FileAssignServiceImpl implements IFileAssignService
         log.info("[AssignSvc] 任务 {} 的支线「{}」已全部完结（{} 道）→ 自动结单（影响行数={}）",
                 taskId, line.getLabel(), finished, rows);
 
+        // 组合任务：全部结单后把组合置为已完成
+        finishComboIfDone(task.getComboId());
+
         // 结单后把任务覆盖的每一张需求表都收口（多表项目必须逐张处理）
         finishAllFilesOfTask(taskId, task.getSourceFileId());
+    }
+
+    /**
+     * 组合下任务全部结单时，把组合置为已完成（status 1 → 2）。
+     * 一条任务都没有时不动：组合可能刚派发、尚未建任务。
+     */
+    private void finishComboIfDone(String comboId)
+    {
+        if (StringUtils.isEmpty(comboId))
+        {
+            return;
+        }
+        if (sysDevTaskMapper.countTaskByCombo(comboId) <= 0)
+        {
+            return;
+        }
+        if (sysDevTaskMapper.countUnfinishedTaskByCombo(comboId) > 0)
+        {
+            return;
+        }
+        int rows = sysReqComboMapper.markComboFinished(comboId);
+        log.info("[AssignSvc] 组合 {} 的任务已全部结单 → 组合已完成（影响行数={}）", comboId, rows);
     }
 
     /**
@@ -2945,16 +2979,30 @@ public class FileAssignServiceImpl implements IFileAssignService
     /** 所有已派的组是否都做完了 */
     private boolean canFinish(String fileId)
     {
+        // 还有未完成的组合（未派发或已派发未完成）→ 不收口，等那条线也做完。
+        // 未派发的也要算：否则表被其他组收口到 60 后，该组合就永远派不出去了。
+        if (sysReqComboMapper.countUnfinishedComboByFile(fileId) > 0)
+        {
+            return false;
+        }
+        int comboCount = sysReqComboMapper.countCombosByFile(fileId);
         FileAssign query = new FileAssign();
         query.setFileId(fileId);
         query.setAssignLevel(LEVEL_GROUP);
         List<FileAssign> groups = fileAssignMapper.selectFileAssignList(query);
         if (groups == null || groups.isEmpty())
         {
-            return false;
+            // 只经组合派发、没有任何组级记录的表：组合已全完成即算完成
+            return comboCount > 0;
         }
         for (FileAssign groupAssign : groups)
         {
+            // 在组合中的表，工业化线由组合承载，旧的组级记录不参与收口
+            if (comboCount > 0
+                    && DevGroupEnum.INDUSTRIAL.getCode().equals(groupAssign.getGroupCode()))
+            {
+                continue;
+            }
             boolean done = isGroupDone(fileId, groupAssign);
             log.info("[AssignSvc] canFinish 组 {}（组级记录={}）完成={}",
                     groupAssign.getGroupCode(), groupAssign.getAssignId(), done);
@@ -3123,9 +3171,11 @@ public class FileAssignServiceImpl implements IFileAssignService
        ================================================================ */
 
     /**
-     * 按组合派发到组：成员表逐张写组级派发，再回写组合状态。
+     * 按组合派发到工业化组。
      * <p>
-     * 先统一预检再落库，否则逐表写入后才发现冲突会留下半成品。
+     * 成员表只做状态流转 40→50，不写组级派发记录 —— 派发主体是组合，
+     * 有组合的表不在 sys_file_assign 里留工业化组记录，因此不会出现在工业化待派清单里。
+     * 无组合的表仍走 {@link #assignToGroupInternal}，照旧写记录。
      */
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -3150,7 +3200,7 @@ public class FileAssignServiceImpl implements IFileAssignService
         {
             return AjaxResult.error("组合不存在");
         }
-        if ("1".equals(combo.getStatus()))
+        if (!"0".equals(combo.getStatus()))
         {
             return AjaxResult.error("该组合已派发，不能重复下发");
         }
@@ -3163,6 +3213,7 @@ public class FileAssignServiceImpl implements IFileAssignService
         }
 
         // 预检：逐表收集问题，一次性列出是哪几张表。
+        // 有组合的表没有工业化组派发记录，不能再用判重校验，只能查状态。
         java.util.List<String> problems = new java.util.ArrayList<>();
         for (com.ruoyi.file.domain.SysReqComboItem it : items)
         {
@@ -3174,18 +3225,21 @@ public class FileAssignServiceImpl implements IFileAssignService
                 problems.add("「" + name + "」需求表不存在");
                 continue;
             }
-            if (!ReqStatusEnum.ARCHIVED.getCode().equals(fm.getAuditStatus())
-                    && !ReqStatusEnum.DEVELOPING.getCode().equals(fm.getAuditStatus()))
+            if ("1".equals(fm.getIsFolder()))
             {
-                problems.add("「" + name + "」当前状态为「"
-                        + ReqStatusEnum.labelOf(fm.getAuditStatus()) + "」，不可派发");
+                problems.add("「" + name + "」是文件夹，不可派发");
                 continue;
             }
-            FileAssign existing = findGroupAssign(fid, currentVersionId(fid), group.getCode());
-            if (existing != null)
+            String st = fm.getAuditStatus();
+            if (ReqStatusEnum.FINISHED.getCode().equals(st))
             {
-                problems.add("「" + name + "」" + ("1".equals(existing.getCloseFlag())
-                        ? "已关闭本组派发，需走临时派单" : "已派发到本组"));
+                problems.add("「" + name + "」已完成，如需重做请先走临时派单");
+            }
+            else if (!ReqStatusEnum.ARCHIVED.getCode().equals(st)
+                    && !ReqStatusEnum.DEVELOPING.getCode().equals(st))
+            {
+                problems.add("「" + name + "」当前状态为「"
+                        + ReqStatusEnum.labelOf(st) + "」，不可派发");
             }
         }
         if (!problems.isEmpty())
@@ -3194,18 +3248,7 @@ public class FileAssignServiceImpl implements IFileAssignService
                     + String.join("；", problems));
         }
 
-        // 逐表写组级派发（含状态流转 40→50）
-        java.util.List<String> groupCodes = java.util.Collections.singletonList(group.getCode());
-        for (com.ruoyi.file.domain.SysReqComboItem it : items)
-        {
-            AjaxResult r = assignToGroupInternal(it.getFileId(), groupCodes, remark, null);
-            if (!isSuccess(r))
-            {
-                return r;
-            }
-        }
-
-        // 回写组合：assign_id 取槽位最小成员的组级派发记录
+        // 回写组合：主成员取槽位最小的那张，用于展示定位
         com.ruoyi.file.domain.SysReqComboItem main = items.get(0);
         for (com.ruoyi.file.domain.SysReqComboItem it : items)
         {
@@ -3215,11 +3258,12 @@ public class FileAssignServiceImpl implements IFileAssignService
                 main = it;
             }
         }
-        FileAssign mainAssign = findGroupAssign(main.getFileId(), currentVersionId(main.getFileId()),
-                group.getCode());
-        sysReqComboMapper.markComboAssigned(comboId,
-                mainAssign == null ? null : mainAssign.getAssignId(),
-                currentNickName(), group.getCode());
+        int rows = sysReqComboMapper.markComboAssigned(comboId, null, currentNickName(), group.getCode());
+        if (rows <= 0)
+        {
+            TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
+            return AjaxResult.error("该组合已派发，不能重复下发");
+        }
 
         log.info("[AssignSvc] 组合 {} 已派发到{}，成员 {} 张，主表 {}",
                 comboId, group.getLabel(), items.size(), main.getFileId());

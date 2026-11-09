@@ -88,6 +88,20 @@ export const constantRoutes = [
         meta: { title: '个人中心', icon: 'user' }
       }
     ]
+  },
+  {
+    // 工业化组按组合派发；入口在审核中心与组合管理，不占菜单位
+    path: '/combopublish',
+    component: Layout,
+    hidden: true,
+    children: [
+      {
+        path: '',
+        component: () => import('@/views/fileversion/combopublish/index'),
+        name: 'ComboPublish',
+        meta: { title: '组合派发', icon: 'component' }
+      }
+    ]
   }
 ]
 

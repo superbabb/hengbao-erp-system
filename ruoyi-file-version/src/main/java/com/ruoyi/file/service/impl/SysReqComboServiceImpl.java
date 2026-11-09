@@ -272,10 +272,8 @@ public class SysReqComboServiceImpl implements ISysReqComboService
         }
 
         /*
-         * 已入组的表不能再进新组合。候选表已经排除了它们，这里归底并给出可读提示
-         * （防前端缓存或直接调接口绕过）。
-         * 同一次生成里多个组合共享同一张表是笛卡尔积的必然，不在此列：
-         * 校验发生在写入前，此时这些表均未入组。
+         * 已入组的表可以再进新组合（重叠）。仅记日志便于排查，不阻断。
+         * 同一次生成内多组合共享同一张表是笛卡尔积的必然，不在此列。
          */
         if (!newFileIds.isEmpty())
         {
@@ -288,7 +286,8 @@ public class SysReqComboServiceImpl implements ISysReqComboService
                 {
                     names.add(o.getFileName());
                 }
-                return AjaxResult.error("以下需求表已在其他组合中，不能再组合：" + String.join("、", names));
+                log.info("[Combo] 本次生成的表中有 {} 张已属其他组合，允许重叠：{}",
+                        names.size(), String.join("、", names));
             }
         }
 
@@ -366,18 +365,69 @@ public class SysReqComboServiceImpl implements ISysReqComboService
     }
 
     @Override
-    public SysReqCombo selectByFileId(String fileId)
+    public List<SysReqCombo> selectListByFileId(String fileId)
     {
         if (StringUtils.isEmpty(fileId))
         {
-            return null;
+            return Collections.emptyList();
         }
-        SysReqCombo combo = sysReqComboMapper.selectComboByFileId(fileId);
-        if (combo != null)
+        List<SysReqCombo> list = sysReqComboMapper.selectCombosByFileId(fileId);
+        fillItems(list);
+        return list;
+    }
+
+    @Override
+    public List<SysReqCombo> selectDispatchableCombos(String keyword)
+    {
+        List<SysReqCombo> list = sysReqComboMapper.selectDispatchableCombos(keyword);
+        fillItems(list);
+        for (SysReqCombo combo : list)
         {
-            combo.setItems(sysReqComboMapper.selectItemsByComboId(combo.getComboId()));
+            markDispatchable(combo);
         }
-        return combo;
+        return list;
+    }
+
+    /**
+     * 成员均可派（已归档或开发中）才算可派，否则给出阻断原因。
+     * 成员失效（作废 / 驳回 / 删除）会让整组无法建任务，必须在选单时就挡下。
+     */
+    private void markDispatchable(SysReqCombo combo)
+    {
+        List<SysReqComboItem> items = combo.getItems();
+        if (items == null || items.isEmpty())
+        {
+            combo.setDispatchable(Boolean.FALSE);
+            combo.setBlockedReason("组合没有成员");
+            return;
+        }
+        if (combo.getElemCount() != null && items.size() != combo.getElemCount())
+        {
+            combo.setDispatchable(Boolean.FALSE);
+            combo.setBlockedReason("成员不齐（" + items.size() + "/" + combo.getElemCount() + "）");
+            return;
+        }
+        List<String> bad = new ArrayList<>();
+        for (SysReqComboItem it : items)
+        {
+            String name = StringUtils.isEmpty(it.getFileName()) ? it.getFileId() : it.getFileName();
+            if (StringUtils.isEmpty(it.getAuditStatus()))
+            {
+                bad.add(name + " 不存在");
+            }
+            else if (!STATUS_ARCHIVED.equals(it.getAuditStatus())
+                    && !STATUS_DEVELOPING.equals(it.getAuditStatus()))
+            {
+                bad.add(name + " 状态为 " + it.getAuditStatus());
+            }
+        }
+        if (!bad.isEmpty())
+        {
+            combo.setDispatchable(Boolean.FALSE);
+            combo.setBlockedReason(String.join("；", bad));
+            return;
+        }
+        combo.setDispatchable(Boolean.TRUE);
     }
 
     @Override
@@ -388,7 +438,7 @@ public class SysReqComboServiceImpl implements ISysReqComboService
         {
             return AjaxResult.error("组合不存在");
         }
-        if ("1".equals(combo.getStatus()))
+        if (!"0".equals(combo.getStatus()))
         {
             return AjaxResult.error("已派发的组合不能删除");
         }
