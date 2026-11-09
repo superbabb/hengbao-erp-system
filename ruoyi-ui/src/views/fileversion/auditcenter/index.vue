@@ -1194,7 +1194,8 @@ export default {
       this.assignForm = {
         fileId: row.fileId,
         fileName: row.currentVersionOriginalName || row.fileName,
-        groupCodes: [],
+        // 默认派给三个组，与常规流程一致；审核可按实际情况取消勾选
+        groupCodes: ['data', 'system', 'industrial'],
         remark: ''
       }
       // 每次打开重置需求列表，避免沿用上一份的输入

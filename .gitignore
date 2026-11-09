@@ -59,3 +59,5 @@ doc/*
 /ruoyi-ui/xuqiusystem/
 # build.bat 的发布输出目录（jar + 前端，体积大，每次重建）
 /release/
+/ruoyi-ui/dev.err
+/ruoyi-ui/dev.out
