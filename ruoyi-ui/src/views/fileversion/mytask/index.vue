@@ -10,563 +10,32 @@
     </el-tabs>
 
     <!-- ② 待我验收：派发人员 -->
-    <div v-if="activeTab === 'verify'" key="tab-verify" class="verify-section">
-      <!-- 搜索：只查需求名称，只作用于当前 Tab -->
-      <el-form :inline="true" size="small" class="tab-search">
-        <el-form-item label="需求名称" label-width="70px">
-          <el-input v-model="curKeyword" placeholder="输入需求名称" clearable style="width: 200px" />
-        </el-form-item>
-      </el-form>
-
-
-      <div class="section-title">
-        待我验收
-        <!-- 数量与两块实际渲染的行数同源（upperVerifyDisplayCount） -->
-        <el-tag v-if="upperVerifyDisplayCount" size="mini" type="success" effect="plain">
-          {{ upperVerifyDisplayCount }} 个任务
-        </el-tag>
-      </div>
-
-      <!-- 本站签并列两张表：系统组（按任务）、工业化组（按任务展开工序） -->
-      <div v-if="flt(upperVerifySystemTasks).length" class="verify-group-block">
-        <el-table v-loading="upperVerifyLoading"
-          :data="flt(upperVerifySystemTasks)" size="small" border style="margin-top:10px">
-          <el-table-column label="任务编号" prop="taskNo" width="130" align="center">
-            <template slot-scope="scope">{{ scope.row.taskNo || '--' }}</template>
-          </el-table-column>
-          <el-table-column label="项目"
-            prop="projectName" min-width="200" show-overflow-tooltip>
-            <template slot-scope="scope">{{ scope.row.projectName || '--' }}</template>
-          </el-table-column>
-          <el-table-column label="支线" width="110" align="center">
-            <template slot-scope="scope">
-              <el-tag v-if="scope.row.lineType" size="mini" type="success" effect="plain">
-                {{ lineLabel(scope.row.lineType) }}
-              </el-tag>
-              <span v-else>--</span>
-            </template>
-          </el-table-column>
-          <el-table-column label="需求表数" width="100" align="center">
-            <template slot-scope="scope">{{ scope.row.fileCount == null ? '--' : scope.row.fileCount }}</template>
-          </el-table-column>
-          <el-table-column label="开发人员" width="150" align="center" show-overflow-tooltip>
-            <template slot-scope="scope">{{ scope.row.devNames || '--' }}</template>
-          </el-table-column>
-          <el-table-column label="状态" width="100" align="center">
-            <template slot-scope="scope">
-              <!-- 本表只收有工序待验收的任务，状态恒为待验收 -->
-              <el-tag size="mini" type="warning">待验收</el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column label="操作" width="230" align="center" class-name="op-col">
-            <template slot-scope="scope">
-              <!-- 通过 / 退回作用在该任务这一批工序上。
-                   任务结单已改为自动：全部工序验收通过时由后端置 40，不再提供手动关闭。 -->
-              <el-button v-if="verifiableProcessOf(scope.row)" size="mini" type="primary"
-                @click="handleVerifyProcess(verifiableProcessOf(scope.row), true)">通过</el-button>
-              <el-button v-if="verifiableProcessOf(scope.row)" size="mini"
-                @click="handleVerifyProcess(verifiableProcessOf(scope.row), false)">退回</el-button>
-            </template>
-          </el-table-column>
-        </el-table>
-      </div>
-      <!-- 工业化组：任务级表格，展开看工序（四道串行工序），不拆成工序平铺 -->
-      <div v-if="flt(upperVerifyIndustrialTasks).length" class="verify-group-block">
-      <el-table v-loading="upperVerifyLoading" :data="flt(upperVerifyIndustrialTasks)"
-        size="small" border style="margin-top:10px">
-        <el-table-column label="任务编号" prop="taskNo" width="130" align="center">
-          <template slot-scope="scope">{{ scope.row.taskNo || '--' }}</template>
-        </el-table-column>
-        <!-- 列头固定为「需求」：本块全是非系统线任务 -->
-        <el-table-column label="需求"
-          prop="projectName" min-width="180" show-overflow-tooltip>
-          <template slot-scope="scope">
-            {{ scope.row.projectName || '--' }}
-            <el-tag v-if="scope.row.lineType === 'system' && scope.row.projectId"
-              size="mini" type="info" effect="plain" style="margin-left:6px">项目</el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column label="支线" width="100" align="center">
-          <template slot-scope="scope">
-            <el-tag v-if="scope.row.lineType" size="mini" type="success" effect="plain">
-              {{ lineLabel(scope.row.lineType) }}
-            </el-tag>
-            <span v-else>--</span>
-          </template>
-        </el-table-column>
-        <el-table-column label="开发人员" width="110" align="center">
-          <template slot-scope="scope">
-            {{ scope.row.developUserNickName || scope.row.developUserName || '--' }}
-          </template>
-        </el-table-column>
-        <!-- 待验收提交时间：取待验收工序的 dev_finish_time。
-             工业化线任务的 real_finish_time 不写入（恒为空），不能用。 -->
-        <el-table-column label="待验收提交时间" width="150" align="center">
-          <template slot-scope="scope">
-            {{ parseTime(pendingProcessOf(scope.row).devFinishTime, '{y}-{m}-{d} {h}:{i}') || '--' }}
-          </template>
-        </el-table-column>
-        <el-table-column label="操作" min-width="240" align="center" class-name="op-col">
-          <template slot-scope="scope">
-            <el-button size="mini" type="text" icon="el-icon-document"
-              @click="handleOpenReport(scope.row)">汇总</el-button>
-            <!--
-              系统线只有一个工序，验收直接在这一列做，不必展开工序明细。
-              判据用 verifiableProcessOf（该任务下 status='1' 的那道），
-              与系统组平铺表格一致；复用同一个 handleVerifyProcess。
-            -->
-            <template v-if="scope.row.lineType === 'system'">
-              <el-button v-if="verifiableProcessOf(scope.row)" size="mini" type="primary"
-                @click="handleVerifyProcess(verifiableProcessOf(scope.row), true)">通过</el-button>
-              <el-button v-if="verifiableProcessOf(scope.row)" size="mini"
-                @click="handleVerifyProcess(verifiableProcessOf(scope.row), false)">退回</el-button>
-            </template>
-          </template>
-        </el-table-column>
-        <el-table-column type="expand" label="工序明细" width="90" align="center">
-          <template slot-scope="scope">
-            <div class="task-process-wrap">
-              <el-table :data="scope.row.processes || []" size="mini" border>
-                <el-table-column label="过程" min-width="180">
-                  <template slot-scope="s">{{ s.row.seqNo }}. {{ s.row.processName }}</template>
-                </el-table-column>
-                <el-table-column label="支线" width="130" align="center">
-                  <template slot-scope="s">
-                    <el-tag v-if="s.row.lineType" size="mini" effect="plain">
-                      {{ lineLabel(s.row.lineType) }}
-                    </el-tag>
-                    <span v-else>--</span>
-                  </template>
-                </el-table-column>
-                <el-table-column label="提交人" width="110" align="center">
-                  <template slot-scope="s">{{ s.row.devUserName || '--' }}</template>
-                </el-table-column>
-                <!-- 开发人员点「完成」后写入的时间；未提交的工序为空 -->
-                <el-table-column label="完成时间" width="150" align="center">
-                  <template slot-scope="s">
-                    {{ parseTime(s.row.devFinishTime, '{y}-{m}-{d} {h}:{i}') || '--' }}
-                  </template>
-                </el-table-column>
-                <el-table-column label="开发说明" min-width="420" class-name="cell-remark">
-                  <template slot-scope="s">{{ s.row.devRemark || '--' }}</template>
-                </el-table-column>
-                <el-table-column label="状态" width="100" align="center">
-                  <template slot-scope="s">
-                    <el-tag size="mini" :type="processStatusType(s.row.status, s.row)">{{ processStatusLabel(s.row.status, s.row) }}</el-tag>
-                  </template>
-                </el-table-column>
-                <el-table-column label="操作" width="170" align="center">
-                  <template slot-scope="s">
-                    <template v-if="s.row.status === '1'">
-                      <el-button size="mini" type="primary"
-                        @click="handleVerifyProcess(s.row, true)">通过</el-button>
-                      <el-button size="mini" @click="handleVerifyProcess(s.row, false)">退回</el-button>
-                    </template>
-                    <span v-else>--</span>
-                  </template>
-                </el-table-column>
-              </el-table>
-            </div>
-          </template>
-        </el-table-column>
-      </el-table>
-      </div>
-
-      <!-- 空提示判据同 upperVerifyDisplayCount，避免留下既无表格也无提示的空白面板 -->
-      <div v-if="!verifyLoading && !upperVerifyLoading && !upperVerifyDisplayCount" class="empty-tip">
-        当前没有待处理的任务
-      </div>
-    </div>
+    <verify-panel v-if="activeTab === 'verify'" key="tab-verify"
+      :verify-loading="verifyLoading" :upper-verify-loading="upperVerifyLoading"
+      :tasks="upperVerifyTasks" :keyword.sync="curKeyword"
+      @verify-process="handleVerifyProcess" @open-report="handleOpenReport" />
 
     <!-- ① 过程清单：待完成 / 待验收 / 已完成 / 全部（开发人员） -->
     <!-- 数据范围由后端按登录用户（dev_user_id）锁定，前端无需指定 -->
-    <div v-else-if="isProcessTab" key="tab-process">
-      <!-- 搜索：只查需求名称，只作用于当前 Tab -->
-      <el-form :inline="true" size="small" class="tab-search">
-        <el-form-item label="需求名称" label-width="70px">
-          <el-input v-model="curKeyword" placeholder="输入需求名称" clearable style="width: 200px" />
-        </el-form-item>
-      </el-form>
-
-
-    <el-table v-loading="loading" :data="processRows" size="small" border
-      :row-class-name="rowClassName" :cell-class-name="cellClassName">
-      <el-table-column label="需求名称" prop="fileName" min-width="220" show-overflow-tooltip>
-        <template slot-scope="scope">{{ scope.row.fileName || '--' }}</template>
-      </el-table-column>
-      <el-table-column v-if="!isDataTab" label="任务编号" width="150" align="center">
-        <template slot-scope="scope">{{ scope.row.taskNo || '---' }}</template>
-      </el-table-column>
-      <el-table-column v-if="!isDataTab" label="线路" width="130" align="center">
-        <template slot-scope="scope">
-          <el-tag size="mini" effect="plain">{{ lineLabel(scope.row.lineType) }}</el-tag>
-        </template>
-      </el-table-column>
-      <el-table-column v-if="!isDataTab" label="过程" min-width="200">
-        <template slot-scope="scope">
-          <span>{{ scope.row.seqNo }}. {{ scope.row.processName }}</span>
-          <el-tag v-if="scope.row.needAttach === '1'" size="mini" type="warning" effect="plain"
-            style="margin-left:6px">需附件</el-tag>
-        </template>
-      </el-table-column>
-      <!-- 期望完成时间：字段在任务上，展开过程行时带下来；数据组无任务，不显示 -->
-      <el-table-column v-if="!isDataTab" label="期望完成时间" width="150" align="center">
-        <template slot-scope="scope">
-          {{ parseTime(scope.row.expectFinishTime, '{y}-{m}-{d} {h}:{i}') || '--' }}
-        </template>
-      </el-table-column>
-      <!-- 实际完成时间：取过程级 dev_finish_time，开发人员点「完成」时写入；
-           「待完成」页签下该列必为空，故不显示 -->
-      <el-table-column v-if="!isDataTab && activeTab !== '0'" label="实际完成时间" width="150" align="center">
-        <template slot-scope="scope">
-          {{ parseTime(scope.row.devFinishTime, '{y}-{m}-{d} {h}:{i}') || '--' }}
-        </template>
-      </el-table-column>
-      <el-table-column label="状态" width="100" align="center">
-        <template slot-scope="scope">
-          <el-tag :type="processStatusType(scope.row.status, scope.row)" size="mini">{{ processStatusLabel(scope.row.status, scope.row) }}</el-tag>
-        </template>
-      </el-table-column>
-      <el-table-column label="说明 / 意见" min-width="420" class-name="cell-remark">
-        <template slot-scope="scope">
-          <span v-if="scope.row.status === '2' && scope.row.verifyRemark">{{ scope.row.verifyRemark }}</span>
-          <span v-else-if="scope.row.devRemark">{{ scope.row.devRemark }}</span>
-          <span v-else>--</span>
-        </template>
-      </el-table-column>
-      <el-table-column label="操作" width="200" align="center" fixed="right">
-        <template slot-scope="scope">
-          <!-- 只有「未开始」能点；权限由后端 @PreAuthorize 把关 -->
-          <el-button v-if="scope.row.status === '0'" key="btn-finish" size="mini" type="primary"
-            icon="el-icon-check" @click="handleComplete(scope.row)">完成</el-button>
-          <span v-else-if="scope.row.status === '1'" class="waiting-text">等待验收</span>
-          <span v-else class="done-text">已完成</span>
-          <!-- 详情：看本任务关联的需求表（数据组无任务，不显示） -->
-          <el-button v-if="!isDataTab && scope.row.taskId" size="mini" type="text"
-            @click="handleOpenTaskDetail(scope.row)">详情</el-button>
-        </template>
-      </el-table-column>
-    </el-table>
-
-    <div v-if="!loading && !list.length" class="empty-tip">
-      当前没有需要处理的任务
-    </div>
-    </div>
-
-
-    <div v-else-if="activeTab === 'pendingAssign'" key="tab-pending-assign">
-      <!-- 搜索：只查需求名称，只作用于当前 Tab -->
-      <el-form :inline="true" size="small" class="tab-search">
-        <el-form-item label="需求名称" label-width="70px">
-          <el-input v-model="curKeyword" placeholder="输入需求名称" clearable style="width: 200px" />
-        </el-form-item>
-        <!-- 组合行会污染按需求表名的搜索，可只选其中一类 -->
-        <el-form-item label="类型" label-width="40px">
-          <el-select v-model="pendingAssignType" placeholder="全部" clearable style="width: 130px">
-            <el-option label="需求表" value="file" />
-            <el-option label="组合派发" value="combo" />
-          </el-select>
-        </el-form-item>
-      </el-form>
-
-        <!-- 待分派按组拆三块：系统组 / 工业化组 / 数据组，各带条目数统计 -->
-
-        <!-- 系统组：按**项目**聚合，一行 = 一个项目 -->
-        <div v-if="flt(pendingAssignSystemRows).length" class="verify-group-block">
-          <div class="verify-group-title">
-            系统组
-            <el-tag size="mini" type="success" effect="plain">{{ flt(pendingAssignSystemRows).length }} 条</el-tag>
-          </div>
-          <el-table v-loading="dispatchLoading" :data="flt(pendingAssignSystemRows)" size="small" border>
-            <!-- 首列只显示需求表名（派发仍按项目展开，但列上不暴露项目名）；名字点一下即下载 -->
-            <el-table-column label="需求表" prop="fileName" min-width="200" show-overflow-tooltip>
-              <template slot-scope="scope">
-                <el-link v-if="scope.row.fileId" type="primary" :underline="false"
-                  @click.stop="handleDownloadFile(scope.row)">{{ scope.row.fileName || '--' }}</el-link>
-                <span v-else>{{ scope.row.fileName || '--' }}</span>
-              </template>
-            </el-table-column>
-            <el-table-column label="需求编号" width="150" align="center">
-              <template slot-scope="scope">{{ scope.row.reqCode || '---' }}</template>
-            </el-table-column>
-            <el-table-column label="存放路径" prop="currentPath" min-width="170" show-overflow-tooltip>
-              <template slot-scope="scope">{{ scope.row.currentPath || '--' }}</template>
-            </el-table-column>
-            <el-table-column label="审核派发人" width="110" align="center">
-              <template slot-scope="scope">{{ scope.row.assignByName || '--' }}</template>
-            </el-table-column>
-            <el-table-column label="操作" width="210" align="center" fixed="right">
-              <template slot-scope="scope">
-                <el-button size="mini" type="primary"
-                  @click="handleOpenDispatch(scope.row)">逐工序派人</el-button>
-                <el-button size="mini" type="danger" plain
-                  @click="handleTerminateLine(scope.row)">终止</el-button>
-              </template>
-            </el-table-column>
-          </el-table>
-        </div>
-
-        <!-- 工业化组 / 数据组：逐表显示，结构相同，走同一个 v-for -->
-        <div v-for="blk in pendingAssignBlocks" :key="blk.key" class="verify-group-block">
-          <div class="verify-group-title">
-            {{ blk.title }}
-            <el-tag size="mini" type="success" effect="plain">{{ blk.rows.length }} 条</el-tag>
-          </div>
-          <el-table v-loading="dispatchLoading" :data="blk.rows" size="small" border>
-            <el-table-column label="需求名称" prop="fileName" min-width="240">
-              <template slot-scope="scope">
-                <!-- 组合行：整体一行，列出全部成员，按组合派人 -->
-                <div v-if="scope.row.comboId" class="combo-cell">
-                  <el-tag size="mini" type="warning" effect="plain">
-                    组合 {{ scope.row.comboFileCount }} 张
-                  </el-tag>
-                  <div v-for="(n, i) in comboMemberNames(scope.row)" :key="i" class="combo-member">
-                    {{ i + 1 }}. {{ n }}
-                  </div>
-                </div>
-                <template v-else>
-                  <el-link v-if="hasRealFile(scope.row)" type="primary" :underline="false"
-                    @click.stop="handleDownloadFile(scope.row)">{{ scope.row.fileName || '--' }}</el-link>
-                  <span v-else>{{ scope.row.fileName || '--' }}</span>
-                </template>
-              </template>
-            </el-table-column>
-            <el-table-column label="需求编号" width="150" align="center">
-              <template slot-scope="scope">{{ scope.row.reqCode || '---' }}</template>
-            </el-table-column>
-            <el-table-column label="存放路径" prop="currentPath" min-width="170" show-overflow-tooltip>
-              <template slot-scope="scope">{{ scope.row.currentPath || '--' }}</template>
-            </el-table-column>
-            <el-table-column label="审核派发人" width="110" align="center">
-              <template slot-scope="scope">{{ scope.row.assignByName || '--' }}</template>
-            </el-table-column>
-            <el-table-column v-if="blk.showAction" label="操作" width="210" align="center" fixed="right">
-              <template slot-scope="scope">
-                <!-- 整列按 blk.showAction 显隐：数据组不派人，无操作列 -->
-                <el-button size="mini" type="primary"
-                  @click="handleOpenDispatch(scope.row)">逐工序派人</el-button>
-                <el-button size="mini" type="danger" plain
-                  @click="handleTerminateLine(scope.row)">终止</el-button>
-              </template>
-            </el-table-column>
-          </el-table>
-        </div>
-
-        <!-- 三块都空时的提示 -->
-        <div v-if="!dispatchLoading && !flt(pendingAssignSystemRows).length && !pendingAssignBlocks.length" class="empty-tip">
-          当前没有待派发的需求
-        </div>
-
-        <!-- 已派人（可更换开发人员）：只列出还有未开始过程、且尚未被上级验收的线 -->
-        <div class="section-title" style="margin-top:20px">
-          已派人（可更换开发人员）
-          <el-tag v-if="reassignableDisplayCount" size="mini" type="info" effect="plain">
-            {{ reassignableDisplayCount }} 条
-          </el-tag>
-        </div>
-        <!-- 系统组：按任务派发，一行 = 一个任务（换人整批生效） -->
-        <el-table v-if="flt(reassignableSystemRows).length" v-loading="dispatcherLoading"
-          :data="flt(reassignableSystemRows)" size="small" border style="margin-top:10px">
-          <el-table-column label="任务编号" prop="taskNo" width="130" align="center">
-            <template slot-scope="scope">{{ scope.row.taskNo || '--' }}</template>
-          </el-table-column>
-          <el-table-column label="项目" prop="projectName" min-width="220" show-overflow-tooltip>
-            <template slot-scope="scope">{{ scope.row.projectName || scope.row.fileName || '--' }}</template>
-          </el-table-column>
-          <el-table-column label="支线" width="130" align="center">
-            <template slot-scope="scope">
-              <el-tag v-if="scope.row.lineType" size="mini" effect="plain">
-                {{ lineLabel(scope.row.lineType) }}
-              </el-tag>
-              <span v-else>--</span>
-            </template>
-          </el-table-column>
-          <el-table-column label="需求表数" width="100" align="center">
-            <template slot-scope="scope">{{ scope.row.taskFileCount == null ? '--' : scope.row.taskFileCount }}</template>
-          </el-table-column>
-          <el-table-column label="当前开发人员" width="150" align="center" show-overflow-tooltip>
-            <template slot-scope="scope">
-              {{ scope.row.devUserNickName || scope.row.devUserName || '--' }}
-            </template>
-          </el-table-column>
-          <el-table-column label="操作" width="120" align="center" fixed="right">
-            <template slot-scope="scope">
-              <!-- 更换人员：整批工序一起换（同一任务下的同编码工序） -->
-              <el-button size="mini" type="warning"
-                @click="handleOpenReassign(scope.row)">更换人员</el-button>
-            </template>
-          </el-table-column>
-        </el-table>
-        <!-- 工业化组：一表一派，一行 = 一道工序 -->
-        <el-table v-if="flt(reassignableIndustrialRows).length" v-loading="dispatcherLoading"
-          :data="flt(reassignableIndustrialRows)" size="small" border style="margin-top:10px">
-          <el-table-column label="需求名称" prop="fileName" min-width="220" show-overflow-tooltip>
-            <template slot-scope="scope">{{ scope.row.fileName || '--' }}</template>
-          </el-table-column>
-          <el-table-column label="需求编号" width="160" align="center">
-            <template slot-scope="scope">{{ scope.row.reqCode || '---' }}</template>
-          </el-table-column>
-          <el-table-column label="支线" width="130" align="center">
-            <template slot-scope="scope">
-              <el-tag size="mini" effect="plain">{{ lineLabel(scope.row.lineType) }}</el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column label="工序" min-width="130" show-overflow-tooltip>
-            <template slot-scope="scope">{{ scope.row.processName || '--' }}</template>
-          </el-table-column>
-          <el-table-column label="当前开发人员" width="140" align="center">
-            <template slot-scope="scope">
-              {{ scope.row.devUserNickName || scope.row.devUserName || '--' }}
-            </template>
-          </el-table-column>
-          <el-table-column label="操作" width="120" align="center" fixed="right">
-            <template slot-scope="scope">
-              <el-button size="mini" type="warning"
-                @click="handleOpenReassign(scope.row)">更换人员</el-button>
-            </template>
-          </el-table-column>
-        </el-table>
-        <div v-if="!dispatcherLoading && !reassignableDisplayCount" class="empty-tip">
-          当前没有数据
-        </div>
-    </div>
+    <process-list-panel v-else-if="isProcessTab" key="tab-process"
+      :loading="loading" :rows="processRows" :active-tab="activeTab"
+      :is-data-tab="isDataTab" :keyword.sync="curKeyword"
+      @complete="handleComplete" @open-detail="handleOpenTaskDetail" />
+    <pending-assign-panel v-else-if="activeTab === 'pendingAssign'" key="tab-pending-assign"
+      :dispatch-loading="dispatchLoading" :dispatcher-loading="dispatcherLoading"
+      :dispatch-list="dispatchList" :reassignable="reassignable"
+      :keyword.sync="curKeyword" :pending-type.sync="pendingAssignType"
+      @download-file="handleDownloadFile" @open-dispatch="handleOpenDispatch"
+      @terminate="handleTerminateLine" @open-reassign="handleOpenReassign" />
 
     <!-- ⑤ 返工（临时派单） -->
-    <div v-else-if="activeTab === 'rework'" key="tab-rework">
-        <!-- 临时派单入口 -->
-        <div style="margin-bottom:10px">
-          <el-button type="warning" plain size="small" icon="el-icon-plus"
-            @click="handleOpenTempDispatch">临时派单</el-button>
-          <!-- 无需求表建任务：仅系统组派发人员使用 -->
-          <el-button v-if="!isIndustrialDispatcher" type="info" plain size="small" icon="el-icon-document-add"
-            @click="handleOpenNoReqDispatch">无需求表建任务</el-button>
-        </div>
-        <!-- 系统组：一行 = 一个任务 -->
-        <el-table v-if="reworkableSystem.length" v-loading="dispatcherLoading"
-          :data="reworkableSystem" size="small" border :key="'rework-sys'">
-          <el-table-column label="任务名称" min-width="260" show-overflow-tooltip>
-            <template slot-scope="scope">
-              {{ scope.row.projectName || scope.row.fileName || scope.row.taskNo || '--' }}
-            </template>
-          </el-table-column>
-          <el-table-column label="任务编号" width="150" align="center">
-            <template slot-scope="scope">{{ scope.row.taskNo || '--' }}</template>
-          </el-table-column>
-          <el-table-column label="需求表数" width="100" align="center">
-            <template slot-scope="scope">
-              {{ scope.row.taskFileCount == null ? '--' : scope.row.taskFileCount }}
-            </template>
-          </el-table-column>
-          <el-table-column label="当前开发人员" width="160" align="center">
-            <template slot-scope="scope">
-              {{ scope.row.devUserNickName || scope.row.devUserName || '--' }}
-            </template>
-          </el-table-column>
-          <el-table-column label="操作" width="110" align="center" fixed="right">
-            <template slot-scope="scope">
-              <el-button size="mini" type="danger" plain
-                @click="handleOpenRework(scope.row)">返工</el-button>
-            </template>
-          </el-table-column>
-        </el-table>
-
-        <!-- 工业化组：一行 = 一个任务，可逐工序回溯；首列直接显示任务下的需求表名称 -->
-        <el-table v-if="reworkableIndustrial.length" v-loading="dispatcherLoading"
-          :data="reworkableIndustrial" size="small" border :key="'rework-ind'"
-          :style="{ marginTop: reworkableSystem.length ? '12px' : '0' }">
-          <el-table-column label="需求表名称" min-width="320" show-overflow-tooltip>
-            <template slot-scope="scope">
-              {{ scope.row.fileNames || scope.row.fileName || scope.row.taskNo || '--' }}
-            </template>
-          </el-table-column>
-          <el-table-column label="任务编号" width="150" align="center">
-            <template slot-scope="scope">{{ scope.row.taskNo || '--' }}</template>
-          </el-table-column>
-          <el-table-column label="支线" width="130" align="center">
-            <template slot-scope="scope">
-              <el-tag size="mini" effect="plain">{{ lineLabel(scope.row.lineType) }}</el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column label="当前开发人员" width="150" align="center">
-            <template slot-scope="scope">
-              {{ scope.row.devUserNickName || scope.row.devUserName || '--' }}
-            </template>
-          </el-table-column>
-          <el-table-column label="操作" width="130" align="center" fixed="right">
-            <template slot-scope="scope">
-              <el-button size="mini" type="danger" plain
-                @click="handleOpenRework(scope.row)">返工</el-button>
-            </template>
-          </el-table-column>
-        </el-table>
-
-        <div v-if="!dispatcherLoading && !reworkableSystem.length && !reworkableIndustrial.length"
-          class="empty-tip">当前没有可返工的任务</div>
-    </div>
-
-    <!-- ⑥ 待结单：未结单的任务 —— 进行中(20) + 待结单(30) -->
-    <div v-else-if="activeTab === 'closing'" key="tab-closing">
-      <!-- 搜索：只查需求名称，只作用于当前 Tab -->
-      <el-form :inline="true" size="small" class="tab-search">
-        <el-form-item label="需求名称" label-width="70px">
-          <el-input v-model="curKeyword" placeholder="输入需求名称" clearable style="width: 200px" />
-        </el-form-item>
-      </el-form>
-
-        <el-table v-loading="closingLoading" :data="flt(closingList)" size="small" border
-          :row-class-name="closingRowClass">
-          <el-table-column label="任务编号" prop="taskNo" width="140" align="center">
-            <template slot-scope="scope">{{ scope.row.taskNo || '--' }}</template>
-          </el-table-column>
-          <el-table-column label="需求" prop="projectName" min-width="200" show-overflow-tooltip>
-            <template slot-scope="scope">
-              {{ scope.row.projectName || '--' }}
-              <el-tag v-if="scope.row.lineType === 'system' && scope.row.projectId"
-                size="mini" type="info" effect="plain" style="margin-left:6px">项目</el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column label="稿号" prop="orderNo" width="130" show-overflow-tooltip>
-            <template slot-scope="scope">{{ scope.row.orderNo || '--' }}</template>
-          </el-table-column>
-          <el-table-column label="支线" width="130" align="center">
-            <template slot-scope="scope">
-              <el-tag v-if="scope.row.lineType" size="mini" effect="plain">
-                {{ lineLabel(scope.row.lineType) }}
-              </el-tag>
-              <span v-else>--</span>
-            </template>
-          </el-table-column>
-          <el-table-column label="开发人员" width="120" align="center">
-            <template slot-scope="scope">
-              {{ scope.row.developUserNickName || scope.row.developUserName || '--' }}
-            </template>
-          </el-table-column>
-          <el-table-column label="期望完成时间" width="160" align="center">
-            <template slot-scope="scope">
-              <span :class="{ 'overdue-text': closingOverdue(scope.row) }">
-                {{ parseTime(scope.row.expectFinishTime, '{y}-{m}-{d} {h}:{i}') || '--' }}
-              </span>
-            </template>
-          </el-table-column>
-          <!-- 实际完成时间：任务级 real_finish_time，开发人员提交完成时写入 -->
-          <el-table-column label="实际完成时间" width="160" align="center">
-            <template slot-scope="scope">
-              {{ parseTime(scope.row.realFinishTime, '{y}-{m}-{d} {h}:{i}') || '--' }}
-            </template>
-          </el-table-column>
-          <el-table-column label="状态" width="100" align="center">
-            <template slot-scope="scope">
-              <el-tag :type="scope.row.taskStatus === '30' ? 'warning' : 'primary'" size="mini">
-                {{ scope.row.taskStatus === '30' ? '待结单' : '进行中' }}
-              </el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column label="执行备注" prop="workerRemark" min-width="420" class-name="cell-remark">
-            <template slot-scope="scope">{{ scope.row.workerRemark || '--' }}</template>
-          </el-table-column>
-        </el-table>
-    </div>
-
+    <rework-panel v-else-if="activeTab === 'rework'" key="tab-rework"
+      :loading="dispatcherLoading" :system-rows="reworkableSystem"
+      :industrial-rows="reworkableIndustrial" :is-industrial-dispatcher="isIndustrialDispatcher"
+      @open-temp="handleOpenTempDispatch" @open-no-req="handleOpenNoReqDispatch"
+      @rework="handleOpenRework" />
+    <closing-panel v-else-if="activeTab === 'closing'" key="tab-closing"
+      :loading="closingLoading" :rows="closingList" :keyword.sync="curKeyword" />
     <div v-else-if="activeTab === 'adminAll'" key="tab-admin-all">
       <div class="admin-search-bar">
         <el-input v-model="adminKeyword" size="small" clearable
@@ -1031,6 +500,11 @@ import { devLabel } from '@/utils/fileversion/format'
 
 import adminVirtualScroll from './mixins/adminVirtualScroll'
 import tempComboPick from './mixins/tempComboPick'
+import ClosingPanel from './components/ClosingPanel'
+import ProcessListPanel from './components/ProcessListPanel'
+import ReworkPanel from './components/ReworkPanel'
+import PendingAssignPanel from './components/PendingAssignPanel'
+import VerifyPanel from './components/VerifyPanel'
 
 /* 任务视图筛选栏的下拉选项：值必须与库里已有数据对得上 */
 const CATEGORY_OPTIONS = TASK_CATEGORIES.map(c => ({ value: c.value, label: c.label }))
@@ -1038,6 +512,7 @@ const CATEGORY_OPTIONS = TASK_CATEGORIES.map(c => ({ value: c.value, label: c.la
 export default {
   name: 'MyTask',
   mixins: [adminVirtualScroll, tempComboPick],
+  components: { ClosingPanel, ProcessListPanel, ReworkPanel, PendingAssignPanel, VerifyPanel },
   data() {
     return {
       loading: false,
@@ -1291,103 +766,11 @@ export default {
     },
     /** 当前标签是不是「过程清单」那四个之一 */
     isProcessTab() {
-      return ['0', '1', '2', 'all', 'dataTodo', 'dataDone'].indexOf(this.activeTab) >= 0
-    },
-    /**
-     * 当前登录人是否工业化组派发人员：决定「汇总」弹窗是否显示「过程 / 状态」两列。
-     * <p>
-     * 用角色同步判断：myGroups 要等接口返回，拿它会让这两列晚一拍出现。
-     */
-    isIndustrialDispatcher() {
-      return checkRole(['industrial_leader'])
-    },
-    /**
-     * 「待我验收」系统组的任务行：一行 = 一个任务。
-     * <p>
-     * 只保留有工序已提交待验收（status='1'）的任务：系统线派发即开工（20），
-     * 若只按任务状态筛，刚派出去还一道工序都没动的任务也会出现在这里。
-     * 验收/退回本来就作用在 status='1' 那道工序上，无此工序时这一行无从操作。
-     */
-    upperVerifySystemTasks() {
-      return (this.upperVerifyTasks || [])
-        .filter(t => (t.groupCode || '') === 'system')
-        .filter(t => !!this.verifiableProcessOf(t))
-        .map(t => {
-          const ps = t.processes || []
-          const names = []
-          ps.forEach(p => {
-            // 优先昵称：账号（D4746 之类）单独看不知道是谁
-            const n = p.devUserNickName || p.devUserName
-            if (n && names.indexOf(n) < 0) {
-              names.push(n)
-            }
-          })
-          return Object.assign({}, t, { devNames: names.join('、'), fileCount: t.fileCount })
-        })
-    },
-    /**
-     * 「待我验收」工业化组的任务行：工业化线四道串行工序，保留任务级视图。
-     * 判据取 `!== 'system'`，避免 groupCode 为空的任务从两张表里同时消失；
-     * 只留有工序待验收（status='1'）的任务。
-     */
-    upperVerifyIndustrialTasks() {
-      return (this.upperVerifyTasks || [])
-        .filter(t => (t.groupCode || '') !== 'system')
-        .filter(t => !!this.verifiableProcessOf(t))
-    },
-    /** 「待我验收」标题旁的数量：等于两块表格实际渲染的行数（含搜索过滤后的结果） */
-    upperVerifyDisplayCount() {
-      return this.flt(this.upperVerifySystemTasks).length
-        + this.flt(this.upperVerifyIndustrialTasks).length
-    },
-    /**
-     * 「已派人」系统组的行：任务级，一行 = 一个任务。
-     * 系统线按项目派发（一次 N 张表 → N 道同编码工序），列表不能按工序铺开。
-     */
-    reassignableSystemRows() {
-      return (this.reassignable || [])
-        .filter(r => (r.groupCode || '') === 'system')
-        .map(r => Object.assign({}, r, { fileName: r.projectName || r.fileName }))
-    },
-    /** 换人弹窗面对的是系统线（整批）还是工业化线（单道） */
-    isSystemReassign() {
       return (this.reassignForm.groupCode || '') === 'system'
     },
     /** 该任务该工序编码下是否分属多个开发人员 */
     reassignMixed() {
       return (this.reassignForm.oldDevCount || 1) > 1
-    },
-    /** 「已派人」工业化组的行：一表一派，一行 = 一道工序 */
-    reassignableIndustrialRows() {
-      return (this.reassignable || []).filter(r => (r.groupCode || '') !== 'system')
-    },
-    /** 「已派人」标题旁的数量：两块表格实际渲染的行数 */
-    reassignableDisplayCount() {
-      return this.flt(this.reassignableSystemRows).length
-        + this.flt(this.reassignableIndustrialRows).length
-    },
-    /** 「待分派」系统组的行 */
-    pendingAssignSystemRows() {
-      return this.byPendingType((this.dispatchList || []).filter(r => (r.groupCode || '') === 'system'))
-    },
-    /** 「待分派」：工业化组的行 —— 逐表显示（工业化线一表一派，不按项目） */
-    pendingAssignIndustrialRows() {
-      return this.byPendingType((this.dispatchList || []).filter(r => (r.groupCode || '') === 'industrial'))
-    },
-    /** 「待分派」：数据组的行 —— 自助式，单独一块 */
-    pendingAssignDataRows() {
-      return this.byPendingType((this.dispatchList || []).filter(r => (r.groupCode || '') === 'data'))
-    },
-    /**
-     * 工业化组 / 数据组两块（列结构相同，模板一个 v-for）。
-     * 系统组列不同，单独写；搜索无结果时整块不渲染。
-     */
-    pendingAssignBlocks() {
-      return [
-        { key: 'industrial', title: '工业化组', rows: this.flt(this.pendingAssignIndustrialRows), showAction: true },
-        // 数据组只监看、不派人，故不给「逐工序派人」按钮
-        { key: 'data', title: '数据组', rows: this.flt(this.pendingAssignDataRows), showAction: false }
-      ].filter(b => b.rows.length)
     },
     /** 临时派单要派的组：只有一个时直接用 myGroups[0] */
     tempGroupCode() {
@@ -1483,31 +866,6 @@ export default {
       const t = new Date(String(row.expectFinishTime).replace(/-/g, '/').replace('T', ' '))
       return isNaN(t.getTime()) ? null : t.getTime()
     },
-    /** 是否已超期：只在「待完成」页签判、且期望时间早于此刻 */
-    isOverdue(row) {
-      if (String(this.activeTab) !== '0') {
-        return false
-      }
-      const t = this.expectTime(row)
-      return t !== null && t < Date.now()
-    },
-    /** 超期行整行标红 */
-    rowClassName({ row }) {
-      return this.isOverdue(row) ? 'overdue-row' : ''
-    },
-    /**
-     * 超期行的单元格标红，状态列与操作列除外。
-     */
-    cellClassName({ row, column }) {
-      if (!this.isOverdue(row)) {
-        return ''
-      }
-      const label = column && column.label
-      if (label === '操作' || label === '状态') {
-        return ''
-      }
-      return 'overdue-cell'
-    },
     /** 按当前 Tab 的关键词过滤行；只在当前 Tab 的数据内生效 */
     flt(rows) {
       const k = (this.curKeyword || '').trim().toLowerCase()
@@ -1518,17 +876,6 @@ export default {
         const name = r.fileName || r.projectName || ''
         return String(name).toLowerCase().indexOf(k) >= 0
       })
-    },
-    /**
-     * 待分派类型筛选：组合行会污染根据需求表名的搜索，故提供按类型过滤。
-     * 空值不过滤（需求表与组合都显示）。
-     */
-    byPendingType(rows) {
-      if (!this.pendingAssignType) {
-        return rows || []
-      }
-      const wantCombo = this.pendingAssignType === 'combo'
-      return (rows || []).filter(r => !!r.comboId === wantCombo)
     },
     /** 查询「我的任务」—— 只在过程标签下有意义 */
     getList() {
@@ -1873,15 +1220,6 @@ export default {
         }
       })
     },
-    /** 行里是否指向真实需求表（无表任务的 file_id 是 NOFILE: 占位，不能下载） */
-    hasRealFile(row) {
-      const id = row && row.fileId
-      return !!id && id.indexOf('NOFILE:') !== 0
-    },
-    /** 组合成员名：后端用 $ 拼接，拆开展示 */
-    comboMemberNames(row) {
-      return String((row && row.comboLabel) || '').split('$').filter(Boolean)
-    },
     /** 无需求表建任务：fileId / assignId 留空，后端不做工序串行校验 */
     handleOpenNoReqDispatch() {
       const groups = this.myGroups || []
@@ -1923,22 +1261,6 @@ export default {
         this.closingList = []
         this.closingLoading = false
       })
-    },
-    /** 待结单某行是否已超时：期望完成时间已过 且 还没结单 */
-    closingOverdue(row) {
-      if (!row || !row.expectFinishTime) {
-        return false
-      }
-      if (row.taskStatus === '40') {
-        return false
-      }
-      // 部分浏览器不认 'yyyy-MM-dd HH:mm:ss'，换成 '/' 再解析
-      const expect = new Date(String(row.expectFinishTime).replace(/-/g, '/').replace('T', ' '))
-      return expect.getTime() < Date.now()
-    },
-    /** 超时整行飘红 */
-    closingRowClass({ row }) {
-      return this.closingOverdue(row) ? 'overdue-row' : ''
     },
     /**
      * 加载派发人员待办。
@@ -2304,21 +1626,6 @@ export default {
       })
     },
 
-    /**
-     * 该任务下**待验收**（status='1'）的工序；没有则返回 null（按钮据此显隐）。
-     *
-     * 系统线的行在工业化表格里用它直接验收（系统线只有一道工序，不必展开工序明细）。
-     * 按状态找出真正待验收的那道，而不是直接取 processes[0]。
-     */
-    verifiableProcessOf(task) {
-      const ps = (task && task.processes) || []
-      return ps.find(p => String(p.status) === '1') || null
-    },
-    /** 同 verifiableProcessOf，但恒返回对象，模板里可直接取字段不判空 */
-    pendingProcessOf(task) {
-      return this.verifiableProcessOf(task) || {}
-    },
-    /** 一级验收：组派发人员验收过程 */
     handleVerifyProcess(row, pass) {
       const tip = pass
         ? '确认验收通过？'
