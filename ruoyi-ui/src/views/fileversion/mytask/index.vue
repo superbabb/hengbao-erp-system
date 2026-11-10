@@ -260,6 +260,13 @@
         <el-form-item label="需求名称" label-width="70px">
           <el-input v-model="curKeyword" placeholder="输入需求名称" clearable style="width: 200px" />
         </el-form-item>
+        <!-- 组合行会污染按需求表名的搜索，可只选其中一类 -->
+        <el-form-item label="类型" label-width="40px">
+          <el-select v-model="pendingAssignType" placeholder="全部" clearable style="width: 130px">
+            <el-option label="需求表" value="file" />
+            <el-option label="组合派发" value="combo" />
+          </el-select>
+        </el-form-item>
       </el-form>
 
         <!-- 待分派按组拆三块：系统组 / 工业化组 / 数据组，各带条目数统计 -->
@@ -1007,10 +1014,9 @@ import { listMyTasks, completeProcess, myDispatcherTasks, verifyProcess, reassig
 import { listDevUsers, listReqProcess } from '@/api/fileversion/reqcenter'
 // 待结单页：与「开发任务」页共用同一套任务查询
 // 逐工序派人：待派发清单 + 按工序派人 + 工序定义
-import { listDevTask, pendingDispatch, pendingUpperVerify, searchFiles, myDevTasks, reassignProcess, downloadTaskAttachZip, adminAllTasks } from '@/api/fileversion/devtask'
+import { listDevTask, pendingDispatch, pendingUpperVerify, searchFiles, myDevTasks, reassignProcess, downloadTaskAttachZip } from '@/api/fileversion/devtask'
 // 数据组「提交完成」里下载需求表
 import { downloadFile } from '@/api/fileversion/file'
-import { listCombo, getComboDetail } from '@/api/fileversion/combo'
 import { checkPermi, checkRole } from '@/utils/permission'
 import {
   taskLineLabel as lineLabel,
@@ -1023,34 +1029,15 @@ import {
 } from '@/utils/fileversion/dict'
 import { devLabel } from '@/utils/fileversion/format'
 
+import adminVirtualScroll from './mixins/adminVirtualScroll'
+import tempComboPick from './mixins/tempComboPick'
+
 /* 任务视图筛选栏的下拉选项：值必须与库里已有数据对得上 */
 const CATEGORY_OPTIONS = TASK_CATEGORIES.map(c => ({ value: c.value, label: c.label }))
 
-// 任务视图虚拟滚动：行高与表头高必须与 .admin-row / .admin-head 的 CSS 一致
-const ADMIN_ROW_H = 52
-const ADMIN_HEAD_H = 40
-const ADMIN_OVERSCAN = 8
-// 数据组工序表格：每批显示条数
-const DATA_PROC_STEP = 15
-
-/** 任务视图一组（系统组或工业化组）的初始状态 */
-function adminEmptyView() {
-  return {
-    tasks: [],
-    page: 0,
-    noMore: false,
-    loading: false,
-    loadingMore: false,
-    scrollTop: 0,
-    viewportH: 480,
-    reqSeq: 0,
-    loadedKeyword: '',
-    loadedFilter: null
-  }
-}
-
 export default {
   name: 'MyTask',
+  mixins: [adminVirtualScroll, tempComboPick],
   data() {
     return {
       loading: false,
@@ -1069,27 +1056,6 @@ export default {
       // 待派发：已派到本组、还没建过任务的需求
       dispatchLoading: false,
       dispatchList: [],
-      // 管理员专用视图：系统组 / 工业化组各存一份状态
-      adminView: {
-        system: adminEmptyView(),
-        industrial: adminEmptyView()
-      },
-      adminPageSize: 50,
-      adminKeyword: '',
-      // 任务视图筛选条件（两张表共用）
-      adminFilter: {
-        categories: [],
-        developUserId: null,
-        // daterange 组件绑的是 [起, 止]，value-format=yyyy-MM-dd
-        // 筛的是任务实际完成时间（real_finish_time）
-        finishRange: null,
-        sortBy: ''
-      },
-      // 开发人员下拉选项（系统组 + 工业化组合并去重）
-      adminDevOptions: [],
-      adminDataProcesses: [],
-      // 数据组工序滚动加载：首屏与每次追加均为 15 条
-      dataProcLimit: DATA_PROC_STEP,
       // 我管的叶子组（后端 dispatcher/tasks 给的）—— 待派发要按组查
       myGroups: [],
       // S3.5 第 4 项：临时派单（主动挑一个需求来派）
@@ -1101,13 +1067,12 @@ export default {
       tempKeyword: '',
       tempGroup: '',
       // 工业化组临时派单：按组合整单派
-      tempComboId: null,
-      tempCombos: [],
-      tempCombo: null,
       // S3.5 二级验收：工序已全验完、等组长关闭的任务
       upperVerifyTasks: [],
       upperVerifyLoading: false,
       pendingAssign: [],
+      // 待分派类型筛选：'' 全部 / 'file' 只看需求表 / 'combo' 只看组合
+      pendingAssignType: '',
       pendingSubAssign: [],
       // 已派人、还能换人的线
       reassignable: [],
@@ -1403,15 +1368,15 @@ export default {
     },
     /** 「待分派」系统组的行 */
     pendingAssignSystemRows() {
-      return (this.dispatchList || []).filter(r => (r.groupCode || '') === 'system')
+      return this.byPendingType((this.dispatchList || []).filter(r => (r.groupCode || '') === 'system'))
     },
     /** 「待分派」：工业化组的行 —— 逐表显示（工业化线一表一派，不按项目） */
     pendingAssignIndustrialRows() {
-      return (this.dispatchList || []).filter(r => (r.groupCode || '') === 'industrial')
+      return this.byPendingType((this.dispatchList || []).filter(r => (r.groupCode || '') === 'industrial'))
     },
     /** 「待分派」：数据组的行 —— 自助式，单独一块 */
     pendingAssignDataRows() {
-      return (this.dispatchList || []).filter(r => (r.groupCode || '') === 'data')
+      return this.byPendingType((this.dispatchList || []).filter(r => (r.groupCode || '') === 'data'))
     },
     /**
      * 工业化组 / 数据组两块（列结构相同，模板一个 v-for）。
@@ -1431,21 +1396,6 @@ export default {
     /** 只有系统组支持一次派多张表（一任务覆盖多表），其余线一表一派 */
     tempMultiSelect() {
       return this.tempGroupCode === 'system'
-    },
-    /** 工业化组的临时派单可按组合整单派 */
-    canTempPickCombo() {
-      return this.tempGroupCode === 'industrial'
-    },
-    /** 选中组合的成员表，按槽位顺序 */
-    tempComboMembers() {
-      return (this.tempCombo && this.tempCombo.items) || []
-    },
-    /** 底部按钮的派发张数：组合优先，其次表格勾选 */
-    tempDispatchCount() {
-      if (this.tempCombo) {
-        return this.tempComboMembers.length
-      }
-      return this.tempSelected.length
     },
     /** 先点的那张决定项目：跨项目的行置灰 */
     tempSelectedProjectId() {
@@ -1568,6 +1518,17 @@ export default {
         const name = r.fileName || r.projectName || ''
         return String(name).toLowerCase().indexOf(k) >= 0
       })
+    },
+    /**
+     * 待分派类型筛选：组合行会污染根据需求表名的搜索，故提供按类型过滤。
+     * 空值不过滤（需求表与组合都显示）。
+     */
+    byPendingType(rows) {
+      if (!this.pendingAssignType) {
+        return rows || []
+      }
+      const wantCombo = this.pendingAssignType === 'combo'
+      return (rows || []).filter(r => !!r.comboId === wantCombo)
     },
     /** 查询「我的任务」—— 只在过程标签下有意义 */
     getList() {
@@ -1724,34 +1685,6 @@ export default {
       this.tempDispatchVisible = true
       this.searchTempFiles()
       this.loadTempCombos()
-    },
-    /** 可选组合：全部未删除组合。已派发的也要列，临时派单本身就是为了返工 */
-    loadTempCombos() {
-      if (!this.canTempPickCombo) {
-        return
-      }
-      listCombo({ pageNum: 1, pageSize: 200 }).then(res => {
-        this.tempCombos = res.rows || []
-      }).catch(() => {
-        this.tempCombos = []
-      })
-    },
-    /** 选中组合：拉全量成员并清空表格勾选，两者不混用 */
-    onTempComboChange(comboId) {
-      if (!comboId) {
-        this.tempCombo = null
-        return
-      }
-      this.tempSelected = []
-      const t = this.$refs.tempTable
-      if (t) {
-        t.clearSelection()
-      }
-      getComboDetail(comboId).then(res => {
-        this.tempCombo = res.data || null
-      }).catch(() => {
-        this.tempCombo = null
-      })
     },
     /** 搜可派发的需求（已归档）；同项目的行排在一起，便于成组勾选 */
     searchTempFiles() {
@@ -2142,203 +2075,6 @@ export default {
 
     /* ---------- 报告汇总 ---------- */
 
-    /**
-     * 任务视图：管理员看全部，系统组 / 工业化组的派发人员看本组线路。
-     * 后端按角色再圈一次范围，前端传的只是意向。
-     *
-     * @param append true 追加下一页，false 从第一页重新加载
-     */
-    /**
-     * 把筛选栏的当前值整理成接口参数。
-     * <p>
-     * 列表型参数用逗号分隔串传（GET 简单）；日期范围拆成 finishBegin / finishEnd，
-     * 筛的是任务**实际完成时间**（real_finish_time），没有完成时间的行不计入。
-     * 空值一律不传，后端按「参数缺失」判定不加条件。
-     */
-    buildAdminFilter() {
-      const f = this.adminFilter || {}
-      const join = arr => (arr && arr.length ? arr.join(',') : undefined)
-      const range = f.finishRange || []
-      return {
-        categories: join(f.categories),
-        developUserId: f.developUserId || undefined,
-        finishBegin: range[0] || undefined,
-        finishEnd: range[1] || undefined,
-        sortBy: f.sortBy || undefined
-      }
-    },
-    /** 重置筛选条件并重新查询 */
-    resetAdminFilter() {
-      this.adminFilter = {
-        categories: [],
-        developUserId: null,
-        finishRange: null,
-        sortBy: ''
-      }
-      this.getAdminAll()
-    },
-    /**
-     * 加载开发人员下拉：管理员合并系统组 + 工业化组，派发人员取本组。
-     * 失败不阻断筛选，只是下拉为空。
-     */
-    loadAdminDevOptions() {
-      const groups = (this.taskScopeGroups && this.taskScopeGroups.length)
-        ? this.taskScopeGroups
-        : ['system', 'industrial']
-      Promise.all(groups.map(g => listDevUsers(g).catch(() => ({ data: [] })))).then(list => {
-        const seen = {}
-        const opts = []
-        list.forEach(res => {
-          (res.data || []).forEach(u => {
-            if (u && u.userId && !seen[u.userId]) {
-              seen[u.userId] = true
-              opts.push(u)
-            }
-          })
-        })
-        this.adminDevOptions = opts
-      })
-    },
-    /** 当前可见的任务表：系统组在上，工业化组在下 */
-    adminGroups() {
-      const out = []
-      if (this.showSystemTaskTable) out.push('system')
-      if (this.showIndustrialTaskTable) out.push('industrial')
-      return out
-    },
-    /** 某组的任务视图状态 */
-    adminStateOf(group) {
-      if (!this.adminView[group]) {
-        this.$set(this.adminView, group, adminEmptyView())
-      }
-      return this.adminView[group]
-    },
-    /** 某组已加载的任务 */
-    adminTasksOf(group) {
-      return this.adminStateOf(group).tasks
-    },
-    /** 滚动容器（两张表各一个 ref） */
-    adminScrollEl(group) {
-      const name = group === 'system' ? 'adminScrollSystem' : 'adminScrollIndustrial'
-      return this.$refs[name] || null
-    },
-    /** 某组可视区首行下标（滚动量里扣掉表头占位） */
-    adminVisibleStartOf(group) {
-      const top = Math.max(0, this.adminStateOf(group).scrollTop - ADMIN_HEAD_H)
-      return Math.max(0, Math.floor(top / ADMIN_ROW_H) - ADMIN_OVERSCAN)
-    },
-    /** 某组当前需要渲染的行 */
-    adminRowsOf(group) {
-      const st = this.adminStateOf(group)
-      const bottom = st.scrollTop + st.viewportH - ADMIN_HEAD_H
-      const end = Math.min(st.tasks.length,
-        Math.ceil(Math.max(0, bottom) / ADMIN_ROW_H) + ADMIN_OVERSCAN)
-      return st.tasks.slice(this.adminVisibleStartOf(group), end)
-    },
-    /** 某组撑开滚动条的总高度 */
-    adminTotalHeightOf(group) {
-      return this.adminStateOf(group).tasks.length * ADMIN_ROW_H
-    },
-    /** 某组渲染块相对列表顶部的偏移 */
-    adminOffsetYOf(group) {
-      return this.adminVisibleStartOf(group) * ADMIN_ROW_H
-    },
-    /** 刷新所有可见的任务表（搜索 / 筛选 / 重置共用） */
-    getAdminAll() {
-      return Promise.all(this.adminGroups().map(g => this.loadAdminGroup(g, false)))
-    },
-    /**
-     * 加载某组的任务。
-     * append=false 重置并拉第一页；true 追加下一页。
-     */
-    loadAdminGroup(group, append) {
-      if (!group) return Promise.resolve()
-      const st = this.adminStateOf(group)
-      const seq = ++st.reqSeq
-      if (append) {
-        st.loadingMore = true
-      } else {
-        // 重置：清空累积结果，回到第一页与列表顶部
-        st.tasks = []
-        st.page = 0
-        st.noMore = false
-        st.scrollTop = 0
-        st.loading = true
-        st.loadingMore = false
-      }
-      const page = append ? st.page + 1 : 1
-      // 追加时沿用当前结果的关键词与筛选条件：输入框/下拉里的新值未点「筛选」不应混入
-      const kw = append ? st.loadedKeyword : this.adminKeyword
-      const filter = append ? (st.loadedFilter || {}) : this.buildAdminFilter()
-      return adminAllTasks(page, this.adminPageSize, kw, [group], filter).then(res => {
-        if (seq !== st.reqSeq) return
-        const d = res.data || {}
-        const rows = d.tasks || []
-        st.tasks = append ? st.tasks.concat(rows) : rows
-        if (!append) {
-          st.loadedKeyword = kw
-          st.loadedFilter = filter
-          // 数据组工序只回传一次：由第一张表的结果填充
-          if (this.isAdmin && group === this.adminGroups()[0]) {
-            this.adminDataProcesses = d.dataProcesses || []
-            this.dataProcLimit = DATA_PROC_STEP
-            this.$nextTick(() => this.bindDataProcScroll())
-          }
-        }
-        st.page = page
-        st.noMore = !d.hasMore
-      }).catch(() => {
-        if (seq !== st.reqSeq) return
-        // 失败时不再自动重试，避免滚动到底反复报错；已有结果保留，不清空
-        st.noMore = true
-      }).finally(() => {
-        if (seq !== st.reqSeq) return
-        st.loading = false
-        st.loadingMore = false
-        this.$nextTick(() => {
-          this.updateAdminViewport(group)
-          if (!append) {
-            const el = this.adminScrollEl(group)
-            if (el) el.scrollTop = 0
-            st.scrollTop = 0
-          }
-        })
-      })
-    },
-    /** 任务视图：滚动时更新可视区，接近底部自动取下一页 */
-    onAdminScroll(group, e) {
-      const st = this.adminStateOf(group)
-      const el = e.target
-      st.scrollTop = el.scrollTop
-      if (st.loading || st.loadingMore || st.noMore) return
-      // 距底部不足两行时取下一页
-      if (el.scrollHeight - el.scrollTop - el.clientHeight < ADMIN_ROW_H * 2) {
-        this.loadAdminGroup(group, true)
-      }
-    },
-    /** 重算某组虚拟滚动的可视区高度 */
-    updateAdminViewport(group) {
-      const el = this.adminScrollEl(group)
-      this.adminStateOf(group).viewportH = el ? el.clientHeight : 480
-    },
-    /** 数据组工序表：绑定内部滚动容器的监听（只绑一次） */
-    bindDataProcScroll() {
-      const table = this.$refs.dataProcTable
-      const wrap = table && table.bodyWrapper
-      if (!wrap || wrap.__dataProcBound) return
-      wrap.__dataProcBound = true
-      wrap.addEventListener('scroll', this.onDataProcScroll)
-    },
-    /** 数据组工序表：滚到底再多显示 15 条 */
-    onDataProcScroll(e) {
-      const el = e.target
-      if (el.scrollHeight - el.scrollTop - el.clientHeight > 40) return
-      if (this.dataProcLimit < this.adminDataProcesses.length) {
-        this.dataProcLimit += DATA_PROC_STEP
-      }
-    },
-    /** 分类码 → 中文（长文案） */
-    categoryLabel: dictCategoryLabel,
     /**
      * 任务表「开发人员」列的展示文本。
      * <p>
