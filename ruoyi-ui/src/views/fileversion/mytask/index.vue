@@ -663,6 +663,14 @@ export default {
     isSystemDispatcher() {
       return checkRole(['system_leader'])
     },
+    /**
+     * 当前登录人是否工业化组派发人员：决定「汇总」弹窗是否显示「过程 / 状态」两列。
+     * <p>
+     * 用角色同步判断：myGroups 要等接口返回，拿它会让这两列晚一拍出现。
+     */
+    isIndustrialDispatcher() {
+      return checkRole(['industrial_leader'])
+    },
     /** 任务与工序 · 系统组表：仅系统组分派人员可见 */
     showSystemTaskTable() {
       return this.isSystemDispatcher
@@ -766,6 +774,10 @@ export default {
     },
     /** 当前标签是不是「过程清单」那四个之一 */
     isProcessTab() {
+      return ['0', '1', '2', 'all', 'dataTodo', 'dataDone'].indexOf(this.activeTab) >= 0
+    },
+    /** 换人弹窗面对的是系统线（整批）还是工业化线（单道） */
+    isSystemReassign() {
       return (this.reassignForm.groupCode || '') === 'system'
     },
     /** 该任务该工序编码下是否分属多个开发人员 */
@@ -858,6 +870,20 @@ export default {
       this.adminGroups().forEach(g => this.updateAdminViewport(g))
     },
     // 以下四个是方法，必须放在 methods 里（模板按函数调用它们）
+    /** 分类码 → 中文（长文案） */
+    categoryLabel: dictCategoryLabel,
+    /** 任务状态码 → 中文 */
+    taskStatusLabel,
+    /** 开发人员的展示文本：昵称（账号） */
+    devLabel,
+    /** 任务状态的标签配色 */
+    taskStatusType,
+    /** 支线码 → 中文 */
+    lineLabel,
+    /** 工序状态码 → 中文 */
+    processStatusLabel,
+    /** 工序状态的标签配色 */
+    processStatusType,
     /** 期望完成时间的时间戳；没设或解析不出时返回 null */
     expectTime(row) {
       if (!row || !row.expectFinishTime) {
