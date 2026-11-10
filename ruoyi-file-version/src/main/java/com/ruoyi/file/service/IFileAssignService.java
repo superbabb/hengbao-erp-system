@@ -4,6 +4,7 @@ import com.ruoyi.common.core.domain.AjaxResult;
 import com.ruoyi.common.core.domain.entity.SysUser;
 import com.ruoyi.file.domain.FileAssign;
 import com.ruoyi.file.domain.FileDevProcess;
+import com.ruoyi.file.domain.vo.ComboAssignVo;
 import com.ruoyi.file.domain.vo.MyTaskVo;
 import com.ruoyi.file.domain.vo.ReqReportVo;
 import org.springframework.web.multipart.MultipartFile;
@@ -40,6 +41,22 @@ public interface IFileAssignService
      * @return 结果；有成员表无法派发时列出全部原因
      */
     AjaxResult assignComboToGroup(String comboId, String groupCode, String remark);
+
+    /**
+     * 我派发的组合（已派发 / 已完成），带主成员名与任务进展。
+     *
+     * @param keyword 组合内需求表名片段，可为空
+     * @return 组合派发记录
+     */
+    List<ComboAssignVo> listMyAssignedCombos(String keyword);
+
+    /**
+     * 某张需求表所属的已派发组合，供时间线使用。
+     *
+     * @param fileId 需求表 ID
+     * @return 组合派发记录
+     */
+    List<ComboAssignVo> listCombosOfFile(String fileId);
 
     /**
      * 按组查询可派发的开发人员（只含该组角色且启用、未删除的用户）。

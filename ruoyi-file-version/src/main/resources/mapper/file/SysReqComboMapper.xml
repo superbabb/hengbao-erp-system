@@ -248,6 +248,88 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
          where i.file_id = #{fileId} and c.del_flag = '0'
     </select>
 
+<!-- ==================== 「已派发」页签的组合视图 ==================== -->
+    <resultMap type="com.ruoyi.file.domain.vo.ComboAssignVo" id="ComboAssignVoResult">
+        <id     property="comboId"      column="combo_id"       />
+        <result property="comboLabel"   column="combo_label"    />
+        <result property="mainFileName" column="main_file_name" />
+        <result property="mainFileId"   column="main_file_id"   />
+        <result property="elemCount"    column="elem_count"     />
+        <result property="status"       column="status"         />
+        <result property="assignBy"     column="assign_by"      />
+        <result property="assignByName" column="assign_by_name" />
+        <result property="assignTime"   column="assign_time"    />
+        <result property="groupCode"    column="group_code"     />
+        <result property="taskNo"       column="task_no"        />
+        <result property="taskStatus"   column="task_status"    />
+    </resultMap>
+
+    <!--
+      我派发的组合。assign_by 存账号（与 sys_file_assign 一致），昵称走 sys_user 现查。
+      主成员名取槽位最小的那张；任务取该组合最新一条，用于展示进展。
+    -->
+    <select id="selectAssignedCombos" resultMap="ComboAssignVoResult">
+        select c.combo_id, c.combo_label, c.elem_count, c.status,
+               c.assign_by, u.nick_name as assign_by_name,
+               c.assign_time, c.group_code,
+               m.file_name as main_file_name, m.file_id as main_file_id,
+               t.task_no, t.task_status
+          from sys_req_combo c
+          left join sys_user u on u.user_name = c.assign_by
+          outer apply (
+              select top 1 sf.file_name, i.file_id
+                from sys_req_combo_item i
+                join sys_file sf on sf.file_id = i.file_id
+               where i.combo_id = c.combo_id
+               order by i.elem_seq
+          ) m
+          outer apply (
+              select top 1 d.task_no, d.task_status
+                from sys_dev_task d
+               where d.combo_id = c.combo_id
+               order by d.task_id desc
+          ) t
+         where c.del_flag = '0'
+           and c.status in ('1', '2')
+           and c.assign_by = #{assignBy}
+        <if test="keyword != null and keyword != ''">
+           and exists (select 1 from sys_req_combo_item k
+                         join sys_file kf on kf.file_id = k.file_id
+                        where k.combo_id = c.combo_id
+                          and kf.file_name like concat('%', #{keyword}, '%'))
+        </if>
+         order by c.assign_time desc
+    </select>
+
+    <!-- 某张需求表所属的已派发组合：时间线用 -->
+    <select id="selectAssignedCombosByFileId" resultMap="ComboAssignVoResult">
+        select c.combo_id, c.combo_label, c.elem_count, c.status,
+               c.assign_by, u.nick_name as assign_by_name,
+               c.assign_time, c.group_code,
+               m.file_name as main_file_name, m.file_id as main_file_id,
+               t.task_no, t.task_status
+          from sys_req_combo c
+          join sys_req_combo_item ci on ci.combo_id = c.combo_id
+          left join sys_user u on u.user_name = c.assign_by
+          outer apply (
+              select top 1 sf.file_name, i.file_id
+                from sys_req_combo_item i
+                join sys_file sf on sf.file_id = i.file_id
+               where i.combo_id = c.combo_id
+               order by i.elem_seq
+          ) m
+          outer apply (
+              select top 1 d.task_no, d.task_status
+                from sys_dev_task d
+               where d.combo_id = c.combo_id
+               order by d.task_id desc
+          ) t
+         where ci.file_id = #{fileId}
+           and c.del_flag = '0'
+           and c.status in ('1', '2')
+         order by c.assign_time desc
+    </select>
+
     <!-- ==================== 成员 ==================== -->
 
     <insert id="batchInsertItems">

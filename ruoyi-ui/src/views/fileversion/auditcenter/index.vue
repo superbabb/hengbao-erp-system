@@ -78,8 +78,29 @@
       <div v-if="!invalidLoading && !invalidList.length" class="empty-tip">当前没有作废申请</div>
     </template>
 
+    <!-- 已派发页签：需求表 / 组合 两维视图切换 -->
+    <div v-if="activeTab === 'assigned'" class="assigned-view-switch">
+      <el-radio-group v-model="assignedView" size="mini" @change="switchAssignedView">
+        <el-radio-button label="file">需求表</el-radio-button>
+        <el-radio-button label="combo">组合</el-radio-button>
+      </el-radio-group>
+    </div>
+
+    <!-- 查询区（组合视图）：按成员表名模糘匹配 -->
+    <el-form v-if="isComboView" size="small" :inline="true" v-show="showSearch"
+      label-width="80px" style="margin-top: 4px">
+      <el-form-item label="成员表名">
+        <el-input id="comboKeyword" v-model="comboQuery.keyword" placeholder="输入组合内需求表名" clearable
+          style="width: 220px" @keyup.enter.native="handleComboQuery" />
+      </el-form-item>
+      <el-form-item>
+        <el-button type="primary" icon="el-icon-search" size="mini" @click="handleComboQuery">搜索</el-button>
+        <el-button icon="el-icon-refresh" size="mini" @click="resetComboQuery">重置</el-button>
+      </el-form-item>
+    </el-form>
+
     <!-- 查询区：表单绑当前分池自己的条件对象，切 Tab 不带上一条查询 -->
-    <el-form v-if="!isInvalidTab" :model="curQuery" ref="queryForm" size="small" :inline="true" v-show="showSearch"
+    <el-form v-else-if="!isInvalidTab" :model="curQuery" ref="queryForm" size="small" :inline="true" v-show="showSearch"
       label-width="80px" style="margin-top: 4px">
       <el-form-item label="需求名称" prop="fileName">
         <el-input id="fileName" v-model="curQuery.fileName" placeholder="输入需求名称" clearable style="width: 200px"
@@ -98,7 +119,47 @@
       </el-form-item>
     </el-form>
 
-    <el-table v-if="!isInvalidTab" v-loading="loading" :data="list" size="small" border>
+    <!-- 组合视图：本审核人派发出去的组合 -->
+    <el-table v-if="isComboView" v-loading="comboLoading" :data="comboList" size="small" border>
+      <el-table-column label="组合" min-width="260" show-overflow-tooltip class-name="req-name-col">
+        <template slot-scope="scope">
+          <span class="req-name">{{ comboTitle(scope.row) }}</span>
+        </template>
+      </el-table-column>
+      <el-table-column label="成员数" width="80" align="center">
+        <template slot-scope="scope">{{ scope.row.elemCount || 0 }} 张</template>
+      </el-table-column>
+      <el-table-column label="派发去向" width="110" align="center">
+        <template slot-scope="scope">{{ groupLabel(scope.row.groupCode) || '--' }}</template>
+      </el-table-column>
+      <el-table-column label="派发时间" width="150" align="center">
+        <template slot-scope="scope">{{ parseTime(scope.row.assignTime, '{y}-{m}-{d} {h}:{i}') || '--' }}</template>
+      </el-table-column>
+      <el-table-column label="任务" width="150" align="center">
+        <template slot-scope="scope">
+          <span v-if="scope.row.taskNo">{{ scope.row.taskNo }}</span>
+          <span v-else class="muted">未派工序</span>
+        </template>
+      </el-table-column>
+      <el-table-column label="状态" width="100" align="center">
+        <template slot-scope="scope">
+          <el-tag :type="scope.row.status === '2' ? 'success' : 'primary'" size="mini" effect="plain">
+            {{ scope.row.status === '2' ? '已完成' : '进行中' }}
+          </el-tag>
+        </template>
+      </el-table-column>
+      <el-table-column label="操作" width="110" align="center" fixed="right">
+        <template slot-scope="scope">
+          <el-button size="mini" type="text" icon="el-icon-time"
+            @click="handleOpenComboTimeline(scope.row)">时间线</el-button>
+        </template>
+      </el-table-column>
+    </el-table>
+
+    <pagination v-if="isComboView" v-show="comboTotal > 0" :total="comboTotal"
+      :page.sync="comboQuery.pageNum" :limit.sync="comboQuery.pageSize" @pagination="getComboList" />
+
+    <el-table v-else-if="!isInvalidTab" v-loading="loading" :data="list" size="small" border>
       <el-table-column label="需求编号" prop="reqCode" width="150" align="center">
         <template slot-scope="scope">
           <span v-if="scope.row.reqCode">{{ scope.row.reqCode }}</span>
@@ -156,7 +217,7 @@
       </el-table-column>
     </el-table>
 
-    <pagination v-if="!isInvalidTab" v-show="total > 0" :total="total" :page.sync="curQuery.pageNum"
+    <pagination v-else-if="!isInvalidTab" v-show="total > 0" :total="total" :page.sync="curQuery.pageNum"
       :limit.sync="curQuery.pageSize" @pagination="getList" />
 
     <!-- 审核弹窗 -->
@@ -380,7 +441,7 @@
 </template>
 
 <script>
-import { listAuditCenter, checkReq, getReqTimeline, archiveReq, matchReqByName, listMergeTargets } from '@/api/fileversion/reqcenter'
+import { listAuditCenter, checkReq, getReqTimeline, archiveReq, matchReqByName, listMergeTargets, listAuditCenterCombos } from '@/api/fileversion/reqcenter'
 import { operTypeLabel } from '@/utils/fileversion/operType'
 import { GROUP_LABELS } from '@/utils/fileversion/dict'
 import { downloadFile, listDirTree, listFile, listAudit, auditFile, addAudit, getAuditUsers } from '@/api/fileversion/file'
@@ -446,6 +507,12 @@ export default {
       // 时间线弹窗
       timelineVisible: false,
       timelineLoading: false,
+      // 「已派发」页签的两维视图：file 需求表 / combo 组合
+      assignedView: 'file',
+      comboLoading: false,
+      comboList: [],
+      comboTotal: 0,
+      comboQuery: { pageNum: 1, pageSize: 10, keyword: null },
       timelineItems: [],
       // 作废审核页签
       invalidLoading: false,
@@ -480,6 +547,10 @@ export default {
     /** 当前是否作废审核页签：数据源与需求审核不同 */
     isInvalidTab() {
       return this.activeTab === 'invalid'
+    },
+    /** 「已派发」页签是否切到了组合视图 */
+    isComboView() {
+      return this.activeTab === 'assigned' && this.assignedView === 'combo'
     },
     /**
      * 当前分池的查询条件：返回 queryMap 里的对象本身，模板 v-model 直接写入它。
@@ -554,6 +625,54 @@ export default {
     }
   },
   methods: {
+    /** 已派发页签切换需求表 / 组合视图 */
+    switchAssignedView() {
+      if (this.isComboView) {
+        this.getComboList()
+      } else {
+        this.getList()
+      }
+    },
+    /** 我派发的组合 */
+    getComboList() {
+      this.comboLoading = true
+      listAuditCenterCombos(this.comboQuery).then(res => {
+        this.comboList = res.rows || []
+        this.comboTotal = Number(res.total) || 0
+      }).catch(() => {
+        this.comboList = []
+        this.comboTotal = 0
+      }).finally(() => {
+        this.comboLoading = false
+      })
+    },
+    handleComboQuery() {
+      this.comboQuery.pageNum = 1
+      this.getComboList()
+    },
+    resetComboQuery() {
+      this.comboQuery.keyword = null
+      this.comboQuery.pageNum = 1
+      this.getComboList()
+    },
+    /**
+     * 组合标题：combo_label 是成员文件名用 $ 拼接的长串，
+     * 直接展示会撑爆单元格，改主成员名 + 「等 N 张」。
+     */
+    comboTitle(row) {
+      const name = row.mainFileName || (row.comboLabel || '').split('$')[0] || '--'
+      const n = row.elemCount || 1
+      return n > 1 ? name + ' 等 ' + n + ' 张' : name
+    },
+    /** 组合时间线：取主成员那张表的时间线（带组合节点） */
+    handleOpenComboTimeline(row) {
+      const fileId = row.mainFileId
+      if (!fileId) {
+        this.$message.info('该组合没有可查看的成员表')
+        return
+      }
+      this.handleOpenTimeline({ fileId })
+    },
     /**
      * 列表行的状态：开发中 / 已完成（50/60）取文件级，其余取最新版本级。
      */
@@ -572,6 +691,11 @@ export default {
       // 作废页签走自己的数据源
       if (this.isInvalidTab) {
         this.getInvalidList()
+        return
+      }
+      // 组合视图走组合数据源
+      if (this.isComboView) {
+        this.getComboList()
         return
       }
       const q = this.ensureQuery(this.activeTab)
@@ -1212,6 +1336,24 @@ export default {
             : (a.assignByName || a.assignBy || '')
         })
       })
+      /*
+       * 组合派发节点：有组合的表不写组级派发记录，工业化线由组合承载，
+       * 只能从 sys_req_combo 取，否则时间线上看不到它是怎么进的工业化组。
+       */
+      const combos = data.combos || []
+      combos.forEach(c => {
+        const n = c.elemCount || 1
+        items.push({
+          time: c.assignTime ? this.parseTime(c.assignTime, '{y}-{m}-{d} {h}:{i}') : '',
+          sortKey: c.assignTime ? new Date(c.assignTime).getTime() : 0,
+          type: c.status === '2' ? 'success' : 'info',
+          title: '随组合派发到' + this.groupLabel(c.groupCode),
+          detail: '组合含 ' + n + ' 张表；'
+            + (c.taskNo ? ('任务 ' + c.taskNo) : '尚未派工序')
+            + (c.status === '2' ? '（组合已完成）' : ''),
+          operator: c.assignByName || c.assignBy || ''
+        })
+      })
       items.sort((a, b) => b.sortKey - a.sortKey)
       return items
     },
@@ -1305,6 +1447,14 @@ export default {
   margin-top: 4px;
   color: #8993A4;
   font-size: 12px;
+}
+/* 已派发页签的维度切换：与查询区拉开一点距离 */
+.audit-center .assigned-view-switch {
+  margin: 6px 0 2px;
+}
+
+.audit-center .muted {
+  color: #909399;
 }
 </style>
 

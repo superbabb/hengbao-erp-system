@@ -335,8 +335,29 @@ public class FileReqController extends BaseController
                 log.error("查询派发记录失败：fileId={}", fileId, e);
                 data.put("assigns", new ArrayList<>());
             }
+            /*
+             * 组合派发：有组合的表不写组级派发记录，工业化线由组合承载，
+             * 故需单独下发一份，否则时间线上看不到「表是怎么进的工业化组」。
+             */
+            try {
+                data.put("combos", fileAssignService.listCombosOfFile(fileId));
+            } catch (Exception e) {
+                log.error("查询组合派发记录失败：fileId={}", fileId, e);
+                data.put("combos", new ArrayList<>());
+            }
         }
         return AjaxResult.success(data);
+    }
+
+    /**
+     * 「已派发」页签的组合视图：本审核人派发出去的组合。
+     */
+    @PreAuthorize("@ss.hasPermi('system:file:check:audit')")
+    @GetMapping("/req/auditCenter/combos")
+    public TableDataInfo auditCenterCombos(String keyword) {
+        startPage();
+        List<com.ruoyi.file.domain.vo.ComboAssignVo> list = fileAssignService.listMyAssignedCombos(keyword);
+        return getDataTable(list);
     }
 
 

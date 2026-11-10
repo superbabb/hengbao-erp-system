@@ -53,6 +53,18 @@ public class FileAssignServiceImpl implements IFileAssignService
     }
 
     @Override
+    public List<com.ruoyi.file.domain.vo.ComboAssignVo> listMyAssignedCombos(String keyword)
+    {
+        return assignComboHandler.listMyAssignedCombos(keyword);
+    }
+
+    @Override
+    public List<com.ruoyi.file.domain.vo.ComboAssignVo> listCombosOfFile(String fileId)
+    {
+        return assignComboHandler.listCombosOfFile(fileId);
+    }
+
+    @Override
     public List<SysUser> listDevUsers(String groupCode)
     {
         return assignQueryHandler.listDevUsers(groupCode);

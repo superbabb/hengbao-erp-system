@@ -101,6 +101,24 @@ public interface SysReqComboMapper
     /** 按 ID 批量取需求表信息，附当前版本 */
     List<SysReqComboItem> selectFilesByIds(@Param("fileIds") List<String> fileIds);
 
+    /* ---------------- 「已派发」页签的组合视图 ---------------- */
+
+    /**
+     * 我派发的组合（已派发 / 已完成），带主成员名与工业化线任务进展。
+     *
+     * @param assignBy 派发人账号
+     * @param keyword  组合内需求表名片段，可为空
+     */
+    List<com.ruoyi.file.domain.vo.ComboAssignVo> selectAssignedCombos(@Param("assignBy") String assignBy,
+                                                                     @Param("keyword") String keyword);
+
+    /**
+     * 某张需求表所属的已派发组合，供时间线使用。
+     *
+     * @param fileId 需求表 ID
+     */
+    List<com.ruoyi.file.domain.vo.ComboAssignVo> selectAssignedCombosByFileId(@Param("fileId") String fileId);
+
     /* ---------------- 候选需求表 ---------------- */
 
     /**

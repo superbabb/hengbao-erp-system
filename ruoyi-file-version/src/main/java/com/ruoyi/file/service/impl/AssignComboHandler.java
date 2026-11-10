@@ -1,6 +1,7 @@
 package com.ruoyi.file.service.impl;
 
 import com.ruoyi.common.core.domain.AjaxResult;
+import com.ruoyi.common.utils.SecurityUtils;
 import com.ruoyi.common.utils.StringUtils;
 import com.ruoyi.file.domain.enums.DevGroupEnum;
 import com.ruoyi.file.domain.enums.ReqStatusEnum;
@@ -118,7 +119,7 @@ public class AssignComboHandler
                 main = it;
             }
         }
-        int rows = sysReqComboMapper.markComboAssigned(comboId, null, support.currentNickName(), group.getCode());
+        int rows = sysReqComboMapper.markComboAssigned(comboId, null, SecurityUtils.getUsername(), group.getCode());
         if (rows <= 0)
         {
             TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
@@ -131,5 +132,31 @@ public class AssignComboHandler
         ok.put("comboId", comboId);
         ok.put("fileCount", items.size());
         return ok;
+    }
+
+    /**
+     * 我派发的组合：只按派发人（账号）取已下发与已完成的。
+     *
+     * @param keyword 组合内需求表名片段，可为空
+     * @return 组合派发记录
+     */
+    public java.util.List<com.ruoyi.file.domain.vo.ComboAssignVo> listMyAssignedCombos(String keyword)
+    {
+        return sysReqComboMapper.selectAssignedCombos(SecurityUtils.getUsername(), keyword);
+    }
+
+    /**
+     * 某张需求表所属的已派发组合：时间线补组合节点的数据源。
+     *
+     * @param fileId 需求表 ID
+     * @return 组合派发记录
+     */
+    public java.util.List<com.ruoyi.file.domain.vo.ComboAssignVo> listCombosOfFile(String fileId)
+    {
+        if (StringUtils.isEmpty(fileId))
+        {
+            return java.util.Collections.emptyList();
+        }
+        return sysReqComboMapper.selectAssignedCombosByFileId(fileId);
     }
 }

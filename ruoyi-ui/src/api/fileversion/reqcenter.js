@@ -121,6 +121,15 @@ export function getReqTimeline(fileId, scope) {
   })
 }
 
+// 「已派发」页签的组合视图：本审核人派发出去的组合
+export function listAuditCenterCombos(query) {
+  return request({
+    url: '/system/file/req/auditCenter/combos',
+    method: 'get',
+    params: query
+  })
+}
+
 // 按**组**查询可派发的开发人员（后端已过滤：仅该组角色 + 启用用户）
 // groupCode：data / system / industrial（开发组是中间层，查它返回空集合）
 export function listDevUsers(groupCode) {
