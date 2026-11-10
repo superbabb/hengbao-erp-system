@@ -92,8 +92,8 @@
       <el-form-item>
         <el-button type="primary" icon="el-icon-search" size="mini" @click="handleQuery">搜索</el-button>
         <el-button icon="el-icon-refresh" size="mini" @click="resetQuery">重置</el-button>
-        <!-- 工业化组只能按组合派：入口固定在这里，避免在单表弹窗里绕开组合 -->
-        <el-button icon="el-icon-s-promotion" size="mini"
+        <!-- 组合派发只在待派发页签有意义：其他页签没有可下发的需求 -->
+        <el-button v-if="activeTab === 'toAssign'" icon="el-icon-s-promotion" size="mini"
           @click="goComboPublish" v-hasPermi="['system:file:combo:list']">组合派发</el-button>
       </el-form-item>
     </el-form>

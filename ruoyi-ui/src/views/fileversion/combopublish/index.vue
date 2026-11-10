@@ -37,12 +37,6 @@
       <el-table-column label="工业化编号" prop="industrialCode" width="130" show-overflow-tooltip>
         <template slot-scope="scope">{{ scope.row.industrialCode || '--' }}</template>
       </el-table-column>
-      <el-table-column label="是否可派" width="110" align="center">
-        <template slot-scope="scope">
-          <el-tag v-if="scope.row.dispatchable" type="success" size="mini">可派</el-tag>
-          <el-tag v-else type="danger" size="mini">不可派</el-tag>
-        </template>
-      </el-table-column>
       <el-table-column label="说明" prop="blockedReason" min-width="200" show-overflow-tooltip>
         <template slot-scope="scope">{{ scope.row.blockedReason || '--' }}</template>
       </el-table-column>

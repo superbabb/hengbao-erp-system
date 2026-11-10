@@ -32,14 +32,6 @@ public interface IFileAssignService
                              List<String> requirementList);
 
     /**
-     * 只把需求表从「已归档」推到「开发中」，不写任何组级派发记录。
-     * <p>
-     * 用于勾了工业化组、但该表属于组合因而实际派的是组合的场合：
-     * 表本身没派给工业化组，却仍需从审核待派发池离场。重复调用幂等。
-     */
-    AjaxResult advanceToDeveloping(String fileId, String remark);
-
-    /**
      * 按组合派发到组：组合内全部成员表一次性派给同一组。
      *
      * @param comboId   组合 ID

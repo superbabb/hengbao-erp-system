@@ -69,6 +69,7 @@
         <el-select v-model="query.status" placeholder="全部" clearable style="width: 110px">
           <el-option label="未派发" value="0" />
           <el-option label="已派发" value="1" />
+          <el-option label="已完成" value="2" />
         </el-select>
       </el-form-item>
       <el-form-item>
@@ -77,12 +78,13 @@
       </el-form-item>
     </el-form>
 
-    <el-table v-loading="listLoading" :data="list" size="small" border>
+    <el-table ref="historyTable" v-loading="listLoading" :data="list" size="small" border
+      :height="historyTableH">
       <el-table-column label="组合成员" min-width="320">
         <template slot-scope="scope">
-          <div v-for="it in (scope.row.items || [])" :key="it.itemId" class="member-line">
-            <span class="member-seq">{{ it.elemSeq }}</span>{{ it.fileName }}
-          </div>
+            <div v-for="(it, idx) in (scope.row.items || [])" :key="it.itemId || idx" class="member-line">
+              <span class="member-seq">{{ it.elemSeq }}</span>{{ it.fileName || it.fileId }}
+            </div>
         </template>
       </el-table-column>
       <el-table-column label="成员数" width="80" align="center" prop="elemCount" />
@@ -91,8 +93,8 @@
       </el-table-column>
       <el-table-column label="状态" width="90" align="center">
         <template slot-scope="scope">
-          <el-tag :type="scope.row.status === '1' ? 'success' : 'warning'" size="mini" effect="plain">
-            {{ scope.row.status === '1' ? '已派发' : '未派发' }}
+          <el-tag :type="statusTagType(scope.row.status)" size="mini" effect="plain">
+            {{ statusLabel(scope.row.status) }}
           </el-tag>
         </template>
       </el-table-column>
@@ -105,16 +107,12 @@
       <el-table-column label="操作" width="110" align="center">
         <template slot-scope="scope">
           <el-button v-hasPermi="['system:file:combo:edit']" size="mini" type="text"
-            :disabled="scope.row.status === '1'" @click="remove(scope.row)">删除</el-button>
+            :disabled="scope.row.status !== '0'" @click="remove(scope.row)">删除</el-button>
         </template>
       </el-table-column>
     </el-table>
     <div v-if="!listLoading && !list.length" class="empty-tip">还没有组合</div>
-
-    <el-pagination background class="pager" :current-page.sync="query.pageNum"
-      :page-size.sync="query.pageSize" :page-sizes="[10, 20, 50]"
-      layout="total, sizes, prev, pager, next" :total="total"
-      @current-change="getList" @size-change="getList" />
+    <div v-else-if="loadingMore" class="empty-tip">加载中…</div>
 
     <!-- 要素编辑 -->
     <el-dialog custom-class="app-dialog" :title="elemForm.elemId ? '编辑要素' : '新增要素'"
@@ -141,6 +139,10 @@ import {
   listComboCandidates, generateCombo, listCombo, deleteCombo
 } from '@/api/fileversion/combo'
 
+/* 历史组合表：表头 48px + 10 行数据（行高与当前一致，约 65px），超出部分表体滚 */
+const HISTORY_ROW_H = 65
+const HISTORY_TABLE_H = 48 + HISTORY_ROW_H * 10
+
 export default {
   name: 'ReqCombo',
   data() {
@@ -158,7 +160,11 @@ export default {
 
       list: [],
       listLoading: false,
+      loadingMore: false,
+      // 滚动加载到末页后置 true，不再继续请求
+      noMore: false,
       total: 0,
+      historyTableH: HISTORY_TABLE_H,
       query: { pageNum: 1, pageSize: 10, comboLabel: null, industrialCode: null, status: null }
     }
   },
@@ -166,6 +172,12 @@ export default {
     activeElems() {
       return this.elems.filter(e => e.status === '0')
     }
+  },
+  mounted() {
+    this.bindHistoryScroll()
+  },
+  beforeDestroy() {
+    this.unbindHistoryScroll()
   },
   created() {
     this.getElems()
@@ -259,13 +271,70 @@ export default {
     },
     getList() {
       this.listLoading = true
+      this.query.pageNum = 1
+      this.noMore = false
       listCombo(this.query).then(res => {
         this.list = res.rows || []
         this.total = res.total || 0
+        this.noMore = this.list.length >= this.total
         this.listLoading = false
       }).catch(() => {
         this.listLoading = false
       })
+    },
+    /** 滚到底自动拼接下一页；失败就停，避免反复报错 */
+    loadMoreList() {
+      this.loadingMore = true
+      this.query.pageNum += 1
+      listCombo(this.query).then(res => {
+        const rows = res.rows || []
+        // 翻页期间有新组合插入时，同一行可能出现在两页，按 comboId 去重
+        const seen = {}
+        this.list.forEach(r => { seen[r.comboId] = true })
+        rows.forEach(r => { if (!seen[r.comboId]) { this.list.push(r) } })
+        this.total = res.total || 0
+        this.noMore = rows.length === 0 || this.list.length >= this.total
+      }).catch(() => {
+        this.noMore = true
+      }).finally(() => {
+        this.loadingMore = false
+      })
+    },
+    /** el-table 不会抛滚动事件，直接给表体容器挂监听 */
+    bindHistoryScroll() {
+      const el = this.$refs.historyTable && this.$refs.historyTable.bodyWrapper
+      if (!el) {
+        return
+      }
+      this.onHistoryScroll = () => {
+        if (this.listLoading || this.loadingMore || this.noMore) {
+          return
+        }
+        // 距底不足两行时取下一页
+        if (el.scrollHeight - el.scrollTop - el.clientHeight < HISTORY_ROW_H * 2) {
+          this.loadMoreList()
+        }
+      }
+      el.addEventListener('scroll', this.onHistoryScroll)
+    },
+    unbindHistoryScroll() {
+      const el = this.$refs.historyTable && this.$refs.historyTable.bodyWrapper
+      if (el && this.onHistoryScroll) {
+        el.removeEventListener('scroll', this.onHistoryScroll)
+      }
+    },
+    /** 分组标题行横跨全部列 */
+    statusLabel(status) {
+      if (status === '0') {
+        return '未派发'
+      }
+      return status === '2' ? '已完成' : '已派发'
+    },
+    statusTagType(status) {
+      if (status === '0') {
+        return 'warning'
+      }
+      return status === '2' ? 'info' : 'success'
     },
     resetQuery() {
       this.query = { pageNum: 1, pageSize: 10, comboLabel: null, industrialCode: null, status: null }

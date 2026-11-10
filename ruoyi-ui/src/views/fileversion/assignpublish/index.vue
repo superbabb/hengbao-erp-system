@@ -37,19 +37,45 @@
       <template v-if="showComboPicker">
         <el-divider content-position="left">工业化组按组合派发</el-divider>
         <el-form-item label="选择组合">
-          <el-checkbox-group v-model="selectedComboIds">
-            <div v-for="c in dispatchableCombos" :key="c.comboId" class="combo-row">
-              <el-checkbox :label="c.comboId">
-                {{ c.comboLabel || c.comboKey }}
-                <span class="combo-meta">（{{ c.elemCount }} 张）</span>
-              </el-checkbox>
+          <div class="combo-picker">
+            <div class="combo-search">
+              <el-input v-model="comboKeyword" size="small" clearable
+                placeholder="组合名称 / 成员文件名 / 工业化编号" style="width: 300px" />
+              <el-button icon="el-icon-check" size="mini" :disabled="!selectableCount"
+                @click="selectAllFiltered">全选当前结果</el-button>
+              <el-button icon="el-icon-refresh" size="mini"
+                @click="clearComboSelection">清空选择</el-button>
+              <span class="selected-tip">已选 {{ selectedCombos.length }} 个组合</span>
             </div>
-          </el-checkbox-group>
-          <div v-if="!dispatchableCombos.length" class="tip-text">
-            该需求所属组合均已派发或成员不可用，工业化组暂无可派组合
-          </div>
-          <div v-else class="tip-text">
-            该需求属于 {{ dispatchableCombos.length }} 个组合，勾选后随本次派发一并下发
+
+            <el-table ref="comboTable" :data="filteredCombos" size="small" border
+              max-height="320" @selection-change="onComboSelectionChange">
+              <el-table-column type="selection" width="45" :selectable="isComboSelectable" />
+              <el-table-column label="组合名称" prop="comboLabel" min-width="260"
+                show-overflow-tooltip />
+              <el-table-column label="成员数" prop="elemCount" width="80" align="center" />
+              <el-table-column label="工业化编号" prop="industrialCode" width="130"
+                show-overflow-tooltip>
+                <template slot-scope="scope">{{ scope.row.industrialCode || '--' }}</template>
+              </el-table-column>
+              <el-table-column label="状态" width="110" align="center">
+                <template slot-scope="scope">
+                  <el-tag v-if="scope.row.status === '0'" type="success" size="mini">未派发</el-tag>
+                  <el-tag v-else-if="scope.row.status === '1'" size="mini">已派发</el-tag>
+                  <el-tag v-else type="info" size="mini">已完成</el-tag>
+                </template>
+              </el-table-column>
+            </el-table>
+
+            <div v-if="!filteredCombos.length" class="tip-text">
+              {{ comboKeyword ? '没有匹配的组合' : '该需求暂无关联组合' }}
+            </div>
+            <div v-else-if="!selectableCount" class="tip-text">
+              当前的组合均已派发或已完成，无可派组合
+            </div>
+            <div v-else class="tip-text">
+              共 {{ filteredCombos.length }} 个组合，其中 {{ selectableCount }} 个可派；勾选后随本次派发一并下发
+            </div>
           </div>
         </el-form-item>
       </template>
@@ -82,16 +108,28 @@ export default {
       remark: '',
       requirementList: [''],
       comboList: [],
-      selectedComboIds: []
+      // 组合表格：检索关键字与已勾选行
+      comboKeyword: '',
+      selectedCombos: []
     }
   },
   computed: {
     assignToSystem() {
       return (this.groupCodes || []).indexOf('system') >= 0
     },
-    /** 本表所属、可派的组合（未派发且成员可用） */
-    dispatchableCombos() {
-      return (this.comboList || []).filter(c => c && c.status === '0')
+    /** 按关键字过滤（组合名称 / 工业化编号），数据本就不大，前端过滤即可 */
+    filteredCombos() {
+      const kw = (this.comboKeyword || '').trim().toLowerCase()
+      const rows = this.comboList || []
+      if (!kw) {
+        return rows
+      }
+      return rows.filter(c => [c.comboLabel, c.comboKey, c.industrialCode]
+        .some(v => String(v || '').toLowerCase().indexOf(kw) >= 0))
+    },
+    /** 当前筛选结果里可派的组合数 */
+    selectableCount() {
+      return (this.filteredCombos || []).filter(c => c.status === '0').length
     },
     showComboPicker() {
       return (this.groupCodes || []).indexOf('industrial') >= 0
@@ -102,7 +140,7 @@ export default {
     /** 取消工业化组时清掉已选组合，避免下次勾回来继续沿用 */
     showComboPicker(val) {
       if (!val) {
-        this.selectedComboIds = []
+        this.clearComboSelection()
       }
     }
   },
@@ -132,6 +170,30 @@ export default {
       }
       this.requirementList.splice(idx, 1)
     },
+    /** 只允许勾未派发的组合；已派发 / 已完成的不可选 */
+    isComboSelectable(row) {
+      return !!row && row.status === '0'
+    },
+    onComboSelectionChange(rows) {
+      this.selectedCombos = rows || []
+    },
+    /** 只勾当前筛选结果里可派的，不可派的不进选择 */
+    selectAllFiltered() {
+      const table = this.$refs.comboTable
+      if (!table) {
+        return
+      }
+      table.clearSelection()
+      this.filteredCombos.filter(c => c.status === '0')
+        .forEach(c => table.toggleRowSelection(c, true))
+    },
+    clearComboSelection() {
+      const table = this.$refs.comboTable
+      if (table) {
+        table.clearSelection()
+      }
+      this.selectedCombos = []
+    },
     submit() {
       if (!this.fileId) {
         this.$message.warning('缺少需求信息，请从审核中心进入')
@@ -150,11 +212,19 @@ export default {
         }
         requirements = reqs.map(s => s.trim())
       }
-      // 勾了工业化组且有可派组合时，必须选组合：工业线由组合承载
-      const comboIds = this.showComboPicker ? (this.selectedComboIds || []) : []
-      if (this.showComboPicker && this.dispatchableCombos.length && !comboIds.length) {
-        this.$message.warning('请选择要派发的组合')
-        return
+      // 勾了工业化组且本表在组合中：工业化线只能走组合。
+      // 无组合可选时必须拦下：否则只勾工业化组会被后端剔除后静默成功，
+      // 表推到 50 却零派发记录，审核中心与待分派都看不见。
+      const comboIds = this.showComboPicker ? this.selectedCombos.map(r => r.comboId) : []
+      if (this.showComboPicker) {
+        if (!this.selectableCount) {
+          this.$message.warning('该需求的组合均已派发，工业化组暂无可派组合')
+          return
+        }
+        if (!comboIds.length) {
+          this.$message.warning('请选择要派发的组合')
+          return
+        }
       }
 
       this.submitting = true
@@ -189,12 +259,20 @@ export default {
   line-height: 1.6;
 }
 
-.assign-publish .combo-row {
-  line-height: 2;
+.assign-publish .combo-picker {
+  width: 100%;
 }
 
-.assign-publish .combo-meta {
-  color: #909399;
+.assign-publish .combo-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  flex-wrap: wrap;
+}
+
+.assign-publish .selected-tip {
+  color: #606266;
   font-size: 12px;
 }
 

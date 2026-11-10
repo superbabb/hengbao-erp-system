@@ -88,16 +88,6 @@ export function assignReqGroup(fileId, groupCodes, remark, requirementList) {
   })
 }
 
-// 只把需求表推到「开发中」，不写组级派发记录。
-// 勾了工业化组但该表属于组合时用：实际派的是组合，表本身没派出去，仍需离场。
-export function advanceDeveloping(fileId, remark) {
-  return request({
-    url: '/system/file/req/advanceDeveloping',
-    method: 'post',
-    data: { fileId: fileId, remark: remark }
-  })
-}
-
 // 派发人员验收过程。
 // pass=true 通过 → 已完成；false 退回 → 未开始（开发人员可重新提交）
 // 全部已派支线都通过后，主线由 50 流转到 60

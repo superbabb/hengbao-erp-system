@@ -163,48 +163,6 @@ public class FileAssignServiceImpl implements IFileAssignService
         return assignToGroupInternal(fileId, groupCodes, remark, requirementList);
     }
 
-    @Override
-    @Transactional(rollbackFor = Exception.class)
-    public AjaxResult advanceToDeveloping(String fileId, String remark)
-    {
-        if (StringUtils.isEmpty(fileId))
-        {
-            return AjaxResult.error("需求ID不能为空");
-        }
-        FileManage fileManage = fileManageMapper.selectFileManageById(fileId);
-        if (fileManage == null)
-        {
-            return AjaxResult.error("需求不存在");
-        }
-        if ("1".equals(fileManage.getIsFolder()))
-        {
-            return AjaxResult.error("文件夹不支持派发");
-        }
-        return advanceStatusOnly(fileId, remark);
-    }
-
-    /**
-     * 只推进需求表状态 40 → 50，不写组级派发记录。已为开发中时幂等成功。
-     */
-    private AjaxResult advanceStatusOnly(String fileId, String remark)
-    {
-        String current = fileReqFlowService.getStatus(fileId);
-        if (ReqStatusEnum.FINISHED.getCode().equals(current))
-        {
-            return AjaxResult.error("该需求开发已全部完成，如需重新开启线路请走「临时派单」");
-        }
-        if (ReqStatusEnum.ARCHIVED.getCode().equals(current))
-        {
-            return fileReqFlowService.changeStatus(fileId, ReqActionEnum.ASSIGN, remark);
-        }
-        if (!ReqStatusEnum.DEVELOPING.getCode().equals(current))
-        {
-            return AjaxResult.error("当前状态为「" + ReqStatusEnum.labelOf(current)
-                    + "」，不可派发（仅「已归档」或「开发中」可派发）");
-        }
-        return AjaxResult.success();
-    }
-
     /**
      * 「派发到组」的实现：把需求派到数据组 / 系统组 / 工业化组。
      */
@@ -253,14 +211,18 @@ public class FileAssignServiceImpl implements IFileAssignService
             return AjaxResult.error("文件夹不支持派发");
         }
 
-        // 有组合的表不写工业化组记录：工业化线由组合承载，派的是组合。
-        // 但仍要把表推到开发中，否则它会留在审核待派发池里。
+        /*
+         * 有组合的表不写工业化组记录：工业化线由组合承载，派的是组合。
+         * 剔除后没有任何组可派时必须报错，不能只推状态就返回成功：
+         * 那样表会变成 50 状态、零派发记录，审核中心与待分派都查不到，
+         * 也无法再走后续流程。
+         */
         if (sysReqComboMapper.countCombosByFile(fileId) > 0)
         {
             groups.removeIf(g -> g == DevGroupEnum.INDUSTRIAL);
             if (groups.isEmpty())
             {
-                return advanceStatusOnly(fileId, remark);
+                return AjaxResult.error("该需求属于组合，工业化组需按组合派发，本次没有可派组合");
             }
         }
 
