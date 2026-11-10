@@ -332,9 +332,9 @@ public class SysDevTaskController extends BaseController
    */
   @PreAuthorize("@ss.hasPermi('system:file:assign:staff')")
   @GetMapping("/searchFiles")
-  public AjaxResult searchFiles(String keyword)
+  public AjaxResult searchFiles(String keyword, String groupCode)
   {
-      return AjaxResult.success(sysDevTaskService.searchDispatchableFiles(keyword));
+      return AjaxResult.success(sysDevTaskService.searchDispatchableFiles(keyword, groupCode));
   }
 
   /**

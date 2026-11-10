@@ -21,12 +21,13 @@ public interface ISoftwareTaskDocService
      * @param taskNo           任务编号
      * @param isUpgrade        true=升级，false=新单
      * @param projectName      项目名称（作为指示书的「程序名称」）
+     * @param releaseTime      任务下达时间（取任务创建时间）
      * @param expectFinishTime 期望完成时间，可为 null
      * @param items            项目下聚合的需求条目（序号由本方法重新编排）
      * @param targetDir        输出目录（不存在则创建）
      * @return {@code {instruction: 文件路径, requirements: 文件路径}}；失败项为 null
      */
     Map<String, String> generateForTask(String taskNo, boolean isUpgrade, String projectName,
-                                        Date expectFinishTime, List<FileRequirementItem> items,
-                                        String targetDir);
+                                        Date releaseTime, Date expectFinishTime,
+                                        List<FileRequirementItem> items, String targetDir);
 }

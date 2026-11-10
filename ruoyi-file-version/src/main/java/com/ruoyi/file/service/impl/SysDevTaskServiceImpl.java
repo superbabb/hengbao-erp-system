@@ -2150,9 +2150,10 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
         return out;
     }
 
-public java.util.List<com.ruoyi.file.domain.vo.DevAssignVo> searchDispatchableFiles(String keyword)
+public java.util.List<com.ruoyi.file.domain.vo.DevAssignVo> searchDispatchableFiles(String keyword,
+                                                                                     String groupCode)
     {
-        return sysDevTaskMapper.searchDispatchableFiles(keyword);
+        return sysDevTaskMapper.searchDispatchableFiles(keyword, groupCode);
     }
 
     @Override
@@ -2636,7 +2637,7 @@ public java.util.List<com.ruoyi.file.domain.vo.DevAssignVo> searchDispatchableFi
 
         java.util.Map<String, String> paths = softwareTaskDocService.generateForTask(
                 task.getTaskNo(), isUpgrade, task.getProjectName(),
-                task.getExpectFinishTime(), reqItems, dir);
+                task.getCreateTime(), task.getExpectFinishTime(), reqItems, dir);
 
         String key = "instruction".equals(kind) ? "instruction" : "requirements";
         String path = paths.get(key);

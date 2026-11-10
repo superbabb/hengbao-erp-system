@@ -135,6 +135,23 @@ public class FileAssignController extends BaseController
         return result;
     }
 
+    /**
+     * 只把需求表推到「开发中」，不写任何组级派发记录。
+     * <p>
+     * 勾了工业化组、但该表属于组合因而实际派的是组合时，表本身没派出去，
+     * 却仍需从审核待派发池离场。请求体：{@code {fileId, remark}}。
+     */
+    @PreAuthorize("@ss.hasPermi('system:file:check:audit')")
+    @Log(title = "需求派发", businessType = BusinessType.UPDATE)
+    @PostMapping("/req/advanceDeveloping")
+    public AjaxResult advanceDeveloping(@RequestBody Map<String, Object> body) {
+        String fileId = body == null || body.get("fileId") == null ? null : String.valueOf(body.get("fileId"));
+        String remark = body == null || body.get("remark") == null ? null : String.valueOf(body.get("remark"));
+        AjaxResult result = fileAssignService.advanceToDeveloping(fileId, remark);
+        logOut("/req/advanceDeveloping", result);
+        return result;
+    }
+
     /** 输出目录：profile/softwareTask/task/{taskId}/ */
     private String softwareTaskDir(Long taskId) {
         return RuoYiConfig.getProfile() + File.separator + "softwareTask" + File.separator + "task"

@@ -102,6 +102,20 @@ export const constantRoutes = [
         meta: { title: '组合派发', icon: 'component' }
       }
     ]
+  },
+  {
+    // 单表派发到组（原审核弹窗），与组合派发同一页面形态
+    path: '/assignpublish',
+    component: Layout,
+    hidden: true,
+    children: [
+      {
+        path: '',
+        component: () => import('@/views/fileversion/assignpublish/index'),
+        name: 'AssignPublish',
+        meta: { title: '派发到组', icon: 'tree' }
+      }
+    ]
   }
 ]
 

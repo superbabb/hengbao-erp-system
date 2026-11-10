@@ -1,3 +1,5 @@
+本电脑命令行环境使用pwsh 7。
+
 本项目是Springboot+vue2的需求表管理系统，使用sqlserver作为数据库。
 
 本地数据库连接必须使用sqlcmd -E命令连接, 本地数据库为DB_Compliance

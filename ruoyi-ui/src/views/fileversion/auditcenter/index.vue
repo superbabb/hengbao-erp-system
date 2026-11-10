@@ -298,73 +298,7 @@
       </div>
     </el-dialog>
 
-    <!-- 派发到组弹窗 -->
-    <el-dialog custom-class="app-dialog" title="派发到组" :visible.sync="assignVisible" append-to-body
-      :close-on-click-modal="false">
-      <el-form label-width="110px">
-        <el-form-item label="需求名称">
-          <span class="check-file-name">{{ assignForm.fileName }}</span>
-        </el-form-item>
-
-        <!-- 勾了工业化组且本表在组合中：工业化组只能按组合派发，不能单派这张表 -->
-        <el-form-item label="派发去向">
-          <!-- 三个平级组，审核直接派到具体组 -->
-          <el-checkbox-group v-model="assignForm.groupCodes">
-            <el-checkbox label="data">数据组</el-checkbox>
-            <el-checkbox label="system">系统组</el-checkbox>
-            <el-checkbox label="industrial">工业化组</el-checkbox>
-          </el-checkbox-group>
-          <div class="tip-text">
-            可多选；同一个组、同一个版本不可重复派发。
-          </div>
-        </el-form-item>
-
-        <!-- 勾了工业化组且本表在组合中：改为按组合派发 -->
-        <el-form-item v-if="assignIndustrialBlocked" label="工业组合">
-          <div class="combo-block">
-            <div class="combo-tip">
-              该需求属于 {{ comboList.length }} 个组合，工业化组需按组合派发
-            </div>
-            <div v-for="(c, i) in comboList" :key="c.comboId" class="combo-member">
-              {{ i + 1 }}. {{ c.comboLabel || c.comboKey }}
-              <span v-if="c.status === '0'">（未派发）</span>
-              <span v-else-if="c.status === '1'">（进行中）</span>
-              <span v-else>（已完成）</span>
-            </div>
-            <el-button v-if="pendingCombos.length" type="text" size="mini" icon="el-icon-s-promotion"
-              @click="goComboPublishFromDialog">前往组合派发</el-button>
-          </div>
-        </el-form-item>
-
-        <!-- 勾选系统组时展开：开发需求列表（派发任务时汇总生成任务书） -->
-        <template v-if="assignToSystem">
-          <el-divider content-position="left">开发需求列表</el-divider>
-
-          <el-form-item label="需求列表" required>
-            <div class="soft-req-list">
-              <div v-for="(item, idx) in softForm.requirementList" :key="idx" class="soft-req-row">
-                <span class="soft-req-no">{{ idx + 1 }}</span>
-                <el-input v-model="softForm.requirementList[idx]" type="textarea" :rows="1"
-                  autosize size="small" placeholder="请输入需求描述" />
-                <el-button type="text" size="mini" icon="el-icon-delete"
-                  :disabled="softForm.requirementList.length <= 1"
-                  @click="removeRequirement(idx)" />
-              </div>
-              <el-button type="text" size="mini" icon="el-icon-plus"
-                @click="addRequirement">增加一条</el-button>
-            </div>
-          </el-form-item>
-        </template>
-
-        <el-form-item label="派发说明">
-          <el-input v-model="assignForm.remark" type="textarea" :rows="2" maxlength="1000" placeholder="可选" />
-        </el-form-item>
-      </el-form>
-      <div slot="footer">
-        <el-button type="primary" :loading="assignSubmitting" @click="submitAssign">确定</el-button>
-        <el-button @click="assignVisible = false">取消</el-button>
-      </div>
-    </el-dialog>
+    <!-- 派发到组：独立页，见 views/fileversion/assignpublish -->
 
     <!-- 时间线弹窗 -->
     <el-dialog custom-class="app-dialog" title="需求时间线" :visible.sync="timelineVisible" append-to-body>
@@ -446,8 +380,7 @@
 </template>
 
 <script>
-import { listAuditCenter, checkReq, assignReqGroup, getReqTimeline, archiveReq, matchReqByName, listMergeTargets } from '@/api/fileversion/reqcenter'
-import { getComboByFile } from '@/api/fileversion/combo'
+import { listAuditCenter, checkReq, getReqTimeline, archiveReq, matchReqByName, listMergeTargets } from '@/api/fileversion/reqcenter'
 import { operTypeLabel } from '@/utils/fileversion/operType'
 import { GROUP_LABELS } from '@/utils/fileversion/dict'
 import { downloadFile, listDirTree, listFile, listAudit, auditFile, addAudit, getAuditUsers } from '@/api/fileversion/file'
@@ -481,16 +414,6 @@ export default {
       checkRules: {
         checkResult: [{ required: true, message: '请选择审核结果', trigger: 'change' }],
         remark: [{ required: true, message: '审核意见不能为空', trigger: 'blur' }]
-      },
-      // 派发弹窗
-      assignVisible: false,
-      assignSubmitting: false,
-      assignForm: { fileId: null, fileName: '', groupCodes: [], remark: '' },
-      // 当前表所属的组合（可为多个）；存在未派发的则工业化组只能按组合派
-      comboList: [],
-      // 开发需求列表（勾选系统组时展开）
-      softForm: {
-        requirementList: ['']
       },
       // 归档弹窗
       archiveVisible: false,
@@ -557,23 +480,6 @@ export default {
     /** 当前是否作废审核页签：数据源与需求审核不同 */
     isInvalidTab() {
       return this.activeTab === 'invalid'
-    },
-    /** 派发去向是否包含系统组：控制软件开发任务表单的展开 */
-    assignToSystem() {
-      return (this.assignForm.groupCodes || []).indexOf('system') >= 0
-    },
-    /** 本表所属的未派发组合 */
-    pendingCombos() {
-      return (this.comboList || []).filter(c => c && c.status === '0')
-    },
-    /**
-     * 勾了工业化组且本表属于任何未删除组合：工业化组只能按组合派。
-     * 不能只看未派发的 —— 组合派发不推进表状态，表仍在待派发池，
-     * 只看 status='0' 会让派过组合的表又能被单表派工业化组。
-     */
-    assignIndustrialBlocked() {
-      return (this.assignForm.groupCodes || []).indexOf('industrial') >= 0
-        && (this.comboList || []).length > 0
     },
     /**
      * 当前分池的查询条件：返回 queryMap 里的对象本身，模板 v-model 直接写入它。
@@ -1227,79 +1133,19 @@ export default {
         this.archiveSubmitting = false
       })
     },
-    /** 打开派发弹窗 */
+    /** 派发：跳独立页（与组合派发同一形态），逻辑见 views/fileversion/assignpublish */
     handleOpenAssign(row) {
-      this.assignForm = {
-        fileId: row.fileId,
-        fileName: row.currentVersionOriginalName || row.fileName,
-        groupCodes: [],
-        remark: ''
-      }
-      // 查所属组合：有未派发的则工业化组只能按组合派，不让单表派
-      this.comboList = []
-      getComboByFile(row.fileId).then(res => {
-        this.comboList = Array.isArray(res && res.data) ? res.data : []
-      }).catch(() => {
-        // 加载失败不能当作「无组合」：那会直接单表派工业化组，绕过组合约束
-        this.comboList = []
-        this.$message.error('组合信息加载失败，请先派其他组，稍后重试工业化组')
+      this.$router.push({
+        path: '/assignpublish',
+        query: {
+          fileId: row.fileId,
+          fileName: row.currentVersionOriginalName || row.fileName
+        }
       })
-      // 每次打开重置需求列表，避免沿用上一份的输入
-      this.softForm = {
-        requirementList: ['']
-      }
-      this.assignVisible = true
     },
-    /** 去组合派发页：工业化组只从组合走 */
+    /** 去组合派发页：批量派发未下发的组合 */
     goComboPublish() {
       this.$router.push({ path: '/combopublish' })
-    },
-    /** 弹窗里的入口：带上当前表，便于定位 */
-    goComboPublishFromDialog() {
-      this.assignVisible = false
-      this.$router.push({ path: '/combopublish', query: { fileId: this.assignForm.fileId } })
-    },
-    /** 需求列表加一行 */
-    addRequirement() {
-      this.softForm.requirementList.push('')
-    },
-    /** 需求列表删一行（至少保留一条） */
-    removeRequirement(idx) {
-      if (this.softForm.requirementList.length <= 1) {
-        return
-      }
-      this.softForm.requirementList.splice(idx, 1)
-    },
-    /** 提交派发（可多选） */
-    submitAssign() {
-      if (!this.assignForm.groupCodes || !this.assignForm.groupCodes.length) {
-        this.$message.warning('请至少选择一个派发去向（数据组 / 系统组 / 工业化组）')
-        return
-      }
-      // 勾选系统组时必须填写需求列表
-      let requirementList = []
-      if (this.assignToSystem) {
-        const reqs = (this.softForm.requirementList || []).filter(s => s && s.trim())
-        if (!reqs.length) {
-          this.$message.warning('请至少填写一条开发需求')
-          return
-        }
-        requirementList = reqs.map(s => s.trim())
-      }
-      // 有组合时，工业化组不能单表派，否则组合会残缺
-      if (this.assignIndustrialBlocked) {
-        this.$message.warning('该需求属于组合，请点「前往组合派发」')
-        return
-      }
-      this.assignSubmitting = true
-      assignReqGroup(this.assignForm.fileId, this.assignForm.groupCodes, this.assignForm.remark, requirementList)
-        .then(() => {
-          this.$modal.msgSuccess('派发成功')
-          this.assignVisible = false
-          this.getList()
-        }).catch(() => {}).finally(() => {
-          this.assignSubmitting = false
-        })
     },
     /** 打开时间线 */
     handleOpenTimeline(row) {
@@ -1430,21 +1276,6 @@ export default {
   line-height: 1.5;
 }
 
-/* 派发弹窗里的组合成员：整体派发前先看清楚要派哪几张 */
-.audit-center .combo-block {
-  line-height: 1.6;
-}
-.audit-center .combo-tip {
-  color: #E6A23C;
-  font-size: 12px;
-  margin-bottom: 4px;
-}
-.audit-center .combo-member {
-  font-size: 12px;
-  color: #606266;
-  word-break: break-all;
-}
-
 .audit-center .timeline-wrap {
   min-height: 120px;
   max-height: 480px;
@@ -1494,27 +1325,4 @@ export default {
   overflow: auto;
 }
 
-/* 软件开发任务：需求列表逐行编辑 */
-.audit-center .soft-req-list {
-  width: 100%;
-}
-
-.audit-center .soft-req-row {
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
-  margin-bottom: 6px;
-}
-
-.audit-center .soft-req-no {
-  flex: 0 0 20px;
-  line-height: 30px;
-  color: #8993A4;
-  font-size: 12px;
-  text-align: right;
-}
-
-.audit-center .soft-req-row .el-textarea {
-  flex: 1;
-}
 </style>

@@ -159,8 +159,9 @@ public interface ISysDevTaskService
 
   /**
    * 临时派单的可选需求：已归档、未删除，按关键词模糊搜。
+   * groupCode 非空时排除本组已在进行中的表。
    */
-  java.util.List<com.ruoyi.file.domain.vo.DevAssignVo> searchDispatchableFiles(String keyword);
+  java.util.List<com.ruoyi.file.domain.vo.DevAssignVo> searchDispatchableFiles(String keyword, String groupCode);
 
   /**
    * 同项目下的其他已归档需求表（临时派单多选的「一起派」候选）。

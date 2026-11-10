@@ -1458,13 +1458,15 @@ export default {
     }
   },
   watch: {
-    /** 切组后组合列表跟着换：工业化组要拉，其他组清空 */
     tempGroup() {
+      // 切组后组合列表跟着换：工业化组要拉，其他组清空
       this.tempComboId = null
       this.tempCombo = null
       this.tempCombos = []
       if (this.tempDispatchVisible) {
         this.loadTempCombos()
+        // 本组在进行中的表会因组而变，不能沿用上一个组的结果
+        this.searchTempFiles()
       }
     }
   },

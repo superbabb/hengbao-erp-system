@@ -191,8 +191,12 @@ public interface SysDevTaskMapper
 
     /**
      * 临时派单的可选需求：已归档、未删除，关键词模糊匹配（不看是否派到本组）。
+     *
+     * @param keyword   关键词
+     * @param groupCode 当前派发组；非空时排除本组已在进行中的表
      */
-    java.util.List<DevAssignVo> searchDispatchableFiles(@Param("keyword") String keyword);
+    java.util.List<DevAssignVo> searchDispatchableFiles(@Param("keyword") String keyword,
+                                                        @Param("groupCode") String groupCode);
 
     /**
      * 同项目下的其他已归档需求表（临时派单多选的「一起派」候选）。

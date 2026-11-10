@@ -163,6 +163,48 @@ public class FileAssignServiceImpl implements IFileAssignService
         return assignToGroupInternal(fileId, groupCodes, remark, requirementList);
     }
 
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public AjaxResult advanceToDeveloping(String fileId, String remark)
+    {
+        if (StringUtils.isEmpty(fileId))
+        {
+            return AjaxResult.error("需求ID不能为空");
+        }
+        FileManage fileManage = fileManageMapper.selectFileManageById(fileId);
+        if (fileManage == null)
+        {
+            return AjaxResult.error("需求不存在");
+        }
+        if ("1".equals(fileManage.getIsFolder()))
+        {
+            return AjaxResult.error("文件夹不支持派发");
+        }
+        return advanceStatusOnly(fileId, remark);
+    }
+
+    /**
+     * 只推进需求表状态 40 → 50，不写组级派发记录。已为开发中时幂等成功。
+     */
+    private AjaxResult advanceStatusOnly(String fileId, String remark)
+    {
+        String current = fileReqFlowService.getStatus(fileId);
+        if (ReqStatusEnum.FINISHED.getCode().equals(current))
+        {
+            return AjaxResult.error("该需求开发已全部完成，如需重新开启线路请走「临时派单」");
+        }
+        if (ReqStatusEnum.ARCHIVED.getCode().equals(current))
+        {
+            return fileReqFlowService.changeStatus(fileId, ReqActionEnum.ASSIGN, remark);
+        }
+        if (!ReqStatusEnum.DEVELOPING.getCode().equals(current))
+        {
+            return AjaxResult.error("当前状态为「" + ReqStatusEnum.labelOf(current)
+                    + "」，不可派发（仅「已归档」或「开发中」可派发）");
+        }
+        return AjaxResult.success();
+    }
+
     /**
      * 「派发到组」的实现：把需求派到数据组 / 系统组 / 工业化组。
      */
@@ -211,11 +253,15 @@ public class FileAssignServiceImpl implements IFileAssignService
             return AjaxResult.error("文件夹不支持派发");
         }
 
-        // 有组合的表不能单表派工业化组：组合是工业化线的派发单元
-        if (distinct.contains(DevGroupEnum.INDUSTRIAL.getCode())
-                && sysReqComboMapper.countCombosByFile(fileId) > 0)
+        // 有组合的表不写工业化组记录：工业化线由组合承载，派的是组合。
+        // 但仍要把表推到开发中，否则它会留在审核待派发池里。
+        if (sysReqComboMapper.countCombosByFile(fileId) > 0)
         {
-            return AjaxResult.error("该需求属于组合，工业化组请按组合派发");
+            groups.removeIf(g -> g == DevGroupEnum.INDUSTRIAL);
+            if (groups.isEmpty())
+            {
+                return advanceStatusOnly(fileId, remark);
+            }
         }
 
         String versionId = currentVersionId(fileId);
@@ -1033,7 +1079,11 @@ public class FileAssignServiceImpl implements IFileAssignService
         }
         for (String fid : fileIds)
         {
-            tryFinish(fid, "开发任务已结单，自动标记需求已完成");
+            AjaxResult r = tryFinish(fid, "开发任务已结单，自动标记需求已完成");
+            if (r != null && !isSuccess(r))
+            {
+                log.warn("[AssignSvc] 任务 {} 结单后需求表 {} 收口失败：{}", taskId, fid, r.get("msg"));
+            }
         }
         log.info("[AssignSvc] 任务 {} 结单后已逐张收口需求表 {} 张：{}", taskId, fileIds.size(), fileIds);
     }
@@ -2961,7 +3011,11 @@ public class FileAssignServiceImpl implements IFileAssignService
         {
             return null;
         }
-        AjaxResult flowResult = fileReqFlowService.changeStatus(fileId, ReqActionEnum.FINISH, remark);
+        // 只经组合派做的表不会经过 50，直接 40 → 60
+        ReqActionEnum action = ReqStatusEnum.ARCHIVED.getCode()
+                .equals(fileReqFlowService.getStatus(fileId))
+                ? ReqActionEnum.FINISH_FROM_ARCHIVED : ReqActionEnum.FINISH;
+        AjaxResult flowResult = fileReqFlowService.changeStatus(fileId, action, remark);
         if (!isSuccess(flowResult))
         {
             // 已被另一次收口推成 60，按成功处理
@@ -2997,7 +3051,8 @@ public class FileAssignServiceImpl implements IFileAssignService
         }
         for (FileAssign groupAssign : groups)
         {
-            // 在组合中的表，工业化线由组合承载，旧的组级记录不参与收口
+            // 有组合的表工业化线由组合承载，钩了工业化组也不会派表，
+            // 故工业组级记录不参与收口（含改造前的历史记录）。
             if (comboCount > 0
                     && DevGroupEnum.INDUSTRIAL.getCode().equals(groupAssign.getGroupCode()))
             {
