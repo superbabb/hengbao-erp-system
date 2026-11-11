@@ -35,11 +35,11 @@
     </el-table>
     <div v-if="!elemLoading && !elems.length" class="empty-tip">还没有配置要素</div>
 
-    <!-- 按要素选表 -->
-    <div class="block-head">
+    <!-- 按要素选表：「组合」紧跟标题右侧，尺寸放大，作为本页主操作 -->
+    <div class="block-head block-head-left">
       <span class="block-title">按要素选表</span>
-      <el-button v-hasPermi="['system:file:combo:edit']" size="mini" type="primary"
-        :loading="generating" @click="generate">组合</el-button>
+      <el-button v-hasPermi="['system:file:combo:edit']" type="primary"
+        class="generate-btn" :loading="generating" @click="generate">组合</el-button>
     </div>
     <div v-if="!activeElems.length" class="empty-tip">启用中的要素不足 2 个，无法生成组合</div>
     <div v-for="e in activeElems" :key="e.elemId" class="seat-row">
@@ -339,6 +339,16 @@ export default {
 }
 .combo-page .block-head:first-child {
   margin-top: 0;
+}
+/* 「按要素选表」行：标题与按钮靠左相邻，不用 space-between 拉到两端 */
+.combo-page .block-head.block-head-left {
+  justify-content: flex-start;
+  gap: 12px;
+}
+.combo-page .generate-btn {
+  padding: 10px 28px;
+  font-size: 14px;
+  font-weight: 600;
 }
 .combo-page .block-title {
   font-size: 14px;

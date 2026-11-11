@@ -149,6 +149,17 @@ public interface IFileManageService
     List<FileManage> selectAuditCenterList(FileManage fileManage);
 
     /**
+     * 待派发列表：普通需求表 + 组合行，合并后排序（组合在前）。
+     * <p>
+     * 有组合的表由组合行代表，不再单独出现。
+     * 返回全集，分页由调用方切片。
+     *
+     * @param fileManage 查询条件
+     * @return 合并排序后的全集
+     */
+    List<FileManage> selectAssignableList(FileManage fileManage);
+
+    /**
      * 我的提交：查本人上传的需求（扁平分页，不含文件夹，不做状态可见性过滤）。
      * <p>
      * 数据范围：非管理员固定为 {@code create_by = 当前登录用户}；管理员不限制。

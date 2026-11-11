@@ -153,6 +153,11 @@ public class FileManageServiceImpl implements IFileManageService {
     }
 
     @Override
+    public List<FileManage> selectAssignableList(FileManage fileManage) {
+        return fileQueryHandler.selectAssignableList(fileManage);
+    }
+
+    @Override
     public List<FileManage> selectMySubmitList(FileManage fileManage) {
         return fileQueryHandler.selectMySubmitList(fileManage);
     }

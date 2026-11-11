@@ -8,7 +8,8 @@
       系统线额外有项目类型 / 分类 / 施工单号 / 任务编号预览。
     -->
     <div class="page-head">
-      <el-button size="small" icon="el-icon-back" @click="goBack">返回</el-button>
+      <el-button class="btn-back" size="small" type="warning" icon="el-icon-back"
+        @click="goBack">返回</el-button>
       <span class="page-title">逐工序派发</span>
       <span v-if="fileName" class="page-sub">{{ fileName }}</span>
     </div>
@@ -222,7 +223,7 @@
           <div class="wb-foot">
             <div class="foot-left">{{ footHint }}</div>
             <div class="foot-right">
-              <el-button size="small" @click="goBack">返回</el-button>
+              <el-button class="btn-back" size="small" type="warning" @click="goBack">返回</el-button>
               <!--
                 结束本线：后续工序不需要做时，把未派出的工序标为「不适用」，
                 任务随即结单。与「派发本工序」并列，每个阶段都能做这个判断。
@@ -1210,6 +1211,14 @@ export default {
   align-items: center;
   gap: 10px;
   margin-bottom: 12px;
+}
+
+/*
+ * 返回按钮：宽度是原按钮的两倍，用橙色与主操作（派发本工序，蓝色）区分。
+ * 不用红色：红色已被「结束本线」占用。
+ */
+.btn-back {
+  min-width: 140px;
 }
 .page-title { font-size: 16px; font-weight: 600; }
 .page-sub { color: #6b7280; font-size: 13px; }

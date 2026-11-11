@@ -344,6 +344,52 @@ public class FileQueryHandler {
     }
 
     /**
+     * 待派发列表：普通需求表 + 组合行，合并后按更新时间倒序。
+     * <p>
+     * 两条独立查询在内存合并，不用 UNION ——
+     * PageHelper 的 SQL Server 方言无法解析 TOP + UNION ALL + 派生表。
+     * 分页由调用方按返回顺序切片。
+     *
+     * @param fileManage 查询条件
+     * @return 合并排序后的全集
+     */
+    public List<FileManage> selectAssignableList(FileManage fileManage) {
+        Map<String, Object> params = fileManage.getParams();
+        if (params == null) {
+            params = new HashMap<>();
+            fileManage.setParams(params);
+        }
+        params.put("currentUser", SecurityUtils.getUsername());
+
+        List<FileManage> all = new ArrayList<>();
+        List<FileManage> files = fileManageMapper.selectAssignableFiles(fileManage);
+        if (files != null) {
+            fillEffectiveTags(files);
+            all.addAll(files);
+        }
+        List<FileManage> combos = fileManageMapper.selectAssignableCombos(fileManage);
+        if (combos != null) {
+            all.addAll(combos);
+        }
+
+        // 组合行在上、普通表在下；同类内按更新时间 / 创建时间倒序
+        all.sort((a, b) -> {
+            boolean ca = "combo".equals(a.getRowType());
+            boolean cb = "combo".equals(b.getRowType());
+            if (ca != cb) {
+                return ca ? -1 : 1;
+            }
+            Date ta = a.getUpdateTime() != null ? a.getUpdateTime() : a.getCreateTime();
+            Date tb = b.getUpdateTime() != null ? b.getUpdateTime() : b.getCreateTime();
+            if (ta == null && tb == null) return 0;
+            if (ta == null) return 1;
+            if (tb == null) return -1;
+            return tb.compareTo(ta);
+        });
+        return all;
+    }
+
+    /**
      * 我的提交：查询本人上传的需求，不做状态可见性权限过滤。
      *
      * @param fileManage 查询条件

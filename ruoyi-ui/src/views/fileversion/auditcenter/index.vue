@@ -32,10 +32,10 @@
       </el-form>
 
       <el-table v-loading="invalidLoading" :data="invalidList" size="small" border>
-        <el-table-column label="文件名称" prop="fileName" min-width="200" show-overflow-tooltip>
+        <el-table-column label="文件名称" prop="fileName" min-width="200">
           <template slot-scope="scope">{{ displayFileName(scope.row) }}</template>
         </el-table-column>
-        <el-table-column label="项目名称" prop="projectName" min-width="120" show-overflow-tooltip>
+        <el-table-column label="项目名称" prop="projectName" min-width="120">
           <template slot-scope="scope">{{ scope.row.projectName || '--' }}</template>
         </el-table-column>
         <el-table-column label="版本号" width="90" align="center">
@@ -46,7 +46,7 @@
             {{ scope.row.applyUserNickName || scope.row.applyUserName || '--' }}
           </template>
         </el-table-column>
-        <el-table-column label="申请原因" prop="applyReason" min-width="180" show-overflow-tooltip>
+        <el-table-column label="申请原因" prop="applyReason" min-width="180">
           <template slot-scope="scope">{{ scope.row.applyReason || '--' }}</template>
         </el-table-column>
         <el-table-column label="状态" width="90" align="center">
@@ -56,7 +56,7 @@
             <el-tag v-else type="danger" size="mini">已驳回</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="审核意见" min-width="160" show-overflow-tooltip>
+        <el-table-column label="审核意见" min-width="160">
           <template slot-scope="scope">{{ scope.row.auditRemark || '--' }}</template>
         </el-table-column>
         <el-table-column label="申请时间" width="150" align="center">
@@ -113,15 +113,12 @@
       <el-form-item>
         <el-button type="primary" icon="el-icon-search" size="mini" @click="handleQuery">搜索</el-button>
         <el-button icon="el-icon-refresh" size="mini" @click="resetQuery">重置</el-button>
-        <!-- 组合派发只在待派发页签有意义：其他页签没有可下发的需求 -->
-        <el-button v-if="activeTab === 'toAssign'" icon="el-icon-s-promotion" size="mini"
-          @click="goComboPublish" v-hasPermi="['system:file:combo:list']">组合派发</el-button>
       </el-form-item>
     </el-form>
 
     <!-- 组合视图：本审核人派发出去的组合 -->
     <el-table v-if="isComboView" v-loading="comboLoading" :data="comboList" size="small" border>
-      <el-table-column label="组合" min-width="260" show-overflow-tooltip class-name="req-name-col">
+      <el-table-column label="组合" min-width="260" class-name="req-name-col">
         <template slot-scope="scope">
           <span class="req-name">{{ comboTitle(scope.row) }}</span>
         </template>
@@ -166,20 +163,27 @@
           <span v-else>--</span>
         </template>
       </el-table-column>
-      <el-table-column label="需求名称" prop="fileName" min-width="170" show-overflow-tooltip class-name="req-name-col">
+      <el-table-column label="需求名称" prop="fileName" min-width="170" class-name="req-name-col">
         <template slot-scope="scope">
-          <span class="req-name">{{ displayFileName(scope.row) }}</span>
+          <!-- 组合行：成员表收起后由一行代表，名称用 & 连接并允许换行 -->
+          <template v-if="isComboRow(scope.row)">
+            <el-tag size="mini" type="warning" effect="plain" style="margin-right:6px">组合</el-tag>
+            <span class="req-name">{{ scope.row.fileName }}</span>
+          </template>
+          <span v-else class="req-name">{{ displayFileName(scope.row) }}</span>
         </template>
       </el-table-column>
-      <el-table-column label="项目名称" prop="projectName" min-width="110" show-overflow-tooltip>
+      <el-table-column label="项目名称" prop="projectName" min-width="110">
         <template slot-scope="scope">{{ scope.row.projectName || '--' }}</template>
       </el-table-column>
       <el-table-column v-if="activeTab !== 'assigned'" label="状态" width="100" align="center">
         <template slot-scope="scope">
-          <dict-tag :options="dict.type.req_status" :value="rowStatus(scope.row)" />
+          <!-- 组合行的状态由成员表决定，这一列对组合没有意义 -->
+          <span v-if="isComboRow(scope.row)">--</span>
+          <dict-tag v-else :options="dict.type.req_status" :value="rowStatus(scope.row)" />
         </template>
       </el-table-column>
-      <el-table-column label="上传人" width="130" show-overflow-tooltip>
+      <el-table-column label="上传人" width="130">
         <template slot-scope="scope">
           <span>{{ scope.row.createByNickName || scope.row.createBy || '--' }}</span>
         </template>
@@ -191,6 +195,13 @@
       </el-table-column>
       <el-table-column label="操作" width="240" align="center" fixed="right">
         <template slot-scope="scope">
+          <!-- 组合行：只有派发，其余动作针对单张表，不适用 -->
+          <template v-if="isComboRow(scope.row)">
+            <el-button key="btn-combo-assign" size="mini" type="text"
+              icon="el-icon-s-promotion"
+              @click="handleOpenComboAssign(scope.row)" v-hasPermi="['system:file:check:audit']">派发</el-button>
+          </template>
+          <template v-else>
           <!-- 相邻的 v-if 按钮须显式 key，避免 Vue 复用同一元素 -->
           <!-- 已驳回的附件已被物理删除，不提供下载入口 -->
           <el-button v-if="rowStatus(scope.row) !== '20'" key="btn-download" size="mini" type="text"
@@ -213,6 +224,7 @@
           <!-- 时间线：审核记录 + 操作日志 -->
           <el-button key="btn-timeline" size="mini" type="text" icon="el-icon-time"
             @click="handleOpenTimeline(scope.row)">时间线</el-button>
+          </template>
         </template>
       </el-table-column>
     </el-table>
@@ -412,10 +424,10 @@
         </el-form-item>
         <el-table v-if="applyFiles.length" :data="applyFiles" size="mini" border max-height="220"
           highlight-current-row @current-change="onApplyFilePick">
-          <el-table-column label="文件名称" prop="fileName" min-width="200" show-overflow-tooltip>
+          <el-table-column label="文件名称" prop="fileName" min-width="200">
             <template slot-scope="scope">{{ displayFileName(scope.row) }}</template>
           </el-table-column>
-          <el-table-column label="项目" prop="projectName" min-width="120" show-overflow-tooltip>
+          <el-table-column label="项目" prop="projectName" min-width="120">
             <template slot-scope="scope">{{ scope.row.projectName || '--' }}</template>
           </el-table-column>
         </el-table>
@@ -1271,6 +1283,20 @@ export default {
       })
     },
     /** 派发：跳独立页（与组合派发同一形态），逻辑见 views/fileversion/assignpublish */
+    /** 待派发页的组合行：成员表收起后由它代表 */
+    isComboRow(row) {
+      return !!row && row.rowType === 'combo'
+    },
+    /** 组合行派发：进派发页，三组默认全选，逐表静默跳过已派过的 */
+    handleOpenComboAssign(row) {
+      this.$router.push({
+        path: '/assignpublish',
+        query: {
+          comboId: row.comboId,
+          fileName: row.fileName
+        }
+      })
+    },
     handleOpenAssign(row) {
       this.$router.push({
         path: '/assignpublish',
@@ -1279,10 +1305,6 @@ export default {
           fileName: row.currentVersionOriginalName || row.fileName
         }
       })
-    },
-    /** 去组合派发页：批量派发未下发的组合 */
-    goComboPublish() {
-      this.$router.push({ path: '/combopublish' })
     },
     /** 打开时间线 */
     handleOpenTimeline(row) {
@@ -1400,11 +1422,14 @@ export default {
 </script>
 
 <style scoped>
-/* 需求名称列：配合 show-overflow-tooltip，需 nowrap 才能产生溢出被检测到 */
+/*
+ * 需求名称列：长名称换行完整展示。
+ * 不用 show-overflow-tooltip：悬浮提示层会与表格行重叠，改换行展开。
+ */
 .audit-center>>>.el-table .req-name-col .cell {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  word-break: break-all;
+  line-height: 20px;
 }
 
 .audit-center .req-name {

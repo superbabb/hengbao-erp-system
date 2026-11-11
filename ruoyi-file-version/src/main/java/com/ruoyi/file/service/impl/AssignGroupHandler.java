@@ -263,7 +263,7 @@ public class AssignGroupHandler
      * <p>
      * 建的线与过程不指定人（{@code dev_user_id} 为空），组内成员均可认领完成，不经验收。
      */
-    private void autoOpenLine(String fileId, String versionId, DevGroupEnum group,
+    void autoOpenLine(String fileId, String versionId, DevGroupEnum group,
                               FileAssign groupAssign, String remark)
     {
         for (DevLineEnum line : group.lines())

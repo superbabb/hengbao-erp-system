@@ -43,6 +43,19 @@ public interface IFileAssignService
     AjaxResult assignComboToGroup(String comboId, String groupCode, String remark);
 
     /**
+     * 待派发页勾选组合后一次派到多个组。
+     * <p>
+     * 工业化组派组合本身；系统组 / 数据组按成员表逐张派，
+     * 已派过或因状态不可派的表静默跳过。
+     *
+     * @param comboId    组合 ID
+     * @param groupCodes 派发去向（可多选）
+     * @param remark     派发说明
+     * @return 结果
+     */
+    AjaxResult assignComboWithGroups(String comboId, List<String> groupCodes, String remark);
+
+    /**
      * 我派发的组合（已派发 / 已完成），带主成员名与任务进展。
      *
      * @param keyword 组合内需求表名片段，可为空

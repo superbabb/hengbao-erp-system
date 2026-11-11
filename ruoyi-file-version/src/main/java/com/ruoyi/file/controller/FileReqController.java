@@ -20,6 +20,9 @@ import com.ruoyi.common.annotation.Log;
 import com.ruoyi.common.core.controller.BaseController;
 import com.ruoyi.common.core.domain.AjaxResult;
 import com.ruoyi.common.core.page.TableDataInfo;
+import com.ruoyi.common.core.page.PageDomain;
+import com.ruoyi.common.core.page.TableSupport;
+import org.springframework.http.HttpStatus;
 import com.ruoyi.common.enums.BusinessType;
 import com.ruoyi.common.utils.SecurityUtils;
 import com.ruoyi.common.utils.ServletUtils;
@@ -194,6 +197,29 @@ public class FileReqController extends BaseController
     public TableDataInfo auditCenterList(FileManage fileManage, String auditTab) {
         // auditTab 需显式接收再放入 params：它不是 FileManage 的属性，Spring 不会自动绑定
         fileManage.getParams().put("auditTab", auditTab);
+        /*
+         * 待派发含组合行，两条查询在内存合并后手工切片。
+         * 不能走 startPage()：PageHelper 的 SQL Server 方言解析不了派生表 + UNION 类的语句。
+         */
+        if ("toAssign".equals(auditTab)) {
+            List<FileManage> all = fileManageService.selectAssignableList(fileManage);
+            PageDomain page = TableSupport.buildPageRequest();
+            int pageNum = page.getPageNum() == null || page.getPageNum() < 1 ? 1 : page.getPageNum();
+            int pageSize = page.getPageSize() == null || page.getPageSize() < 1 ? 10 : page.getPageSize();
+            int from = (pageNum - 1) * pageSize;
+            List<FileManage> rows;
+            if (from >= all.size()) {
+                rows = new ArrayList<>();
+            } else {
+                rows = new ArrayList<>(all.subList(from, Math.min(from + pageSize, all.size())));
+            }
+            TableDataInfo table = new TableDataInfo();
+            table.setCode(HttpStatus.OK.value());
+            table.setMsg("查询成功");
+            table.setRows(rows);
+            table.setTotal(all.size());
+            return table;
+        }
         startPage();
         List<FileManage> list = fileManageService.selectAuditCenterList(fileManage);
         return getDataTable(list);

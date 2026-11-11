@@ -111,6 +111,15 @@ export function assignCombo(comboId, groupCode, remark) {
 }
 
 // 多个组合一次派发，返回逐项结果
+// 待派发页勾选组合后一次派到多个组（工业化组派组合本身，其余组按成员表逐张派）
+export function assignComboWithGroups(comboId, groupCodes, remark) {
+  return request({
+    url: '/system/file/combo/assignWithGroups',
+    method: 'post',
+    data: { comboId: comboId, groupCodes: groupCodes || [], remark: remark }
+  })
+}
+
 export function assignComboBatch(comboIds, remark) {
   return request({
     url: '/system/file/combo/assignBatch',

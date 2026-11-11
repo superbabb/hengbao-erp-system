@@ -5,6 +5,17 @@
         <span class="req-name">{{ fileName || '--' }}</span>
       </el-form-item>
 
+      <!-- 组合派发：一次覆盖成员表的所有组，逐表跳过已派过的 -->
+      <template v-if="isComboMode">
+        <el-form-item label="组合成员">
+          <div class="combo-member-box">
+            <div v-for="(m, idx) in comboMembers" :key="m.fileId" class="combo-member-line">
+              {{ idx + 1 }}. {{ m.fileName || m.fileId }}
+            </div>
+          </div>
+        </el-form-item>
+      </template>
+
       <el-form-item label="派发去向">
         <el-checkbox-group v-model="groupCodes">
           <el-checkbox label="data">数据组</el-checkbox>
@@ -15,7 +26,7 @@
       </el-form-item>
 
       <!-- 勾选系统组时展开：开发需求列表（派发任务时汇总生成任务书） -->
-      <template v-if="assignToSystem">
+      <template v-if="assignToSystem && !isComboMode">
         <el-divider content-position="left">开发需求列表</el-divider>
         <el-form-item label="需求列表" required>
           <div class="soft-req-list">
@@ -94,7 +105,7 @@
 
 <script>
 import { assignReqGroup } from '@/api/fileversion/reqcenter'
-import { getComboByFile, assignComboBatch } from '@/api/fileversion/combo'
+import { getComboByFile, getComboDetail, assignComboBatch, assignComboWithGroups } from '@/api/fileversion/combo'
 
 export default {
   name: 'AssignPublish',
@@ -102,6 +113,9 @@ export default {
     return {
       fileId: null,
       fileName: '',
+      // 组合派发模式：从待派发页勾组合行进来，comboId 非空
+      comboId: null,
+      comboMembers: [],
       submitting: false,
       // 默认派给三个组，与常规流程一致；审核可按实际情况取消勾选
       groupCodes: ['data', 'system', 'industrial'],
@@ -132,8 +146,16 @@ export default {
       return (this.filteredCombos || []).filter(c => c.status === '0').length
     },
     showComboPicker() {
+      // 组合派发模式已经是「按组合」，不再让人再选一遍组合
+      if (this.isComboMode) {
+        return false
+      }
       return (this.groupCodes || []).indexOf('industrial') >= 0
         && (this.comboList || []).length > 0
+    },
+    /** 组合派发模式 */
+    isComboMode() {
+      return !!this.comboId
     }
   },
   watch: {
@@ -147,11 +169,28 @@ export default {
   created() {
     this.fileId = this.$route.query.fileId || null
     this.fileName = this.$route.query.fileName || ''
+    this.comboId = this.$route.query.comboId || null
+    if (this.comboId) {
+      this.loadComboDetail()
+      return
+    }
     if (this.fileId) {
       this.loadCombos()
     }
   },
   methods: {
+    /** 组合派发模式：拉全量成员，供页面展示与关系确认 */
+    loadComboDetail() {
+      getComboDetail(this.comboId).then(res => {
+        const d = (res && res.data) || {}
+        this.comboMembers = d.items || []
+        if (!this.fileName) {
+          this.fileName = d.comboLabel || ''
+        }
+      }).catch(() => {
+        this.$message.error('组合信息加载失败，请稍后重试')
+      })
+    },
     loadCombos() {
       getComboByFile(this.fileId).then(res => {
         this.comboList = Array.isArray(res && res.data) ? res.data : []
@@ -195,6 +234,9 @@ export default {
       this.selectedCombos = []
     },
     submit() {
+      if (this.isComboMode) {
+        return this.submitCombo()
+      }
       if (!this.fileId) {
         this.$message.warning('缺少需求信息，请从审核中心进入')
         return
@@ -242,11 +284,39 @@ export default {
 
       Promise.all(tasks).then(() => {
         this.$modal.msgSuccess('派发成功')
-        this.goBack()
+        this.goBackToAssign()
       }).catch(() => {}).finally(() => {
         this.submitting = false
       })
     },
+    /**
+     * 组合派发：一次提交多个组。
+     * 工业化组派组合本身；系统组 / 数据组按成员表逐张派，已派过的由后端静默跳过。
+     */
+    submitCombo() {
+      if (!this.groupCodes || !this.groupCodes.length) {
+        this.$message.warning('请至少选择一个派发去向')
+        return
+      }
+      this.submitting = true
+      assignComboWithGroups(this.comboId, this.groupCodes, this.remark).then(res => {
+        const msg = (res && res.msg) || '派发成功'
+        this.$modal.msgSuccess(msg)
+        this.goBackToAssign()
+      }).catch(() => {}).finally(() => {
+        this.submitting = false
+      })
+    },
+    /**
+     * 派发成功后回到审核中心的待派发页签。
+     * <p>
+     * 不用 $router.back()：浏览器历史里的上一页未必是待派发——
+     * 审核可能从其他页签过来、或刷新过本页，回退会落到待审核等处。
+     */
+    goBackToAssign() {
+      this.$router.push({ path: '/auditcenter', query: { tab: 'toAssign' } })
+    },
+    /** 页脚「返回」：尊重浏览历史，与提交后的固定回跳区分 */
     goBack() {
       this.$router.back()
     }
@@ -305,5 +375,21 @@ export default {
   padding-left: 110px;
   display: flex;
   gap: 12px;
+}
+
+/* 组合派发：成员清单，确认本次覆盖哪几张表 */
+.assign-publish .combo-member-box {
+  max-height: 160px;
+  overflow-y: auto;
+  padding: 6px 10px;
+  background: var(--table-expanded-bg, #eef2f8);
+  border-radius: 4px;
+}
+
+.assign-publish .combo-member-line {
+  font-size: 13px;
+  line-height: 22px;
+  color: #172B4D;
+  word-break: break-all;
 }
 </style>

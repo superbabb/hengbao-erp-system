@@ -54,6 +54,12 @@ public interface FileManageMapper {
      */
     List<FileManage> selectAuditCenterList(FileManage fileManage);
 
+    /** 待派发 · 普通需求表（不含组合成员） */
+    List<FileManage> selectAssignableFiles(FileManage fileManage);
+
+    /** 待派发 · 组合行（字段已对齐 selectFileManageVo 的列序） */
+    List<FileManage> selectAssignableCombos(FileManage fileManage);
+
 
     /**
      * 我的提交：查本人上传的需求（扁平分页，不含文件夹，不做状态可见性过滤）。

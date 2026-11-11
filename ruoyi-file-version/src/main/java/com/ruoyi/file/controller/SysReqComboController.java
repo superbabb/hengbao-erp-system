@@ -217,6 +217,35 @@ public class SysReqComboController extends BaseController
     }
 
     /**
+     * 待派发页勾选组合后一次派到多个组。
+     * 请求体：{ comboId, groupCodes: [], remark }
+     * 工业化组派组合本身；系统组 / 数据组按成员表逐张派，已派过的静默跳过。
+     */
+    @PreAuthorize("@ss.hasPermi('system:file:combo:edit')")
+    @Log(title = "组合派发", businessType = BusinessType.UPDATE)
+    @PostMapping("/assignWithGroups")
+    public AjaxResult assignWithGroups(@RequestBody Map<String, Object> body)
+    {
+        String comboId = body == null || body.get("comboId") == null
+                ? null : String.valueOf(body.get("comboId"));
+        String remark = body == null || body.get("remark") == null
+                ? null : String.valueOf(body.get("remark"));
+        List<String> groupCodes = new ArrayList<>();
+        Object raw = body == null ? null : body.get("groupCodes");
+        if (raw instanceof List)
+        {
+            for (Object o : (List<?>) raw)
+            {
+                if (o != null)
+                {
+                    groupCodes.add(String.valueOf(o));
+                }
+            }
+        }
+        return fileAssignService.assignComboWithGroups(comboId, groupCodes, remark);
+    }
+
+    /**
      * 批量按组合派发到工业化组。
      * 请求体：{ comboIds: [], remark }
      * 逐组合提交，返回逐项结果；不追求跨组合原子性。

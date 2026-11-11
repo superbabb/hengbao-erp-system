@@ -32,6 +32,19 @@ public class FileManage extends BaseEntity
     @Deprecated
     private String businessType;
 
+    /**
+     * 审核中心待派发页的行类型 —— 非表字段。
+     * <p>
+     * {@code file} 普通需求表；{@code combo} 组合行（成员表收起后由它代表）。
+     * 空值等同 {@code file}，兼容其它页签。
+     */
+    private String rowType;
+
+    /**
+     * 组合行对应的组合 ID —— 非表字段，仅 {@code rowType='combo'} 时有值。
+     */
+    private String comboId;
+
     /** 文件标签（dict_value 列表，多标签） */
     private List<String> tags;
 

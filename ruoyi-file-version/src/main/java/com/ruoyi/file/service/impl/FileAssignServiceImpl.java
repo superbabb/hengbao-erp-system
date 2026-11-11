@@ -9,6 +9,7 @@ import com.ruoyi.file.domain.vo.ReqReportVo;
 import com.ruoyi.file.service.IFileAssignService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
@@ -50,6 +51,13 @@ public class FileAssignServiceImpl implements IFileAssignService
     public AjaxResult assignComboToGroup(String comboId, String groupCode, String remark)
     {
         return assignComboHandler.assignComboToGroup(comboId, groupCode, remark);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public AjaxResult assignComboWithGroups(String comboId, List<String> groupCodes, String remark)
+    {
+        return assignComboHandler.assignComboWithGroups(comboId, groupCodes, remark);
     }
 
     @Override

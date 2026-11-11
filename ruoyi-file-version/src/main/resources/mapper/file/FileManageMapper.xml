@@ -37,6 +37,9 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <result property="currentVersionCreateTime" column="current_version_create_time" />
         <result property="hasPendingAudit" column="has_pending_audit" />
         <result property="hasPendingVersion" column="has_pending_version" />
+        <!-- 待派发页的组合行标记；其余页签不查这两列，为 null -->
+        <result property="rowType"      column="row_type"      />
+        <result property="comboId"      column="combo_id"      />
 
         <!-- tags 由 FileManageServiceImpl.fillEffectiveTags() 按批回填，不用嵌套 select -->
     </resultMap>
@@ -534,6 +537,11 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         assigned 我派发的    —— 存在我做的组级派发记录（sys_file_assign，assign_level='group'）
       与需求中心不同：本查询不做「状态可见性」过滤，审核能看到相关需求的全部状态。
     -->
+    <!--
+      审核中心列表（非待派发页签）。
+      待派发走单独的 selectAssignable* 两条查询，由 Service 合并后手工分页 ——
+      PageHelper 的 SQL Server 方言无法解析 TOP + UNION ALL + 派生表。
+    -->
     <select id="selectAuditCenterList" parameterType="FileManage" resultMap="FileManageResult">
         <include refid="selectFileManageVo" />
         <where>
@@ -553,14 +561,6 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                               AND a.assign_by = #{params.currentUser}
                               AND a.assign_level = 'group')
             </if>
-            <!--
-              待派发：文件级 = 40（尚未开始开发）且最新版本级 = 40（当前版本已归档）。
-              两个条件都要，挡掉「已归档需求提交了新版本、新版本还在审核」的情况。
-            -->
-            <if test='params.auditTab != null and params.auditTab == "toAssign"'>
-                AND sf.audit_status = '40'
-                AND <include refid="latestVersionStatus"/> = '40'
-            </if>
             <if test="fileName != null and fileName != ''">
                 AND (sf.file_name like concat('%', #{fileName}, '%')
                      OR lv.original_name like concat('%', #{fileName}, '%'))
@@ -570,6 +570,102 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             </if>
         </where>
         order by sf.update_time desc
+    </select>
+
+    <!--
+      待派发 · 普通需求表：文件级 40 且最新版本级 40，且不属于任何组合。
+      组合成员表由 selectAssignableCombos 的组合行代表，不再单独出现。
+    -->
+    <select id="selectAssignableFiles" parameterType="FileManage" resultMap="FileManageResult">
+        <include refid="selectFileManageVo" />
+        where sf.is_folder = '0'
+          and (sf.delete_flag is null or sf.delete_flag = '0')
+          and sf.audit_status = '40'
+          and <include refid="latestVersionStatus"/> = '40'
+          and not exists (select 1 from sys_req_combo_item ci
+                            join sys_req_combo c on c.combo_id = ci.combo_id
+                           where ci.file_id = sf.file_id and c.del_flag = '0')
+        <if test="fileName != null and fileName != ''">
+          and (sf.file_name like concat('%', #{fileName}, '%')
+               or lv.original_name like concat('%', #{fileName}, '%'))
+        </if>
+        <if test="projectName != null and projectName != ''">
+          and sf.project_name like concat('%', #{projectName}, '%')
+        </if>
+        order by sf.update_time desc
+    </select>
+
+    <!--
+      待派发 · 组合行：组合尚未派发（status='0'）或任一成员为 40 就出现。
+      后者兜住「成员已被派到系统组、但没有入口派工业化线」的死角。
+      update_time 取组合创建时间，与表行合并后统一按它倒序。
+    -->
+    <select id="selectAssignableCombos" parameterType="FileManage" resultMap="FileManageResult">
+        select c.combo_id as file_id,
+               cast(null as varchar(50)) as parent_id,
+               cast(null as varchar(100)) as project_id,
+               m.project_name,
+               m.file_names as file_name,
+               '0' as is_folder,
+               cast(null as varchar(50)) as file_type,
+               cast(null as bigint) as file_size,
+               cast(null as nvarchar(400)) as current_path,
+               cast(null as nvarchar(1600)) as file_path,
+               cast(null as nvarchar(2000)) as remark,
+               '0' as delete_flag,
+               '40' as audit_status,
+               '40' as latest_version_audit_status,
+               cast(c.elem_count as varchar(30)) + N' 张' as req_code,
+               cast(null as bigint) as current_dev_id,
+               c.create_by,
+               c.create_time,
+               cast(null as varchar(64)) as update_by,
+               c.create_time as update_time,
+               cu.nick_name as create_by_nick_name,
+               '0' as current_version_delete_flag,
+               m.file_names as current_version_original_name,
+               cast(null as varchar(64)) as current_version_create_by,
+               cast(null as datetime) as current_version_create_time,
+               cast(null as nvarchar(30)) as current_version_create_by_nick_name,
+               '0' as has_pending_audit,
+               '0' as has_pending_version,
+               'combo' as row_type,
+               c.combo_id
+          from sys_req_combo c
+          outer apply (
+              select stuff((select '&amp;' + coalesce(sf2.file_name, ci2.file_id)
+                              from sys_req_combo_item ci2
+                              left join sys_file sf2 on sf2.file_id = ci2.file_id
+                             where ci2.combo_id = c.combo_id
+                             order by ci2.elem_seq
+                               for xml path(''), type).value('.', 'nvarchar(max)'), 1, 1, '') as file_names,
+                     (select top 1 sf3.project_name
+                        from sys_req_combo_item ci3
+                        join sys_file sf3 on sf3.file_id = ci3.file_id
+                       where ci3.combo_id = c.combo_id
+                       order by ci3.elem_seq) as project_name
+          ) m
+          left join (
+              select user_name, nick_name from (
+                  select user_name, nick_name,
+                         row_number() over (partition by user_name
+                                            order by case when del_flag = '0' then 0 else 1 end,
+                                                     user_id) rn
+                    from sys_user
+              ) t where t.rn = 1
+          ) cu on cu.user_name = c.create_by
+        where c.del_flag = '0'
+          <!--
+            只列未派发的组合（status='0'）。
+            不能用「任一成员为 40」补充：工业化组派发不改成员表状态，
+            那样只勾工业化组时组合会留在列表，与「已派发就从待派发消失」的
+            单一表口径不一致。
+          -->
+          and c.status = '0'
+        <if test="fileName != null and fileName != ''">
+           and m.file_names like concat('%', #{fileName}, '%')
+        </if>
+        order by c.create_time desc
     </select>
 
     <!-- 查询当前目录所有子孙（不带筛选条件，按 current_path 前缀匹配） -->
