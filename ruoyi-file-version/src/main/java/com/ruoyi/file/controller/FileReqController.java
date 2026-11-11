@@ -75,6 +75,12 @@ public class FileReqController extends BaseController
     @Autowired
     private IFileAssignService fileAssignService;
 
+    @Autowired
+    private IFileVersionService fileVersionService;
+
+    @Autowired
+    private SysUserMapper sysUserMapper;
+
 
 
     /**
@@ -225,6 +231,8 @@ public class FileReqController extends BaseController
         // scope=public 时只下发公共可见的日志
         boolean publicScope = "public".equals(scope);
         Map<String, Object> data = new LinkedHashMap<>();
+        // 版本行：时间线的上传节点以它为准，后面还要复用
+        List<com.ruoyi.file.domain.FileVersion> fileVersions = null;
         try {
             data.put("checks", fileCheckService.listByFileId(fileId));
         } catch (Exception e) {
@@ -253,8 +261,11 @@ public class FileReqController extends BaseController
              * 非公共范围再加返工 / 完成等内部记录。
              */
             java.util.Set<String> allow = new java.util.HashSet<>();
+            // 真实的上传日志（部分入口会写）；没写的由下方用版本表合成一条
             allow.add("upload");
             allow.add(ReqActionEnum.ARCHIVE.getOperType());
+            // 并入他表的源文件：只写在这类文件自己的时间线上，不补就看不到「它被并走了」
+            allow.add("merge_out");
             if (!publicScope)
             {
                 // 派发不在白名单：sys_file_assign 的 assigns 才是权威来源
@@ -275,7 +286,9 @@ public class FileReqController extends BaseController
             }
 
             /*
-             * 没有真实 upload 日志时，用 sys_file 上的落库信息合成一条「上传」记录。
+             * 上传节点：以版本表第一条（V1）为准合成，保证任何入口都有「上传」。
+             * 日志表的 upload 只在部分入口写（提交需求 / 并入 / 替换归档件都不写），
+             * 靠它会出现缺节点；已有真实 upload 日志时不重复补。
              */
             boolean hasRealUpload = false;
             for (FileOperLog item : filtered)
@@ -286,22 +299,57 @@ public class FileReqController extends BaseController
                     break;
                 }
             }
+            try
+            {
+                fileVersions = fileVersionService.selectFileVersionByFileId(fileId);
+            }
+            catch (Exception e)
+            {
+                log.warn("查询版本失败：fileId={}", fileId, e);
+            }
             if (!hasRealUpload)
             {
                 try
                 {
-                    FileManage fm = fileManageService.selectFileManageById(fileId);
-                    if (fm != null && fm.getCreateTime() != null)
+                    FileOperLog up = new FileOperLog();
+                    up.setFileId(fileId);
+                    up.setOperType("upload");
+                    if (fileVersions != null && !fileVersions.isEmpty())
                     {
-                        FileOperLog up = new FileOperLog();
-                        up.setFileId(fileId);
-                        up.setOperType("upload");
-                        up.setOperTime(fm.getCreateTime());
-                        up.setOperUserName(fm.getCreateBy());
-                        up.setFileName(fm.getFileName());
-                        up.setProjectName(fm.getProjectName());
-                        // 提交时填的备注
-                        up.setRemark(fm.getRemark());
+                        // 首个版本就是首次上传。入参已按 create_time 升序，这里再取最小防御。
+                        com.ruoyi.file.domain.FileVersion first = fileVersions.get(0);
+                        for (com.ruoyi.file.domain.FileVersion v : fileVersions)
+                        {
+                            if (v.getCreateTime() != null && first.getCreateTime() != null
+                                    && v.getCreateTime().before(first.getCreateTime()))
+                            {
+                                first = v;
+                            }
+                        }
+                        up.setOperTime(first.getCreateTime());
+                        up.setOperUserName(first.getCreateBy());
+                        up.setFileName(first.getOriginalName());
+                    }
+                    else
+                    {
+                        // 版本表也为空（历史脏数据）：回退主表落库信息
+                        FileManage fm = fileManageService.selectFileManageById(fileId);
+                        if (fm == null || fm.getCreateTime() == null)
+                        {
+                            up = null;
+                        }
+                        else
+                        {
+                            up.setOperTime(fm.getCreateTime());
+                            up.setOperUserName(fm.getCreateBy());
+                            up.setFileName(fm.getFileName());
+                            up.setProjectName(fm.getProjectName());
+                            // 提交时填的备注
+                            up.setRemark(fm.getRemark());
+                        }
+                    }
+                    if (up != null)
+                    {
                         filtered.add(up);
                     }
                 }
@@ -315,6 +363,37 @@ public class FileReqController extends BaseController
         } catch (Exception e) {
             log.error("查询操作日志失败：fileId={}", fileId, e);
             data.put("logs", new ArrayList<>());
+        }
+        /*
+         * 版本节点：每版一条，前端渲染为「上传」/「新增版本」。
+         * 版本表是唯一可靠的事实来源：无论走哪个入口（提交需求 / 上传新版本 / 并入 / 替换归档件），
+         * 都会落一行。
+         */
+        try
+        {
+            List<Map<String, Object>> vlist = new ArrayList<>();
+            if (fileVersions != null)
+            {
+                for (com.ruoyi.file.domain.FileVersion v : fileVersions)
+                {
+                    Map<String, Object> m = new LinkedHashMap<>();
+                    m.put("versionId", v.getVersionId());
+                    m.put("versionNumber", v.getVersionNumber());
+                    m.put("versionName", v.getVersionName());
+                    m.put("originalName", v.getOriginalName());
+                    m.put("auditStatus", v.getAuditStatus());
+                    m.put("createBy", v.getCreateBy());
+                    m.put("createByName", nickOfUser(v.getCreateBy()));
+                    m.put("createTime", v.getCreateTime());
+                    vlist.add(m);
+                }
+            }
+            data.put("versions", vlist);
+        }
+        catch (Exception e)
+        {
+            log.error("下发版本节点失败：fileId={}", fileId, e);
+            data.put("versions", new ArrayList<>());
         }
         /*
          * 派发的第 1 层：审核 → 组（assign_level='group'）。
@@ -347,6 +426,30 @@ public class FileReqController extends BaseController
             }
         }
         return AjaxResult.success(data);
+    }
+
+    /**
+     * 用户名 → 昵称；查不到或为空时返回原名。
+     */
+    private String nickOfUser(String userName)
+    {
+        if (StringUtils.isEmpty(userName))
+        {
+            return "";
+        }
+        try
+        {
+            com.ruoyi.common.core.domain.entity.SysUser u = sysUserMapper.selectUserByUserName(userName);
+            if (u != null && StringUtils.isNotEmpty(u.getNickName()))
+            {
+                return u.getNickName();
+            }
+        }
+        catch (Exception e)
+        {
+            log.warn("查昵称失败：userName={}", userName, e);
+        }
+        return userName;
     }
 
     /**

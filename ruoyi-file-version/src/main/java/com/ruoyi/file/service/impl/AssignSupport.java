@@ -72,6 +72,12 @@ public class AssignSupport
      */
     public static final String TASK_ID_PREFIX = "TASK:";
 
+    /**
+     * 组合在待分派列表里的合成身份前缀。
+     * 组合派发不写 sys_file_assign，用 {@code COMBO:<comboId>} 区分。
+     */
+    public static final String COMBO_ID_PREFIX = "COMBO:";
+
     /** 这条线是否自助式（不需要派人 / 验收）：所属组的 requiresStaff() 为 false */
     public boolean isSelfServiceLine(FileDevProcess process)
     {

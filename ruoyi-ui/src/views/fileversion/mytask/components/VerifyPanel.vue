@@ -84,9 +84,7 @@
           </template>
         </el-table-column>
         <el-table-column label="开发人员" width="110" align="center">
-          <template slot-scope="scope">
-            {{ scope.row.developUserNickName || scope.row.developUserName || '--' }}
-          </template>
+          <template slot-scope="scope">{{ latestDevName(scope.row) }}</template>
         </el-table-column>
         <!-- 待验收提交时间：取待验收工序的 dev_finish_time。
              工业化线任务的 real_finish_time 不写入（恒为空），不能用。 -->
@@ -115,7 +113,7 @@
         <el-table-column type="expand" label="工序明细" width="90" align="center">
           <template slot-scope="scope">
             <div class="task-process-wrap">
-              <el-table :data="scope.row.processes || []" size="mini" border>
+              <el-table :data="mergedProcesses(scope.row)" size="mini" border>
                 <el-table-column label="过程" min-width="180">
                   <template slot-scope="s">{{ s.row.seqNo }}. {{ s.row.processName }}</template>
                 </el-table-column>
@@ -127,8 +125,11 @@
                     <span v-else>--</span>
                   </template>
                 </el-table-column>
-                <el-table-column label="提交人" width="110" align="center">
-                  <template slot-scope="s">{{ s.row.devUserName || '--' }}</template>
+                <el-table-column label="表数" width="80" align="center">
+                  <template slot-scope="s">{{ s.row.fileCount }}</template>
+                </el-table-column>
+                <el-table-column label="提交人" width="130" align="center">
+                  <template slot-scope="s">{{ s.row.devName || '--' }}</template>
                 </el-table-column>
                 <!-- 开发人员点「完成」后写入的时间；未提交的工序为空 -->
                 <el-table-column label="完成时间" width="150" align="center">
@@ -245,6 +246,59 @@ export default {
     /** 同 verifiableProcessOf，但恒返回对象，模板里可直接取字段不判空 */
     pendingProcessOf(task) {
       return this.verifiableProcessOf(task) || {}
+    },
+    /**
+     * 任务下最新的被派发人员（按工序阶段取，而非任务级的 developUser*）。
+     * 任务级字段只在建任务时写一次，后续派新工序或换人不会同步。
+     */
+    latestDevName(task) {
+      const ps = ((task && task.processes) || []).filter(p => String(p.status) !== '9')
+      if (!ps.length) {
+        return task.developUserNickName || task.developUserName || '--'
+      }
+      const maxSeq = Math.max.apply(null, ps.map(p => Number(p.seqNo || 0)))
+      const names = []
+      ps.filter(p => Number(p.seqNo || 0) === maxSeq).forEach(p => {
+        const n = p.devUserNickName || p.devUserName
+        if (n && names.indexOf(n) < 0) {
+          names.push(n)
+        }
+      })
+      return names.length ? names.join('、') : (task.developUserNickName || task.developUserName || '--')
+    },
+    /**
+     * 工序明细按工序编码归并：一次派发为每张表各建一道同编码工序，
+     * 后端验收也是按「任务 + 支线 + 编码」批量处理，
+     * 平铺成多行会让人以为要逐行验收。
+     */
+    mergedProcesses(task) {
+      const ps = (task && task.processes) || []
+      const map = {}
+      const order = []
+      ps.forEach(p => {
+        const key = p.processCode || p.processId
+        if (!map[key]) {
+          map[key] = Object.assign({}, p, {
+            fileCount: 1,
+            devName: p.devUserNickName || p.devUserName || '',
+            status: String(p.status)
+          })
+          order.push(key)
+          return
+        }
+        const row = map[key]
+        row.fileCount += 1
+        // 任一道待验收就可操作：该行展示为待验收，具体行由后端按编码批量处理
+        if (String(p.status) === '1') {
+          row.status = '1'
+          row.processId = p.processId
+        }
+        const n = p.devUserNickName || p.devUserName
+        if (n && row.devName.indexOf(n) < 0) {
+          row.devName = row.devName ? row.devName + '、' + n : n
+        }
+      })
+      return order.map(k => map[k])
     },
     /** 按需求名称关键词过滤，空关键词不过滤 */
     flt(rows) {

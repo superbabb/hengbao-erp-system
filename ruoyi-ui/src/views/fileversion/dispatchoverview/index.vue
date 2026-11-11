@@ -30,7 +30,10 @@
               <template slot-scope="s">{{ s.row.groupLabel || '--' }}</template>
             </el-table-column>
             <el-table-column label="派发支线" prop="lineLabel" min-width="180" show-overflow-tooltip>
-              <template slot-scope="s">{{ s.row.lineLabel || '未派人' }}</template>
+              <template slot-scope="s">
+                <el-tag v-if="s.row.comboId" size="mini" type="warning" effect="plain" style="margin-right:4px">组合</el-tag>
+                {{ s.row.lineLabel || '未派人' }}
+              </template>
             </el-table-column>
             <el-table-column label="完成状态" width="110" align="center">
               <template slot-scope="s">
@@ -54,7 +57,7 @@
           </el-table>
           <div v-if="scope.row.linesLoaded && !linesOf(scope.row.fileId).length"
             style="margin:4px 20px 12px 48px;color:#909399;font-size:12px">
-            该需求没有组级派发记录
+            该需求没有派发记录
           </div>
         </template>
       </el-table-column>

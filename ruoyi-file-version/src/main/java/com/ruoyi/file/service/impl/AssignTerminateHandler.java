@@ -55,6 +55,9 @@ public class AssignTerminateHandler
     private com.ruoyi.file.mapper.SysDevTaskChangeLogMapper sysDevTaskChangeLogMapper;
 
     @Autowired
+    private com.ruoyi.file.mapper.SysReqComboMapper sysReqComboMapper;
+
+    @Autowired
     private AssignSupport support;
 
     @Autowired
@@ -226,6 +229,15 @@ public class AssignTerminateHandler
         {
             return terminateNoFileTask(assignId.substring(AssignSupport.TASK_ID_PREFIX.length()), lineType, remark);
         }
+        /*
+         * 组合：组合派发不写 sys_file_assign，待分派列表用 'COMBO:<comboId>' 合成身份，
+         * 直查派发表必然为空。
+         */
+        if (assignId.startsWith(AssignSupport.COMBO_ID_PREFIX))
+        {
+            return terminateCombo(assignId.substring(AssignSupport.COMBO_ID_PREFIX.length()),
+                    lineType, remark);
+        }
         FileAssign assign = fileAssignMapper.selectFileAssignById(assignId);
         if (assign == null)
         {
@@ -387,6 +399,107 @@ public class AssignTerminateHandler
             return r;
         }
         log.info("[AssignSvc]   无表任务 {} 终止：补建不适用工序 {} 道", task.getTaskNo(), stats[0]);
+        return AjaxResult.success("已终止");
+    }
+
+    /**
+     * 终止组合。
+     * <p>
+     * 两种入口，语义不同：
+     * <ul>
+     *   <li>待派发页的「终止」（lineType 为空）：置 close_flag，并逐任务结单
+     *       （未派出的工序补建为【不适用】）；与普通工业化线一致；</li>
+     *   <li>派发页的「结束本线」（lineType 非空）：只结单该支线的任务，
+     *       不置 close_flag —— 组合还有其他支线在跑。</li>
+     * </ul>
+     * 组合派发不写 sys_file_assign，不能复用 closeOfFile：
+     * 它会因查不到打开中的派发而误判表已完成。
+     */
+    private AjaxResult terminateCombo(String comboId, String lineType, String remark)
+    {
+        if (StringUtils.isEmpty(comboId))
+        {
+            return AjaxResult.error("组合标识无效，请刷新后重试");
+        }
+        com.ruoyi.file.domain.SysReqCombo combo = sysReqComboMapper.selectComboById(comboId);
+        if (combo == null || "1".equals(combo.getDelFlag()))
+        {
+            return AjaxResult.error("组合不存在，请刷新后重试");
+        }
+        if (!"1".equals(combo.getStatus()))
+        {
+            return AjaxResult.error("该组合不在「已派发」状态，无需终止");
+        }
+        DevGroupEnum group = DevGroupEnum.of(combo.getGroupCode());
+        if (group == null)
+        {
+            return AjaxResult.error("无效的开发组：" + combo.getGroupCode());
+        }
+        if (!SecurityUtils.isAdmin() && !SecurityUtils.hasRole(group.getDispatcherRole()))
+        {
+            return AjaxResult.error("你不是本组派发人员");
+        }
+
+        // 派发页「结束本线」：只结单该支线，不动组合状态
+        if (StringUtils.isNotEmpty(lineType))
+        {
+            List<com.ruoyi.file.domain.SysDevTask> ofLine =
+                    sysDevTaskMapper.selectOpenTaskByCombo(comboId, lineType);
+            if (ofLine == null || ofLine.isEmpty())
+            {
+                return AjaxResult.error("该支线没有未结单任务，无需结束");
+            }
+            for (com.ruoyi.file.domain.SysDevTask t : ofLine)
+            {
+                int[] stats = new int[1];
+                AjaxResult r = endLineOfTask(t, remark, stats);
+                if (!support.isSuccess(r))
+                {
+                    support.markRollbackOnly();
+                    return r;
+                }
+            }
+            log.info("[AssignSvc] 组合 {} 的支线 {} 已结束（任务 {} 条）", comboId, lineType, ofLine.size());
+            return AjaxResult.success("已结束该支线");
+        }
+
+        /*
+         * 整体终止：先置终止标记，再逐任务结单。
+         * 顺序不能倒：结单最后一个任务会触发 finishComboIfDone，
+         * 先把 close_flag 置 '1' 才能让 markComboFinished 跳过，
+         * 避免组合被翻成「已完成」。
+         * 事务由调用方持有，结单失败时 markRollbackOnly 会连标记一起撤销。
+         */
+        int rows = sysReqComboMapper.markComboClosed(comboId,
+                SecurityUtils.getUsername(), support.currentNickName(), remark);
+        if (rows <= 0)
+        {
+            support.markRollbackOnly();
+            return AjaxResult.error("该组合已变化，请刷新后重试");
+        }
+
+        List<com.ruoyi.file.domain.SysDevTask> openTasks =
+                sysDevTaskMapper.selectOpenTasksOfCombo(comboId);
+        int ended = 0;
+        int skipped = 0;
+        if (openTasks != null)
+        {
+            for (com.ruoyi.file.domain.SysDevTask t : openTasks)
+            {
+                int[] stats = new int[1];
+                AjaxResult r = endLineOfTask(t, remark, stats);
+                if (!support.isSuccess(r))
+                {
+                    support.markRollbackOnly();
+                    return r;
+                }
+                ended++;
+                skipped += stats[0];
+            }
+        }
+
+        log.info("[AssignSvc] 组合 {} 已终止：结单任务 {} 条，补建不适用工序 {} 道",
+                comboId, ended, skipped);
         return AjaxResult.success("已终止");
     }
 

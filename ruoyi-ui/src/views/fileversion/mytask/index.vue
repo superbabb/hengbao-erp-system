@@ -223,27 +223,13 @@
               :label="g.groupLabel" :value="g.groupCode" />
           </el-select>
         </el-form-item>
+        <el-form-item v-if="canTempPickCombo">
+          <el-switch v-model="showTempCombos" active-text="显示组合" />
+        </el-form-item>
         <el-form-item>
           <el-button type="primary" icon="el-icon-search" @click="searchTempFiles">搜索</el-button>
         </el-form-item>
       </el-form>
-
-      <!-- 工业化组的临时派单：按组合整单派，替代逐张勾选 -->
-      <div v-if="canTempPickCombo" class="combo-pick-bar">
-        <span class="combo-pick-label">按组合</span>
-        <el-select v-model="tempComboId" size="small" clearable filterable
-          placeholder="选择组合（含已派发的，用于返工）" style="width:400px"
-          @change="onTempComboChange">
-          <el-option v-for="c in tempCombos" :key="c.comboId" :value="c.comboId"
-            :label="c.comboLabel">
-            <span class="combo-opt-name">{{ c.comboLabel }}</span>
-            <span class="combo-opt-meta">{{ c.elemCount }} 张 · {{ c.status === '1' ? '已派发' : '未派发' }}</span>
-          </el-option>
-        </el-select>
-        <span v-if="tempCombo" class="combo-pick-tip">
-          共 {{ tempComboMembers.length }} 张，将整体派发
-        </span>
-      </div>
 
       <!-- 选中组合后列成员，避免只看组合名不知道派哪几张 -->
       <div v-if="tempCombo" class="combo-member-box">
@@ -254,18 +240,37 @@
       </div>
       <!--
         多选：已归档需求表可以一次派多张（系统线一任务覆盖多表）。
-        置灰规则（见 tempSelectable）：已在进行中的表；跨项目的表。
+        置灰规则（见 tempSelectable）：已在进行中的表；跨项目的表；组合的成员表。
       -->
-      <el-table ref="tempTable" v-loading="tempLoading" :data="tempFiles" size="small" border height="330"
-        row-key="fileId" @selection-change="onTempSelectionChange">
+      <el-table ref="tempTable" v-loading="tempLoading" :data="tempRows" size="small" border height="330"
+        row-key="rowKey" @selection-change="onTempSelectionChange"
+        @row-click="onTempRowClick">
         <el-table-column type="selection" width="44" align="center" :selectable="tempSelectable" />
-        <el-table-column label="需求名称" prop="fileName" min-width="520" show-overflow-tooltip />
-        <el-table-column label="需求编号" prop="reqCode" width="140" align="center" />
-        <el-table-column label="项目名称" prop="projectName" min-width="220" show-overflow-tooltip>
-          <template slot-scope="scope">{{ scope.row.projectName || '--' }}</template>
+        <el-table-column label="需求名称" min-width="520" show-overflow-tooltip>
+          <template slot-scope="scope">
+            <template v-if="scope.row.rowType === 'combo'">
+              <el-tag size="mini" type="warning" effect="plain" style="margin-right:6px">组合</el-tag>
+              {{ comboRowTitle(scope.row) }}
+            </template>
+            <span v-else>{{ scope.row.fileName || '--' }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="需求编号" width="140" align="center">
+          <template slot-scope="scope">
+            <span v-if="scope.row.rowType === 'combo'">{{ scope.row.elemCount }} 张</span>
+            <span v-else>{{ scope.row.reqCode || '--' }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="项目名称" min-width="220" show-overflow-tooltip>
+          <template slot-scope="scope">
+            <span v-if="scope.row.rowType === 'combo'">
+              {{ scope.row.status === '1' ? '已派发' : '未派发' }}
+            </span>
+            <span v-else>{{ scope.row.projectName || '--' }}</span>
+          </template>
         </el-table-column>
       </el-table>
-      <div v-if="!tempLoading && !tempFiles.length" class="empty-tip">没有匹配的已归档需求</div>
+      <div v-if="!tempLoading && !tempRows.length" class="empty-tip">没有匹配的已归档需求</div>
       <!-- 先点的那张决定项目；跨项目的行会被置灰 -->
       <div v-if="tempSelected.length" class="temp-picked-tip">
         已选 {{ tempSelected.length }} 张
@@ -803,15 +808,33 @@ export default {
     }
   },
   watch: {
-    tempGroup() {
+    /**
+     * 监听 tempGroupCode 而不是 tempGroup：
+     * myGroups 异步到达时 tempGroup 可能仍是空串，
+     * 但 tempGroupCode 会回退到 myGroups[0]，查询口径已经变了，必须重查。
+     */
+    tempGroupCode() {
       // 切组后组合列表跟着换：工业化组要拉，其他组清空
-      this.tempComboId = null
       this.tempCombo = null
       this.tempCombos = []
+      // 组合仅工业化组有意义，离开该组就关闭开关
+      if (!this.canTempPickCombo) {
+        this.showTempCombos = false
+      }
       if (this.tempDispatchVisible) {
         this.loadTempCombos()
         // 本组在进行中的表会因组而变，不能沿用上一个组的结果
         this.searchTempFiles()
+      }
+    },
+    /** 打开开关时若组合尚未拉过，补一次；关闭时撤销已选组合 */
+    showTempCombos(on) {
+      if (!on) {
+        this.tempCombo = null
+        return
+      }
+      if (this.canTempPickCombo && !this.tempCombos.length) {
+        this.loadTempCombos()
       }
     }
   },
@@ -1051,9 +1074,10 @@ export default {
       this.tempKeyword = ''
       this.tempFiles = []
       this.tempSelected = []
-      this.tempComboId = null
       this.tempCombo = null
       this.tempCombos = []
+      // 组合检索默认关闭：主体是需求表，组合是批量快捷方式
+      this.showTempCombos = false
       this.tempGroup = (this.myGroups[0] && this.myGroups[0].groupCode) || ''
       this.tempDispatchVisible = true
       this.searchTempFiles()
@@ -1061,9 +1085,19 @@ export default {
     },
     /** 搜可派发的需求（已归档）；同项目的行排在一起，便于成组勾选 */
     searchTempFiles() {
+      // 派发必须落在具体组上：「本组是否在做」按组判，
+      // 不传组则 SQL 不过滤组，其他组的未结单任务会把本组可派的表误置灰。
+      const groupCode = this.tempGroupCode
+      if (!groupCode) {
+        // 组未就绪（myGroups 未到或用户不在任何组）：不猜，给空列表
+        this.tempFiles = []
+        this.tempSelected = []
+        this.tempLoading = false
+        return
+      }
       this.tempLoading = true
       this.tempSelected = []
-      searchFiles(this.tempKeyword).then(res => {
+      searchFiles(this.tempKeyword, groupCode).then(res => {
         const rows = res.data || []
         // 按项目稳定排序：同项目的表相邻，视觉上就是一组
         rows.sort((a, b) => String(a.projectId || a.fileId)
@@ -1075,9 +1109,13 @@ export default {
         this.tempLoading = false
       })
     },
-    /** 能不能勾：已在进行中的不能；系统组还要求同项目 */
+    /** 能不能勾：已在进行中的不能；组合成员表不能；系统组还要求同项目 */
     tempSelectable(row) {
-      if (row.inProgress === '1') {
+      // 组合行单独处理（点行即选，不走多选）
+      if (row && row.rowType === 'combo') {
+        return false
+      }
+      if (row && row.inProgress === '1') {
         return false
       }
       if (!this.tempMultiSelect) {
@@ -1086,8 +1124,33 @@ export default {
       const pid = this.tempSelectedProjectId
       return !pid || (row.projectId || '') === pid
     },
+    /** 点组合行：选中该组合（与表勾选互斥） */
+    onTempRowClick(row) {
+      if (!row || row.rowType !== 'combo') {
+        return
+      }
+      const t = this.$refs.tempTable
+      if (this.tempCombo && this.tempCombo.comboId === row.comboId) {
+        // 再点一次取消
+        this.tempCombo = null
+        if (t) {
+          t.clearSelection()
+        }
+        return
+      }
+      // 组合与逐表勾选不混用
+      this.tempSelected = []
+      if (t) {
+        t.clearSelection()
+      }
+      this.fetchTempCombo(row.comboId)
+    },
     onTempSelectionChange(rows) {
       const list = rows || []
+      // 勾表就取消组合：两者不混用，避免重复派发
+      if (list.length && this.tempCombo) {
+        this.tempCombo = null
+      }
       // 非系统组只允许单选：保留最后点的那一行
       if (!this.tempMultiSelect && list.length > 1) {
         const last = list[list.length - 1]
@@ -1128,6 +1191,8 @@ export default {
           reqCode: first.reqCode,
           groupCode: groupCode,
           fileIds: members.map(m => m.fileId).filter(Boolean),
+          // 任务挂到组合上：防重与结单按组合，不按表
+          comboId: this.tempCombo.comboId,
           temp: 1
         })
         return
@@ -1816,40 +1881,6 @@ export default {
   word-break: break-all;
 }
 
-/* 临时派单的组合选择区 */
-.my-task .combo-pick-bar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 10px;
-  margin-bottom: 8px;
-  background: #fdf6ec;
-  border: 1px solid #faecd8;
-  border-radius: 4px;
-}
-.my-task .combo-pick-label {
-  font-size: 12px;
-  color: #b88230;
-  font-weight: 600;
-  flex: 0 0 auto;
-}
-.my-task .combo-pick-tip {
-  font-size: 12px;
-  color: #b88230;
-}
-.my-task .combo-opt-name {
-  float: left;
-  max-width: 260px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.my-task .combo-opt-meta {
-  float: right;
-  color: #909399;
-  font-size: 12px;
-  margin-left: 10px;
-}
 .my-task .combo-member-box {
   max-height: 120px;
   overflow-y: auto;
@@ -2099,7 +2130,7 @@ export default {
    浅底 + 缩进，让嵌套表与主行区分开，一眼看出是「展开的明细」而不是同级数据。 */
 .my-task .task-process-wrap {
   padding: 8px 16px;
-  background: #fafafa;
+  background: var(--table-expanded-bg);
 }
 
 /* 展开箭头放大、着色。

@@ -47,6 +47,9 @@ public interface SysDevTaskMapper
     List<SysDevTask> selectOpenTaskByCombo(@Param("comboId") String comboId,
                                            @Param("lineType") String lineType);
 
+    /** 组合下全部未结单任务（不限支线），终止组合用 */
+    List<SysDevTask> selectOpenTasksOfCombo(@Param("comboId") String comboId);
+
     /** 某组合的任务总数（不限状态） */
     int countTaskByCombo(@Param("comboId") String comboId);
 

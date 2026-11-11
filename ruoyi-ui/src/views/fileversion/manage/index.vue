@@ -583,6 +583,24 @@ export default {
           operator: l.operUserNickName || l.operUserName || ''
         })
       })
+      /*
+       * 新增版本节点：第 1 版叫「上传」，由后端下发并已含在 logs 里，这里跳过；
+       * 从 V2 起才作为独立节点，标题用版本名区分来源（并入 / 替换 / 手动上传）。
+       */
+      const versions = data.versions || []
+      versions.forEach(v => {
+        if (String(v.versionNumber) === '1') {
+          return
+        }
+        items.push({
+          time: v.createTime ? this.parseTime(v.createTime, '{y}-{m}-{d} {h}:{i}') : '',
+          sortKey: v.createTime ? new Date(v.createTime).getTime() : 0,
+          type: '',
+          title: '新增版本 ' + (v.versionName || ('V' + v.versionNumber)),
+          detail: v.originalName || '',
+          operator: v.createByName || v.createBy || ''
+        })
+      })
       items.sort((a, b) => b.sortKey - a.sortKey)
       return items
     },

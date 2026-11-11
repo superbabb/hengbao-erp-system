@@ -131,11 +131,11 @@
               </el-col>
             </el-row>
             <el-form-item label="备注">
-              <el-input v-model="editForm.remark" type="textarea" :autosize="{ minRows: 8, maxRows: 16 }"
+              <el-input v-model="editForm.remark" type="textarea" :autosize="{ minRows: 4, maxRows: 8 }"
                 maxlength="1000" show-word-limit placeholder="可选" />
             </el-form-item>
             <el-form-item label="开发备注">
-              <el-input v-model="editForm.workerRemark" type="textarea" :autosize="{ minRows: 8, maxRows: 16 }"
+              <el-input v-model="editForm.workerRemark" type="textarea" :autosize="{ minRows: 4, maxRows: 8 }"
                 maxlength="1000" show-word-limit placeholder="可选" />
             </el-form-item>
           </el-form>

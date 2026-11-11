@@ -104,6 +104,20 @@ export const constantRoutes = [
     ]
   },
   {
+    // 组合批次详情：从组合管理页的「查看详情」进来
+    path: '/combobatch',
+    component: Layout,
+    hidden: true,
+    children: [
+      {
+        path: '',
+        component: () => import('@/views/fileversion/combobatch/index'),
+        name: 'ComboBatch',
+        meta: { title: '组合批次详情', icon: 'documentation' }
+      }
+    ]
+  },
+  {
     // 单表派发到组（原审核弹窗），与组合派发同一页面形态
     path: '/assignpublish',
     component: Layout,

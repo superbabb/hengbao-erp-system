@@ -18,9 +18,6 @@
       <div class="pb-item">
         <label>需求</label>
         <strong>{{ fileName || '（无需求表）' }}</strong>
-        <span v-if="multiFileCount > 1" class="multi-file-tip">
-          （本次同时派发 {{ multiFileCount }} 张表）
-        </span>
       </div>
       <div class="pb-item">
         <label>需求编号</label>
@@ -397,11 +394,6 @@ export default {
     isSystemLine() {
       return this.groupCode === 'system'
     },
-    /** 本次提交实际覆盖的需求表数；组合派发时为成员数 */
-    multiFileCount() {
-      const ids = this.effectiveFileIds()
-      return ids ? ids.length : 1
-    },
     /**
      * 项目类型 / 分类 / 施工单号是否锁定。
      * 条件：系统线、且所选项目确实带出了属性。
@@ -494,8 +486,8 @@ export default {
      *   ③ 必须还有未派出的后续工序，否则本就已完成。
      */
     canEndLine() {
-      // 没有组级派发记录就没有可终止的对象（临时派单 / 无需求表建任务不来这里）
-      if (!this.assignId || this.groupCode !== 'industrial') {
+      // 有组级派发记录，或是已派发的组合 —— 两者都有可终止的对象
+      if ((!this.assignId && !this.currentComboId) || this.groupCode !== 'industrial') {
         return false
       }
       const ps = this.activeProcesses
@@ -599,8 +591,10 @@ export default {
     /** 把 query 同步到组件状态并重新初始化 */
     applyQuery(q) {
       this.fileId = q.fileId || null
-      // 'TASK:' 是待派发列表给无表任务合成的身份，不是真实派发记录，不能当 assignId 用
-      this.assignId = (q.assignId && String(q.assignId).indexOf('TASK:') !== 0) ? q.assignId : null
+      // 'TASK:' / 'COMBO:' 是待派发列表合成的身份，不是真实派发记录，不能当 assignId 用
+      const rawAssign = q.assignId ? String(q.assignId) : ''
+      this.assignId = (rawAssign && rawAssign.indexOf('TASK:') !== 0
+        && rawAssign.indexOf('COMBO:') !== 0) ? q.assignId : null
       this.taskId = q.taskId || null
       this.groupCode = q.groupCode || 'system'
       this.fileName = q.fileName || ''
@@ -1025,7 +1019,9 @@ export default {
      */
     handleEndLine() {
       const line = this.activeLineObj
-      if (!line || !this.assignId) {
+      // 组合任务没有组级派发记录，用与待分派列表一致的合成身份 'COMBO:<id>'
+      const assignRef = this.assignId || (this.currentComboId ? ('COMBO:' + this.currentComboId) : null)
+      if (!line || !assignRef) {
         return
       }
       const pending = this.activeProcesses.filter(p => !p.dispatched && p.status == null)
@@ -1046,7 +1042,7 @@ export default {
         }
       ).then(({ value }) => {
         self.ending = true
-        return terminateLine(self.assignId, line.lineType, (value || '').trim() || null)
+        return terminateLine(assignRef, line.lineType, (value || '').trim() || null)
       }).then(res => {
         self.ending = false
         self.$modal.msgSuccess((res && res.msg) || '已结束本线')
@@ -1236,11 +1232,6 @@ export default {
   margin-bottom: 4px;
 }
 .pb-item strong { font-size: 14px; font-weight: 600; }
-/* 组合派发：主表旁边标出本次一共派几张 */
-.pb-item .multi-file-tip {
-  font-size: 12px;
-  color: #e6a23c;
-}
 .badge {
   display: inline-block;
   padding: 2px 10px;

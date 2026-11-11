@@ -28,6 +28,14 @@ public class AssignComboHandler
     @Autowired
     private AssignSupport support;
 
+    /** 组合派发前查成员表是否还有未结单的工业化线任务 */
+    @Autowired
+    private com.ruoyi.file.mapper.SysDevTaskMapper sysDevTaskMapper;
+
+    /** 准则一：查成员表是否曾经派发过工业化线 */
+    @Autowired
+    private com.ruoyi.file.mapper.FileAssignMapper fileAssignMapper;
+
     /* ================================================================
        内部辅助
        ================================================================ */
@@ -92,15 +100,29 @@ public class AssignComboHandler
                 continue;
             }
             String st = fm.getAuditStatus();
-            if (ReqStatusEnum.FINISHED.getCode().equals(st))
-            {
-                problems.add("「" + name + "」已完成，如需重做请先走临时派单");
-            }
-            else if (!ReqStatusEnum.ARCHIVED.getCode().equals(st)
-                    && !ReqStatusEnum.DEVELOPING.getCode().equals(st))
+            if (!ReqStatusEnum.ARCHIVED.getCode().equals(st)
+                    && !ReqStatusEnum.DEVELOPING.getCode().equals(st)
+                    && !ReqStatusEnum.FINISHED.getCode().equals(st))
             {
                 problems.add("「" + name + "」当前状态为「"
                         + ReqStatusEnum.labelOf(st) + "」，不可派发");
+                continue;
+            }
+            /*
+             * 准则一：派发过工业化线（含已关闭 / 已终止）→ 不可走组合。
+             * 与「有组合的表不能单表派工业化组」互为正反。
+             */
+            if (hasIndustrialAssign(fid))
+            {
+                problems.add("「" + name + "」已派发过工业化线，不能再走组合");
+            }
+            /*
+             * 准则二：成员表已单独派给本组且尚未结单 → 拒绝。
+             * 同一支线两处并行会绕开工序判重，两边各做一半，收口时都算不清。
+             */
+            if (sysDevTaskMapper.countUnfinishedTaskByFileAndGroup(fid, group.getCode()) > 0)
+            {
+                problems.add("「" + name + "」已在工业化线单独派发且未结单，请先完成或终止那条线");
             }
         }
         if (!problems.isEmpty())
@@ -132,6 +154,28 @@ public class AssignComboHandler
         ok.put("comboId", comboId);
         ok.put("fileCount", items.size());
         return ok;
+    }
+
+    /**
+     * 准则一：该表是否曾经派发过工业化线。
+     * <p>不限关闭状态：已关闭、已终止的也算「派发过」。
+     *
+     * @param fileId 需求表 ID
+     * @return true 表示派发过
+     */
+    private boolean hasIndustrialAssign(String fileId)
+    {
+        if (StringUtils.isEmpty(fileId))
+        {
+            return false;
+        }
+        com.ruoyi.file.domain.FileAssign q = new com.ruoyi.file.domain.FileAssign();
+        q.setFileId(fileId);
+        q.setGroupCode("industrial");
+        q.setAssignLevel("group");
+        java.util.List<com.ruoyi.file.domain.FileAssign> rows =
+                fileAssignMapper.selectFileAssignList(q);
+        return rows != null && !rows.isEmpty();
     }
 
     /**

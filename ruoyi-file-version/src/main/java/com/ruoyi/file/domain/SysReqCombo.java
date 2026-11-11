@@ -40,8 +40,18 @@ public class SysReqCombo extends BaseEntity
     private Date assignTime;
     private String groupCode;
 
+    /** 终止标记：1 已终止（0 正常）；与 sys_file_assign.close_flag 同口径 */
+    private String closeFlag;
+    private String closeBy;
+    private String closeByName;
+    private Date closeTime;
+    private String closeRemark;
+
     /** 删除标记：0 正常 1 已删 */
     private String delFlag;
+
+    /** 所属批次：一次生成动作产出的组合共享同一批次 */
+    private String batchId;
 
     /** 成员清单，仅查询时填充 */
     private List<SysReqComboItem> items;

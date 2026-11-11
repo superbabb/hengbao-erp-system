@@ -12,6 +12,7 @@ import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Date;
 import java.util.List;
 
 /**
@@ -50,11 +51,11 @@ public class FileDispatchOverviewServiceImpl implements IFileDispatchOverviewSer
         {
             return new ArrayList<>();
         }
-        List<DispatchLineVo> lines =
-                dispatchOverviewMapper.selectDispatchLines(Collections.singletonList(fileId));
+        List<String> ids = Collections.singletonList(fileId);
+        List<DispatchLineVo> lines = dispatchOverviewMapper.selectDispatchLines(ids);
         if (lines == null)
         {
-            return new ArrayList<>();
+            lines = new ArrayList<>();
         }
         for (DispatchLineVo line : lines)
         {
@@ -62,7 +63,61 @@ public class FileDispatchOverviewServiceImpl implements IFileDispatchOverviewSer
             line.setLineLabel(resolveLineLabel(line));
             line.setDoneState(resolveDoneState(line));
         }
+        /*
+         * 组合派发：有组合的表不写组级记录，工业化线由组合承载。
+         * 不补这层，这类表在展开行里只剩系统组 / 数据组，看不出工业化组已经派了什么。
+         */
+        List<DispatchLineVo> combos = dispatchOverviewMapper.selectDispatchComboLines(ids);
+        if (combos != null)
+        {
+            for (DispatchLineVo combo : combos)
+            {
+                combo.setGroupLabel(DevGroupEnum.labelOf(combo.getGroupCode()));
+                combo.setLineLabel(resolveComboLabel(combo));
+                combo.setDoneState(resolveComboState(combo));
+            }
+            lines.addAll(combos);
+        }
+        // 两个来源合并后按派发时间重排，空值排最后
+        lines.sort((a, b) -> {
+            Date ta = a.getAssignTime();
+            Date tb = b.getAssignTime();
+            if (ta == null && tb == null) return 0;
+            if (ta == null) return 1;
+            if (tb == null) return -1;
+            return ta.compareTo(tb);
+        });
         return lines;
+    }
+
+    /**
+     * 组合行的「支线」列：展示被派发的组合，而非支线名。
+     */
+    private String resolveComboLabel(DispatchLineVo combo)
+    {
+        String name = combo.getComboLabel();
+        if (StringUtils.isEmpty(name))
+        {
+            name = "未命名组合";
+        }
+        int count = intOf(combo.getComboElemCount());
+        return "组合：" + name + (count > 1 ? (" 等 " + count + " 张") : "");
+    }
+
+    /**
+     * 组合行的完成状态：组合状态 2 即已完成；否则看组合下任务的结单情况。
+     */
+    private String resolveComboState(DispatchLineVo combo)
+    {
+        if ("2".equals(combo.getComboStatus()))
+        {
+            return STATE_DONE;
+        }
+        if (intOf(combo.getTaskTotal()) > 0)
+        {
+            return intOf(combo.getTaskOpen()) == 0 ? STATE_DONE : STATE_RUNNING;
+        }
+        return STATE_IDLE;
     }
 
     /**

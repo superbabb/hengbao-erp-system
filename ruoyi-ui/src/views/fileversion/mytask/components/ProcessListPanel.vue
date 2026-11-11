@@ -1,5 +1,5 @@
 <template>
-  <div>
+  <div class="process-list">
     <!-- 搜索：只查需求名称，只作用于当前 Tab -->
     <el-form :inline="true" size="small" class="tab-search">
       <el-form-item label="需求名称" label-width="70px">
@@ -10,18 +10,13 @@
 
     <el-table v-loading="loading" :data="rows" size="small" border
       :row-class-name="rowClassName" :cell-class-name="cellClassName">
-      <el-table-column label="需求名称" prop="fileName" min-width="220" show-overflow-tooltip>
+      <el-table-column label="需求名称" prop="fileName" min-width="320" class-name="cell-file-name">
         <template slot-scope="scope">{{ scope.row.fileName || '--' }}</template>
       </el-table-column>
-      <el-table-column v-if="!isDataTab" label="任务编号" width="150" align="center">
+      <el-table-column v-if="!isDataTab" label="任务编号" width="110" align="center">
         <template slot-scope="scope">{{ scope.row.taskNo || '---' }}</template>
       </el-table-column>
-      <el-table-column v-if="!isDataTab" label="线路" width="130" align="center">
-        <template slot-scope="scope">
-          <el-tag size="mini" effect="plain">{{ lineLabel(scope.row.lineType) }}</el-tag>
-        </template>
-      </el-table-column>
-      <el-table-column v-if="!isDataTab" label="过程" min-width="200">
+      <el-table-column v-if="!isDataTab" label="过程" width="170">
         <template slot-scope="scope">
           <span>{{ scope.row.seqNo }}. {{ scope.row.processName }}</span>
           <el-tag v-if="scope.row.needAttach === '1'" size="mini" type="warning" effect="plain"
@@ -46,7 +41,7 @@
           <el-tag :type="processStatusType(scope.row.status, scope.row)" size="mini">{{ processStatusLabel(scope.row.status, scope.row) }}</el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="说明 / 意见" min-width="420" class-name="cell-remark">
+      <el-table-column label="说明 / 意见" width="280" class-name="cell-remark">
         <template slot-scope="scope">
           <span v-if="scope.row.status === '2' && scope.row.verifyRemark">{{ scope.row.verifyRemark }}</span>
           <span v-else-if="scope.row.devRemark">{{ scope.row.devRemark }}</span>
@@ -72,7 +67,7 @@
 </template>
 
 <script>
-import { lineLabel, processStatusLabel, processStatusType } from '@/utils/fileversion/dict'
+import { processStatusLabel, processStatusType } from '@/utils/fileversion/dict'
 
 /**
  * 过程清单面板：开发人员看待完成 / 待验收 / 已完成 / 全部。
@@ -105,7 +100,6 @@ export default {
     }
   },
   methods: {
-    lineLabel,
     processStatusLabel,
     processStatusType,
     /** 期望完成时间转时间戳；无值或不可解析返回 null */
@@ -142,3 +136,12 @@ export default {
   }
 }
 </script>
+
+<style scoped>
+/* 需求名称：多个需求表合并为一个任务或组合派发时名字很长，换行完整展示 */
+.process-list >>> .cell-file-name .cell {
+  white-space: normal;
+  word-break: break-all;
+  line-height: 20px;
+}
+</style>

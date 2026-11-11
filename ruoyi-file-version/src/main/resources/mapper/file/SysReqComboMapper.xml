@@ -29,9 +29,15 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <result property="assignTime"     column="assign_time"     />
         <result property="groupCode"      column="group_code"      />
         <result property="remark"         column="remark"          />
+        <result property="closeFlag"      column="close_flag"      />
+        <result property="closeBy"        column="close_by"        />
+        <result property="closeByName"    column="close_by_name"   />
+        <result property="closeTime"      column="close_time"      />
+        <result property="closeRemark"    column="close_remark"    />
         <result property="createBy"       column="create_by"       />
         <result property="createTime"     column="create_time"     />
         <result property="delFlag"        column="del_flag"        />
+        <result property="batchId"        column="batch_id"        />
     </resultMap>
 
     <resultMap type="com.ruoyi.file.domain.SysReqComboItem" id="SysReqComboItemResult">
@@ -111,6 +117,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <select id="selectComboById" resultMap="SysReqComboResult">
         select combo_id, combo_key, combo_label, elem_count, industrial_code, status,
                assign_id, assign_by, assign_time, group_code, remark,
+               close_flag, close_by, close_by_name, close_time, close_remark,
                create_by, create_time, del_flag
           from sys_req_combo
          where combo_id = #{comboId}
@@ -119,6 +126,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <select id="selectComboByKey" resultMap="SysReqComboResult">
         select top 1 combo_id, combo_key, combo_label, elem_count, industrial_code, status,
                assign_id, assign_by, assign_time, group_code, remark,
+               close_flag, close_by, close_by_name, close_time, close_remark,
                create_by, create_time, del_flag
           from sys_req_combo
          where combo_key = #{comboKey} and del_flag = '0'
@@ -127,9 +135,11 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <select id="selectComboList" parameterType="com.ruoyi.file.domain.SysReqCombo" resultMap="SysReqComboResult">
         select combo_id, combo_key, combo_label, elem_count, industrial_code, status,
                assign_id, assign_by, assign_time, group_code, remark,
-               create_by, create_time, del_flag
+               close_flag, close_by, close_by_name, close_time, close_remark,
+               batch_id, create_by, create_time, del_flag
           from sys_req_combo
          where del_flag = '0'
+        <if test="batchId != null and batchId != ''">and batch_id = #{batchId}</if>
         <if test="comboLabel != null and comboLabel != ''">
             and combo_label like concat('%', #{comboLabel}, '%')
         </if>
@@ -154,10 +164,50 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 
     <insert id="insertCombo" parameterType="com.ruoyi.file.domain.SysReqCombo">
         insert into sys_req_combo (combo_id, combo_key, combo_label, elem_count, industrial_code,
-                                   status, remark, create_by, create_time, del_flag)
+                                   status, remark, batch_id, create_by, create_time, del_flag)
         values (#{comboId}, #{comboKey}, #{comboLabel}, #{elemCount}, #{industrialCode},
-                '0', #{remark}, #{createBy}, getdate(), '0')
+                '0', #{remark}, #{batchId}, #{createBy}, getdate(), '0')
     </insert>
+
+    <!-- ==================== 组合批次 ==================== -->
+
+    <resultMap type="com.ruoyi.file.domain.SysReqComboBatch" id="ComboBatchResult">
+        <id     property="batchId"      column="batch_id"      />
+        <result property="elemSnapshot" column="elem_snapshot" />
+        <result property="comboCount"   column="combo_count"   />
+        <result property="remark"       column="remark"        />
+        <result property="createBy"     column="create_by"     />
+        <result property="createTime"   column="create_time"   />
+    </resultMap>
+
+    <insert id="insertBatch" parameterType="com.ruoyi.file.domain.SysReqComboBatch">
+        insert into sys_req_combo_batch (batch_id, elem_snapshot, combo_count, remark, create_by, create_time)
+        values (#{batchId}, #{elemSnapshot}, #{comboCount}, #{remark}, #{createBy}, getdate())
+    </insert>
+
+    <select id="selectBatchById" resultMap="ComboBatchResult">
+        select batch_id, elem_snapshot, combo_count, remark, create_by, create_time
+          from sys_req_combo_batch
+         where batch_id = #{batchId}
+    </select>
+
+    <!--
+      批次列表：按创建时间倒序（历史记录口径）。
+      combo_count 取实际未删除的组合数，而非建批次时的快照值 ——
+      组合被删后，页面上的数量要跟着变。
+    -->
+    <select id="selectBatchList" resultMap="ComboBatchResult">
+        select b.batch_id, b.elem_snapshot, b.remark, b.create_by, b.create_time,
+               (select count(1) from sys_req_combo c
+                 where c.batch_id = b.batch_id and c.del_flag = '0') as combo_count
+          from sys_req_combo_batch b
+        <where>
+            <if test="keyword != null and keyword != ''">
+                and b.elem_snapshot like concat('%', #{keyword}, '%')
+            </if>
+        </where>
+         order by b.create_time desc, b.batch_id desc
+    </select>
 
     <update id="updateCombo" parameterType="com.ruoyi.file.domain.SysReqCombo">
         update sys_req_combo
@@ -189,6 +239,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <select id="selectCombosByFileId" resultMap="SysReqComboResult">
         select c.combo_id, c.combo_key, c.combo_label, c.elem_count, c.industrial_code, c.status,
                c.assign_id, c.assign_by, c.assign_time, c.group_code, c.remark,
+               c.close_flag, c.close_by, c.close_by_name, c.close_time, c.close_remark,
                c.create_by, c.create_time, c.del_flag
           from sys_req_combo c
          where c.del_flag = '0'
@@ -200,6 +251,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <select id="selectDispatchableCombos" resultMap="SysReqComboResult">
         select c.combo_id, c.combo_key, c.combo_label, c.elem_count, c.industrial_code, c.status,
                c.assign_id, c.assign_by, c.assign_time, c.group_code, c.remark,
+               c.close_flag, c.close_by, c.close_by_name, c.close_time, c.close_remark,
                c.create_by, c.create_time, c.del_flag
           from sys_req_combo c
          where c.del_flag = '0'
@@ -226,8 +278,27 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
          order by c.create_time desc, c.combo_id desc
     </select>
 
+    <!--
+      终止组合：只置终止标记，status 保持 '1'（已派发未完成）。
+      与 sys_file_assign 的关闭语义一致 —— 派发历史保留，
+      组合仍在「已派发」列表里可查，只是标注已终止、不再出现在待分派清单。
+    -->
+    <update id="markComboClosed">
+        update sys_req_combo
+           set close_flag = '1',
+               close_by = #{closeBy},
+               close_by_name = #{closeByName},
+               close_time = getdate(),
+               close_remark = #{closeRemark}
+         where combo_id = #{comboId}
+           and del_flag = '0'
+           and isnull(close_flag, '0') = '0'
+    </update>
+
     <update id="markComboFinished">
-        update sys_req_combo set status = '2' where combo_id = #{comboId} and status = '1'
+        <!-- 已终止的组合不再翻成「已完成」：终止是人为判断本段不需再做，与正常完工不同 -->
+        update sys_req_combo set status = '2'
+         where combo_id = #{comboId} and status = '1' and isnull(close_flag, '0') = '0'
     </update>
 
     <!-- 该表所属、尚未完成的组合数。未派发（0）也算：否则表被其他组收口到 60 后，
@@ -239,6 +310,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
          where i.file_id = #{fileId}
            and c.del_flag = '0'
            and c.status in ('0', '1')
+           and isnull(c.close_flag, '0') = '0'
     </select>
 
     <select id="countCombosByFile" resultType="int">
@@ -260,6 +332,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <result property="assignByName" column="assign_by_name" />
         <result property="assignTime"   column="assign_time"    />
         <result property="groupCode"    column="group_code"     />
+        <result property="closeFlag"    column="close_flag"     />
         <result property="taskNo"       column="task_no"        />
         <result property="taskStatus"   column="task_status"    />
     </resultMap>
@@ -271,7 +344,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <select id="selectAssignedCombos" resultMap="ComboAssignVoResult">
         select c.combo_id, c.combo_label, c.elem_count, c.status,
                c.assign_by, u.nick_name as assign_by_name,
-               c.assign_time, c.group_code,
+               c.assign_time, c.group_code, c.close_flag,
                m.file_name as main_file_name, m.file_id as main_file_id,
                t.task_no, t.task_status
           from sys_req_combo c
@@ -305,7 +378,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <select id="selectAssignedCombosByFileId" resultMap="ComboAssignVoResult">
         select c.combo_id, c.combo_label, c.elem_count, c.status,
                c.assign_by, u.nick_name as assign_by_name,
-               c.assign_time, c.group_code,
+               c.assign_time, c.group_code, c.close_flag,
                m.file_name as main_file_name, m.file_id as main_file_id,
                t.task_no, t.task_status
           from sys_req_combo c
@@ -391,12 +464,37 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
       已在其他组合中的表也作为候选 —— 同表可同时属于多个组合（重叠），
       否则只能建第一批组合。已有组合数在前端提示。
     -->
+    <!--
+      候选需求表。
+      top 200：放宽到 60 后候选从十几条涨到两千多（生产库 98.8% 是已完成），
+      全量返回会把选表弹窗卡死。选表本就依赖关键词，200 条足够。
+    -->
     <select id="selectCandidateFiles" resultMap="SysReqComboItemResult">
-        select sf.file_id, sf.file_name, sf.req_code, sf.audit_status
+        select top 200 sf.file_id, sf.file_name, sf.req_code, sf.audit_status
           from sys_file sf
          where (sf.delete_flag is null or sf.delete_flag = '0')
            and isnull(sf.is_folder, '0') = '0'
-           and sf.audit_status = '40'
+           <!--
+             40 已归档、50 开发中、60 已完成都可入选。
+             60 也收：能否进组合与表是否完成无因果关系 ——
+             只经系统组 / 数据组做完、工业化线一次没碰的表就该能组合。
+           -->
+           and sf.audit_status in ('40', '50', '60')
+           <!--
+             准则一：曾经派发过工业化线（含已关闭 / 已终止）→ 永久不可进组合。
+             单表派过工业化线的表不能再走组合；反之有组合的表不能单表派工业化组。
+           -->
+           and not exists (select 1 from sys_file_assign a
+                            where a.file_id = sf.file_id
+                              and a.group_code = 'industrial'
+                              and a.assign_level = 'group')
+           <!-- 准则二：已派工业化线且未结单的才排除 —— 同一支线不能两处并行 -->
+           and not exists (select 1 from sys_dev_task_file tf
+                             join sys_dev_task t on t.task_id = tf.task_id
+                            where tf.file_id = sf.file_id
+                              and t.group_code = 'industrial'
+                              and t.task_status &lt;&gt; '40'
+                              and (t.del_flag is null or t.del_flag = '0'))
         <if test="keyword != null and keyword != ''">
             and (sf.file_name like concat('%', #{keyword}, '%')
                  or sf.req_code like concat('%', #{keyword}, '%'))

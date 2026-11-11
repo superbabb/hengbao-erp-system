@@ -54,23 +54,14 @@
       <span class="seat-count">已选 {{ (seatSel[e.elemSeq] || []).length }}</span>
     </div>
 
-    <!-- 历史组合 -->
+    <!-- 历史组合：按「批次」展示，一次生成动作为一行 -->
     <div class="block-head">
       <span class="block-title">历史组合</span>
     </div>
     <el-form :inline="true" size="small" class="combo-search">
-      <el-form-item label="组合">
-        <el-input v-model="query.comboLabel" placeholder="成员名称片段" clearable style="width: 180px" />
-      </el-form-item>
-      <el-form-item label="工业化编号">
-        <el-input v-model="query.industrialCode" placeholder="编号片段" clearable style="width: 150px" />
-      </el-form-item>
-      <el-form-item label="状态">
-        <el-select v-model="query.status" placeholder="全部" clearable style="width: 110px">
-          <el-option label="未派发" value="0" />
-          <el-option label="已派发" value="1" />
-          <el-option label="已完成" value="2" />
-        </el-select>
+      <el-form-item label="要素">
+        <el-input v-model="query.keyword" placeholder="要素名 / 成员名片段" clearable
+          style="width: 220px" @keyup.enter.native="getList" />
       </el-form-item>
       <el-form-item>
         <el-button type="primary" size="small" @click="getList">搜索</el-button>
@@ -80,34 +71,30 @@
 
     <el-table ref="historyTable" v-loading="listLoading" :data="list" size="small" border
       :height="historyTableH">
-      <el-table-column label="组合成员" min-width="320">
+      <el-table-column label="组合成员" min-width="420">
         <template slot-scope="scope">
-            <div v-for="(it, idx) in (scope.row.items || [])" :key="it.itemId || idx" class="member-line">
-              <span class="member-seq">{{ it.elemSeq }}</span>{{ it.fileName || it.fileId }}
-            </div>
+          <!-- 一次生成时各要素各选了哪些表，一行一个要素 -->
+          <div v-for="(ln, idx) in splitSnapshot(scope.row.elemSnapshot)" :key="idx" class="member-line">
+            {{ ln }}
+          </div>
+          <span v-if="!scope.row.elemSnapshot">--</span>
         </template>
       </el-table-column>
-      <el-table-column label="成员数" width="80" align="center" prop="elemCount" />
-      <el-table-column label="工业化编号" width="150" align="center">
-        <template slot-scope="scope">{{ scope.row.industrialCode || '--' }}</template>
-      </el-table-column>
-      <el-table-column label="状态" width="90" align="center">
-        <template slot-scope="scope">
-          <el-tag :type="statusTagType(scope.row.status)" size="mini" effect="plain">
-            {{ statusLabel(scope.row.status) }}
-          </el-tag>
-        </template>
+      <el-table-column label="组合数" width="90" align="center">
+        <template slot-scope="scope">{{ scope.row.comboCount || 0 }}</template>
       </el-table-column>
       <el-table-column label="创建人" width="110" align="center">
         <template slot-scope="scope">{{ scope.row.createBy || '--' }}</template>
       </el-table-column>
-      <el-table-column label="创建时间" width="150" align="center">
-        <template slot-scope="scope">{{ scope.row.createTime || '--' }}</template>
+      <el-table-column label="创建时间" width="160" align="center">
+        <template slot-scope="scope">
+          {{ parseTime(scope.row.createTime, '{y}-{m}-{d} {h}:{i}') || '--' }}
+        </template>
       </el-table-column>
       <el-table-column label="操作" width="110" align="center">
         <template slot-scope="scope">
-          <el-button v-hasPermi="['system:file:combo:edit']" size="mini" type="text"
-            :disabled="scope.row.status !== '0'" @click="remove(scope.row)">删除</el-button>
+          <el-button size="mini" type="text" icon="el-icon-view"
+            @click="openBatch(scope.row)">查看详情</el-button>
         </template>
       </el-table-column>
     </el-table>
@@ -136,7 +123,7 @@
 <script>
 import {
   listComboElem, saveComboElem, disableComboElem, enableComboElem, deleteComboElem,
-  listComboCandidates, generateCombo, listCombo, deleteCombo
+  listComboCandidates, generateCombo, listComboBatch
 } from '@/api/fileversion/combo'
 
 /* 历史组合表：表头 48px + 10 行数据（行高与当前一致，约 65px），超出部分表体滚 */
@@ -165,7 +152,8 @@ export default {
       noMore: false,
       total: 0,
       historyTableH: HISTORY_TABLE_H,
-      query: { pageNum: 1, pageSize: 10, comboLabel: null, industrialCode: null, status: null }
+      // 历史表改按批次展示：一次「生成组合」一行
+      query: { pageNum: 1, pageSize: 10, keyword: null }
     }
   },
   computed: {
@@ -273,7 +261,7 @@ export default {
       this.listLoading = true
       this.query.pageNum = 1
       this.noMore = false
-      listCombo(this.query).then(res => {
+      listComboBatch(this.query).then(res => {
         this.list = res.rows || []
         this.total = res.total || 0
         this.noMore = this.list.length >= this.total
@@ -286,12 +274,12 @@ export default {
     loadMoreList() {
       this.loadingMore = true
       this.query.pageNum += 1
-      listCombo(this.query).then(res => {
+      listComboBatch(this.query).then(res => {
         const rows = res.rows || []
-        // 翻页期间有新组合插入时，同一行可能出现在两页，按 comboId 去重
+        // 翻页期间有新批次插入时，同一行可能出现在两页，按 batchId 去重
         const seen = {}
-        this.list.forEach(r => { seen[r.comboId] = true })
-        rows.forEach(r => { if (!seen[r.comboId]) { this.list.push(r) } })
+        this.list.forEach(r => { seen[r.batchId] = true })
+        rows.forEach(r => { if (!seen[r.batchId]) { this.list.push(r) } })
         this.total = res.total || 0
         this.noMore = rows.length === 0 || this.list.length >= this.total
       }).catch(() => {
@@ -323,30 +311,20 @@ export default {
         el.removeEventListener('scroll', this.onHistoryScroll)
       }
     },
-    /** 分组标题行横跨全部列 */
-    statusLabel(status) {
-      if (status === '0') {
-        return '未派发'
+    /** 要素快照按换行拆开：一行一个要素，直接逐行渲染 */
+    splitSnapshot(text) {
+      if (!text) {
+        return []
       }
-      return status === '2' ? '已完成' : '已派发'
+      return String(text).split('\n').filter(s => s && s.trim())
     },
-    statusTagType(status) {
-      if (status === '0') {
-        return 'warning'
-      }
-      return status === '2' ? 'info' : 'success'
+    /** 跳批次详情页：该批次下全部具体组合 */
+    openBatch(row) {
+      this.$router.push({ path: '/combobatch', query: { batchId: row.batchId } })
     },
     resetQuery() {
-      this.query = { pageNum: 1, pageSize: 10, comboLabel: null, industrialCode: null, status: null }
+      this.query = { pageNum: 1, pageSize: 10, keyword: null }
       this.getList()
-    },
-    remove(row) {
-      this.$modal.confirm('删除这个组合？').then(() => {
-        return deleteCombo(row.comboId)
-      }).then(() => {
-        this.$modal.msgSuccess('已删除')
-        this.getList()
-      }).catch(() => {})
     }
   }
 }

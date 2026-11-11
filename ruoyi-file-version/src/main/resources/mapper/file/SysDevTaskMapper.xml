@@ -383,7 +383,6 @@
          order by create_time asc
     </select>
 
-    <!-- 只更新非空字段：状态流转时只传要改的那几列，不回填整行 -->
     <update id="updateSysDevTask" parameterType="com.ruoyi.file.domain.SysDevTask">
         update sys_dev_task
         <set>
@@ -687,6 +686,7 @@
            join sys_req_combo_item i on i.combo_id = c.combo_id
           where c.del_flag = '0'
             and c.status = '1'
+            and isnull(c.close_flag, '0') = '0'
             and c.group_code = 'industrial'
             and c.group_code = #{groupCode}
              <!--
@@ -753,7 +753,7 @@
    派发字段一律给空值 / NULL（DevAssignVo 对应字段可装下）。
  -->
  <select id="searchDispatchableFiles" resultMap="PendingDispatchResult">
-     select top 50
+     select top 100
             '' as assign_id, sf.file_id, '' as version_id, '' as group_code, '' as line_type,
             '' as assign_by_name, null as assign_time,
             sf.req_code, sf.project_name, sf.project_id, sf.current_path,
@@ -797,6 +797,17 @@
                            and t2.task_status &lt;&gt; '40'
                            and t2.group_code = #{groupCode}
                            and (t2.del_flag is null or t2.del_flag = '0'))
+        </if>
+        <!--
+          工业化组：属于组合的成员表一律不列。
+          组合仅与工业化组相关，这类表的工业化线由组合承载（派组合，不派表），
+          列出来只会让派发人员误选单表、绕过组合。
+        -->
+        <if test='groupCode != null and groupCode == "industrial"'>
+        and not exists (select 1 from sys_req_combo_item ci
+                          join sys_req_combo c on c.combo_id = ci.combo_id
+                         where ci.file_id = sf.file_id
+                           and c.del_flag = '0')
         </if>
         <if test="keyword != null and keyword != ''">
           and (sf.file_name like '%' + #{keyword} + '%'
@@ -1211,6 +1222,15 @@
        where (del_flag is null or del_flag = '0')
          and combo_id = #{comboId}
          and line_type = #{lineType}
+         and task_status &lt;&gt; '40'
+       order by task_no desc
+  </select>
+
+  <!-- 组合下全部未结单任务（不限支线）：终止组合时逐条结单 -->
+  <select id="selectOpenTasksOfCombo" resultMap="SysDevTaskResult">
+      <include refid="selectSysDevTaskVo"/>
+       where (del_flag is null or del_flag = '0')
+         and combo_id = #{comboId}
          and task_status &lt;&gt; '40'
        order by task_no desc
   </select>

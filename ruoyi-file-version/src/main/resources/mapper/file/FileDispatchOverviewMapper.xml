@@ -29,12 +29,18 @@
         <result property="taskTotal"       column="task_total"         />
         <result property="taskOpen"        column="task_open"          />
         <result property="taskLines"       column="task_lines"         />
+        <result property="comboId"        column="combo_id"          />
+        <result property="comboLabel"     column="combo_label"       />
+        <result property="comboElemCount" column="combo_elem_count"  />
+        <result property="comboStatus"    column="combo_status"      />
     </resultMap>
 
     <!--
       有派发记录的需求表清单。
       需求名称优先取最新版本的原始名，取不到回落主表 file_name。
       派发数量按组级记录数统计（人员级是组级之下的细分，重复计入会虚高）。
+      有组合的表不写组级记录，工业化线由组合承载，故组合派发也计入数量与时间，
+      否则这类表在本页完全查不到。
     -->
     <select id="selectDispatchFileList" resultMap="OverviewResult">
         select sf.file_id,
@@ -42,11 +48,14 @@
                sf.req_code,
                sf.project_name,
                sf.audit_status,
-               ag.assign_count,
-               ag.group_count,
-               ag.last_assign_time
+               isnull(ag.assign_count, 0) + isnull(cb.combo_count, 0) as assign_count,
+               isnull(ag.group_count, 0) + isnull(cb.combo_count, 0) as group_count,
+               case when ag.last_assign_time is null then cb.combo_last
+                    when cb.combo_last is null then ag.last_assign_time
+                    when ag.last_assign_time &gt; cb.combo_last then ag.last_assign_time
+                    else cb.combo_last end as last_assign_time
           from sys_file sf
-          inner join (
+          left join (
               select file_id,
                      count(1) as assign_count,
                      sum(case when assign_level = 'group' then 1 else 0 end) as group_count,
@@ -54,6 +63,14 @@
                 from sys_file_assign
                group by file_id
           ) ag on ag.file_id = sf.file_id
+          outer apply (
+              select count(1) as combo_count, max(c.assign_time) as combo_last
+                from sys_req_combo c
+                join sys_req_combo_item ci on ci.combo_id = c.combo_id
+               where ci.file_id = sf.file_id
+                 and c.del_flag = '0'
+                 and c.status in ('1', '2')
+          ) cb
           left join (
               select file_id, original_name from (
                   select file_id, original_name,
@@ -64,11 +81,12 @@
           ) fv on fv.file_id = sf.file_id
          where (sf.delete_flag is null or sf.delete_flag = '0')
            and (sf.is_folder is null or sf.is_folder = '0')
+           and (ag.file_id is not null or isnull(cb.combo_count, 0) &gt; 0)
         <if test="fileName != null and fileName != ''">
            and (coalesce(fv.original_name, sf.file_name) like concat('%', #{fileName}, '%')
                 or sf.file_name like concat('%', #{fileName}, '%'))
         </if>
-         order by ag.last_assign_time desc, sf.create_time desc
+         order by last_assign_time desc, sf.create_time desc
     </select>
 
     <!--
@@ -139,6 +157,53 @@
             #{fid}
         </foreach>
          order by a.file_id, a.assign_time asc
+    </select>
+
+<!--
+      组合派发明细：有组合的表不写组级派发记录，工业化线由组合承载。
+      每行一个组合，assign_id 用 combo_id 填充（resultMap 的 id 需要唯一值才不会合并行）。
+      combo_label 取槽位最小的成员名，完整名是 $ 拼接的长串，不适合直接展示。
+    -->
+    <select id="selectDispatchComboLines" resultMap="LineResult">
+        select c.combo_id as assign_id,
+               ci.file_id,
+               c.group_code,
+               '0' as close_flag,
+               u.nick_name as assign_by_name,
+               c.assign_time,
+               c.combo_id,
+               m.file_name as combo_label,
+               c.elem_count as combo_elem_count,
+               c.status as combo_status,
+               (select top 1 d.develop_user_nick_name
+                  from sys_dev_task d
+                 where d.combo_id = c.combo_id
+                   and (d.del_flag is null or d.del_flag = '0')
+                 order by d.task_id desc) as dev_user_nick_name,
+               (select count(1) from sys_dev_task d
+                 where d.combo_id = c.combo_id
+                   and (d.del_flag is null or d.del_flag = '0')) as task_total,
+               (select count(1) from sys_dev_task d
+                 where d.combo_id = c.combo_id
+                   and (d.del_flag is null or d.del_flag = '0')
+                   and d.task_status &lt;&gt; '40') as task_open
+          from sys_req_combo c
+          join sys_req_combo_item ci on ci.combo_id = c.combo_id
+          left join sys_user u on u.user_name = c.assign_by
+          outer apply (
+              select top 1 sf.file_name
+                from sys_req_combo_item i
+                join sys_file sf on sf.file_id = i.file_id
+               where i.combo_id = c.combo_id
+               order by i.elem_seq
+          ) m
+         where c.del_flag = '0'
+           and c.status in ('1', '2')
+           and ci.file_id in
+        <foreach collection="fileIds" item="fid" open="(" separator="," close=")">
+            #{fid}
+        </foreach>
+         order by ci.file_id, c.assign_time asc
     </select>
 
 </mapper>

@@ -43,6 +43,9 @@ public class ComboAssignVo
     /** 派发去向组 */
     private String groupCode;
 
+    /** 终止标记：'1' 已终止 */
+    private String closeFlag;
+
     /** 工业化线任务号（未派工序时为空） */
     private String taskNo;
 

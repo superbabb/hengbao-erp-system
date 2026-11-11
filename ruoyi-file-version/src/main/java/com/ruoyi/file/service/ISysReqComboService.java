@@ -5,6 +5,7 @@ import java.util.Map;
 
 import com.ruoyi.common.core.domain.AjaxResult;
 import com.ruoyi.file.domain.SysReqCombo;
+import com.ruoyi.file.domain.SysReqComboBatch;
 import com.ruoyi.file.domain.SysReqComboElem;
 import com.ruoyi.file.domain.SysReqComboItem;
 
@@ -45,6 +46,21 @@ public interface ISysReqComboService
 
     /** 历史组合分页 */
     List<SysReqCombo> selectComboList(SysReqCombo query);
+
+    /**
+     * 批次列表：一次「生成组合」一行，含实际未删除的组合数。
+     *
+     * @param keyword 要素快照关键词，可为空
+     */
+    List<SysReqComboBatch> selectBatchList(String keyword);
+
+    /**
+     * 批次详情：批次本身 + 其下全部未删除组合（含成员）。
+     *
+     * @param batchId 批次 ID
+     * @return 批次与组合；批次不存在返回 null
+     */
+    Map<String, Object> selectBatchDetail(String batchId);
 
     /** 组合详情，含成员 */
     SysReqCombo selectComboDetail(String comboId);

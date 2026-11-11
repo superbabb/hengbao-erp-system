@@ -11,6 +11,7 @@ import com.ruoyi.common.core.domain.AjaxResult;
 import com.ruoyi.common.core.page.TableDataInfo;
 import com.ruoyi.common.enums.BusinessType;
 import com.ruoyi.file.domain.SysReqCombo;
+import com.ruoyi.file.domain.SysReqComboBatch;
 import com.ruoyi.file.domain.SysReqComboElem;
 import com.ruoyi.file.service.IFileAssignService;
 import com.ruoyi.file.service.ISysReqComboService;
@@ -139,8 +140,27 @@ public class SysReqComboController extends BaseController
         return getDataTable(list);
     }
 
-    /** 组合详情 */
+    /** 批次列表：组合管理页的历史表 */
     @PreAuthorize("@ss.hasPermi('system:file:combo:list')")
+    @GetMapping("/batch/list")
+    public TableDataInfo batchList(String keyword)
+    {
+        startPage();
+        List<SysReqComboBatch> list = sysReqComboService.selectBatchList(keyword);
+        return getDataTable(list);
+    }
+
+    /** 批次详情：该批次下的全部具体组合 */
+    @PreAuthorize("@ss.hasPermi('system:file:combo:list')")
+    @GetMapping("/batch/detail/{batchId}")
+    public AjaxResult batchDetail(@PathVariable("batchId") String batchId)
+    {
+        Map<String, Object> data = sysReqComboService.selectBatchDetail(batchId);
+        return data == null ? AjaxResult.error("批次不存在") : AjaxResult.success(data);
+    }
+
+    /** 组合详情：临时派单选组合后需要读，派发权限也用得上 */
+    @PreAuthorize("@ss.hasAnyPermi('system:file:combo:list,system:file:assign:staff')")
     @GetMapping("/detail/{comboId}")
     public AjaxResult detail(@PathVariable("comboId") String comboId)
     {
@@ -148,8 +168,13 @@ public class SysReqComboController extends BaseController
         return combo == null ? AjaxResult.error("组合不存在") : AjaxResult.success(combo);
     }
 
-    /** 某需求表所属的组合（可为多个），派发弹窗用 */
-    @PreAuthorize("@ss.hasPermi('system:file:combo:list')")
+    /**
+     * 某需求表所属的组合（可为多个），派发弹窗用。
+     * <p>
+     * 派发页（assignpublish）进页即调，与“组合管理”无关：
+     * 各组的派发组长都要能读到，否则会误判为无组合。
+     */
+    @PreAuthorize("@ss.hasAnyPermi('system:file:combo:list,system:file:assign:staff')")
     @GetMapping("/byFile/{fileId}")
     public AjaxResult byFile(@PathVariable("fileId") String fileId)
     {

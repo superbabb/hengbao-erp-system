@@ -143,8 +143,8 @@
       </el-table-column>
       <el-table-column label="状态" width="100" align="center">
         <template slot-scope="scope">
-          <el-tag :type="scope.row.status === '2' ? 'success' : 'primary'" size="mini" effect="plain">
-            {{ scope.row.status === '2' ? '已完成' : '进行中' }}
+          <el-tag :type="comboStateType(scope.row)" size="mini" effect="plain">
+            {{ comboStateLabel(scope.row) }}
           </el-tag>
         </template>
       </el-table-column>
@@ -663,6 +663,19 @@ export default {
       const name = row.mainFileName || (row.comboLabel || '').split('$')[0] || '--'
       const n = row.elemCount || 1
       return n > 1 ? name + ' 等 ' + n + ' 张' : name
+    },
+    /** 组合状态：已终止优先，其次已完成 / 进行中 */
+    comboStateLabel(row) {
+      if (row.closeFlag === '1') {
+        return '已终止'
+      }
+      return row.status === '2' ? '已完成' : '进行中'
+    },
+    comboStateType(row) {
+      if (row.closeFlag === '1') {
+        return 'danger'
+      }
+      return row.status === '2' ? 'success' : 'primary'
     },
     /** 组合时间线：取主成员那张表的时间线（带组合节点） */
     handleOpenComboTimeline(row) {
@@ -1312,6 +1325,24 @@ export default {
           title: operTypeLabel(l.operType),
           detail: l.remark || '',
           operator: l.operUserNickName || l.operUserName || ''
+        })
+      })
+      /*
+       * 新增版本节点：第 1 版叫「上传」，由后端下发并已含在 logs 里，这里跳过；
+       * 从 V2 起才作为独立节点，标题用版本名区分来源（并入 / 替换 / 手动上传）。
+       */
+      const versions = data.versions || []
+      versions.forEach(v => {
+        if (String(v.versionNumber) === '1') {
+          return
+        }
+        items.push({
+          time: v.createTime ? this.parseTime(v.createTime, '{y}-{m}-{d} {h}:{i}') : '',
+          sortKey: v.createTime ? new Date(v.createTime).getTime() : 0,
+          type: '',
+          title: '新增版本 ' + (v.versionName || ('V' + v.versionNumber)),
+          detail: v.originalName || '',
+          operator: v.createByName || v.createBy || ''
         })
       })
       /*

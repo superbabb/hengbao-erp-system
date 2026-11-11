@@ -515,6 +515,7 @@ public class AssignQueryHandler
         }
 
         ReqReportVo.Line line = new ReqReportVo.Line();
+        line.setTaskId(task.getTaskId());
         line.setAssignId(task.getSourceAssignId());
         line.setLineType(task.getLineType());
         line.setGroupCode(task.getGroupCode());

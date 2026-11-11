@@ -3,6 +3,7 @@ package com.ruoyi.file.mapper;
 import java.util.List;
 
 import com.ruoyi.file.domain.SysReqCombo;
+import com.ruoyi.file.domain.SysReqComboBatch;
 import com.ruoyi.file.domain.SysReqComboElem;
 import com.ruoyi.file.domain.SysReqComboItem;
 import org.apache.ibatis.annotations.Param;
@@ -37,6 +38,19 @@ public interface SysReqComboMapper
     /** 当前最大槽位序号，无记录时返回 0 */
     int selectMaxElemSeq();
 
+    /* ---------------- 组合批次 ---------------- */
+
+    int insertBatch(SysReqComboBatch batch);
+
+    SysReqComboBatch selectBatchById(@Param("batchId") String batchId);
+
+    /**
+     * 批次列表（组合管理页的历史表）。
+     *
+     * @param keyword 要素快照关键词，可为空
+     */
+    java.util.List<SysReqComboBatch> selectBatchList(@Param("keyword") String keyword);
+
     /* ---------------- 组合 ---------------- */
 
     int insertCombo(SysReqCombo combo);
@@ -59,6 +73,15 @@ public interface SysReqComboMapper
                           @Param("assignId") String assignId,
                           @Param("assignBy") String assignBy,
                           @Param("groupCode") String groupCode);
+
+    /**
+     * 终止组合：只置终止标记，status 保持 '1'。
+     * 与 {@code sys_file_assign.close_flag} 同语义 —— 派发历史保留，可重复终止时返回 0。
+     */
+    int markComboClosed(@Param("comboId") String comboId,
+                        @Param("closeBy") String closeBy,
+                        @Param("closeByName") String closeByName,
+                        @Param("closeRemark") String closeRemark);
 
     /** 某需求表所属的未删除组合，按已派发优先、创建时间倒序 */
     List<SysReqCombo> selectCombosByFileId(@Param("fileId") String fileId);

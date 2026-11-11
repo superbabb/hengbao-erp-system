@@ -40,15 +40,21 @@
   --radius-sm: 6px;
 
   /* 表格 */
-  --table-header-bg: #fafbfc;
-  --table-header-color: #2c3e50;
-  --table-header-border: #e9ecef;
-  --table-header-height: 44px;
-  --table-cell-padding: 12px 8px;
+  --table-header-bg: #eaf0f8;
+  --table-header-color: #1f3a5f;
+  --table-header-border: #d5deea;
+  --table-header-height: 46px;
+  --table-cell-padding: 14px 10px;
   --table-font-size: 13px;
+  /* 内容区浅色背景：与卡片纯白区分，避免大片白 */
+  --table-row-bg: #fafcfe;
   --table-row-hover-bg: var(--primary-hover-bg);
   --table-row-current-bg: var(--primary-bg);
-  --table-striped-bg: #fafbfc;
+  --table-striped-bg: #f7f9fc;
+  /* 展开区：比内容区深一档，让子表视觉上凹进去 */
+  --table-expanded-bg: #eef2f8;
+  --table-nested-header-bg: #e3eaf4;
+  --table-nested-row-bg: #f8fafd;
 }
 
 body {

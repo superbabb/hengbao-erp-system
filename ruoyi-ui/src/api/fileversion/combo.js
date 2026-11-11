@@ -70,6 +70,23 @@ export function getComboDetail(comboId) {
   })
 }
 
+// 批次列表：一次「生成组合」一行
+export function listComboBatch(query) {
+  return request({
+    url: '/system/file/combo/batch/list',
+    method: 'get',
+    params: query
+  })
+}
+
+// 批次详情：该批次下的全部具体组合
+export function getComboBatchDetail(batchId) {
+  return request({
+    url: '/system/file/combo/batch/detail/' + batchId,
+    method: 'get'
+  })
+}
+
 export function getComboByFile(fileId) {
   return request({
     url: '/system/file/combo/byFile/' + fileId,

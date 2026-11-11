@@ -67,6 +67,10 @@ public class DevTaskDispatchHandler
     @Autowired
     private com.ruoyi.file.service.ISysUserNoticeService sysUserNoticeService;
 
+    /** 组合：工业化线派发时判断表是否已入组合 */
+    @Autowired
+    private com.ruoyi.file.mapper.SysReqComboMapper sysReqComboMapper;
+
     @Autowired
     private DevTaskSupport support;
 
@@ -115,7 +119,7 @@ public class DevTaskDispatchHandler
      * @return 可复用的任务；没有则返回 {@code null}（调用方据此新建）
      */
     private SysDevTask findTaskByLine(String projectId, String sourceAssignId, String lineType,
-    String fileId, Long explicitTaskId)
+    String fileId, Long explicitTaskId, String comboId)
     {
         /*
          * 前端显式指定了任务（无需求表补派）：直接用它，不做任何推测。
@@ -161,7 +165,14 @@ public class DevTaskDispatchHandler
             java.util.List<SysDevTask> open = sysDevTaskMapper.selectOpenTaskByFileAndLine(fileId, lineType);
             return (open == null || open.isEmpty()) ? null : open.get(0);
         }
-        // 工业化线 / 数据组线：按来源派发记录定位；为空时视为需新建
+        // 工业化线 / 数据组线：按来源派发记录定位；为空时视为需新建。
+        // 组合任务按 combo_id 定位：组合派发没有组级派发记录，source_assign_id 恒为空。
+        if (StringUtils.isNotEmpty(comboId))
+        {
+            java.util.List<SysDevTask> ofCombo =
+                    sysDevTaskMapper.selectOpenTaskByCombo(comboId, lineType);
+            return (ofCombo == null || ofCombo.isEmpty()) ? null : ofCombo.get(0);
+        }
         if (StringUtils.isEmpty(sourceAssignId))
         {
             return null;
@@ -326,6 +337,31 @@ public class DevTaskDispatchHandler
         }
         log.info("[DevTask]   本次关联需求表 {} 张，主文件={}", targetFileIds.size(), fileId);
 
+        /*
+         * 有组合的表不走单表派发：这类表的工业化线由组合承载，
+         * 组合派发（comboId 非空）才放行。
+         * 审核中心已剔除工业化组，但临时派单 / 逐工序派发绕过那里，
+         * 不在这里拦就会同一条线两处并行、工序判重被绕开。
+         */
+        if (group == DevGroupEnum.INDUSTRIAL && StringUtils.isEmpty(comboId))
+        {
+            java.util.List<String> inCombo = new java.util.ArrayList<>();
+            for (String fid : targetFileIds)
+            {
+                if (sysReqComboMapper.countCombosByFile(fid) > 0)
+                {
+                    FileManage f = fileManageMapper.selectFileManageById(fid);
+                    inCombo.add(f == null || StringUtils.isEmpty(f.getFileName())
+                            ? fid : f.getFileName());
+                }
+            }
+            if (!inCombo.isEmpty())
+            {
+                return AjaxResult.error("这些需求表已属于组合，工业化线需按组合派发："
+                        + String.join("、", inCombo));
+            }
+        }
+
         // 项目类型 / 分类：非工业化线必填（category 决定编号前缀 QS / DS）
         if (!support.isIndustrialLine(lineType))
         {
@@ -395,9 +431,15 @@ public class DevTaskDispatchHandler
             }
         }
 
-        // 取组级来源派发记录作为幂等判据；fileId 为空时留空
-        String sourceAssignId = assignId;
-        if (StringUtils.isEmpty(sourceAssignId) && StringUtils.isNotEmpty(fileId))
+        /*
+         * 取组级来源派发记录作为幂等判据；fileId 为空时留空。
+         * 组合任务不写：组合派发没有 sys_file_assign 行，前端传来的是
+         * 待分派列表合成的 'COMBO:<id>'，落库会污染外键语义；
+         * 组合任务的防重与结单全走 combo_id（见 selectOpenTaskByCombo）。
+         */
+        String sourceAssignId = StringUtils.isNotEmpty(comboId) ? null : assignId;
+        if (StringUtils.isEmpty(sourceAssignId) && StringUtils.isNotEmpty(fileId)
+                && StringUtils.isEmpty(comboId))
         {
             FileAssign query = new FileAssign();
             query.setFileId(fileId);
@@ -417,7 +459,7 @@ public class DevTaskDispatchHandler
          * 工业化线 → 来源派发记录（source_assign_id）对应的任务。
          */
         SysDevTask existTask = findTaskByLine(effectiveProjectId, sourceAssignId, lineType, fileId,
-        explicitTaskId);
+        explicitTaskId, comboId);
         Long taskId = existTask != null ? existTask.getTaskId() : IdUtil.getSnowflake().nextId();
 
         /*
@@ -770,8 +812,15 @@ public class DevTaskDispatchHandler
         SysDevTask task = new SysDevTask();
         task.setTaskId(taskId);
         task.setTaskNo(taskNo);
-        // 任务名称：系统线用项目名（无则回退文件名），非系统线只用文件名
-        task.setProjectName(resolveTaskProjectName(line, fileId, effectiveProjectName));
+        /*
+         * 任务名称：系统线用项目名（无则回退文件名），非系统线只用文件名。
+         * 工业化线组合派发例外：把全部成员表名用 & 拼进 project_name，
+         * 列表直接展示，不必每次查询动态派生。
+         * 仅 INDUSTRIAL + comboId 非空才走拼接，系统线永远不拼。
+         */
+        String taskProjectName = buildTaskProjectName(line, group, comboId, fileId,
+                effectiveProjectName, targetFileIds);
+        task.setProjectName(taskProjectName);
         // 项目关联键：非系统线恒为 null
         task.setProjectId(effectiveProjectId);
         task.setGroupCode(group.getCode());
@@ -926,5 +975,55 @@ public class DevTaskDispatchHandler
             log.warn("[DevTask] 解析任务名称失败，回落为 null：fileId={} 支线={}", fileId, line, e);
             return null;
         }
+    }
+
+    /**
+     * 任务上要落的名称：组合派发走拼接，其余沿用原逻辑。
+     * <p>
+     * 只有「工业化组 + combo_id 非空」才把全部成员表名用 & 拼接：
+     * 组合任务一任务覆盖多表，只显示主表名认不出是哪几张。
+     * 系统线即使 combo_id 误传也不拼 —— 它的 project_name 是项目名，
+     * 拼进去会污染项目维度的展示与搜索。
+     *
+     * @param line               支线
+     * @param group              派发组
+     * @param comboId            组合 ID（可空）
+     * @param fileId             主文件 ID
+     * @param effectiveProjectName 系统线解析出的项目名
+     * @param targetFileIds      本次任务关联的全部需求表
+     * @return 任务名称
+     */
+    private String buildTaskProjectName(DevLineEnum line, DevGroupEnum group, String comboId,
+                                        String fileId, String effectiveProjectName,
+                                        java.util.List<String> targetFileIds)
+    {
+        if (group == DevGroupEnum.INDUSTRIAL && StringUtils.isNotEmpty(comboId)
+                && targetFileIds != null && !targetFileIds.isEmpty())
+        {
+            StringBuilder sb = new StringBuilder();
+            for (String fid : targetFileIds)
+            {
+                String name = null;
+                FileManage fm = fileManageMapper.selectFileManageById(fid);
+                if (fm != null && StringUtils.isNotEmpty(fm.getFileName()))
+                {
+                    name = fm.getFileName();
+                }
+                if (StringUtils.isEmpty(name))
+                {
+                    name = fid;
+                }
+                if (sb.length() > 0)
+                {
+                    sb.append("&");
+                }
+                sb.append(name);
+            }
+            if (sb.length() > 0)
+            {
+                return sb.toString();
+            }
+        }
+        return resolveTaskProjectName(line, fileId, effectiveProjectName);
     }
 }

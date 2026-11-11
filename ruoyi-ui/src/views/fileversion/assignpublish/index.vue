@@ -213,10 +213,12 @@ export default {
         requirements = reqs.map(s => s.trim())
       }
       // 勾了工业化组且本表在组合中：工业化线只能走组合。
-      // 无组合可选时必须拦下：否则只勾工业化组会被后端剔除后静默成功，
-      // 表推到 50 却零派发记录，审核中心与待分派都看不见。
+      // 只在「工业化组是唯一去向」时拦住提交：同时选了系统组 / 数据组时，
+      // 后端剔除工业化组后仍有可派组，不该连其他组的派发一起挡掉。
       const comboIds = this.showComboPicker ? this.selectedCombos.map(r => r.comboId) : []
-      if (this.showComboPicker) {
+      const onlyIndustrial = (this.groupCodes || []).every(g => g === 'industrial')
+      if (this.showComboPicker && onlyIndustrial) {
+        // 无组合可选：否则会被后端剔除后静默成功，表推到 50 却零派发记录
         if (!this.selectableCount) {
           this.$message.warning('该需求的组合均已派发，工业化组暂无可派组合')
           return
@@ -225,6 +227,9 @@ export default {
           this.$message.warning('请选择要派发的组合')
           return
         }
+      } else if (this.showComboPicker && !comboIds.length) {
+        // 还有其他组要派：不拦提交，但要告诉用户工业化组本次不进
+        this.$message.warning('未选择组合，本次不派工业化组')
       }
 
       this.submitting = true
@@ -232,6 +237,7 @@ export default {
       if (comboIds.length) {
         tasks.push(assignComboBatch(comboIds, this.remark))
       }
+      // 组合未选就提交时，工业化组会被后端剔除，其他组照常派
       tasks.push(assignReqGroup(this.fileId, this.groupCodes, this.remark, requirements))
 
       Promise.all(tasks).then(() => {

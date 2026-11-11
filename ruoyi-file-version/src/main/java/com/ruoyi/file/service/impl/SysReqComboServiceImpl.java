@@ -14,6 +14,7 @@ import com.ruoyi.common.core.domain.AjaxResult;
 import com.ruoyi.common.utils.SecurityUtils;
 import com.ruoyi.common.utils.StringUtils;
 import com.ruoyi.file.domain.SysReqCombo;
+import com.ruoyi.file.domain.SysReqComboBatch;
 import com.ruoyi.file.domain.SysReqComboElem;
 import com.ruoyi.file.domain.SysReqComboItem;
 import com.ruoyi.file.mapper.SysReqComboMapper;
@@ -46,11 +47,22 @@ public class SysReqComboServiceImpl implements ISysReqComboService
     /** 需求表开发中：已派到组、尚未派完 */
     private static final String STATUS_DEVELOPING = "50";
 
+    /** 需求表已完成：所有已派的线都做完（工业化线未必碰过） */
+    private static final String STATUS_FINISHED = "60";
+
     /** 组合键成员分隔符 */
     private static final String KEY_SEP = "$";
 
     @Autowired
     private SysReqComboMapper sysReqComboMapper;
+
+    /** 建组合时查需求表是否已有未结单的工业化线任务 */
+    @Autowired
+    private com.ruoyi.file.mapper.SysDevTaskMapper sysDevTaskMapper;
+
+    /** 准则一：查该表是否曾经派发过工业化线 */
+    @Autowired
+    private com.ruoyi.file.mapper.FileAssignMapper fileAssignMapper;
 
     @Override
     public List<SysReqComboElem> selectElemList(SysReqComboElem query)
@@ -209,9 +221,29 @@ public class SysReqComboServiceImpl implements ISysReqComboService
                 return AjaxResult.error("需求表不存在：" + fid);
             }
             if (!STATUS_ARCHIVED.equals(f.getAuditStatus())
-                    && !STATUS_DEVELOPING.equals(f.getAuditStatus()))
+                    && !STATUS_DEVELOPING.equals(f.getAuditStatus())
+                    && !STATUS_FINISHED.equals(f.getAuditStatus()))
             {
                 return AjaxResult.error("需求表「" + f.getFileName() + "」尚未归档");
+            }
+            /*
+             * 准则一：派发过工业化线（含已关闭 / 已终止）→ 永久不可进组合。
+             * 单表派过工业化线的表不能再走组合，两者互为正反。
+             */
+            if (hasIndustrialAssign(fid))
+            {
+                return AjaxResult.error("需求表「" + f.getFileName()
+                        + "」已派发过工业化线（含已完成的线），不能再加入组合");
+            }
+            /*
+             * 准则二：已单独派发工业化线且未结单的表不能入组合。
+             * 只有工业化线冲突：系统组 / 数据组与本组合无关，不影响。
+             * 与派发侧的「有组合的表不走工业化线单表派」互为正反。
+             */
+            if (sysDevTaskMapper.countUnfinishedTaskByFileAndGroup(fid, "industrial") > 0)
+            {
+                return AjaxResult.error("需求表「" + f.getFileName()
+                        + "」已单独派发工业化线且未结单，请先完成或终止那条线");
             }
         }
 
@@ -291,6 +323,19 @@ public class SysReqComboServiceImpl implements ISysReqComboService
             }
         }
 
+        /*
+         * 建批次：一次 generate 记一条，记录本次各要素各选了哪些表。
+         * 必须先建再建组合，组合带着 batch_id 才能被明细页按批次查。
+         * combo_count 取本次实际要建的数量，重复被跳过的已在上一步剔除。
+         */
+        String batchId = String.valueOf(IdUtil.getSnowflake().nextId());
+        SysReqComboBatch batch = new SysReqComboBatch();
+        batch.setBatchId(batchId);
+        batch.setElemSnapshot(buildElemSnapshot(seats, seatFiles, fileMap));
+        batch.setComboCount(toCreate.size());
+        batch.setCreateBy(SecurityUtils.getUsername());
+        sysReqComboMapper.insertBatch(batch);
+
         int created = 0;
         for (List<SysReqComboItem> row : toCreate)
         {
@@ -313,6 +358,7 @@ public class SysReqComboServiceImpl implements ISysReqComboService
             combo.setComboKey(key.toString());
             combo.setComboLabel(label.toString());
             combo.setElemCount(row.size());
+            combo.setBatchId(batchId);
             combo.setCreateBy(SecurityUtils.getUsername());
             sysReqComboMapper.insertCombo(combo);
 
@@ -342,6 +388,36 @@ public class SysReqComboServiceImpl implements ISysReqComboService
     }
 
     @Override
+    public List<SysReqComboBatch> selectBatchList(String keyword)
+    {
+        return sysReqComboMapper.selectBatchList(keyword);
+    }
+
+    @Override
+    public Map<String, Object> selectBatchDetail(String batchId)
+    {
+        if (StringUtils.isEmpty(batchId))
+        {
+            return null;
+        }
+        SysReqComboBatch batch = sysReqComboMapper.selectBatchById(batchId);
+        if (batch == null)
+        {
+            return null;
+        }
+        /*
+         * 只取未删除的组合：已删的明细不应再出现在详情页。
+         */
+        SysReqCombo q = new SysReqCombo();
+        q.setBatchId(batchId);
+        List<SysReqCombo> combos = sysReqComboMapper.selectComboList(q);
+        fillItems(combos);
+
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("batch", batch);
+        data.put("combos", combos);
+        return data;
+    }
     public List<SysReqCombo> selectComboList(SysReqCombo query)
     {
         List<SysReqCombo> list = sysReqComboMapper.selectComboList(query == null ? new SysReqCombo() : query);
@@ -416,7 +492,8 @@ public class SysReqComboServiceImpl implements ISysReqComboService
                 bad.add(name + " 不存在");
             }
             else if (!STATUS_ARCHIVED.equals(it.getAuditStatus())
-                    && !STATUS_DEVELOPING.equals(it.getAuditStatus()))
+                    && !STATUS_DEVELOPING.equals(it.getAuditStatus())
+                    && !STATUS_FINISHED.equals(it.getAuditStatus()))
             {
                 bad.add(name + " 状态为 " + it.getAuditStatus());
             }
@@ -428,6 +505,30 @@ public class SysReqComboServiceImpl implements ISysReqComboService
             return;
         }
         combo.setDispatchable(Boolean.TRUE);
+    }
+
+    /**
+     * 准则一：该表是否曾经派发过工业化线。
+     * <p>
+     * 不限关闭状态：已关闭、已终止的也算「派发过」。
+     * 业务含义：单表派过工业化线的表不能再走组合；
+     * 反之有组合的表不能单表派工业化组，两者互为正反。
+     *
+     * @param fileId 需求表 ID
+     * @return true 表示派发过
+     */
+    private boolean hasIndustrialAssign(String fileId)
+    {
+        if (StringUtils.isEmpty(fileId))
+        {
+            return false;
+        }
+        com.ruoyi.file.domain.FileAssign q = new com.ruoyi.file.domain.FileAssign();
+        q.setFileId(fileId);
+        q.setGroupCode("industrial");
+        q.setAssignLevel("group");
+        List<com.ruoyi.file.domain.FileAssign> rows = fileAssignMapper.selectFileAssignList(q);
+        return rows != null && !rows.isEmpty();
     }
 
     @Override
@@ -444,6 +545,50 @@ public class SysReqComboServiceImpl implements ISysReqComboService
         }
         sysReqComboMapper.softDeleteCombo(comboId);
         return AjaxResult.success();
+    }
+
+    /**
+     * 本次各要素的取表快照，一行一个要素：「要素名：表a，表b」。
+     * <p>
+     * 要素名一并写入，要素后来改名或停用都不影响历史批次的展示。
+     * 列宽 nvarchar(4000)，超出时截断 —— 截断比插入失败好。
+     *
+     * @param seats     参与本次的要素（有序）
+     * @param seatFiles 要素序号 → 选中的需求表
+     * @param fileMap   需求表 ID → 文件信息（取展示名）
+     * @return 快照文本
+     */
+    private String buildElemSnapshot(List<SysReqComboElem> seats,
+                                     Map<Integer, List<String>> seatFiles,
+                                     Map<String, SysReqComboItem> fileMap)
+    {
+        StringBuilder sb = new StringBuilder();
+        for (SysReqComboElem elem : seats)
+        {
+            List<String> ids = seatFiles == null ? null : seatFiles.get(elem.getElemSeq());
+            if (ids == null || ids.isEmpty())
+            {
+                continue;
+            }
+            if (sb.length() > 0)
+            {
+                sb.append('\n');
+            }
+            sb.append(elem.getElemName()).append('：');
+            for (int i = 0; i < ids.size(); i++)
+            {
+                if (i > 0)
+                {
+                    sb.append('，');
+                }
+                String fid = ids.get(i);
+                SysReqComboItem it = fileMap == null ? null : fileMap.get(fid);
+                sb.append(it != null && StringUtils.isNotEmpty(it.getFileName())
+                        ? it.getFileName() : fid);
+            }
+        }
+        String text = sb.toString();
+        return text.length() > 3900 ? text.substring(0, 3900) : text;
     }
 
     /** 列表批量填充成员，避免逐行查询 */
