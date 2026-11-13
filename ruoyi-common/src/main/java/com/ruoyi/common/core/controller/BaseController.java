@@ -1,6 +1,7 @@
 package com.ruoyi.common.core.controller;
 
 import java.beans.PropertyEditorSupport;
+import java.util.Collection;
 import java.util.Date;
 import java.util.List;
 import org.slf4j.Logger;
@@ -53,6 +54,16 @@ public class BaseController
     protected void startPage()
     {
         PageUtils.startPage();
+    }
+
+    /**
+     * 设置请求分页数据，排序列限于调用方给的列名。
+     *
+     * @param allowedColumns 允许排序的列名（下划线写法）
+     */
+    protected void startPage(Collection<String> allowedColumns)
+    {
+        PageUtils.startPage(allowedColumns);
     }
 
     /**

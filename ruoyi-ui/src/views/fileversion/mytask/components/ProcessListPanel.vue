@@ -10,13 +10,14 @@
 
     <el-table v-loading="loading" :data="rows" size="small" border
       :row-class-name="rowClassName" :cell-class-name="cellClassName">
-      <el-table-column label="需求名称" prop="fileName" min-width="320" class-name="cell-file-name">
+      <el-table-column label="需求名称" prop="fileName" min-width="320" class-name="cell-file-name" sortable>
         <template slot-scope="scope">{{ scope.row.fileName || '--' }}</template>
       </el-table-column>
-      <el-table-column v-if="!isDataTab" label="任务编号" width="110" align="center">
+      <el-table-column v-if="!isDataTab" label="任务编号" prop="taskNo" width="110" align="center" sortable>
         <template slot-scope="scope">{{ scope.row.taskNo || '---' }}</template>
       </el-table-column>
-      <el-table-column v-if="!isDataTab" label="过程" width="170">
+      <el-table-column v-if="!isDataTab" label="过程" prop="seqNo" width="170"
+        sortable :sort-method="sortBySeqNo">
         <template slot-scope="scope">
           <span>{{ scope.row.seqNo }}. {{ scope.row.processName }}</span>
           <el-tag v-if="scope.row.needAttach === '1'" size="mini" type="warning" effect="plain"
@@ -24,14 +25,15 @@
         </template>
       </el-table-column>
       <!-- 期望完成时间：字段在任务上，展开过程行时带下来；数据组无任务，不显示 -->
-      <el-table-column v-if="!isDataTab" label="期望完成时间" width="150" align="center">
+      <el-table-column v-if="!isDataTab" label="期望完成时间" prop="expectFinishTime" width="150" align="center" sortable>
         <template slot-scope="scope">
           {{ parseTime(scope.row.expectFinishTime, '{y}-{m}-{d} {h}:{i}') || '--' }}
         </template>
       </el-table-column>
       <!-- 实际完成时间：取过程级 dev_finish_time，开发人员点「完成」时写入；
            「待完成」页签下该列必为空，故不显示 -->
-      <el-table-column v-if="!isDataTab && activeTab !== '0'" label="实际完成时间" width="150" align="center">
+      <el-table-column v-if="!isDataTab && activeTab !== '0'" label="实际完成时间" prop="devFinishTime"
+        width="150" align="center" sortable>
         <template slot-scope="scope">
           {{ parseTime(scope.row.devFinishTime, '{y}-{m}-{d} {h}:{i}') || '--' }}
         </template>
@@ -102,6 +104,10 @@ export default {
   methods: {
     processStatusLabel,
     processStatusType,
+    /** 过程列按 seqNo 数值排序 */
+    sortBySeqNo(a, b) {
+      return Number(a.seqNo) - Number(b.seqNo)
+    },
     /** 期望完成时间转时间戳；无值或不可解析返回 null */
     expectTime(row) {
       if (!row || !row.expectFinishTime) {

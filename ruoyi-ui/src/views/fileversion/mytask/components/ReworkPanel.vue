@@ -12,20 +12,21 @@
     <!-- 系统组：一行 = 一个任务 -->
     <el-table v-if="systemRows.length" v-loading="loading" :data="systemRows" size="small" border
       :key="'rework-sys'">
-      <el-table-column label="任务名称" min-width="260" show-overflow-tooltip>
+      <el-table-column label="任务名称" prop="projectName" min-width="260" show-overflow-tooltip
+        sortable :sort-method="sortByTaskName">
         <template slot-scope="scope">
           {{ scope.row.projectName || scope.row.fileName || scope.row.taskNo || '--' }}
         </template>
       </el-table-column>
-      <el-table-column label="任务编号" width="150" align="center">
+      <el-table-column label="任务编号" prop="taskNo" width="150" align="center" sortable>
         <template slot-scope="scope">{{ scope.row.taskNo || '--' }}</template>
       </el-table-column>
-      <el-table-column label="需求表数" width="100" align="center">
+      <el-table-column label="需求表数" prop="taskFileCount" width="100" align="center" sortable>
         <template slot-scope="scope">
           {{ scope.row.taskFileCount == null ? '--' : scope.row.taskFileCount }}
         </template>
       </el-table-column>
-      <el-table-column label="当前开发人员" width="160" align="center">
+      <el-table-column label="当前开发人员" prop="devUserName" width="160" align="center" sortable>
         <template slot-scope="scope">
           {{ scope.row.devUserNickName || scope.row.devUserName || '--' }}
         </template>
@@ -41,12 +42,13 @@
     <!-- 工业化组：一行 = 一个任务，可逐工序回溯；首列直接显示任务下的需求表名称 -->
     <el-table v-if="industrialRows.length" v-loading="loading" :data="industrialRows" size="small" border
       :key="'rework-ind'" :style="{ marginTop: systemRows.length ? '12px' : '0' }">
-      <el-table-column label="需求表名称" min-width="320" show-overflow-tooltip>
+      <el-table-column label="需求表名称" prop="fileNames" min-width="320" show-overflow-tooltip
+        sortable :sort-method="sortByFileNames">
         <template slot-scope="scope">
           {{ scope.row.fileNames || scope.row.fileName || scope.row.taskNo || '--' }}
         </template>
       </el-table-column>
-      <el-table-column label="任务编号" width="150" align="center">
+      <el-table-column label="任务编号" prop="taskNo" width="150" align="center" sortable>
         <template slot-scope="scope">{{ scope.row.taskNo || '--' }}</template>
       </el-table-column>
       <el-table-column label="支线" width="130" align="center">
@@ -54,7 +56,7 @@
           <el-tag size="mini" effect="plain">{{ lineLabel(scope.row.lineType) }}</el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="当前开发人员" width="150" align="center">
+      <el-table-column label="当前开发人员" prop="devUserName" width="150" align="center" sortable>
         <template slot-scope="scope">
           {{ scope.row.devUserNickName || scope.row.devUserName || '--' }}
         </template>
@@ -101,7 +103,19 @@ export default {
     }
   },
   methods: {
-    lineLabel
+    lineLabel,
+    /** 任务名称按 projectName / fileName / taskNo 取值排序 */
+    sortByTaskName(a, b) {
+      const va = a.projectName || a.fileName || a.taskNo || ''
+      const vb = b.projectName || b.fileName || b.taskNo || ''
+      return String(va).localeCompare(String(vb), 'zh-CN')
+    },
+    /** 需求表名称按 fileNames / fileName / taskNo 取值排序 */
+    sortByFileNames(a, b) {
+      const va = a.fileNames || a.fileName || a.taskNo || ''
+      const vb = b.fileNames || b.fileName || b.taskNo || ''
+      return String(va).localeCompare(String(vb), 'zh-CN')
+    }
   }
 }
 </script>

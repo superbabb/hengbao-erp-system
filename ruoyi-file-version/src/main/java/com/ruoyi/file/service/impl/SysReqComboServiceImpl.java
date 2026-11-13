@@ -19,8 +19,7 @@ import com.ruoyi.file.domain.SysReqComboElem;
 import com.ruoyi.file.domain.SysReqComboItem;
 import com.ruoyi.file.mapper.SysReqComboMapper;
 import com.ruoyi.file.service.ISysReqComboService;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -30,10 +29,10 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * @author ruoyi
  */
+@Slf4j
 @Service
 public class SysReqComboServiceImpl implements ISysReqComboService
 {
-    private static final Logger log = LoggerFactory.getLogger(SysReqComboServiceImpl.class);
 
     /** 单次生成的组合数上限，防止笛卡尔积膨胀 */
     private static final int MAX_COMBO_ONE_TIME = 500;

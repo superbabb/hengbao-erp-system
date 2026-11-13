@@ -31,35 +31,38 @@
         </el-form-item>
       </el-form>
 
-      <el-table v-loading="invalidLoading" :data="invalidList" size="small" border>
+      <el-table v-loading="invalidLoading" :data="invalidList" size="small" border
+        :default-sort="{ prop: 'createTime', order: 'descending' }"
+        @sort-change="onInvalidSortChange">
         <el-table-column label="文件名称" prop="fileName" min-width="200">
           <template slot-scope="scope">{{ displayFileName(scope.row) }}</template>
         </el-table-column>
-        <el-table-column label="项目名称" prop="projectName" min-width="120">
+        <el-table-column label="项目名称" prop="projectName" min-width="120" sortable="custom">
           <template slot-scope="scope">{{ scope.row.projectName || '--' }}</template>
         </el-table-column>
-        <el-table-column label="版本号" width="90" align="center">
+        <el-table-column label="版本号" prop="versionNumber" width="90" align="center" sortable="custom">
           <template slot-scope="scope">{{ scope.row.versionNumber || '所有版本' }}</template>
         </el-table-column>
-        <el-table-column label="申请人" width="150" align="center">
+        <el-table-column label="申请人" prop="applyUserNickName" width="150" align="center" sortable="custom">
           <template slot-scope="scope">
             {{ scope.row.applyUserNickName || scope.row.applyUserName || '--' }}
           </template>
         </el-table-column>
-        <el-table-column label="申请原因" prop="applyReason" min-width="180">
+        <el-table-column label="申请原因" prop="applyReason" min-width="180" sortable="custom">
           <template slot-scope="scope">{{ scope.row.applyReason || '--' }}</template>
         </el-table-column>
-        <el-table-column label="状态" width="90" align="center">
+        <el-table-column label="状态" prop="auditStatus" width="90" align="center" sortable="custom">
           <template slot-scope="scope">
             <el-tag v-if="scope.row.auditStatus === '0'" type="warning" size="mini">待审核</el-tag>
             <el-tag v-else-if="scope.row.auditStatus === '1'" type="success" size="mini">已同意</el-tag>
             <el-tag v-else type="danger" size="mini">已驳回</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="审核意见" min-width="160">
+        <el-table-column label="审核意见" prop="auditRemark" min-width="160" sortable="custom">
           <template slot-scope="scope">{{ scope.row.auditRemark || '--' }}</template>
         </el-table-column>
-        <el-table-column label="申请时间" width="150" align="center">
+        <el-table-column label="申请时间" prop="createTime" width="150" align="center" sortable="custom"
+          :sort-orders="['descending','ascending',null]">
           <template slot-scope="scope">{{ parseTime(scope.row.createTime, '{y}-{m}-{d} {h}:{i}') || '--' }}</template>
         </el-table-column>
         <el-table-column label="操作" width="160" align="center" fixed="right">
@@ -117,19 +120,22 @@
     </el-form>
 
     <!-- 组合视图：本审核人派发出去的组合 -->
-    <el-table v-if="isComboView" v-loading="comboLoading" :data="comboList" size="small" border>
-      <el-table-column label="组合" min-width="260" class-name="req-name-col">
+    <el-table v-if="isComboView" v-loading="comboLoading" :data="comboList" size="small" border
+      :default-sort="{ prop: 'assignTime', order: 'descending' }"
+      @sort-change="onComboSortChange">
+      <el-table-column label="组合" prop="comboLabel" min-width="320" class-name="req-name-col" sortable="custom">
         <template slot-scope="scope">
-          <span class="req-name">{{ comboTitle(scope.row) }}</span>
+          <span class="req-name">{{ comboNames(scope.row) }}</span>
         </template>
       </el-table-column>
-      <el-table-column label="成员数" width="80" align="center">
+      <el-table-column label="成员数" prop="elemCount" width="80" align="center" sortable="custom">
         <template slot-scope="scope">{{ scope.row.elemCount || 0 }} 张</template>
       </el-table-column>
       <el-table-column label="派发去向" width="110" align="center">
         <template slot-scope="scope">{{ groupLabel(scope.row.groupCode) || '--' }}</template>
       </el-table-column>
-      <el-table-column label="派发时间" width="150" align="center">
+      <el-table-column label="派发时间" prop="assignTime" width="150" align="center" sortable="custom"
+        :sort-orders="['descending','ascending',null]">
         <template slot-scope="scope">{{ parseTime(scope.row.assignTime, '{y}-{m}-{d} {h}:{i}') || '--' }}</template>
       </el-table-column>
       <el-table-column label="任务" width="150" align="center">
@@ -156,14 +162,15 @@
     <pagination v-if="isComboView" v-show="comboTotal > 0" :total="comboTotal"
       :page.sync="comboQuery.pageNum" :limit.sync="comboQuery.pageSize" @pagination="getComboList" />
 
-    <el-table v-else-if="!isInvalidTab" v-loading="loading" :data="list" size="small" border>
-      <el-table-column label="需求编号" prop="reqCode" width="150" align="center">
+    <el-table v-else-if="!isInvalidTab" ref="reqTable" v-loading="loading" :data="list" size="small" border
+      :default-sort="{ prop: 'updateTime', order: 'descending' }" @sort-change="onSortChange">
+      <el-table-column label="需求编号" prop="reqCode" width="150" align="center" :sortable="colSortable">
         <template slot-scope="scope">
           <span v-if="scope.row.reqCode">{{ scope.row.reqCode }}</span>
           <span v-else>--</span>
         </template>
       </el-table-column>
-      <el-table-column label="需求名称" prop="fileName" min-width="170" class-name="req-name-col">
+      <el-table-column label="需求名称" prop="fileName" min-width="170" class-name="req-name-col" :sortable="colSortable">
         <template slot-scope="scope">
           <!-- 组合行：成员表收起后由一行代表，名称用 & 连接并允许换行 -->
           <template v-if="isComboRow(scope.row)">
@@ -173,7 +180,7 @@
           <span v-else class="req-name">{{ displayFileName(scope.row) }}</span>
         </template>
       </el-table-column>
-      <el-table-column label="项目名称" prop="projectName" min-width="110">
+      <el-table-column label="项目名称" prop="projectName" min-width="110" :sortable="colSortable">
         <template slot-scope="scope">{{ scope.row.projectName || '--' }}</template>
       </el-table-column>
       <el-table-column v-if="activeTab !== 'assigned'" label="状态" width="100" align="center">
@@ -188,7 +195,8 @@
           <span>{{ scope.row.createByNickName || scope.row.createBy || '--' }}</span>
         </template>
       </el-table-column>
-      <el-table-column label="更新时间" prop="updateTime" width="160" align="center">
+      <el-table-column label="更新时间" prop="updateTime" width="160" align="center" :sortable="colSortable"
+        :sort-orders="['descending','ascending',null]">
         <template slot-scope="scope">
           <span>{{ parseTime(scope.row.updateTime || scope.row.createTime, '{y}-{m}-{d} {h}:{i}') }}</span>
         </template>
@@ -458,6 +466,37 @@ import { operTypeLabel } from '@/utils/fileversion/operType'
 import { GROUP_LABELS } from '@/utils/fileversion/dict'
 import { downloadFile, listDirTree, listFile, listAudit, auditFile, addAudit, getAuditUsers } from '@/api/fileversion/file'
 import { saveAs } from 'file-saver'
+import { applyTableSort } from '@/utils/fileversion/tableSort'
+
+/**
+ * 需求审核列表的可排序列。
+ * selectAuditCenterList 的 sf 与派生表 lv 都含 create_time/update_time，
+ * 不带别名会报列名不明确，所以全带 sf. 前缀。
+ */
+const SORT_COLS = {
+  reqCode: 'sf.req_code',
+  fileName: 'sf.file_name',
+  projectName: 'sf.project_name',
+  updateTime: 'sf.update_time'
+}
+
+/** 作废审核表可排序列；文件名称是三级兜底表达式，不进白名单 */
+const INVALID_SORT_COLS = {
+  projectName: 'a.project_name',
+  versionNumber: 'a.version_number',
+  applyUserNickName: 'a.apply_user_nick_name',
+  applyReason: 'a.apply_reason',
+  auditStatus: 'a.audit_status',
+  auditRemark: 'a.audit_remark',
+  createTime: 'a.create_time'
+}
+
+/** 已派发组合视图的可排序列；任务号是 outer apply 派生列，不进白名单 */
+const COMBO_SORT_COLS = {
+  comboLabel: 'c.combo_label',
+  elemCount: 'c.elem_count',
+  assignTime: 'c.assign_time'
+}
 
 export default {
   name: 'AuditCenter',
@@ -570,6 +609,10 @@ export default {
     curQuery() {
       return this.queryMap[this.activeTab] || { pageNum: 1, pageSize: 10, fileName: null, projectName: null }
     },
+    /** 待派发是两条查询内存合并后手工分页，后端读不到排序列，页签下不开三角 */
+    colSortable() {
+      return this.activeTab === 'toAssign' ? false : 'custom'
+    },
     /**
      * 能否填「并入需求」：目标路径已选定且不是根目录。
      * 根目录下不归属任何项目，把需求并入根目录下的某张表没有语义。
@@ -662,19 +705,24 @@ export default {
       this.comboQuery.pageNum = 1
       this.getComboList()
     },
+    /** 组合视图表头排序：交给后端，取消时回落 assign_time desc */
+    onComboSortChange(sort) {
+      applyTableSort(this.comboQuery, sort, COMBO_SORT_COLS)
+      this.getComboList()
+    },
     resetComboQuery() {
       this.comboQuery.keyword = null
       this.comboQuery.pageNum = 1
       this.getComboList()
     },
     /**
-     * 组合标题：combo_label 是成员文件名用 $ 拼接的长串，
-     * 直接展示会撑爆单元格，改主成员名 + 「等 N 张」。
+     * 组合成员名：combo_label 是成员文件名用 $ 拼接的长串，
+     * 每个成员占一行、行尾用 $ 承接下一行；单成员不换行。
      */
-    comboTitle(row) {
-      const name = row.mainFileName || (row.comboLabel || '').split('$')[0] || '--'
-      const n = row.elemCount || 1
-      return n > 1 ? name + ' 等 ' + n + ' 张' : name
+    comboNames(row) {
+      const parts = (row.comboLabel || row.mainFileName || '')
+        .split('$').map(s => s.trim()).filter(s => s)
+      return parts.length ? parts.join('$\n') : '--'
     },
     /** 组合状态：已终止优先，其次已完成 / 进行中 */
     comboStateLabel(row) {
@@ -753,11 +801,33 @@ export default {
     /** 切换分池：各分池保留自己的页码与查询条件 */
     handleTabChange() {
       this.ensureQuery(this.activeTab)
+      // 换分池即换数据集，表头排序一并清掉，避免箭头与实际排序脱节
+      Object.keys(this.queryMap).forEach(k => {
+        this.queryMap[k].orderByColumn = null
+        this.queryMap[k].isAsc = null
+      })
+      if (this.$refs.reqTable) {
+        this.$refs.reqTable.clearSort()
+      }
       this.getList()
     },
     /** 搜索：只作用于当前分池 */
     handleQuery() {
       this.curQuery.pageNum = 1
+      this.getList()
+    },
+    /**
+     * 表头排序：交给后端，取消时回落 mapper 自带的 update_time desc。
+     * 待派发由两条查询内存合并分页，后端读不到排序列，页签下不显示排序三角。
+     */
+    onSortChange(sort) {
+      // 参数已空说明是切页签清箭头触发的，不用再查一次
+      if (!sort || !sort.order) {
+        if (!this.curQuery.orderByColumn) {
+          return
+        }
+      }
+      applyTableSort(this.curQuery, sort, SORT_COLS)
       this.getList()
     },
     /** 重置：只清当前分池的条件，别的分池不动 */
@@ -774,7 +844,12 @@ export default {
     /** 拉作废申请列表 */
     getInvalidList() {
       this.invalidLoading = true
-      const q = { fileName: this.invalidQuery.fileName || null, pageNum: 1, pageSize: 200 }
+      const q = {
+        fileName: this.invalidQuery.fileName || null,
+        pageNum: 1, pageSize: 200,
+        orderByColumn: this.invalidQuery.orderByColumn || null,
+        isAsc: this.invalidQuery.isAsc || null
+      }
       // 空字符串表示「全部」，不传状态条件
       if (this.invalidQuery.auditStatus) {
         q.auditStatus = this.invalidQuery.auditStatus
@@ -786,6 +861,13 @@ export default {
       }).finally(() => {
         this.invalidLoading = false
       })
+    },
+    /** 作废表表头排序：交给后端，取消时回落 create_time desc */
+    onInvalidSortChange(sort) {
+      const col = sort && sort.order ? INVALID_SORT_COLS[sort.prop] : null
+      this.invalidQuery.orderByColumn = col || null
+      this.invalidQuery.isAsc = col ? (sort.order === 'ascending' ? 'asc' : 'desc') : null
+      this.getInvalidList()
     },
     handleInvalidQuery() {
       this.getInvalidList()
@@ -1425,9 +1507,10 @@ export default {
 /*
  * 需求名称列：长名称换行完整展示。
  * 不用 show-overflow-tooltip：悬浮提示层会与表格行重叠，改换行展开。
+ * pre-line 让组合成员的 $ 断行生效，单行名称的表现与 normal 相同。
  */
 .audit-center>>>.el-table .req-name-col .cell {
-  white-space: normal;
+  white-space: pre-line;
   word-break: break-all;
   line-height: 20px;
 }

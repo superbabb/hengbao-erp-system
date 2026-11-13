@@ -59,6 +59,14 @@ public class FileReqController extends BaseController
 {
     private static final Logger log = LoggerFactory.getLogger(FileReqController.class);
 
+    /** 审核中心需求列表的排序列，与前端表头一致；sf 与派生表 lv 同名列多，必须带别名 */
+    private static final List<String> REQ_SORT_COLUMNS = Arrays.asList(
+            "sf.req_code", "sf.file_name", "sf.project_name", "sf.update_time");
+
+    /** 已派发组合视图的排序列；任务号是 outer apply 派生列，不支持排序 */
+    private static final List<String> COMBO_SORT_COLUMNS =
+            Arrays.asList("c.combo_label", "c.elem_count", "c.assign_time");
+
     // 本类需要的服务
     @Autowired
     private IFileManageService fileManageService;
@@ -220,7 +228,7 @@ public class FileReqController extends BaseController
             table.setTotal(all.size());
             return table;
         }
-        startPage();
+        startPage(REQ_SORT_COLUMNS);
         List<FileManage> list = fileManageService.selectAuditCenterList(fileManage);
         return getDataTable(list);
     }
@@ -232,7 +240,7 @@ public class FileReqController extends BaseController
     @PreAuthorize("@ss.hasPermi('system:file:req:mysubmit')")
     @GetMapping("/req/mySubmit/list")
     public TableDataInfo mySubmitList(FileManage fileManage) {
-        startPage();
+        startPage(REQ_SORT_COLUMNS);
         List<FileManage> list = fileManageService.selectMySubmitList(fileManage);
         return getDataTable(list);
     }
@@ -484,7 +492,7 @@ public class FileReqController extends BaseController
     @PreAuthorize("@ss.hasPermi('system:file:check:audit')")
     @GetMapping("/req/auditCenter/combos")
     public TableDataInfo auditCenterCombos(String keyword) {
-        startPage();
+        startPage(COMBO_SORT_COLUMNS);
         List<com.ruoyi.file.domain.vo.ComboAssignVo> list = fileAssignService.listMyAssignedCombos(keyword);
         return getDataTable(list);
     }

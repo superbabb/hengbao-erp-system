@@ -19,14 +19,13 @@ import com.ruoyi.file.domain.SysIndParam;
 import com.ruoyi.file.domain.SysIndParamLog;
 import com.ruoyi.file.mapper.SysIndParamMapper;
 import com.ruoyi.file.service.ISysIndParamService;
+import lombok.extern.slf4j.Slf4j;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.DataFormatter;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.ss.usermodel.WorkbookFactory;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -37,10 +36,10 @@ import org.springframework.web.multipart.MultipartFile;
  *
  * @author ruoyi
  */
+@Slf4j
 @Service
 public class SysIndParamServiceImpl implements ISysIndParamService
 {
-    private static final Logger log = LoggerFactory.getLogger(SysIndParamServiceImpl.class);
 
     /** 一次导入的行数上限 */
     private static final int MAX_ROWS = 20000;

@@ -244,26 +244,26 @@
           </div>
           <!-- 工序明细表：只列当前支线的工序；单元格自动换行，备注完整展示 -->
           <el-table :data="activeProcesses" size="mini" border style="width:100%" class="process-table">
-            <el-table-column label="序" width="52" align="center" :show-overflow-tooltip="false">
+            <el-table-column label="序" prop="seqNo" width="52" align="center" :show-overflow-tooltip="false" sortable :sort-method="sortBySeqNo">
               <template slot-scope="s">{{ s.row.seqNo || '--' }}</template>
             </el-table-column>
-            <el-table-column label="工序" min-width="110" :show-overflow-tooltip="false">
+            <el-table-column label="工序" prop="processName" min-width="110" :show-overflow-tooltip="false" sortable>
               <template slot-scope="s">{{ s.row.processName }}</template>
             </el-table-column>
-            <el-table-column label="状态" width="110" align="center" :show-overflow-tooltip="false">
+            <el-table-column label="状态" prop="status" width="110" align="center" :show-overflow-tooltip="false" sortable :sort-method="sortByStatusCode">
               <template slot-scope="s">
                 <span class="state-chip" :class="'state-' + s.row.rawState">{{ processStateText(s.row) }}</span>
               </template>
             </el-table-column>
             <!-- 承接人显示「昵称（用户名）」，与任务详情页一致；老数据无昵称时只显示账号 -->
-            <el-table-column label="承接人" width="150" align="center" :show-overflow-tooltip="false">
+            <el-table-column label="承接人" prop="devUserName" width="150" align="center" :show-overflow-tooltip="false" sortable>
               <template slot-scope="s">{{ devLabel(s.row.devUserName, s.row.devUserNickName) }}</template>
             </el-table-column>
             <!-- 完成时间取自工序的 dev_finish_time；期望完成时间在任务上，工序级没有 -->
-            <el-table-column label="完成时间" width="150" align="center" :show-overflow-tooltip="false">
+            <el-table-column label="完成时间" prop="devFinishTime" width="150" align="center" :show-overflow-tooltip="false" sortable>
               <template slot-scope="s">{{ s.row.devFinishTime || '--' }}</template>
             </el-table-column>
-            <el-table-column label="备注" min-width="420" class-name="cell-remark">
+            <el-table-column label="备注" prop="devRemark" min-width="420" class-name="cell-remark" sortable>
               <template slot-scope="s">{{ s.row.devRemark || '--' }}</template>
             </el-table-column>
           </el-table>
@@ -987,6 +987,40 @@ export default {
      * 与任务详情页同一口径：没昵称或昵称等于账号时只显示账号。
      */
     devLabel,
+    /** 「序」按数值排序，未派过的工序序号为空，排在末尾 */
+    sortBySeqNo(a, b) {
+      const va = a ? a.seqNo : null
+      const vb = b ? b.seqNo : null
+      const blankA = va === null || va === undefined || va === ''
+      const blankB = vb === null || vb === undefined || vb === ''
+      if (blankA && blankB) {
+        return 0
+      }
+      if (blankA) {
+        return 1
+      }
+      if (blankB) {
+        return -1
+      }
+      return Number(va) - Number(vb)
+    },
+    /** 状态按码值排序，未派过的工序无状态，排在末尾 */
+    sortByStatusCode(a, b) {
+      const va = a ? a.status : null
+      const vb = b ? b.status : null
+      const blankA = va === null || va === undefined || va === ''
+      const blankB = vb === null || vb === undefined || vb === ''
+      if (blankA && blankB) {
+        return 0
+      }
+      if (blankA) {
+        return 1
+      }
+      if (blankB) {
+        return -1
+      }
+      return String(va).localeCompare(String(vb))
+    },
     /**
      * 工序状态文案。
      * status 以工序记录为准；没派过（记录不存在）时回退到 dispatchable 推导。

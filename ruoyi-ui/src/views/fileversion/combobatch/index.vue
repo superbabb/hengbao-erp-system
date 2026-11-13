@@ -28,7 +28,8 @@
           </div>
         </template>
       </el-table-column>
-      <el-table-column label="状态" width="100" align="center">
+      <el-table-column label="状态" prop="status" width="100" align="center" sortable
+        :sort-method="stateSort">
         <template slot-scope="scope">
           <el-tooltip v-if="scope.row.closeFlag === '1'" :content="closeTip(scope.row)" placement="top">
             <el-tag :type="stateType(scope.row)" size="mini" effect="plain">
@@ -107,6 +108,34 @@ export default {
         return '已终止'
       }
       return row.status === '2' ? '已完成' : '已派发'
+    },
+    /** 状态排序码：与 stateLabel 三态一致，已终止排最后 */
+    stateSortCode(row) {
+      if (!row) {
+        return null
+      }
+      if (row.status === '0') {
+        return 0
+      }
+      if (row.closeFlag === '1') {
+        return 3
+      }
+      return row.status === '2' ? 2 : 1
+    },
+    /** 状态列排序：按与展示一致的三态码值 */
+    stateSort(a, b) {
+      const va = this.stateSortCode(a)
+      const vb = this.stateSortCode(b)
+      if (va === null && vb === null) {
+        return 0
+      }
+      if (va === null) {
+        return 1
+      }
+      if (vb === null) {
+        return -1
+      }
+      return va - vb
     },
     stateType(row) {
       if (row.status === '0') {

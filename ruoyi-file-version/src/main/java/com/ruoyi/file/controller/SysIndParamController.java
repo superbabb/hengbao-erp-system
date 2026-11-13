@@ -1,5 +1,6 @@
 package com.ruoyi.file.controller;
 
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -28,12 +29,17 @@ public class SysIndParamController extends BaseController
     @Autowired
     private ISysIndParamService sysIndParamService;
 
+    /** 参数总表的排序列，与前端 indparam 页表头一致（该 SQL 无表别名） */
+    private static final List<String> SORT_COLUMNS = Arrays.asList(
+            "industrial_code", "customer_name", "chip_model", "data_type",
+            "req_file_name", "spec_name", "project_type");
+
     /** 分页列表 */
     @PreAuthorize("@ss.hasPermi('system:ind:param:list')")
     @GetMapping("/list")
     public TableDataInfo list(SysIndParam query)
     {
-        startPage();
+        startPage(SORT_COLUMNS);
         List<SysIndParam> list = sysIndParamService.selectList(query);
         return getDataTable(list);
     }

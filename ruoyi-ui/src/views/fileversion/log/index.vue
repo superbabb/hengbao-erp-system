@@ -103,10 +103,11 @@
 
     <!-- 列表视图 (新) -->
     <div v-if="viewMode === 'list'" class="list-view" v-loading="loading">
-      <el-table ref="listTable" :data="logList" @selection-change="handleSelectionChange" row-key="operId" border stripe class="modern-table">
+      <el-table ref="listTable" :data="logList" @selection-change="handleSelectionChange" row-key="operId" border stripe class="modern-table"
+        :default-sort="{ prop: 'operTime', order: 'descending' }" @sort-change="onSortChange">
         <el-table-column type="selection" width="55" align="center" />
 
-        <el-table-column label="操作类型" prop="operType" width="100" align="center">
+        <el-table-column label="操作类型" prop="operType" width="100" align="center" sortable="custom">
           <template slot-scope="scope">
             <el-tag :type="getOperTagType(scope.row.operType)" size="small" effect="dark">
               <i :class="getOperIcon(scope.row.operType)" style="margin-right:4px"></i>
@@ -115,40 +116,40 @@
           </template>
         </el-table-column>
 
-        <el-table-column label="项目名称" prop="fileName" min-width="150" show-overflow-tooltip>
+        <el-table-column label="项目名称" prop="projectName" min-width="150" show-overflow-tooltip sortable="custom">
           <template slot-scope="scope">
             <span class="file-name-link">{{ scope.row.projectName}}</span>
           </template>
         </el-table-column>
 
-        <el-table-column label="业务类型" prop="fileName" min-width="150" show-overflow-tooltip>
+        <el-table-column label="业务类型" prop="businessType" min-width="150" show-overflow-tooltip sortable="custom">
           <template slot-scope="scope">
             <span class="file-name-link">{{ scope.row.businessTypeName}}</span>
           </template>
         </el-table-column>
 
-        <el-table-column label="文件名称" prop="fileName" min-width="300" show-overflow-tooltip>
+        <el-table-column label="文件名称" prop="fileName" min-width="300" show-overflow-tooltip sortable="custom">
           <template slot-scope="scope">
             <span class="file-name-link">{{ scope.row.fileName }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="版本号" prop="versionNumber" width="90" align="center">
+        <el-table-column label="版本号" prop="versionNumber" width="90" align="center" sortable="custom">
           <template slot-scope="scope">
             <span class="version-badge">v{{ scope.row.versionNumber }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="文件大小" prop="fileSize" width="110" align="right">
+        <el-table-column label="文件大小" prop="fileSize" width="110" align="right" sortable="custom">
           <template slot-scope="scope">
             {{ formatFileSize(scope.row.fileSize) }}
           </template>
         </el-table-column>
-        <el-table-column label="操作人" prop="operUserNickName" min-width="90" show-overflow-tooltip>
+        <el-table-column label="操作人" prop="operUserNickName" min-width="90" show-overflow-tooltip sortable="custom">
           <template slot-scope="scope">
             {{ scope.row.operUserNickName || '--' }}({{ scope.row.operUserName }})
           </template>
         </el-table-column>
-        <el-table-column label="IP地址" prop="operIp" width="140" align="center" />
-        <el-table-column label="操作时间" width="170" align="center">
+        <el-table-column label="IP地址" prop="operIp" width="140" align="center" sortable="custom" />
+        <el-table-column label="操作时间" prop="operTime" width="170" align="center" sortable="custom">
           <template slot-scope="scope">
             <span>{{ parseTime(scope.row.operTime, '{y}-{m}-{d} {h}:{i}:{s}') }}</span>
           </template>
@@ -269,6 +270,24 @@
 <script>
 import { listFileOperLog, delFileOperLog, delFileOperLogs, statsFileOperLog, cleanFileOperLog } from '@/api/fileversion/fileOperLog'
 import { formatFileSize } from '@/utils/fileversion/format'
+import { applyTableSort } from '@/utils/fileversion/tableSort'
+
+/**
+ * 可排序列：登记的是 select 输出的列名。
+ * PageHelper 会把 order by 里的表别名去掉、只留列名去引用外层结果集，
+ * 所以这里写 su.nick_name 会变成 nick_name 而查不到，必须用它的别名。
+ */
+const SORT_COLS = {
+  operType: 'fol.oper_type',
+  projectName: 'fol.project_name',
+  businessType: 'fol.business_type',
+  fileName: 'fol.file_name',
+  versionNumber: 'fol.version_number',
+  fileSize: 'fol.file_size',
+  operUserNickName: 'oper_user_nick_name',
+  operIp: 'fol.oper_ip',
+  operTime: 'fol.oper_time'
+}
 
 export default {
   name: 'FileOperLog',
@@ -434,6 +453,11 @@ export default {
       this.getStats();
       // 查询后重置选中状态
       this.clearSelection();
+    },
+    /** 表头排序：交给后端，取消排序时回落 mapper 自带的 oper_time desc */
+    onSortChange(sort) {
+      applyTableSort(this.queryParams, sort, SORT_COLS);
+      this.getList();
     },
     resetQuery() { this.dateRange = []; this.resetForm('queryForm'); this.queryParams.params.beginTime = null; this.queryParams.params.endTime = null; this.handleQuery() },
     formatFileSize,

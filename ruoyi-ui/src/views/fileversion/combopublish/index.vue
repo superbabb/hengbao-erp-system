@@ -32,12 +32,12 @@
     <el-table ref="table" v-loading="loading" :data="list" size="small" border
       @selection-change="onSelectionChange">
       <el-table-column type="selection" width="45" :selectable="isSelectable" />
-      <el-table-column label="组合名称" prop="comboLabel" min-width="260" show-overflow-tooltip />
-      <el-table-column label="成员数" prop="elemCount" width="80" align="center" />
-      <el-table-column label="工业化编号" prop="industrialCode" width="130" show-overflow-tooltip>
+      <el-table-column label="组合名称" prop="comboLabel" min-width="260" show-overflow-tooltip sortable />
+      <el-table-column label="成员数" prop="elemCount" width="80" align="center" sortable />
+      <el-table-column label="工业化编号" prop="industrialCode" width="130" show-overflow-tooltip sortable>
         <template slot-scope="scope">{{ scope.row.industrialCode || '--' }}</template>
       </el-table-column>
-      <el-table-column label="说明" prop="blockedReason" min-width="200" show-overflow-tooltip>
+      <el-table-column label="说明" prop="blockedReason" min-width="200" show-overflow-tooltip sortable>
         <template slot-scope="scope">{{ scope.row.blockedReason || '--' }}</template>
       </el-table-column>
     </el-table>

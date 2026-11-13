@@ -9,17 +9,17 @@
     </el-form>
 
     <el-table v-loading="loading" :data="filteredRows" size="small" border :row-class-name="rowClass">
-      <el-table-column label="任务编号" prop="taskNo" width="140" align="center">
+      <el-table-column label="任务编号" prop="taskNo" width="140" align="center" sortable>
         <template slot-scope="scope">{{ scope.row.taskNo || '--' }}</template>
       </el-table-column>
-      <el-table-column label="需求" prop="projectName" min-width="200" show-overflow-tooltip>
+      <el-table-column label="需求" prop="projectName" min-width="200" show-overflow-tooltip sortable>
         <template slot-scope="scope">
           {{ scope.row.projectName || '--' }}
           <el-tag v-if="scope.row.lineType === 'system' && scope.row.projectId"
             size="mini" type="info" effect="plain" style="margin-left:6px">项目</el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="稿号" prop="orderNo" width="130" show-overflow-tooltip>
+      <el-table-column label="稿号" prop="orderNo" width="130" show-overflow-tooltip sortable>
         <template slot-scope="scope">{{ scope.row.orderNo || '--' }}</template>
       </el-table-column>
       <el-table-column label="支线" width="130" align="center">
@@ -30,12 +30,12 @@
           <span v-else>--</span>
         </template>
       </el-table-column>
-      <el-table-column label="开发人员" width="120" align="center">
+      <el-table-column label="开发人员" prop="developUserName" width="120" align="center" sortable>
         <template slot-scope="scope">
           {{ scope.row.developUserNickName || scope.row.developUserName || '--' }}
         </template>
       </el-table-column>
-      <el-table-column label="期望完成时间" width="160" align="center">
+      <el-table-column label="期望完成时间" prop="expectFinishTime" width="160" align="center" sortable>
         <template slot-scope="scope">
           <span :class="{ 'overdue-text': isOverdue(scope.row) }">
             {{ parseTime(scope.row.expectFinishTime, '{y}-{m}-{d} {h}:{i}') || '--' }}
@@ -43,7 +43,7 @@
         </template>
       </el-table-column>
       <!-- 实际完成时间：任务级 real_finish_time，开发人员提交完成时写入 -->
-      <el-table-column label="实际完成时间" width="160" align="center">
+      <el-table-column label="实际完成时间" prop="realFinishTime" width="160" align="center" sortable>
         <template slot-scope="scope">
           {{ parseTime(scope.row.realFinishTime, '{y}-{m}-{d} {h}:{i}') || '--' }}
         </template>
@@ -55,7 +55,7 @@
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="执行备注" prop="workerRemark" min-width="420" class-name="cell-remark">
+      <el-table-column label="执行备注" prop="workerRemark" min-width="420" class-name="cell-remark" sortable>
         <template slot-scope="scope">{{ scope.row.workerRemark || '--' }}</template>
       </el-table-column>
     </el-table>

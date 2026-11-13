@@ -7,13 +7,16 @@
       <el-button v-hasPermi="['system:file:combo:edit']" size="mini" type="primary"
         icon="el-icon-plus" @click="openElem">新增要素</el-button>
     </div>
-    <el-table v-loading="elemLoading" :data="elems" size="small" border>
-      <el-table-column label="顺序" prop="elemSeq" width="70" align="center" />
-      <el-table-column label="要素名称" prop="elemName" min-width="180" show-overflow-tooltip />
-      <el-table-column label="必选" width="80" align="center">
+    <el-table v-loading="elemLoading" :data="elems" size="small" border
+      :default-sort="{ prop: 'elemSeq', order: 'ascending' }">
+      <el-table-column label="顺序" prop="elemSeq" width="70" align="center" sortable />
+      <el-table-column label="要素名称" prop="elemName" min-width="180" show-overflow-tooltip sortable />
+      <el-table-column label="必选" prop="required" width="80" align="center" sortable
+        :sort-method="elemRequiredSort">
         <template slot-scope="scope">{{ scope.row.required === '1' ? '是' : '否' }}</template>
       </el-table-column>
-      <el-table-column label="状态" width="80" align="center">
+      <el-table-column label="状态" prop="status" width="80" align="center" sortable
+        :sort-method="elemStatusSort">
         <template slot-scope="scope">
           <el-tag :type="scope.row.status === '0' ? 'success' : 'info'" size="mini" effect="plain">
             {{ scope.row.status === '0' ? '启用' : '停用' }}
@@ -181,6 +184,28 @@ export default {
       }).catch(() => {
         this.elemLoading = false
       })
+    },
+    /** 码值比较：空值排末尾，其余按数值升序 */
+    compareCode(va, vb) {
+      const blank = v => v === null || v === undefined || v === ''
+      if (blank(va) && blank(vb)) {
+        return 0
+      }
+      if (blank(va)) {
+        return 1
+      }
+      if (blank(vb)) {
+        return -1
+      }
+      return Number(va) - Number(vb)
+    },
+    /** 必选按字典码值排（1=是，0=否） */
+    elemRequiredSort(a, b) {
+      return this.compareCode(a && a.required, b && b.required)
+    },
+    /** 状态按字典码值排（0=启用，1=停用） */
+    elemStatusSort(a, b) {
+      return this.compareCode(a && a.status, b && b.status)
     },
     openElem(row) {
       this.elemForm = row

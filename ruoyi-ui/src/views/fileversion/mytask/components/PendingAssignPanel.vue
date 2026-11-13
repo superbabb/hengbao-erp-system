@@ -26,20 +26,20 @@
       </div>
       <el-table v-loading="dispatchLoading" :data="systemRows" size="small" border>
         <!-- 首列只显示需求表名（派发仍按项目展开，但列上不暴露项目名）；名字点一下即下载 -->
-        <el-table-column label="需求表" prop="fileName" min-width="200" show-overflow-tooltip>
+        <el-table-column label="需求表" prop="fileName" min-width="200" show-overflow-tooltip sortable>
           <template slot-scope="scope">
             <el-link v-if="scope.row.fileId" type="primary" :underline="false"
               @click.stop="$emit('download-file', scope.row)">{{ scope.row.fileName || '--' }}</el-link>
             <span v-else>{{ scope.row.fileName || '--' }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="需求编号" width="150" align="center">
+        <el-table-column label="需求编号" prop="reqCode" width="150" align="center" sortable>
           <template slot-scope="scope">{{ scope.row.reqCode || '---' }}</template>
         </el-table-column>
-        <el-table-column label="存放路径" prop="currentPath" min-width="170" show-overflow-tooltip>
+        <el-table-column label="存放路径" prop="currentPath" min-width="170" show-overflow-tooltip sortable>
           <template slot-scope="scope">{{ scope.row.currentPath || '--' }}</template>
         </el-table-column>
-        <el-table-column label="审核派发人" width="110" align="center">
+        <el-table-column label="审核派发人" prop="assignByName" width="110" align="center" sortable>
           <template slot-scope="scope">{{ scope.row.assignByName || '--' }}</template>
         </el-table-column>
         <el-table-column label="操作" width="210" align="center" fixed="right">
@@ -60,7 +60,7 @@
         <el-tag size="mini" type="success" effect="plain">{{ blk.rows.length }} 条</el-tag>
       </div>
       <el-table v-loading="dispatchLoading" :data="blk.rows" size="small" border>
-        <el-table-column label="需求名称" prop="fileName" min-width="240">
+        <el-table-column label="需求名称" prop="fileName" min-width="240" sortable>
           <template slot-scope="scope">
             <!-- 组合行：整体一行，列出全部成员，按组合派人 -->
             <div v-if="scope.row.comboId" class="combo-cell">
@@ -78,13 +78,13 @@
             </template>
           </template>
         </el-table-column>
-        <el-table-column label="需求编号" width="150" align="center">
+        <el-table-column label="需求编号" prop="reqCode" width="150" align="center" sortable>
           <template slot-scope="scope">{{ scope.row.reqCode || '---' }}</template>
         </el-table-column>
-        <el-table-column label="存放路径" prop="currentPath" min-width="170" show-overflow-tooltip>
+        <el-table-column label="存放路径" prop="currentPath" min-width="170" show-overflow-tooltip sortable>
           <template slot-scope="scope">{{ scope.row.currentPath || '--' }}</template>
         </el-table-column>
-        <el-table-column label="审核派发人" width="110" align="center">
+        <el-table-column label="审核派发人" prop="assignByName" width="110" align="center" sortable>
           <template slot-scope="scope">{{ scope.row.assignByName || '--' }}</template>
         </el-table-column>
         <el-table-column v-if="blk.showAction" label="操作" width="210" align="center" fixed="right">
@@ -114,10 +114,10 @@
     <!-- 系统组：按任务派发，一行 = 一个任务（换人整批生效） -->
     <el-table v-if="reassignSystemRows.length" v-loading="dispatcherLoading"
       :data="reassignSystemRows" size="small" border style="margin-top:10px">
-      <el-table-column label="任务编号" prop="taskNo" width="130" align="center">
+      <el-table-column label="任务编号" prop="taskNo" width="130" align="center" sortable>
         <template slot-scope="scope">{{ scope.row.taskNo || '--' }}</template>
       </el-table-column>
-      <el-table-column label="项目" prop="projectName" min-width="220" show-overflow-tooltip>
+      <el-table-column label="项目" prop="projectName" min-width="220" show-overflow-tooltip sortable>
         <template slot-scope="scope">{{ scope.row.projectName || scope.row.fileName || '--' }}</template>
       </el-table-column>
       <el-table-column label="支线" width="130" align="center">
@@ -128,10 +128,10 @@
           <span v-else>--</span>
         </template>
       </el-table-column>
-      <el-table-column label="需求表数" width="100" align="center">
+      <el-table-column label="需求表数" prop="taskFileCount" width="100" align="center" sortable>
         <template slot-scope="scope">{{ scope.row.taskFileCount == null ? '--' : scope.row.taskFileCount }}</template>
       </el-table-column>
-      <el-table-column label="当前开发人员" width="150" align="center" show-overflow-tooltip>
+      <el-table-column label="当前开发人员" prop="devUserName" width="150" align="center" show-overflow-tooltip sortable>
         <template slot-scope="scope">
           {{ scope.row.devUserNickName || scope.row.devUserName || '--' }}
         </template>
@@ -147,10 +147,10 @@
     <!-- 工业化组：一表一派，一行 = 一道工序 -->
     <el-table v-if="reassignIndustrialRows.length" v-loading="dispatcherLoading"
       :data="reassignIndustrialRows" size="small" border style="margin-top:10px">
-      <el-table-column label="需求名称" prop="fileName" min-width="220" show-overflow-tooltip>
+      <el-table-column label="需求名称" prop="fileName" min-width="220" show-overflow-tooltip sortable>
         <template slot-scope="scope">{{ scope.row.fileName || '--' }}</template>
       </el-table-column>
-      <el-table-column label="需求编号" width="160" align="center">
+      <el-table-column label="需求编号" prop="reqCode" width="160" align="center" sortable>
         <template slot-scope="scope">{{ scope.row.reqCode || '---' }}</template>
       </el-table-column>
       <el-table-column label="支线" width="130" align="center">
@@ -158,10 +158,10 @@
           <el-tag size="mini" effect="plain">{{ lineLabel(scope.row.lineType) }}</el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="工序" min-width="130" show-overflow-tooltip>
+      <el-table-column label="工序" prop="processName" min-width="130" show-overflow-tooltip sortable>
         <template slot-scope="scope">{{ scope.row.processName || '--' }}</template>
       </el-table-column>
-      <el-table-column label="当前开发人员" width="140" align="center">
+      <el-table-column label="当前开发人员" prop="devUserName" width="140" align="center" sortable>
         <template slot-scope="scope">
           {{ scope.row.devUserNickName || scope.row.devUserName || '--' }}
         </template>

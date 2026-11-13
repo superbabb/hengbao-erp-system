@@ -8,8 +8,7 @@ import com.ruoyi.file.domain.enums.ReqStatusEnum;
 import com.ruoyi.file.mapper.FileManageMapper;
 import com.ruoyi.file.service.IFileOperLogService;
 import com.ruoyi.file.service.IFileReqFlowService;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
@@ -21,10 +20,9 @@ import org.springframework.stereotype.Service;
  *
  * @author ruoyi
  */
+@Slf4j
 @Service
 public class FileReqFlowServiceImpl implements IFileReqFlowService {
-
-    private static final Logger log = LoggerFactory.getLogger(FileReqFlowServiceImpl.class);
 
     /** 缺少流转状态时的兜底值：视为已归档 */
     private static final String FALLBACK_STATUS = ReqStatusEnum.ARCHIVED.getCode();

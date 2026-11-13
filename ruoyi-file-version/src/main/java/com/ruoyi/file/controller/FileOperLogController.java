@@ -1,5 +1,6 @@
 package com.ruoyi.file.controller;
 
+import java.util.Arrays;
 import java.util.List;
 import javax.servlet.http.HttpServletResponse;
 
@@ -57,11 +58,17 @@ public class FileOperLogController extends BaseController
     /**
      * 查询文件操作记录列表。
      */
+    /** 操作日志的排序列，与前端 log 页表头一致 */
+    private static final List<String> SORT_COLUMNS = Arrays.asList(
+            "fol.oper_type", "fol.project_name", "fol.business_type", "fol.file_name",
+            "fol.version_number", "fol.file_size", "oper_user_nick_name",
+            "fol.oper_ip", "fol.oper_time");
+
     @PreAuthorize("@ss.hasAnyPermi('system:file:operlog:list,system:file:assign:staff')")
     @GetMapping("/list")
     public TableDataInfo list(FileOperLog fileOperLog)
     {
-        startPage();
+        startPage(SORT_COLUMNS);
         List<FileOperLog> list = fileOperLogService.selectFileOperLogList(fileOperLog);
         return getDataTable(list);
     }

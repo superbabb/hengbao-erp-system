@@ -514,13 +514,32 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 
     <!--
       首页统计：审核方视角。不限定本人
+
+      待派发 = 普通表行数 + 组合行数，与审核中心「待派发」的两条查询逐条对齐：
+        普通表：40/40，且不属于任何未删除的组合（组合成员由组合行代表）
+        组合行：未删除且未派发（status='0'）的组合
+      两边口径必须同源，否则成员表被组合接管后长期挂在 40，首页会一直多算。
     -->
     <select id="countAuditorSummary" resultType="java.util.HashMap">
         select
             isnull(sum(case when lv.audit_status = '10' then 1 else 0 end), 0) as pending,
-            /* 待派发：文件级 = 40 且最新版本级 = 40，与审核中心「待派发」一致 */
-            isnull(sum(case when lv.audit_status = '40' and sf.audit_status = '40'
-                            then 1 else 0 end), 0) as toAssign,
+            /* 普通表：与 selectAssignableFiles 逐字一致。用标量子查询而非 SUM(CASE)，
+               SQL Server 不允许聚合参数里再嵌子查询 */
+            isnull((select count(1) from sys_file f2
+                     where f2.is_folder = '0'
+                       and (f2.delete_flag is null or f2.delete_flag = '0')
+                       and f2.audit_status = '40'
+                       and (select top 1 v.audit_status from sys_file_version v
+                             where v.file_id = f2.file_id
+                               and (v.delete_flag is null or v.delete_flag = '0')
+                             order by v.create_time desc) = '40'
+                       and not exists (select 1 from sys_req_combo_item ci
+                                         join sys_req_combo c on c.combo_id = ci.combo_id
+                                        where ci.file_id = f2.file_id
+                                          and c.del_flag = '0')), 0)
+            /* 组合行：与 selectAssignableCombos 逐字一致 */
+            + isnull((select count(1) from sys_req_combo c2
+                       where c2.del_flag = '0' and c2.status = '0'), 0) as toAssign,
             /* 作废审核：与审核中心「作废审核」页签同源（sys_file_audit 待处理） */
             isnull((select count(*) from sys_file_audit a where a.audit_status = '0'), 0) as toInvalid
         from sys_file sf

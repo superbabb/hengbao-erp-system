@@ -43,6 +43,7 @@
         border
         row-key="auditId"
         :default-sort="{ prop: 'createTime', order: 'descending' }"
+        @sort-change="onSortChange"
         stripe
         highlight-current-row
         class="modern-table"
@@ -75,8 +76,8 @@
             <span v-else>{{ scope.row.auditRemark }}</span>
           </template>
         </el-table-column>
-        <el-table-column prop="createTime" label="申请时间" min-width="160" sortable />
-        <el-table-column prop="updateTime" label="审核时间" min-width="160" sortable>
+        <el-table-column prop="createTime" label="申请时间" min-width="160" sortable="custom" />
+        <el-table-column prop="updateTime" label="审核时间" min-width="160" sortable="custom">
           <template slot-scope="scope">
             <span v-if="!scope.row.updateTime">-</span>
             <span v-else>{{ scope.row.updateTime }}</span>
@@ -169,6 +170,13 @@
 
 <script>
 import { listAudit, auditFile } from "@/api/fileversion/file";
+import { applyTableSort } from "@/utils/fileversion/tableSort";
+
+/** 审核记录可排序列：只在 sql 里真实存在的列上开排序 */
+const SORT_COLS = {
+  createTime: "a.create_time",
+  updateTime: "a.update_time"
+};
 
 export default {
   name: "FileAudit",
@@ -220,6 +228,11 @@ export default {
       this.queryParams.pageNum = 1;
       this.getList();
     },
+    /** 表头排序：交给后端，取消排序时回落 mapper 自带的 create_time desc */
+    onSortChange(sort) {
+      applyTableSort(this.queryParams, sort, SORT_COLS);
+      this.getList();
+    },
     resetQuery() {
       const roles = this.$store.getters.roles;
       const userId = this.$store.getters.id;
@@ -228,7 +241,10 @@ export default {
         pageSize: 10,
         fileName: "",
         auditStatus: "",
-        auditUserId: (roles && roles.length > 0 && !roles.includes('admin')) ? userId : ""
+        auditUserId: (roles && roles.length > 0 && !roles.includes('admin')) ? userId : "",
+        /* 重置只清筛选，表头排序保持 —— 否则箭头指向与实际排序会脱节 */
+        orderByColumn: this.queryParams.orderByColumn,
+        isAsc: this.queryParams.isAsc
       };
       this.handleQuery();
     },

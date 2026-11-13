@@ -184,11 +184,12 @@
       </div>
       <!-- 数据组工序：固定高度内滚动（略低于 15 行，保证出现滚动条），每次多载 15 条 -->
       <el-table v-if="adminDataProcesses.length && isAdmin" ref="dataProcTable"
-        :data="adminDataProcesses.slice(0, dataProcLimit)" size="small" border max-height="560">
-        <el-table-column label="需求" prop="fileName" min-width="200" show-overflow-tooltip>
+        :data="adminDataProcesses.slice(0, dataProcLimit)" size="small" border max-height="560"
+        @sort-change="onDataProcSort">
+        <el-table-column label="需求" prop="fileName" min-width="200" show-overflow-tooltip sortable="custom">
           <template slot-scope="scope">{{ scope.row.fileName || '--' }}</template>
         </el-table-column>
-        <el-table-column label="工序" min-width="160">
+        <el-table-column label="工序" prop="seqNo" min-width="160" sortable="custom">
           <template slot-scope="scope">{{ scope.row.seqNo }}. {{ scope.row.processName }}</template>
         </el-table-column>
         <el-table-column label="状态" width="100" align="center">
@@ -196,10 +197,10 @@
             <el-tag size="mini" :type="processStatusType(scope.row.status, scope.row)">{{ processStatusLabel(scope.row.status, scope.row) }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="开发人员" width="110" align="center">
+        <el-table-column label="开发人员" prop="devUserName" width="110" align="center" sortable="custom">
           <template slot-scope="scope">{{ scope.row.devUserName || '--' }}</template>
         </el-table-column>
-        <el-table-column label="开发完成时间" width="150" align="center">
+        <el-table-column label="开发完成时间" prop="devFinishTime" width="150" align="center" sortable="custom">
           <template slot-scope="scope">
             {{ parseTime(scope.row.devFinishTime, '{y}-{m}-{d} {h}:{i}') || '--' }}
           </template>
@@ -502,6 +503,7 @@ import {
   categoryLabel as dictCategoryLabel
 } from '@/utils/fileversion/dict'
 import { devLabel } from '@/utils/fileversion/format'
+import { sortRows } from '@/utils/fileversion/tableSort'
 
 import adminVirtualScroll from './mixins/adminVirtualScroll'
 import tempComboPick from './mixins/tempComboPick'
@@ -891,6 +893,15 @@ export default {
     /** 窗口尺寸变化：两张任务表各自重算可视区高度 */
     onWindowResize() {
       this.adminGroups().forEach(g => this.updateAdminViewport(g))
+    },
+    /** 数据组工序表排序：作用在源数组上，并回到首批 15 条与滚动顶部 */
+    onDataProcSort({ prop, order }) {
+      sortRows(this.adminDataProcesses, prop, order)
+      this.dataProcLimit = 15
+      const wrap = this.$refs.dataProcTable && this.$refs.dataProcTable.bodyWrapper
+      if (wrap) {
+        wrap.scrollTop = 0
+      }
     },
     // 以下四个是方法，必须放在 methods 里（模板按函数调用它们）
     /** 分类码 → 中文（长文案） */

@@ -37,21 +37,22 @@
       </el-form-item>
     </el-form>
 
-    <el-table v-loading="loading" :data="list" size="small" border>
-      <el-table-column label="需求编号" prop="reqCode" width="150" align="center">
+    <el-table ref="submitTable" v-loading="loading" :data="list" size="small" border
+      :default-sort="{ prop: 'updateTime', order: 'descending' }" @sort-change="onSortChange">
+      <el-table-column label="需求编号" prop="reqCode" width="150" align="center" sortable="custom">
         <template slot-scope="scope">
           <span v-if="scope.row.reqCode">{{ scope.row.reqCode }}</span>
           <span v-else>--</span>
         </template>
       </el-table-column>
       <!-- 需求名称：用 el-table 自带的 show-overflow-tooltip，不叠自定义 tooltip -->
-      <el-table-column label="需求名称" prop="fileName" min-width="170"
+      <el-table-column label="需求名称" prop="fileName" min-width="170" sortable="custom"
         show-overflow-tooltip class-name="req-name-col">
         <template slot-scope="scope">
           <span class="req-name">{{ scope.row.currentVersionOriginalName || scope.row.fileName }}</span>
         </template>
       </el-table-column>
-      <el-table-column label="项目名称" prop="projectName" min-width="110" show-overflow-tooltip>
+      <el-table-column label="项目名称" prop="projectName" min-width="110" show-overflow-tooltip sortable="custom">
         <template slot-scope="scope">{{ scope.row.projectName || '--' }}</template>
       </el-table-column>
       <el-table-column label="标签" min-width="110">
@@ -67,7 +68,8 @@
           <span v-else>--</span>
         </template>
       </el-table-column>
-      <el-table-column label="更新时间" prop="updateTime" width="160" align="center">
+      <el-table-column label="更新时间" prop="updateTime" width="160" align="center" sortable="custom"
+        :sort-orders="['descending','ascending',null]">
         <template slot-scope="scope">
           <span>{{ parseTime(scope.row.updateTime || scope.row.createTime, '{y}-{m}-{d} {h}:{i}') }}</span>
         </template>
@@ -105,23 +107,24 @@
     <!-- 版本列表弹窗：各版本状态一览（T28 决策 C1） -->
     <el-dialog custom-class="app-dialog" title="版本记录" :visible.sync="versionsVisible" append-to-body>
       <div class="version-file-name">{{ versionFileLabel }}</div>
-      <el-table v-loading="versionsLoading" :data="versionList" size="mini" border max-height="420">
-        <el-table-column label="版本号" prop="versionNumber" width="80" align="center" />
-        <el-table-column label="原始文件名" prop="originalName" min-width="220" show-overflow-tooltip />
-        <el-table-column label="状态" width="100" align="center">
+      <el-table v-loading="versionsLoading" :data="versionList" size="mini" border max-height="420"
+        :default-sort="{ prop: 'versionNumber', order: 'descending' }">
+        <el-table-column label="版本号" prop="versionNumber" width="80" align="center" sortable :sort-method="sortByVersion" />
+        <el-table-column label="原始文件名" prop="originalName" min-width="220" show-overflow-tooltip sortable />
+        <el-table-column label="状态" prop="auditStatus" width="100" align="center" sortable :sort-method="sortByAuditStatus">
           <template slot-scope="scope">
             <el-tag size="mini" :type="versionStatusType(scope.row.auditStatus)">
               {{ versionStatusLabel(scope.row.auditStatus) }}
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="当前版本" width="90" align="center">
+        <el-table-column label="当前版本" prop="isCurrent" width="90" align="center" sortable :sort-method="sortByIsCurrent">
           <template slot-scope="scope">
             <span v-if="scope.row.isCurrent === '1'">是</span>
             <span v-else>--</span>
           </template>
         </el-table-column>
-        <el-table-column label="上传时间" width="160" align="center">
+        <el-table-column label="上传时间" prop="createTime" width="160" align="center" sortable>
           <template slot-scope="scope">
             <span>{{ parseTime(scope.row.createTime, '{y}-{m}-{d} {h}:{i}') }}</span>
           </template>
@@ -162,6 +165,18 @@ import { downloadFile, downloadVersionFile, getFileVersionList } from '@/api/fil
 import { getReqTimeline } from '@/api/fileversion/reqcenter'
 import { operTypeLabel } from '@/utils/fileversion/operType'
 import { versionStatusLabel, versionStatusType } from '@/utils/fileversion/dict'
+import { applyTableSort, compareCode } from '@/utils/fileversion/tableSort'
+
+/**
+ * 可排序列：必须带 sf. 前缀 —— 联的版本派生表 lv 也有 file_name / create_time，
+ * 裸列名会歧义报错。
+ */
+const SORT_COLS = {
+  reqCode: 'sf.req_code',
+  fileName: 'sf.file_name',
+  projectName: 'sf.project_name',
+  updateTime: 'sf.update_time'
+}
 
 export default {
   name: 'MySubmit',
@@ -227,6 +242,28 @@ export default {
       ;(this.dict.type.sys_business_type || []).forEach(d => { map[d.value] = d.label })
       return tags.map(t => map[t] || t)
     },
+
+    /** 版本号是 varchar，按数值比才对（否则 10 会排在 2 前面），空值排末尾 */
+    sortByVersion(a, b) {
+      const va = Number(a && a.versionNumber)
+      const vb = Number(b && b.versionNumber)
+      const na = Number.isNaN(va)
+      const nb = Number.isNaN(vb)
+      if (na && nb) return 0
+      if (na) return 1
+      if (nb) return -1
+      return va - vb
+    },
+
+    /** 状态列按码值排，不按展示文案 */
+    sortByAuditStatus(a, b) {
+      return compareCode(a && a.auditStatus, b && b.auditStatus)
+    },
+
+    /** 当前版本列是/否，按码值排 */
+    sortByIsCurrent(a, b) {
+      return compareCode(a && a.isCurrent, b && b.isCurrent)
+    },
          
     goLaunch() {
       this.$router.push("/aux/reqlaunch").catch(() => {});
@@ -267,11 +304,30 @@ export default {
      */
     handleStatusChange() {
       this.ensureQuery(this.activeStatus)
+      // 换页签即换数据集，表头排序一并清掉
+      Object.keys(this.queryMap).forEach(k => {
+        this.queryMap[k].orderByColumn = null
+        this.queryMap[k].isAsc = null
+      })
+      if (this.$refs.submitTable) {
+        this.$refs.submitTable.clearSort()
+      }
       this.getList()
     },
     /** 搜索：只作用于当前 Tab */
     handleQuery() {
       this.curQuery.pageNum = 1
+      this.getList()
+    },
+    /** 表头排序：写进当前 Tab 的条件对象，取消时回落 sf.update_time desc */
+    onSortChange(sort) {
+      // 参数已空说明是切页签清箭头触发的，不用再查一次
+      if (!sort || !sort.order) {
+        if (!this.curQuery.orderByColumn) {
+          return
+        }
+      }
+      applyTableSort(this.curQuery, sort, SORT_COLS)
       this.getList()
     },
     /** 重置：只清当前 Tab 的条件，别的 Tab 不动 */

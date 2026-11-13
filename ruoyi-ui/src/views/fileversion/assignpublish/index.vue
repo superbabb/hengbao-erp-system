@@ -63,13 +63,14 @@
               max-height="320" @selection-change="onComboSelectionChange">
               <el-table-column type="selection" width="45" :selectable="isComboSelectable" />
               <el-table-column label="组合名称" prop="comboLabel" min-width="260"
-                show-overflow-tooltip />
-              <el-table-column label="成员数" prop="elemCount" width="80" align="center" />
+                show-overflow-tooltip sortable />
+              <el-table-column label="成员数" prop="elemCount" width="80" align="center" sortable />
               <el-table-column label="工业化编号" prop="industrialCode" width="130"
-                show-overflow-tooltip>
+                show-overflow-tooltip sortable>
                 <template slot-scope="scope">{{ scope.row.industrialCode || '--' }}</template>
               </el-table-column>
-              <el-table-column label="状态" width="110" align="center">
+              <el-table-column label="状态" prop="status" width="110" align="center" sortable
+                :sort-method="comboStatusSort">
                 <template slot-scope="scope">
                   <el-tag v-if="scope.row.status === '0'" type="success" size="mini">未派发</el-tag>
                   <el-tag v-else-if="scope.row.status === '1'" size="mini">已派发</el-tag>
@@ -199,6 +200,31 @@ export default {
         this.comboList = []
         this.$message.error('组合信息加载失败，请稍后重试')
       })
+    },
+    /** 状态排序码：0=未派发，1=已派发，其余显示为已完成；空值排末尾 */
+    comboStatusSortCode(status) {
+      if (status === null || status === undefined || status === '') {
+        return null
+      }
+      if (status === '0' || status === '1') {
+        return Number(status)
+      }
+      return 2
+    },
+    /** 状态列排序：按展示码值 */
+    comboStatusSort(a, b) {
+      const va = this.comboStatusSortCode(a && a.status)
+      const vb = this.comboStatusSortCode(b && b.status)
+      if (va === null && vb === null) {
+        return 0
+      }
+      if (va === null) {
+        return 1
+      }
+      if (vb === null) {
+        return -1
+      }
+      return va - vb
     },
     addRequirement() {
       this.requirementList.push('')

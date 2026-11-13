@@ -46,24 +46,24 @@
       当前有 <strong>{{ blankCode }}</strong> 行待补工业化编号
     </div>
 
-    <el-table v-loading="loading" :data="list" size="small" border>
-      <el-table-column label="工业化编号" width="140" align="center">
+    <el-table v-loading="loading" :data="list" size="small" border @sort-change="onSortChange">
+      <el-table-column label="工业化编号" prop="industrialCode" width="140" align="center" sortable="custom">
         <template slot-scope="scope">
           <span v-if="scope.row.industrialCode">{{ scope.row.industrialCode }}</span>
           <el-tag v-else size="mini" type="warning" effect="plain">待补号</el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="客户" prop="customerName" min-width="130" show-overflow-tooltip />
-      <el-table-column label="芯片型号" prop="chipModel" min-width="150" show-overflow-tooltip />
-      <el-table-column label="数据类型" prop="dataType" width="90" align="center" />
-      <el-table-column label="项目需求表名称" prop="reqFileName" min-width="240" show-overflow-tooltip />
-      <el-table-column label="生产规范名称" min-width="180" show-overflow-tooltip>
+      <el-table-column label="客户" prop="customerName" min-width="130" show-overflow-tooltip sortable="custom" />
+      <el-table-column label="芯片型号" prop="chipModel" min-width="150" show-overflow-tooltip sortable="custom" />
+      <el-table-column label="数据类型" prop="dataType" width="90" align="center" sortable="custom" />
+      <el-table-column label="项目需求表名称" prop="reqFileName" min-width="240" show-overflow-tooltip sortable="custom" />
+      <el-table-column label="生产规范名称" prop="specName" min-width="180" show-overflow-tooltip sortable="custom">
         <template slot-scope="scope">
           <span v-if="scope.row.specName">{{ scope.row.specName }}</span>
           <span v-else class="muted">--</span>
         </template>
       </el-table-column>
-      <el-table-column label="项目类型" prop="projectType" width="90" align="center" />
+      <el-table-column label="项目类型" prop="projectType" width="90" align="center" sortable="custom" />
       <el-table-column label="告警" width="80" align="center">
         <template slot-scope="scope">
           <el-tooltip v-if="scope.row.importWarn" :content="scope.row.importWarn" placement="top">
@@ -188,17 +188,18 @@
     <!-- 变更历史 -->
     <el-dialog custom-class="app-dialog" title="变更历史" :visible.sync="logVisible"
       append-to-body>
-      <el-table v-loading="logLoading" :data="logs" size="small" border max-height="420">
-        <el-table-column label="时间" width="150" align="center">
+      <el-table v-loading="logLoading" :data="logs" size="small" border max-height="420"
+        :default-sort="{ prop: 'operTime', order: 'descending' }">
+        <el-table-column label="时间" prop="operTime" width="150" align="center" sortable>
           <template slot-scope="scope">{{ fmtTime(scope.row.operTime) }}</template>
         </el-table-column>
-        <el-table-column label="类型" width="90" align="center">
+        <el-table-column label="类型" prop="changeType" width="90" align="center" sortable>
           <template slot-scope="scope">{{ logTypeLabel(scope.row.changeType) }}</template>
         </el-table-column>
-        <el-table-column label="字段" prop="fieldName" width="130" />
-        <el-table-column label="原值" prop="oldValue" min-width="160" show-overflow-tooltip />
-        <el-table-column label="新值" prop="newValue" min-width="160" show-overflow-tooltip />
-        <el-table-column label="操作人" prop="operBy" width="100" align="center" />
+        <el-table-column label="字段" prop="fieldName" width="130" sortable />
+        <el-table-column label="原值" prop="oldValue" min-width="160" show-overflow-tooltip sortable />
+        <el-table-column label="新值" prop="newValue" min-width="160" show-overflow-tooltip sortable />
+        <el-table-column label="操作人" prop="operBy" width="100" align="center" sortable />
       </el-table>
       <div v-if="!logLoading && !logs.length" class="empty-tip">没有变更记录</div>
     </el-dialog>
@@ -210,6 +211,19 @@ import {
   listIndParam, indParamStats, indParamLogs, previewIndParamImport,
   importIndParam, updateIndParam, deleteIndParam
 } from '@/api/fileversion/indparam'
+
+import { applyTableSort } from '@/utils/fileversion/tableSort'
+
+/** 可排序列：该 SQL 无表别名，直接写列名 */
+const SORT_COLS = {
+  industrialCode: 'industrial_code',
+  customerName: 'customer_name',
+  chipModel: 'chip_model',
+  dataType: 'data_type',
+  reqFileName: 'req_file_name',
+  specName: 'spec_name',
+  projectType: 'project_type'
+}
 
 export default {
   name: 'IndParam',
@@ -283,11 +297,19 @@ export default {
       this.query.pageNum = 1
       this.getList()
     },
+    /** 表头排序：写进 query，取消时回落 create_time desc */
+    onSortChange(sort) {
+      applyTableSort(this.query, sort, SORT_COLS)
+      this.getList()
+    },
     resetQuery() {
       this.query = {
         pageNum: 1, pageSize: 20,
         industrialCode: null, customerName: null, chipModel: null, reqFileName: null,
-        dataType: null, projectType: null
+        dataType: null, projectType: null,
+        /* 重置只清筛选，表头排序保持 —— 否则箭头指向与实际排序会脱节 */
+        orderByColumn: this.query.orderByColumn,
+        isAsc: this.query.isAsc
       }
       this.onlyBlank = false
       this.onlyWarn = false

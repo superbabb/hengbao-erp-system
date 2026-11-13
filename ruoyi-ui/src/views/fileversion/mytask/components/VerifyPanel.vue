@@ -20,11 +20,11 @@
       <div v-if="systemTasks.length" class="verify-group-block">
         <el-table v-loading="upperVerifyLoading"
           :data="systemTasks" size="small" border style="margin-top:10px">
-          <el-table-column label="任务编号" prop="taskNo" width="130" align="center">
+          <el-table-column label="任务编号" prop="taskNo" width="130" align="center" sortable>
             <template slot-scope="scope">{{ scope.row.taskNo || '--' }}</template>
           </el-table-column>
           <el-table-column label="项目"
-            prop="projectName" min-width="200" show-overflow-tooltip>
+            prop="projectName" min-width="200" show-overflow-tooltip sortable>
             <template slot-scope="scope">{{ scope.row.projectName || '--' }}</template>
           </el-table-column>
           <el-table-column label="支线" width="110" align="center">
@@ -35,10 +35,10 @@
               <span v-else>--</span>
             </template>
           </el-table-column>
-          <el-table-column label="需求表数" width="100" align="center">
+          <el-table-column label="需求表数" prop="fileCount" width="100" align="center" sortable>
             <template slot-scope="scope">{{ scope.row.fileCount == null ? '--' : scope.row.fileCount }}</template>
           </el-table-column>
-          <el-table-column label="开发人员" width="150" align="center" show-overflow-tooltip>
+          <el-table-column label="开发人员" prop="devNames" width="150" align="center" show-overflow-tooltip sortable>
             <template slot-scope="scope">{{ scope.row.devNames || '--' }}</template>
           </el-table-column>
           <el-table-column label="状态" width="100" align="center">
@@ -63,12 +63,12 @@
       <div v-if="industrialTasks.length" class="verify-group-block">
       <el-table v-loading="upperVerifyLoading" :data="industrialTasks"
         size="small" border style="margin-top:10px">
-        <el-table-column label="任务编号" prop="taskNo" width="130" align="center">
+        <el-table-column label="任务编号" prop="taskNo" width="130" align="center" sortable>
           <template slot-scope="scope">{{ scope.row.taskNo || '--' }}</template>
         </el-table-column>
         <!-- 列头固定为「需求」：本块全是非系统线任务 -->
         <el-table-column label="需求"
-          prop="projectName" min-width="180" show-overflow-tooltip>
+          prop="projectName" min-width="180" show-overflow-tooltip sortable>
           <template slot-scope="scope">
             {{ scope.row.projectName || '--' }}
             <el-tag v-if="scope.row.lineType === 'system' && scope.row.projectId"
@@ -83,12 +83,14 @@
             <span v-else>--</span>
           </template>
         </el-table-column>
-        <el-table-column label="开发人员" width="110" align="center">
+        <el-table-column label="开发人员" prop="latestDevName" width="110" align="center"
+          sortable :sort-method="sortByLatestDevName">
           <template slot-scope="scope">{{ latestDevName(scope.row) }}</template>
         </el-table-column>
         <!-- 待验收提交时间：取待验收工序的 dev_finish_time。
              工业化线任务的 real_finish_time 不写入（恒为空），不能用。 -->
-        <el-table-column label="待验收提交时间" width="150" align="center">
+        <el-table-column label="待验收提交时间" prop="pendingFinishTime" width="150" align="center"
+          sortable :sort-method="sortByPendingFinishTime">
           <template slot-scope="scope">
             {{ parseTime(pendingProcessOf(scope.row).devFinishTime, '{y}-{m}-{d} {h}:{i}') || '--' }}
           </template>
@@ -246,6 +248,16 @@ export default {
     /** 同 verifiableProcessOf，但恒返回对象，模板里可直接取字段不判空 */
     pendingProcessOf(task) {
       return this.verifiableProcessOf(task) || {}
+    },
+    /** 开发人员列排序：与展示取值一致 */
+    sortByLatestDevName(a, b) {
+      return String(this.latestDevName(a)).localeCompare(String(this.latestDevName(b)), 'zh-CN')
+    },
+    /** 待验收提交时间列排序：与展示取值一致 */
+    sortByPendingFinishTime(a, b) {
+      const ta = this.pendingProcessOf(a).devFinishTime || ''
+      const tb = this.pendingProcessOf(b).devFinishTime || ''
+      return String(ta).localeCompare(String(tb))
     },
     /**
      * 任务下最新的被派发人员（按工序阶段取，而非任务级的 developUser*）。
