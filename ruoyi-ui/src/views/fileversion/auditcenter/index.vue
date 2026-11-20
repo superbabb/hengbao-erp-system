@@ -299,6 +299,11 @@
               </div>
             </el-alert>
           </template>
+          <el-form-item label="新文件">
+            <el-checkbox v-model="checkForm.markNewFile" :disabled="!!checkForm.mergeIntoFileId">
+              标注为新文件（无旧版需求表）
+            </el-checkbox>
+          </el-form-item>
           <el-form-item label="审核意见" prop="remark">
           <el-input id="remark" v-model="checkForm.remark" type="textarea" :rows="4" maxlength="1000" show-word-limit
             placeholder="请填写审核意见（必填）" />
@@ -366,6 +371,12 @@
           <div class="tip-text">
             选中后文件并入其作为新版本。留空创建新的需求表。
           </div>
+        </el-form-item>
+
+        <el-form-item label="新文件">
+          <el-checkbox v-model="archiveForm.markNewFile" :disabled="!!archiveForm.mergeIntoFileId">
+            标注为新文件（无旧版需求表）
+          </el-checkbox>
         </el-form-item>
 
         <el-form-item label="归档说明">
@@ -521,7 +532,9 @@ export default {
         // 目标目录 ID（目录树选中后回填）
         targetDirId: null,
         // 同系列命中时自动并入该需求，作为它的新版本
-        mergeIntoFileId: null
+        mergeIntoFileId: null,
+        // 归档后标注为新文件（无旧版需求表），默认勾选
+        markNewFile: true
       },
       checkRules: {
         checkResult: [{ required: true, message: '请选择审核结果', trigger: 'change' }],
@@ -539,7 +552,9 @@ export default {
         targetDirId: null,
         // 项目名与业务类型从目标目录继承，不在此表单
         mergeIntoFileId: null,
-        remark: ''
+        remark: '',
+        // 归档后标注为新文件（无旧版需求表），默认勾选
+        markNewFile: true
       },
       // 目标路径的树形下拉
       dirPopoverVisible: false,
@@ -1014,7 +1029,8 @@ export default {
         // S12：审核通过即自动归档，归档路径随审核一起提交
         targetPath: '',
         // 目标目录 ID（目录树选中后回填）
-        targetDirId: null
+        targetDirId: null,
+        markNewFile: true
       }
       // 并入候选与匹配结果都是弹窗级状态，打开前先清掉上一次的残留
       this.mergeTargets = []
@@ -1047,7 +1063,9 @@ export default {
           // 驳回时后端不会用到
           targetPath: passed ? this.checkForm.targetPath : null,
           // 通过时若命中同系列则并入该需求作为新版本，不生成新编号
-          mergeIntoFileId: passed ? (this.checkForm.mergeIntoFileId || null) : null
+          mergeIntoFileId: passed ? (this.checkForm.mergeIntoFileId || null) : null,
+          // 并入不产生新需求表，不标新
+          markNewFile: passed && !this.checkForm.mergeIntoFileId ? !!this.checkForm.markNewFile : false
         }).then(() => {
           this.$modal.msgSuccess('审核完成')
           this.checkVisible = false
@@ -1066,7 +1084,8 @@ export default {
         targetPath: '',
         targetDirId: null,
         mergeIntoFileId: null,
-        remark: ''
+        remark: '',
+        markNewFile: true
       }
       this.mergeTargets = []
       this.dirFilter = ''
@@ -1354,7 +1373,8 @@ export default {
           fileId: this.archiveForm.fileId,
           remark: this.archiveForm.remark,
           targetPath: target || null,
-          mergeIntoFileId: this.archiveForm.mergeIntoFileId || null
+          mergeIntoFileId: this.archiveForm.mergeIntoFileId || null,
+          markNewFile: merging ? false : !!this.archiveForm.markNewFile
         })
       }).then(res => {
         this.$modal.msgSuccess((res && res.msg) || '归档成功')

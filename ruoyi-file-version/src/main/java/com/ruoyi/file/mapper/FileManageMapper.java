@@ -54,7 +54,7 @@ public interface FileManageMapper {
      */
     List<FileManage> selectAuditCenterList(FileManage fileManage);
 
-    /** 待派发 · 普通需求表（不含组合成员） */
+    /** 待派发 · 普通需求表（不含组合成员，且当前版本未派发过） */
     List<FileManage> selectAssignableFiles(FileManage fileManage);
 
     /** 待派发 · 组合行（字段已对齐 selectFileManageVo 的列序） */
@@ -86,7 +86,7 @@ public interface FileManageMapper {
      * 首页统计：审核方视角（全局待办池，不限本人），按最新版本状态计数。
      * <p>
      * {@code pending} 待审核 —— 最新版本 = 10；
-     * {@code toAssign} 待派发 —— 文件级 = 40 且 最新版本 = 40。
+     * {@code toAssign} 待派发 —— 文件级 = 40 且 最新版本 = 40，且当前版本无组级派发记录。
      *
      * @return 统计结果
      */
@@ -254,6 +254,42 @@ public interface FileManageMapper {
      * @return 所有子孙集合（平铺）
      */
     List<FileManage> selectFileManageDescendants(FileManage fileManage);
+
+    /**
+     * 文件夹改路径：换父目录并更新自身路径。
+     *
+     * @param folderId   文件夹 ID
+     * @param parentId   新父目录 ID
+     * @param currentPath 新路径（含自身名、尾斜杠）
+     * @param updateBy   操作人
+     * @return 更新行数
+     */
+    int updateFolderLocation(@Param("folderId") String folderId,
+                             @Param("parentId") String parentId,
+                             @Param("currentPath") String currentPath,
+                             @Param("updateBy") String updateBy);
+
+    /**
+     * 文件夹改路径：批量替换子孙的 current_path 前缀。
+     *
+     * @param oldPrefix 原路径前缀（含尾斜杠）
+     * @param newPrefix 新路径前缀（含尾斜杠）
+     * @return 更新行数
+     */
+    int updateDescendantPaths(@Param("oldPrefix") String oldPrefix,
+                              @Param("newPrefix") String newPrefix);
+
+    /**
+     * 某目录下是否已有同名文件夹（排除自身）。
+     *
+     * @param parentId       父目录 ID
+     * @param fileName       文件夹名
+     * @param excludeFolderId 需排除的文件夹 ID
+     * @return 命中数
+     */
+    int countFolderByNameAndParent(@Param("parentId") String parentId,
+                                   @Param("fileName") String fileName,
+                                   @Param("excludeFolderId") String excludeFolderId);
 
     /**
      * 取归档信息区块要的六项。

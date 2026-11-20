@@ -121,6 +121,14 @@ public class FileManage extends BaseEntity
     private String hasPendingVersion;
 
     /**
+     * 是否已完成新旧匹配（0:否 1:是），仅作列表展示用，不落库。
+     * <p>
+     * 旧文件（doc/docx）看 sys_file.match_id；新文件（xls/xlsx）看
+     * sys_file_match.new_file_id 是否存在（商务组也算已处理）。
+     */
+    private String matchedFlag;
+
+    /**
      * 最新版本的审核状态（过渡期新增，非数据库直接列）。
      * <p>
      * 过渡期起，各页面的「状态」以**版本级**为准而非文件级：

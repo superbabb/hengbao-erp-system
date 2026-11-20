@@ -5,33 +5,24 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 <mapper namespace="com.ruoyi.file.mapper.SysIndParamMapper">
 
     <resultMap type="com.ruoyi.file.domain.SysIndParam" id="SysIndParamResult">
-        <id     property="paramId"         column="param_id"         />
-        <result property="sourceYear"      column="source_year"      />
-        <result property="customerName"    column="customer_name"    />
-        <result property="customerProduct" column="customer_product" />
-        <result property="chipModel"       column="chip_model"       />
-        <result property="dataType"        column="data_type"        />
-        <result property="reqFileName"     column="req_file_name"    />
-        <result property="specName"        column="spec_name"        />
-        <result property="industrialCode"  column="industrial_code"  />
-        <result property="cardType"        column="card_type"        />
-        <result property="pbocType"        column="pboc_type"        />
-        <result property="jointApp"        column="joint_app"        />
-        <result property="projectType"     column="project_type"     />
-        <result property="chipCraft"       column="chip_craft"       />
-        <result property="importBatch"     column="import_batch"     />
-        <result property="importWarn"      column="import_warn"      />
-        <result property="delFlag"         column="del_flag"         />
-        <result property="createBy"        column="create_by"        />
-        <result property="createTime"      column="create_time"      />
-        <result property="updateBy"        column="update_by"        />
-        <result property="updateTime"      column="update_time"      />
+        <id     property="paramId"        column="param_id"        />
+        <result property="chipModel"      column="chip_model"      />
+        <result property="dataType"       column="data_type"       />
+        <result property="reqFileName"    column="req_file_name"   />
+        <result property="specName"       column="spec_name"       />
+        <result property="industrialCode" column="industrial_code" />
+        <result property="importBatch"    column="import_batch"    />
+        <result property="importWarn"     column="import_warn"     />
+        <result property="delFlag"        column="del_flag"        />
+        <result property="createBy"       column="create_by"       />
+        <result property="createTime"     column="create_time"     />
+        <result property="updateBy"       column="update_by"       />
+        <result property="updateTime"     column="update_time"     />
     </resultMap>
 
     <sql id="cols">
-        param_id, source_year, customer_name, customer_product, chip_model, data_type,
-        req_file_name, spec_name, industrial_code, card_type, pboc_type, joint_app,
-        project_type, chip_craft, import_batch, import_warn, del_flag,
+        param_id, chip_model, data_type, req_file_name, spec_name, industrial_code,
+        import_batch, import_warn, del_flag,
         create_by, create_time, update_by, update_time
     </sql>
 
@@ -43,6 +34,18 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         select top 1 <include refid="cols"/>
           from sys_ind_param
          where industrial_code = #{industrialCode} and del_flag = '0'
+    </select>
+
+    <!-- 五要素不重复键：芯片型号 + 数据类型 + 项目需求表名 + 生产规范名称 + 工业化编号 -->
+    <select id="selectByKey5" resultMap="SysIndParamResult">
+        select top 1 <include refid="cols"/>
+          from sys_ind_param
+         where chip_model = #{chipModel}
+           and data_type = #{dataType}
+           and req_file_name = #{reqFileName}
+           and spec_name = #{specName}
+           and industrial_code = #{industrialCode}
+           and del_flag = '0'
     </select>
 
     <select id="countImportByHash" resultType="int">
@@ -57,9 +60,6 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <if test="industrialCode != null and industrialCode != ''">
             and industrial_code like concat('%', #{industrialCode}, '%')
         </if>
-        <if test="customerName != null and customerName != ''">
-            and customer_name like concat('%', #{customerName}, '%')
-        </if>
         <if test="chipModel != null and chipModel != ''">
             and chip_model like concat('%', #{chipModel}, '%')
         </if>
@@ -72,14 +72,12 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <if test="dataType != null and dataType != ''">
             and data_type = #{dataType}
         </if>
-        <if test="projectType != null and projectType != ''">
-            and project_type = #{projectType}
+        <!-- 匹配状态：unmatched 未匹配（spec_name 空）/ matched 已匹配 -->
+        <if test='params.matchState != null and params.matchState == "unmatched"'>
+            and spec_name = ''
         </if>
-        <if test="sourceYear != null and sourceYear != ''">
-            and source_year = #{sourceYear}
-        </if>
-        <if test='params.blankCode != null and params.blankCode == "1"'>
-            and (industrial_code is null or industrial_code = '')
+        <if test='params.matchState != null and params.matchState == "matched"'>
+            and spec_name &lt;&gt; ''
         </if>
         <if test='params.hasWarn != null and params.hasWarn == "1"'>
             and import_warn is not null and import_warn &lt;&gt; ''
@@ -89,34 +87,22 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 
     <insert id="insert" parameterType="com.ruoyi.file.domain.SysIndParam">
         insert into sys_ind_param (
-            param_id, source_year, customer_name, customer_product, chip_model, data_type,
-            req_file_name, spec_name, industrial_code, card_type, pboc_type, joint_app,
-            project_type, chip_craft, import_batch, import_warn, del_flag,
-            create_by, create_time
+            param_id, chip_model, data_type, req_file_name, spec_name, industrial_code,
+            import_batch, import_warn, del_flag, create_by, create_time
         ) values (
-            #{paramId}, #{sourceYear}, #{customerName}, #{customerProduct}, #{chipModel}, #{dataType},
-            #{reqFileName}, #{specName}, #{industrialCode}, #{cardType}, #{pbocType}, #{jointApp},
-            #{projectType}, #{chipCraft}, #{importBatch}, #{importWarn}, '0',
-            #{createBy}, getdate()
+            #{paramId}, #{chipModel}, #{dataType}, #{reqFileName}, #{specName}, #{industrialCode},
+            #{importBatch}, #{importWarn}, '0', #{createBy}, getdate()
         )
     </insert>
 
     <update id="update" parameterType="com.ruoyi.file.domain.SysIndParam">
         update sys_ind_param
         <set>
-            <if test="sourceYear != null">source_year = #{sourceYear},</if>
-            <if test="customerName != null">customer_name = #{customerName},</if>
-            <if test="customerProduct != null">customer_product = #{customerProduct},</if>
             <if test="chipModel != null">chip_model = #{chipModel},</if>
             <if test="dataType != null">data_type = #{dataType},</if>
             <if test="reqFileName != null">req_file_name = #{reqFileName},</if>
             <if test="specName != null">spec_name = #{specName},</if>
             <if test="industrialCode != null">industrial_code = #{industrialCode},</if>
-            <if test="cardType != null">card_type = #{cardType},</if>
-            <if test="pbocType != null">pboc_type = #{pbocType},</if>
-            <if test="jointApp != null">joint_app = #{jointApp},</if>
-            <if test="projectType != null">project_type = #{projectType},</if>
-            <if test="chipCraft != null">chip_craft = #{chipCraft},</if>
             <if test="importBatch != null">import_batch = #{importBatch},</if>
             <if test="importWarn != null">import_warn = #{importWarn},</if>
             update_by = #{updateBy},
@@ -129,11 +115,6 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         update sys_ind_param set del_flag = '1', update_by = #{updateBy}, update_time = getdate()
          where param_id = #{paramId}
     </update>
-
-    <select id="countBlank" resultType="int">
-        select count(1) from sys_ind_param
-         where del_flag = '0' and (industrial_code is null or industrial_code = '')
-    </select>
 
     <!-- ==================== 变更日志 ==================== -->
 

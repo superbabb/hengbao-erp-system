@@ -10,13 +10,6 @@ export function listIndParam(query) {
   })
 }
 
-export function indParamStats() {
-  return request({
-    url: '/system/file/indparam/stats',
-    method: 'get'
-  })
-}
-
 export function getIndParam(paramId) {
   return request({
     url: '/system/file/indparam/' + paramId,

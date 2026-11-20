@@ -260,6 +260,7 @@ public class FileManageServiceImpl implements IFileManageService {
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public AjaxResult moveFile(String fileId, String targetPath) {
         return filePathHandler.moveFile(fileId, targetPath);
     }

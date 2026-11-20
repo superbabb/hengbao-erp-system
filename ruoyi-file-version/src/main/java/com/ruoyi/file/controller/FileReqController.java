@@ -128,6 +128,11 @@ public class FileReqController extends BaseController
             dto.setMergeIntoFileId(hasMerge ? mergeIntoFileId : null);
             dto.setProjectName(body.get("projectName") == null ? null : String.valueOf(body.get("projectName")));
             dto.setRemark("审核通过后自动归档");
+            /* 审核弹窗默认勾选「标注为新文件」，未传时按不标处理 */
+            if (body.get("markNewFile") != null)
+            {
+                dto.setMarkNewFile(Boolean.valueOf(String.valueOf(body.get("markNewFile"))));
+            }
             if (rawTags instanceof java.util.List)
             {
                 java.util.List<String> tags = new java.util.ArrayList<>();

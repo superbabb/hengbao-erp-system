@@ -2,7 +2,7 @@
   <el-dialog title="修改路径" :visible="visible" append-to-body :close-on-click-modal="false"
     custom-class="modern-dialog app-dialog" @update:visible="handleVisibleUpdate">
     <el-form label-width="90px">
-      <el-form-item label="文件名称">
+      <el-form-item :label="form.isFolder ? '文件夹名称' : '文件名称'">
         <span style="color:#606266">{{ form.fileName }}</span>
       </el-form-item>
       <el-form-item label="当前路径">

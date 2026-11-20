@@ -37,6 +37,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <result property="currentVersionCreateTime" column="current_version_create_time" />
         <result property="hasPendingAudit" column="has_pending_audit" />
         <result property="hasPendingVersion" column="has_pending_version" />
+        <result property="matchedFlag"      column="matched_flag"      />
         <!-- 待派发页的组合行标记；其余页签不查这两列，为 null -->
         <result property="rowType"      column="row_type"      />
         <result property="comboId"      column="combo_id"      />
@@ -233,7 +234,16 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                lv.create_time as current_version_create_time,
                svu.nick_name as current_version_create_by_nick_name,
         case when EXISTS (select 1 from sys_file_audit fa where fa.file_id = sf.file_id and fa.audit_status = '0') then '1' else '0' end as has_pending_audit,
-        case when EXISTS (select 1 from sys_file_version pv where pv.file_id = sf.file_id and pv.audit_status = '10') then '1' else '0' end as has_pending_version
+        case when EXISTS (select 1 from sys_file_version pv where pv.file_id = sf.file_id and pv.audit_status = '10') then '1' else '0' end as has_pending_version,
+        <!--
+          新旧匹配标记：旧文件看 match_id，新文件看 sys_file_match.new_file_id。
+          文件夹与未匹配的文件都给 '0'，前端只在 '1' 时显示新旧标签。
+        -->
+        case when sf.is_folder = '1' then '0'
+             when sf.match_id is not null then '1'
+             when exists (select 1 from sys_file_match m
+                           where m.new_file_id = sf.file_id and m.del_flag = '0') then '1'
+             else '0' end as matched_flag
         from sys_file sf 
         <!--
           sys_user 按 user_name 去重后再关联，保证一个文件只出一行：
@@ -516,7 +526,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
       首页统计：审核方视角。不限定本人
 
       待派发 = 普通表行数 + 组合行数，与审核中心「待派发」的两条查询逐条对齐：
-        普通表：40/40，且不属于任何未删除的组合（组合成员由组合行代表）
+        普通表：40/40，不属于任何未删除的组合，且当前版本无组级派发记录
         组合行：未删除且未派发（status='0'）的组合
       两边口径必须同源，否则成员表被组合接管后长期挂在 40，首页会一直多算。
     -->
@@ -536,7 +546,13 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                        and not exists (select 1 from sys_req_combo_item ci
                                          join sys_req_combo c on c.combo_id = ci.combo_id
                                         where ci.file_id = f2.file_id
-                                          and c.del_flag = '0')), 0)
+                                          and c.del_flag = '0')
+                       and not exists (select 1 from sys_file_assign a
+                                         join sys_file_version cv
+                                           on cv.file_id = f2.file_id and cv.is_current = '1'
+                                        where a.file_id = f2.file_id
+                                          and a.version_id = cv.version_id
+                                          and a.assign_level = 'group')), 0)
             /* 组合行：与 selectAssignableCombos 逐字一致 */
             + isnull((select count(1) from sys_req_combo c2
                        where c2.del_flag = '0' and c2.status = '0'), 0) as toAssign,
@@ -592,8 +608,13 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     </select>
 
     <!--
-      待派发 · 普通需求表：文件级 40 且最新版本级 40，且不属于任何组合。
+      待派发 · 普通需求表：文件级 40 且最新版本级 40，且不属于任何组合，
+      且当前版本还没有组级派发记录。
       组合成员表由 selectAssignableCombos 的组合行代表，不再单独出现。
+
+      已派发过的（含已关闭）不再出现：关闭即该线路终点，退回 40 只为了等新版本，
+      不是重新派发。新版本归档时 is_current 切到新版本，新版本无派发记录，
+      列表自动恢复。
     -->
     <select id="selectAssignableFiles" parameterType="FileManage" resultMap="FileManageResult">
         <include refid="selectFileManageVo" />
@@ -604,6 +625,12 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
           and not exists (select 1 from sys_req_combo_item ci
                             join sys_req_combo c on c.combo_id = ci.combo_id
                            where ci.file_id = sf.file_id and c.del_flag = '0')
+          and not exists (select 1 from sys_file_assign a
+                            join sys_file_version cv
+                              on cv.file_id = sf.file_id and cv.is_current = '1'
+                           where a.file_id = sf.file_id
+                             and a.version_id = cv.version_id
+                             and a.assign_level = 'group')
         <if test="fileName != null and fileName != ''">
           and (sf.file_name like concat('%', #{fileName}, '%')
                or lv.original_name like concat('%', #{fileName}, '%'))
@@ -648,6 +675,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                cast(null as nvarchar(30)) as current_version_create_by_nick_name,
                '0' as has_pending_audit,
                '0' as has_pending_version,
+               '0' as matched_flag,
                'combo' as row_type,
                c.combo_id
           from sys_req_combo c
@@ -705,6 +733,45 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             </choose>
         </where>
         order by sf.current_path asc
+    </select>
+
+    <!--
+      文件夹改路径：换父目录 + 更新自身路径。
+      子孙路径由 updateDescendantPaths 单独批量替换。
+    -->
+    <update id="updateFolderLocation">
+        update sys_file
+           set parent_id    = #{parentId},
+               current_path = #{currentPath},
+               update_by    = #{updateBy},
+               update_time  = getdate()
+         where file_id = #{folderId}
+           and is_folder = '1'
+    </update>
+
+    <!--
+      把子孙的 current_path 前缀从 oldPrefix 换成 newPrefix。
+      like 里的 % _ [ 必须转义 —— 路径里大量下划线，不转义会误伤。
+    -->
+    <update id="updateDescendantPaths">
+        update sys_file
+           set current_path = #{newPrefix} + substring(current_path, len(#{oldPrefix}) + 1, 400)
+         where current_path like
+               replace(replace(replace(replace(#{oldPrefix}, '!', '!!'),
+                                       '%', '!%'), '_', '!_'), '[', '![') + '%'
+               escape '!'
+    </update>
+
+    <!-- 某目录下是否已有同名文件夹（排除自身） -->
+    <select id="countFolderByNameAndParent" resultType="int">
+        select count(1) from sys_file
+         where parent_id = #{parentId}
+           and file_name = #{fileName}
+           and is_folder = '1'
+           and (delete_flag is null or delete_flag = '0')
+        <if test="excludeFolderId != null and excludeFolderId != ''">
+           and file_id &lt;&gt; #{excludeFolderId}
+        </if>
     </select>
 
     <!-- 根据路径和名称查询目录 -->

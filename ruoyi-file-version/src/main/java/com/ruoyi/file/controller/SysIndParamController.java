@@ -31,8 +31,7 @@ public class SysIndParamController extends BaseController
 
     /** 参数总表的排序列，与前端 indparam 页表头一致（该 SQL 无表别名） */
     private static final List<String> SORT_COLUMNS = Arrays.asList(
-            "industrial_code", "customer_name", "chip_model", "data_type",
-            "req_file_name", "spec_name", "project_type");
+            "industrial_code", "chip_model", "data_type", "req_file_name", "spec_name");
 
     /** 分页列表 */
     @PreAuthorize("@ss.hasPermi('system:ind:param:list')")
@@ -42,16 +41,6 @@ public class SysIndParamController extends BaseController
         startPage(SORT_COLUMNS);
         List<SysIndParam> list = sysIndParamService.selectList(query);
         return getDataTable(list);
-    }
-
-    /** 统计：待补号行数，供列表页顶部展示 */
-    @PreAuthorize("@ss.hasPermi('system:ind:param:list')")
-    @GetMapping("/stats")
-    public AjaxResult stats()
-    {
-        Map<String, Object> data = new LinkedHashMap<>();
-        data.put("blankCode", sysIndParamService.countBlank());
-        return AjaxResult.success(data);
     }
 
     @PreAuthorize("@ss.hasPermi('system:ind:param:list')")

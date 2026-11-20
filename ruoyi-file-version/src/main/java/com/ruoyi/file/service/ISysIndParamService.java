@@ -21,16 +21,13 @@ public interface ISysIndParamService
 
     List<SysIndParamLog> selectLogs(String paramId);
 
-    /** 待补号行数 */
-    int countBlank();
-
     /**
      * 导入预览：只解析不落库，返回表头映射结果、行数与异常统计。
      */
     Map<String, Object> previewImport(MultipartFile file);
 
     /**
-     * 执行导入：以工业化编号幂等 upsert，宽松收严格标。
+     * 执行导入：按五要素键幂等 upsert；工业化编号为空的行剔除。
      */
     AjaxResult doImport(MultipartFile file);
 

@@ -206,8 +206,12 @@ public class FilePathHandler {
      */
     public AjaxResult moveFile(String fileId, String targetPath) {
         FileManage fileManage = fileManageMapper.selectFileManageById(fileId);
-        if (fileManage == null || !"0".equals(fileManage.getIsFolder())) {
-            return AjaxResult.error("文件不存在或不是文件，无法修改路径");
+        if (fileManage == null) {
+            return AjaxResult.error("文件不存在");
+        }
+        // 文件夹走单独分支：改路径要连带搬整棵子树
+        if ("1".equals(fileManage.getIsFolder())) {
+            return moveFolder(fileManage, targetPath);
         }
         if (StringUtils.isEmpty(targetPath)) {
             return AjaxResult.error("目标路径不能为空");
@@ -237,6 +241,68 @@ public class FilePathHandler {
         if (!Objects.equals(newName, originalName)) {
             return AjaxResult.success("修改路径成功，目标目录存在同名文件，已自动重命名为 " + newName);
         }
+        return AjaxResult.success("修改路径成功");
+    }
+
+    /**
+     * 文件夹修改路径：换目标父目录，并把整棵子树的 current_path 前缀一起换掉。
+     * <p>
+     * 目标只能是已存在的文件夹（即新父目录），不支持直接移到根。
+     * 同名不自动改名：文件改名只影响一行，文件夹改名会让整棵子树路径全变。
+     * 事务在调用方（FileManageServiceImpl.moveFile）开启 —— 同类内部调用不会走代理。
+     *
+     * @param folder     待移动的文件夹
+     * @param targetPath 目标父目录路径（含尾斜杠）
+     * @return 结果
+     */
+    public AjaxResult moveFolder(FileManage folder, String targetPath) {
+        if (StringUtils.isEmpty(targetPath)) {
+            return AjaxResult.error("目标路径不能为空");
+        }
+        String normalized = targetPath.trim();
+        if (!normalized.startsWith("/")) {
+            normalized = "/" + normalized;
+        }
+        if (!normalized.endsWith("/")) {
+            normalized = normalized + "/";
+        }
+
+        String folderId = folder.getFileId();
+        String oldPath = folder.getCurrentPath();
+        if (StringUtils.isEmpty(oldPath)) {
+            return AjaxResult.error("该文件夹没有路径信息，无法移动");
+        }
+        String folderName = folder.getFileName();
+
+        // 目标父目录必须存在
+        String targetParentId = resolveDirectoryPath(normalized, SecurityUtils.getUsername());
+        if (targetParentId == null) {
+            return AjaxResult.error("目标目录不存在，请先创建该目录");
+        }
+
+        String newPath = normalized + folderName + "/";
+
+        // 原地不动直接返回，避免无意义的批量更新
+        if (Objects.equals(newPath, oldPath)) {
+            return AjaxResult.success("路径未变化");
+        }
+        // 防环：目标不能是自己，也不能是自己的子孙
+        if (normalized.equals(oldPath) || normalized.startsWith(oldPath)) {
+            return AjaxResult.error("不能把文件夹移动到它自身或其子文件夹下");
+        }
+        if (folderId.equals(targetParentId)) {
+            return AjaxResult.error("不能把文件夹移动到它自身或其子文件夹下");
+        }
+
+        // 同名文件夹不自动改名
+        if (fileManageMapper.countFolderByNameAndParent(targetParentId, folderName, folderId) > 0) {
+            return AjaxResult.error("目标目录下已存在同名文件夹「" + folderName + "」");
+        }
+
+        String user = SecurityUtils.getUsername();
+        fileManageMapper.updateFolderLocation(folderId, targetParentId, newPath, user);
+        // 子孙按前缀批量前移（含文件与子文件夹）
+        fileManageMapper.updateDescendantPaths(oldPath, newPath);
         return AjaxResult.success("修改路径成功");
     }
 

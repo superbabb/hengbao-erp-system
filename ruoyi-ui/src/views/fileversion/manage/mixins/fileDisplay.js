@@ -97,6 +97,17 @@ export default {
     uploadTimeText(item) {
       const t = item.currentVersionCreateTime || item.createTime
       return t ? this.parseTime(t, '{y}-{m}-{d} {h}:{i}') : '--'
+    },
+    /** 是否已完成新旧匹配（后端 matched_flag）：未匹配的文件不显示新旧标签 */
+    isMatchedFile(item) {
+      return !!item && item.matchedFlag === '1'
+    },
+    /** 新旧角色：doc/docx 为旧，xls/xlsx 为新；其他类型返回空串 */
+    matchRoleLabel(item) {
+      const t = ((item && item.fileType) || '').toLowerCase()
+      if (t === 'doc' || t === 'docx') return '旧'
+      if (t === 'xls' || t === 'xlsx') return '新'
+      return ''
     }
   }
 }

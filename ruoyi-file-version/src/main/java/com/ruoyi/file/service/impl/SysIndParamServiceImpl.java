@@ -33,6 +33,8 @@ import org.springframework.web.multipart.MultipartFile;
 
 /**
  * 工业化参数总表 Service 实现
+ * <p>
+ * 只处理 5 个业务列：芯片型号 / 数据类型 / 项目需求表名 / 生产规范名称 / 工业化编号。
  *
  * @author ruoyi
  */
@@ -51,24 +53,14 @@ public class SysIndParamServiceImpl implements ISysIndParamService
     private static final int CODE_STD_LEN = 14;
 
     private static final List<String> DATA_TYPES = java.util.Arrays.asList("正式数据", "测试数据", "无数据");
-    private static final List<String> PROJECT_TYPES = java.util.Arrays.asList("成品卡", "半成品卡");
 
     /**
-     * 表头名 → 字段名。同时支持标准名与常见别名；
+     * 表头名 → 字段名，只识别 5 个业务列。
      * 匹配时先做去空格小写，故别名也用小写。
      */
     private static final Map<String, String> HEADER_MAP = new HashMap<>();
     static
     {
-        HEADER_MAP.put("数据来源年份", "sourceYear");
-        HEADER_MAP.put("年份", "sourceYear");
-        HEADER_MAP.put("来源年份", "sourceYear");
-        HEADER_MAP.put("客户名称", "customerName");
-        HEADER_MAP.put("客户", "customerName");
-        HEADER_MAP.put("客户名", "customerName");
-        HEADER_MAP.put("客户产品名称", "customerProduct");
-        HEADER_MAP.put("产品名称", "customerProduct");
-        HEADER_MAP.put("客户产品", "customerProduct");
         HEADER_MAP.put("芯片型号", "chipModel");
         HEADER_MAP.put("芯片", "chipModel");
         HEADER_MAP.put("数据类型", "dataType");
@@ -82,17 +74,6 @@ public class SysIndParamServiceImpl implements ISysIndParamService
         HEADER_MAP.put("工业化编号", "industrialCode");
         HEADER_MAP.put("编号", "industrialCode");
         HEADER_MAP.put("工业化编码", "industrialCode");
-        HEADER_MAP.put("卡种类型", "cardType");
-        HEADER_MAP.put("卡种", "cardType");
-        HEADER_MAP.put("卡类型", "cardType");
-        HEADER_MAP.put("pboc2.0/3.0", "pbocType");
-        HEADER_MAP.put("pboc", "pbocType");
-        HEADER_MAP.put("pboc标准", "pbocType");
-        HEADER_MAP.put("联名应用", "jointApp");
-        HEADER_MAP.put("联名", "jointApp");
-        HEADER_MAP.put("项目类型", "projectType");
-        HEADER_MAP.put("芯片个人化工艺", "chipCraft");
-        HEADER_MAP.put("个人化工艺", "chipCraft");
     }
 
     @Autowired
@@ -114,12 +95,6 @@ public class SysIndParamServiceImpl implements ISysIndParamService
     public List<SysIndParamLog> selectLogs(String paramId)
     {
         return StringUtils.isEmpty(paramId) ? new ArrayList<>() : sysIndParamMapper.selectLogs(paramId);
-    }
-
-    @Override
-    public int countBlank()
-    {
-        return sysIndParamMapper.countBlank();
     }
 
     /* ================================================================
@@ -146,6 +121,9 @@ public class SysIndParamServiceImpl implements ISysIndParamService
         out.put("ok", parsed.errors.isEmpty());
         out.put("errors", parsed.errors);
         out.put("totalRows", parsed.rows.size());
+        // 工业化编号为空的行不入库，预览时先把数量报出来
+        out.put("droppedRows", parsed.droppedRows);
+        out.put("importableRows", parsed.rows.size() - parsed.droppedRows);
         out.put("mappedColumns", parsed.mappedColumns);
         out.put("ignoredColumns", parsed.ignoredColumns);
         out.put("warnSummary", parsed.warnSummary);
@@ -191,35 +169,37 @@ public class SysIndParamServiceImpl implements ISysIndParamService
             row.setImportBatch(batchNo);
             row.setCreateBy(operUser);
             row.setUpdateBy(operUser);
+            // spec_name 是唯一键的一列，不能留 NULL（SQL Server 把 NULL 当相等会撞唯一索引）
+            if (row.getSpecName() == null)
+            {
+                row.setSpecName("");
+            }
 
             String code = trimToNull(row.getIndustrialCode());
-            if (code != null)
+            if (code == null)
             {
-                SysIndParam existing = sysIndParamMapper.selectByCode(code);
-                if (existing != null)
-                {
-                    row.setParamId(existing.getParamId());
-                    sysIndParamMapper.update(row);
-                    updated++;
-                }
-                else
-                {
-                    row.setParamId(newId());
-                    sysIndParamMapper.insert(row);
-                    inserted++;
-                }
+                // 工业化编号为空的行不入库（业务方 2026-11-16 决定）
+                skipped++;
+                continue;
+            }
+            SysIndParam existing = sysIndParamMapper.selectByKey5(
+                    row.getChipModel(), row.getDataType(), row.getReqFileName(),
+                    row.getSpecName(), code);
+            if (existing != null)
+            {
+                row.setParamId(existing.getParamId());
+                sysIndParamMapper.update(row);
+                updated++;
             }
             else
             {
-                // 空编号是真实的未分号记录（同一产品可有多条），必须逐行保留，
-                // 不能按三要素合并 —— 重复导入由文件指纹拦。
                 row.setParamId(newId());
                 sysIndParamMapper.insert(row);
                 inserted++;
             }
         }
 
-        // 导入只记批次，不逐字段记日志：2213 行逐字段会淹没有效信息
+        // 导入只记批次，不逐字段记日志
         SysIndParamLog summary = new SysIndParamLog();
         summary.setLogId(newId());
         summary.setParamId("");
@@ -261,9 +241,19 @@ public class SysIndParamServiceImpl implements ISysIndParamService
         }
         param.setUpdateBy(SecurityUtils.getUsername());
 
-        // 编号改动要判重：唯一索引兜底，但先给出可读提示
+        // 编号不允许清空：库内该列是 NOT NULL，且空编号不参与入库
         String newCode = trimToNull(param.getIndustrialCode());
-        if (newCode != null && !newCode.equals(old.getIndustrialCode()))
+        if (newCode == null)
+        {
+            return AjaxResult.error("工业化编号不能为空");
+        }
+        if (param.getSpecName() == null)
+        {
+            param.setSpecName("");
+        }
+
+        // 编号改动要判重：唯一索引兜底，但先给出可读提示
+        if (!newCode.equals(old.getIndustrialCode()))
         {
             SysIndParam dup = sysIndParamMapper.selectByCode(newCode);
             if (dup != null && !dup.getParamId().equals(old.getParamId()))
@@ -281,18 +271,11 @@ public class SysIndParamServiceImpl implements ISysIndParamService
     private void writeEditLogs(SysIndParam old, SysIndParam upd)
     {
         Map<String, String[]> fields = new LinkedHashMap<>();
-        fields.put("industrialCode", new String[] {"工业化编号", old.getIndustrialCode(), upd.getIndustrialCode()});
-        fields.put("specName", new String[] {"生产规范名称", old.getSpecName(), upd.getSpecName()});
-        fields.put("customerName", new String[] {"客户名称", old.getCustomerName(), upd.getCustomerName()});
-        fields.put("customerProduct", new String[] {"客户产品名称", old.getCustomerProduct(), upd.getCustomerProduct()});
         fields.put("chipModel", new String[] {"芯片型号", old.getChipModel(), upd.getChipModel()});
         fields.put("dataType", new String[] {"数据类型", old.getDataType(), upd.getDataType()});
         fields.put("reqFileName", new String[] {"项目需求表名称", old.getReqFileName(), upd.getReqFileName()});
-        fields.put("cardType", new String[] {"卡种类型", old.getCardType(), upd.getCardType()});
-        fields.put("pbocType", new String[] {"PBOC", old.getPbocType(), upd.getPbocType()});
-        fields.put("jointApp", new String[] {"联名应用", old.getJointApp(), upd.getJointApp()});
-        fields.put("projectType", new String[] {"项目类型", old.getProjectType(), upd.getProjectType()});
-        fields.put("chipCraft", new String[] {"芯片个人化工艺", old.getChipCraft(), upd.getChipCraft()});
+        fields.put("specName", new String[] {"生产规范名称", old.getSpecName(), upd.getSpecName()});
+        fields.put("industrialCode", new String[] {"工业化编号", old.getIndustrialCode(), upd.getIndustrialCode()});
 
         String operUser = SecurityUtils.getUsername();
         for (Map.Entry<String, String[]> e : fields.entrySet())
@@ -344,6 +327,8 @@ public class SysIndParamServiceImpl implements ISysIndParamService
         List<String> ignoredColumns = new ArrayList<>();
         Map<String, Integer> warnSummary = new LinkedHashMap<>();
         List<SysIndParam> rows = new ArrayList<>();
+        /** 工业化编号为空、将被剔除的行数 */
+        int droppedRows;
         List<Map<String, Object>> sample = new ArrayList<>();
 
         /** 列索引 → 字段名，未识别的列为 null */
@@ -398,6 +383,7 @@ public class SysIndParamServiceImpl implements ISysIndParamService
                 String field = HEADER_MAP.get(key);
                 if (field == null)
                 {
+                    // 未识别的列（客户、年份、卡种等 8 列）直接忽略，不报错
                     p.ignoredColumns.add(raw);
                     continue;
                 }
@@ -451,6 +437,10 @@ public class SysIndParamServiceImpl implements ISysIndParamService
                     return p;
                 }
                 p.rows.add(param);
+                if (trimToNull(param.getIndustrialCode()) == null)
+                {
+                    p.droppedRows++;
+                }
                 if (p.sample.size() < 5)
                 {
                     p.sample.add(toSample(param));
@@ -496,6 +486,12 @@ public class SysIndParamServiceImpl implements ISysIndParamService
             setField(param, field, cut);
         }
 
+        // spec_name 参与唯一键，空值统一转空串
+        if (param.getSpecName() == null)
+        {
+            param.setSpecName("");
+        }
+
         // 编号格式：只警告不拒绝（历史数据 178 行非标准，7 行非十六进制）
         String code = trimToNull(param.getIndustrialCode());
         if (code != null)
@@ -514,11 +510,6 @@ public class SysIndParamServiceImpl implements ISysIndParamService
         if (dt != null && !DATA_TYPES.contains(dt))
         {
             warns.add("数据类型异常:" + dt);
-        }
-        String pt = trimToNull(param.getProjectType());
-        if (pt != null && !PROJECT_TYPES.contains(pt))
-        {
-            warns.add("项目类型异常:" + pt);
         }
 
         if (!warns.isEmpty())
@@ -592,19 +583,11 @@ public class SysIndParamServiceImpl implements ISysIndParamService
     {
         switch (field)
         {
-            case "sourceYear":      return 20;
-            case "customerName":    return 200;
-            case "customerProduct": return 300;
             case "chipModel":       return 100;
             case "dataType":        return 20;
             case "reqFileName":     return 500;
             case "specName":        return 500;
             case "industrialCode":  return 50;
-            case "cardType":        return 100;
-            case "pbocType":        return 50;
-            case "jointApp":        return 200;
-            case "projectType":     return 50;
-            case "chipCraft":       return 300;
             default:                return 500;
         }
     }
@@ -613,39 +596,24 @@ public class SysIndParamServiceImpl implements ISysIndParamService
     {
         switch (field)
         {
-            case "sourceYear":      return "年份";
-            case "customerName":    return "客户名称";
-            case "customerProduct": return "客户产品名称";
             case "chipModel":       return "芯片型号";
             case "dataType":        return "数据类型";
             case "reqFileName":     return "项目需求表名称";
             case "specName":        return "生产规范名称";
             case "industrialCode":  return "工业化编号";
-            case "cardType":        return "卡种类型";
-            case "pbocType":        return "PBOC";
-            case "jointApp":        return "联名应用";
-            case "projectType":     return "项目类型";
-            case "chipCraft":       return "芯片个人化工艺";
             default:                return field;
         }
     }
+
     private void setField(SysIndParam p, String field, String value)
     {
         switch (field)
         {
-            case "sourceYear":      p.setSourceYear(value); break;
-            case "customerName":    p.setCustomerName(value); break;
-            case "customerProduct": p.setCustomerProduct(value); break;
             case "chipModel":       p.setChipModel(value); break;
             case "dataType":        p.setDataType(value); break;
             case "reqFileName":     p.setReqFileName(value); break;
             case "specName":        p.setSpecName(value); break;
             case "industrialCode":  p.setIndustrialCode(value); break;
-            case "cardType":        p.setCardType(value); break;
-            case "pbocType":        p.setPbocType(value); break;
-            case "jointApp":        p.setJointApp(value); break;
-            case "projectType":     p.setProjectType(value); break;
-            case "chipCraft":       p.setChipCraft(value); break;
             default: break;
         }
     }
@@ -654,11 +622,10 @@ public class SysIndParamServiceImpl implements ISysIndParamService
     {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("industrialCode", p.getIndustrialCode());
-        m.put("customerName", p.getCustomerName());
         m.put("chipModel", p.getChipModel());
         m.put("dataType", p.getDataType());
         m.put("reqFileName", p.getReqFileName());
-        m.put("projectType", p.getProjectType());
+        m.put("specName", p.getSpecName());
         m.put("importWarn", p.getImportWarn());
         return m;
     }

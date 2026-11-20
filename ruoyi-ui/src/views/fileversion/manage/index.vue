@@ -236,8 +236,10 @@ export default {
       versionFileList: [],
       versionUploadUrl: process.env.VUE_APP_BASE_API + '/system/file/upload/version',
       moveDialogVisible: false,
-      moveForm: { fileId: null, fileName: null, currentPath: null, targetPath: null },
+      moveForm: { fileId: null, fileName: null, currentPath: null, targetPath: null, isFolder: false },
       moveLoading: false,
+      /* 文件夹改路径时要排除的路径前缀（自身及其子孙），防止把文件夹移进自己 */
+      moveExcludePath: null,
       /* 目标路径的候选目录（懒加载一次）；每项形如 { value: '/A/B/' } */
       dirOptions: [],
       dirOptionsLoading: false,
@@ -912,14 +914,29 @@ export default {
       });
     },
     handleMovePath(item) {
+      const isFolder = item.isFolder === '1'
       this.moveForm = {
         fileId: item.fileId,
         fileName: item.fileName,
         currentPath: item.currentPath,
-        targetPath: item.currentPath
-      };
-      this.moveDialogVisible = true;
-      this.loadDirOptions();
+        // 文件：目标就是所在目录；文件夹：目标是父目录，根级文件夹没有父目录可推，留空让用户选
+        targetPath: isFolder ? this.parentPathOf(item) : item.currentPath,
+        isFolder
+      }
+      // 文件夹改路径时，候选里要排掉自身及子孙，否则能选到非法目标
+      this.moveExcludePath = isFolder ? item.currentPath : null
+      this.moveDialogVisible = true
+      this.loadDirOptions()
+    },
+    /** 由文件夹完整路径推出父目录路径；根级文件夹返回空串 */
+    parentPathOf(item) {
+      if (!item.parentId || item.parentId === 'root') {
+        return ''
+      }
+      const raw = item.currentPath || ''
+      const trimmed = raw.endsWith('/') ? raw.slice(0, -1) : raw
+      const idx = trimmed.lastIndexOf('/')
+      return idx > 0 ? trimmed.slice(0, idx + 1) : ''
     },
     /**
      * 拉一次全部目录作为「目标路径」的候选源。
@@ -971,7 +988,11 @@ export default {
      *   ③ 同分按路径长度升序 —— 越短越接近用户意图。
      */
     queryTargetPath(qs, cb) {
-      const all = this.dirOptions
+      // 文件夹改路径：候选里排掉自身及子孙（按路径段边界匹配，不会误伤 /金融/通讯部/）
+      const exclude = this.moveExcludePath
+      const all = exclude
+        ? this.dirOptions.filter(d => !d.value.startsWith(exclude))
+        : this.dirOptions
       if (!all.length) {
         cb([])
         return

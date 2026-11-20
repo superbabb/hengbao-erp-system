@@ -33,6 +33,12 @@
                 style="margin-left:8px">
                 {{ item.fileType || '未知' }}
               </el-tag>
+              <!-- 已匹配的文件在后缀旁标出新旧，未匹配不显示 -->
+              <el-tag v-if="item.isFolder !== '1' && isMatchedFile(item) && matchRoleLabel(item)"
+                :type="matchRoleLabel(item) === '新' ? 'success' : 'info'" size="mini" effect="dark"
+                style="margin-left:4px">
+                {{ matchRoleLabel(item) }}
+              </el-tag>
               <!-- 标签整体加 tooltip：停留 100ms 显示全部标签全文，避免被截断看不到 -->
               <el-tooltip v-if="item.tags && item.tags.length" :content="getAllTagText(item.tags)" placement="top"
                 :open-delay="100">
@@ -82,11 +88,13 @@
                 v-hasPermi="['system:file:download']">下载
               </el-button>
               <el-dropdown trigger="click" @command="$emit('more', $event, item)"
-                v-hasPermi="['system:file:tag', 'system:file:remove']">
+                v-hasPermi="['system:file:tag', 'system:file:remove', 'system:file:move']">
                 <el-button size="mini" type="text" icon="el-icon-more" @click.stop>更多</el-button>
                 <el-dropdown-menu slot="dropdown">
                   <el-dropdown-item command="tag" :disabled="item.deleteFlag === '1'"
                     v-hasPermi="['system:file:tag']">设置标签</el-dropdown-item>
+                  <el-dropdown-item command="move" :disabled="item.deleteFlag === '1'"
+                    v-hasPermi="['system:file:move']">修改路径</el-dropdown-item>
                   <el-dropdown-item command="removeFolder" v-hasPermi="['system:file:remove']">删除</el-dropdown-item>
                 </el-dropdown-menu>
               </el-dropdown>

@@ -120,8 +120,8 @@
         <pagination
           v-show="total > 0"
           :total="total"
-          :page-size.sync="queryParams.pageSize"
-          :page-num.sync="queryParams.pageNum"
+          :limit.sync="queryParams.pageSize"
+          :page.sync="queryParams.pageNum"
           @pagination="getList"
         />
       </div>
@@ -218,7 +218,7 @@ export default {
       this.loading = true;
       listAudit(this.queryParams).then(response => {
         this.dataList = response.rows;
-        this.total = response.total;
+        this.total = Number(response.total) || 0;
         this.loading = false;
       }).catch(() => {
         this.loading = false;

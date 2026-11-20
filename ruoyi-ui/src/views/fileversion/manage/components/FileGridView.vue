@@ -33,6 +33,12 @@
                 item.fileType || '未知'
               }}
               </el-tag>
+              <!-- 已匹配的文件在后缀旁标出新旧，未匹配不显示 -->
+              <el-tag v-if="item.isFolder !== '1' && isMatchedFile(item) && matchRoleLabel(item)"
+                :type="matchRoleLabel(item) === '新' ? 'success' : 'info'" size="mini" effect="dark"
+                style="margin-left:4px">
+                {{ matchRoleLabel(item) }}
+              </el-tag>
               <!-- 标签整体加 tooltip：停留 100ms 显示全部标签全文，避免被截断看不到 -->
               <el-tooltip v-if="item.tags && item.tags.length" :content="getAllTagText(item.tags)" placement="top"
                 :open-delay="100">
@@ -103,6 +109,10 @@
               <el-tooltip content="下载" placement="top">
                 <button class="action-btn" @click.stop="$emit('download', item)" v-hasPermi="['system:file:download']">
                   <i class="el-icon-download"></i></button>
+              </el-tooltip>
+              <el-tooltip content="修改路径" placement="top">
+                <button class="action-btn" @click.stop="$emit('more', 'move', item)" :disabled="item.deleteFlag === '1'"
+                  v-hasPermi="['system:file:move']"><i class="el-icon-rank"></i></button>
               </el-tooltip>
               <el-tooltip content="设置标签" placement="top">
                 <button class="action-btn" @click.stop="$emit('set-tags', item)" :disabled="item.deleteFlag === '1'"
