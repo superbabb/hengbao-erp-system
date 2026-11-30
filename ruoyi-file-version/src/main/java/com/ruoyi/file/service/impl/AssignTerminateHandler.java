@@ -591,6 +591,129 @@ public class AssignTerminateHandler
     }
 
     /**
+     * 版本升级：强制作废一张表在本组的旧任务。
+     * <p>
+     * 与 {@link #endLineOfTask} 的差异：
+     * <ul>
+     *   <li>工序 0（未开始）/ 1（待验收）不拦截，直接置 9 作废；</li>
+     *   <li>工序 2（已通过）保留；</li>
+     *   <li>结单后<b>不</b>调 {@code tryFinish} 收口需求 —— 旧组作废后需求仍是 50，
+     *       否则单组场景会被推成 60，紧接着的新版本派发就报「已全部完成」；</li>
+     *   <li>不调 {@code finishComboIfDone}，避免组合被翻成已完成。</li>
+     * </ul>
+     *
+     * @param task   待作废的任务（状态未结单）
+     * @param remark 作废原因
+     * @return 结果
+     */
+    public AjaxResult forceEndLineOfTask(com.ruoyi.file.domain.SysDevTask task, String remark)
+    {
+        if (task == null)
+        {
+            return AjaxResult.error("任务不存在");
+        }
+        if (AssignSupport.TASK_CLOSED.equals(task.getTaskStatus()))
+        {
+            // 已结单：无需处理，幂等返回
+            return AjaxResult.success();
+        }
+        Long taskId = task.getTaskId();
+        List<String> fileIds = sysDevTaskMapper.selectFileIdsByTaskId(taskId);
+        if (fileIds == null || fileIds.isEmpty())
+        {
+            if (StringUtils.isNotEmpty(task.getSourceFileId()))
+            {
+                fileIds = new ArrayList<>();
+                fileIds.add(task.getSourceFileId());
+            }
+            else
+            {
+                return AjaxResult.error("任务没有关联需求表");
+            }
+        }
+
+        String mark = AssignSupport.VERSION_VOID_MARK
+                + (StringUtils.isEmpty(remark) ? "" : "：" + remark);
+
+        // 1. 未完结工序（0 / 1）全部作废，已完成（2）保留
+        int voided = 0;
+        for (String fid : fileIds)
+        {
+            voided += fileDevProcessMapper.voidUnfinishedByFileAndTask(taskId, fid, mark);
+        }
+
+        // 2. 支线未派出的工序补建为「不适用」，否则预期工序数对不上，任务永远结不了单
+        DevLineEnum line = DevLineEnum.of(task.getLineType());
+        if (line == null)
+        {
+            return AjaxResult.error("支线无法识别");
+        }
+        List<FileDevProcess> existing = fileDevProcessMapper.selectByTaskId(taskId);
+        Set<String> seen = new LinkedHashSet<>();
+        if (existing != null)
+        {
+            for (FileDevProcess p : existing)
+            {
+                seen.add(p.getFileId() + "|" + p.getProcessCode());
+            }
+        }
+        List<FileDevProcess> created = new ArrayList<>();
+        List<DevLineEnum.ProcessDef> defs = line.getProcesses();
+        for (String fid : fileIds)
+        {
+            for (int i = 0; i < defs.size(); i++)
+            {
+                DevLineEnum.ProcessDef def = defs.get(i);
+                if (seen.contains(fid + "|" + def.getCode()))
+                {
+                    continue;
+                }
+                FileDevProcess np = new FileDevProcess();
+                np.setProcessId(String.valueOf(IdUtil.getSnowflake().nextId()));
+                np.setFileId(fid);
+                np.setTaskId(taskId);
+                np.setLineType(line.getCode());
+                np.setProcessCode(def.getCode());
+                np.setProcessName(def.getName());
+                np.setSeqNo(i + 1);
+                np.setNeedAttach(def.isNeedAttach() ? "1" : "0");
+                np.setStatus(AssignSupport.PROCESS_VOID);
+                np.setDevRemark(mark);
+                np.setCreateBy(SecurityUtils.getUsername());
+                created.add(np);
+                seen.add(fid + "|" + def.getCode());
+            }
+        }
+        if (!created.isEmpty())
+        {
+            fileDevProcessMapper.batchInsertFileDevProcess(created);
+        }
+
+        // 3. 结单：只改 task_status / close_*，不走 recalcTaskClose
+        int rows = sysDevTaskMapper.markTaskClosed(taskId, SecurityUtils.getUsername());
+        if (rows == 0)
+        {
+            // 实际只有 20 / 40 两种状态；这行只在数据异常时出现，留痕便于排查
+            log.warn("[AssignSvc] 任务 {} 状态={} 无法结单（markTaskClosed 影响 0 行），可能仍会阻塞新版本",
+                    task.getTaskNo(), task.getTaskStatus());
+        }
+        String desc = "版本升级：旧版本任务作废（作废工序 " + (voided + created.size()) + " 道）"
+                + (StringUtils.isEmpty(remark) ? "" : "；原因：" + remark);
+        for (String fid : fileIds)
+        {
+            FileManage fm = fileManageMapper.selectFileManageById(fid);
+            if (fm != null)
+            {
+                fileOperLogService.insertFileOperLog(fm, "end_line", null, null, desc, null, null);
+            }
+        }
+        writeTerminateLog(task, buildTerminateSnapshot(task, remark, false), remark);
+        log.info("[AssignSvc] 任务 {} 版本升级强制作废：作废 {} 道，补建 {} 道，结单影响行数={}",
+                task.getTaskNo(), voided, created.size(), rows);
+        return AjaxResult.success();
+    }
+
+    /**
      * 结束一张表在本组某条支线上的任务：把尚未派出的工序补建。
      * @param stats stats[0] = 补建的工序数
      * @return 成功返回 success

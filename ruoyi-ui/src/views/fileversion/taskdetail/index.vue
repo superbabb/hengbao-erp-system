@@ -189,6 +189,9 @@
             <el-table-column label="承接人" prop="devUserName" width="160" align="center" sortable>
               <template slot-scope="s">{{ devLabel(s.row.devUserName, s.row.devUserNickName) }}</template>
             </el-table-column>
+            <el-table-column label="完成时间" prop="devFinishTime" width="150" align="center" sortable>
+              <template slot-scope="s">{{ parseTime(s.row.devFinishTime, '{y}-{m}-{d} {h}:{i}') || '--' }}</template>
+            </el-table-column>
             <el-table-column label="备注" prop="devRemark" min-width="420" class-name="cell-remark" sortable>
               <template slot-scope="s">
                 <span v-if="s.row.devRemark">{{ s.row.devRemark }}</span>

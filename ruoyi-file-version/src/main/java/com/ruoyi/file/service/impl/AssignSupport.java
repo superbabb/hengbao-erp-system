@@ -63,6 +63,18 @@ public class AssignSupport
     /** 任务已结单（sys_dev_task.task_status） */
     public static final String TASK_CLOSED = "40";
 
+    /** 版本升级自动作废工序的备注 */
+    public static final String VERSION_VOID_MARK = "【不适用】版本升级自动作废：新版本已派发";
+
+    /** 版本升级自动通过工序的验收备注 */
+    public static final String VERSION_PASS_MARK = "需求表已升版，原待验收工序自动通过";
+
+    /** 自动验收的操作人标识（按此值筛选可找出所有自动通过的工序） */
+    public static final String VERSION_AUTO_VERIFY_BY = "system";
+
+    /** 自动验收的操作人显示名 */
+    public static final String VERSION_AUTO_VERIFY_NAME = "版本升级自动通过";
+
     /** 无需求表任务的工序归属占位前缀（与 SysDevTaskServiceImpl 保持一致） */
     public static final String NO_FILE_KEY_PREFIX = "NOFILE:";
 
