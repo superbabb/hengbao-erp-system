@@ -70,13 +70,13 @@ public class SysDevTaskController extends BaseController
    */
   @PreAuthorize("@ss.hasPermi('system:file:assign:staff')")
   @GetMapping("/processDefs")
-  public AjaxResult processDefs(String lineType, String fileId, Long taskId, String comboId)
+  public AjaxResult processDefs(String lineType, String fileId, Long taskId, String comboId, String assignId)
   {
       if (DevLineEnum.of(lineType) == null)
       {
           return AjaxResult.error("未知支线：" + lineType);
       }
-      return AjaxResult.success(sysDevTaskService.listProcessDefs(fileId, lineType, taskId, comboId));
+      return AjaxResult.success(sysDevTaskService.listProcessDefs(fileId, lineType, taskId, comboId, assignId));
   }
 
   /**

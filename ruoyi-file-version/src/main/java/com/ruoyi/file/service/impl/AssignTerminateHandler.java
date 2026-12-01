@@ -287,12 +287,43 @@ public class AssignTerminateHandler
              * 分流判据用「未结单任务」而不是「任务」：
              * 任务已结单说明这条线本段活已经跑完，剩下要做的只是撤回派发记录，
              * 不应该再去补建「不适用」工序。
+             *
+             * 任务按本次派发记录定位，不按「表 + 组」猜：
+             * 工业化组同一张表可能有旧版本、新版本两条任务并行，
+             * 按表猜会同时命中两条，新旧版本都无法单独结束。
              */
-            int openTasks = sysDevTaskMapper.countUnfinishedTaskByFileAndGroup(fid, assign.getGroupCode());
-            if (openTasks <= 0)
+            List<com.ruoyi.file.domain.SysDevTask> hits =
+                    findOpenTasksOfAssign(fid, assign.getAssignId());
+            if (hits.isEmpty())
+            {
+                /*
+                 * 本派发记录下没挂任务。可能是旧数据：任务建得早，没有 source_assign_id。
+                 * 此时若本组还有其他未结单任务，不能直接关 —— 那条任务可能就属于本记录。
+                 * 只在「全部未结单任务都不带派发记录」时才接回它们，否则报错让人工处理。
+                 */
+                int otherOpen = sysDevTaskMapper.countUnfinishedTaskByFileAndGroup(
+                        fid, assign.getGroupCode());
+                if (otherOpen > 0)
+                {
+                    List<com.ruoyi.file.domain.SysDevTask> legacy =
+                            findUnattributedOpenTasks(fid, assign.getGroupCode(), lineType);
+                    if (legacy.size() == 1)
+                    {
+                        hits = legacy;
+                    }
+                    else
+                    {
+                        support.markRollbackOnly();
+                        return AjaxResult.error(StringUtils.isEmpty(lineType)
+                                ? "本组有多条支线在做，请到逐工序页面终止"
+                                : "这条线没有进行中的任务");
+                    }
+                }
+            }
+            if (hits.isEmpty())
             {
                 int[] stats = new int[2];
-                AjaxResult r = closeOfFile(fid, assign.getGroupCode(), remark, stats);
+                AjaxResult r = closeOfFile(fid, assign.getGroupCode(), remark, stats, assign.getAssignId());
                 if (!support.isSuccess(r))
                 {
                     support.markRollbackOnly();
@@ -303,15 +334,6 @@ public class AssignTerminateHandler
             }
             else
             {
-                List<com.ruoyi.file.domain.SysDevTask> hits =
-                        findOpenTasksOfGroup(fid, assign.getGroupCode(), lineType);
-                if (hits.isEmpty())
-                {
-                    support.markRollbackOnly();
-                    return AjaxResult.error(StringUtils.isEmpty(lineType)
-                            ? "本组有多条支线在做，请到逐工序页面终止"
-                            : "这条线没有进行中的任务");
-                }
                 if (hits.size() > 1)
                 {
                     support.markRollbackOnly();
@@ -522,38 +544,35 @@ public class AssignTerminateHandler
     }
 
     /**
-     * 关闭一张表在本组名下的全部未关闭组级派发（无工序的路径）。
+     * 关闭某一条派发记录。
+     * <p>
+     * 只关本次那条：工业化组同一张表可有多条版本的组级派发，
+     * 按「表 + 组」一把全关会把另一版本的派发也一并撤掉。
      *
-     * @param stats 出参：stats[0] = 关闭的记录数，stats[1] = 是否退回已归档（0/1）
+     * @param fileId    需求表 ID
+     * @param groupCode 组编码
+     * @param remark    关闭原因
+     * @param stats     出参：stats[0] = 关闭的记录数，stats[1] = 是否退回已归档（0/1）
+     * @param assignId  本次要关闭的组级派发记录 ID
      * @return 成功返回 success；需要中断时返回错误结果
      */
-    private AjaxResult closeOfFile(String fileId, String groupCode, String remark, int[] stats)
+    private AjaxResult closeOfFile(String fileId, String groupCode, String remark, int[] stats,
+                                   String assignId)
     {
         String closeBy = SecurityUtils.getUsername();
         String closeByName = support.currentNickName();
-        FileAssign query = new FileAssign();
-        query.setFileId(fileId);
-        query.setGroupCode(groupCode);
-        query.setAssignLevel(AssignSupport.LEVEL_GROUP);
-        List<FileAssign> rows = fileAssignMapper.selectFileAssignList(query);
+        FileAssign target = fileAssignMapper.selectFileAssignById(assignId);
         int closedOfFile = 0;
-        if (rows != null)
+        if (target != null && !"1".equals(target.getCloseFlag()))
         {
-            for (FileAssign r : rows)
+            /* 老体系（v1）派到人会写 staff 线；已有人接手就不能关闭 */
+            List<FileAssign> lines = fileAssignMapper.selectLineAssigns(fileId, target.getAssignId());
+            if (lines != null && !lines.isEmpty())
             {
-                if ("1".equals(r.getCloseFlag()))
-                {
-                    continue;
-                }
-                /* 老体系（v1）派到人会写 staff 线；已有人接手就不能关闭 */
-                List<FileAssign> lines = fileAssignMapper.selectLineAssigns(fileId, r.getAssignId());
-                if (lines != null && !lines.isEmpty())
-                {
-                    return AjaxResult.error("该派发已有人接手");
-                }
-                closedOfFile += fileAssignMapper.closeGroupAssign(r.getAssignId(),
-                        closeBy, closeByName, remark);
+                return AjaxResult.error("该派发已有人接手");
             }
+            closedOfFile += fileAssignMapper.closeGroupAssign(target.getAssignId(),
+                    closeBy, closeByName, remark);
         }
         if (closedOfFile == 0)
         {
@@ -915,6 +934,66 @@ public class AssignTerminateHandler
     /**
      * 在「这份需求 + 这个组」下找一个未结单任务。
      */
+    /**
+     * 本组下「没挂任何派发记录」的未结单任务（旧数据）。
+     * <p>
+     * 老任务建得早，source_assign_id 为空，按派发记录定位不到。
+     * 只返回这一类，挂了别的派发记录的任务不在此列 —— 它们属于别的版本。
+     *
+     * @param fileId    需求表 ID
+     * @param groupCode 组编码
+     * @param lineType  支线；空则在全部支线里找
+     * @return 归属不明的未结单任务
+     */
+    private List<com.ruoyi.file.domain.SysDevTask> findUnattributedOpenTasks(String fileId,
+                                                                            String groupCode,
+                                                                            String lineType)
+    {
+        List<com.ruoyi.file.domain.SysDevTask> result = new ArrayList<>();
+        List<com.ruoyi.file.domain.SysDevTask> all =
+                findOpenTasksOfGroup(fileId, groupCode, lineType);
+        for (com.ruoyi.file.domain.SysDevTask t : all)
+        {
+            if (StringUtils.isEmpty(t.getSourceAssignId()))
+            {
+                result.add(t);
+            }
+        }
+        return result;
+    }
+
+    /**
+     * 某派发记录下的未结单任务（不限支线）。
+     * <p>
+     * 工业化组同一张表可能有新旧版本两条任务并行，按「表 + 组」查会同时命中；
+     * 任务靠 {@code source_assign_id} 挂着具体那条派发记录，用它精确定位。
+     *
+     * @param fileId   需求表 ID
+     * @param assignId 组级派发记录 ID
+     * @return 未结单任务；无则空列表
+     */
+    private List<com.ruoyi.file.domain.SysDevTask> findOpenTasksOfAssign(String fileId, String assignId)
+    {
+        List<com.ruoyi.file.domain.SysDevTask> hits = new ArrayList<>();
+        if (StringUtils.isEmpty(fileId) || StringUtils.isEmpty(assignId))
+        {
+            return hits;
+        }
+        List<com.ruoyi.file.domain.SysDevTask> rows =
+                sysDevTaskMapper.selectOpenTaskBySourceAssign(fileId, assignId);
+        if (rows != null)
+        {
+            for (com.ruoyi.file.domain.SysDevTask t : rows)
+            {
+                if (!AssignSupport.TASK_CLOSED.equals(t.getTaskStatus()))
+                {
+                    hits.add(t);
+                }
+            }
+        }
+        return hits;
+    }
+
     /**
      * 在「这份需求 + 这个组」下找未结单任务，返回全部命中项。
      * <p>

@@ -515,7 +515,14 @@
          select a.assign_id, a.file_id, a.version_id, a.group_code, a.line_type,
                 a.assign_by_name, a.assign_time,
                 sf.req_code, sf.project_name, sf.current_path, sf.project_id,
-                coalesce(fv.original_name, sf.file_name) as show_file_name,
+                /*
+                  工业化组按本行的版本取表名：新旧版本并行时各显示自己那一版，
+                  否则两行都是同一个名字，分不清是哪个版本。
+                  其余组保持原口径，显示最新版本名。
+                */
+                case when a.group_code = 'industrial'
+                     then coalesce(ver.original_name, fv.original_name, sf.file_name)
+                     else coalesce(fv.original_name, sf.file_name) end as show_file_name,
                 '' as assigned_groups,
                 <!-- 该需求在本组已建任务的支线（去重后逗号拼接），前端据此把已派支线从派人弹窗去掉 -->
                 stuff((select ',' + dl.line_type
@@ -531,9 +538,15 @@
                 cast(null as varchar(600)) as combo_key,
                 cast(null as nvarchar(2000)) as combo_label,
                 cast(null as int) as elem_seq,
-                <!-- 无组合的表按系统线项目、其余按需求表分组；组合单独成一个分支 -->
+                <!--
+                  无组合的表按系统线项目、其余按需求表分组；组合单独成一个分支。
+                  工业化组带上版本：同一需求的新旧版本各占一行，各自能派人。
+                -->
                 case when a.group_code = 'system' and sf.project_id is not null
-                     then sf.project_id else a.file_id end as part_key,
+                     then sf.project_id
+                     when a.group_code = 'industrial'
+                     then a.file_id + '|' + isnull(a.version_id, '')
+                     else a.file_id end as part_key,
                 cast(null as bigint) as task_id,
                 cast(null as varchar(40)) as task_no
            from sys_file_assign a
@@ -546,6 +559,9 @@
                     where (delete_flag is null or delete_flag = '0')
                ) t where t.rn = 1
            ) fv on fv.file_id = sf.file_id
+           left join sys_file_version ver
+                  on ver.version_id = a.version_id
+                 and (ver.delete_flag is null or ver.delete_flag = '0')
           where a.assign_level = 'group'
             and a.group_code = #{groupCode}
             and sf.audit_status = '50'
@@ -564,6 +580,8 @@
                 之后升版新派的版本不算做过。
               工序经 task_id（sys_dev_task_file）关联判断，不按 file_id 直接匹配；
               '2' 完成与 '9' 作废同为终结态。
+              工业化组的分组键含版本，条件② 的工序判断也只认本版本的任务：
+              旧版本在跑不应把新版本一并拖住，反之亦然。
             -->
             and (
                   /* ① 本组对该需求没有任务 */
@@ -572,14 +590,33 @@
                                               where tf.task_id = t.task_id and tf.file_id = a.file_id)
                                  and t.group_code = a.group_code
                                  and (t.del_flag is null or t.del_flag = '0'))
-                  /* ①' 任务全结单，且同版本的没建过 */
+                  /*
+                    ①' 本版本没建过任务即可派。
+                    工业化组新旧版本并行：旧版本任务在跑时，新版本照样要能派。
+                    系统组 / 数据组保持原口径：先要求任务全结单。
+                  */
                   or (
-                       not exists (select 1 from sys_dev_task ta1
-                                    where exists (select 1 from sys_dev_task_file tf
-                                                   where tf.task_id = ta1.task_id and tf.file_id = a.file_id)
-                                      and ta1.group_code = a.group_code
-                                      and (ta1.del_flag is null or ta1.del_flag = '0')
-                                      and ta1.task_status &lt;&gt; '40')
+                       a.group_code = 'industrial'
+                       and not exists (select 1 from sys_dev_task tb2
+                                        where exists (select 1 from sys_dev_task_file tf
+                                                       where tf.task_id = tb2.task_id and tf.file_id = a.file_id)
+                                          and tb2.group_code = a.group_code
+                                          and (tb2.del_flag is null or tb2.del_flag = '0')
+                                          and exists (select 1 from sys_file_assign tp
+                                                       where tp.file_id = a.file_id
+                                                         and tp.group_code = tb2.group_code
+                                                         and tp.assign_level = 'group'
+                                                         and tp.assign_time &lt;= tb2.create_time
+                                                         and isnull(tp.version_id, '') = isnull(a.version_id, '')))
+                     )
+                  or (
+                       a.group_code &lt;&gt; 'industrial'
+                       and not exists (select 1 from sys_dev_task ta1
+                                        where exists (select 1 from sys_dev_task_file tf
+                                                       where tf.task_id = ta1.task_id and tf.file_id = a.file_id)
+                                          and ta1.group_code = a.group_code
+                                          and (ta1.del_flag is null or ta1.del_flag = '0')
+                                          and ta1.task_status &lt;&gt; '40')
                        and not exists (select 1 from sys_dev_task ta2
                                         where exists (select 1 from sys_dev_task_file tf2
                                                        where tf2.task_id = ta2.task_id and tf2.file_id = a.file_id)
@@ -607,6 +644,14 @@
                                          and t3.group_code = a.group_code
                                          and t3.task_status &lt;&gt; '40'
                                          and (t3.del_flag is null or t3.del_flag = '0')
+                                         <!--
+                                           工业化组只认本版本的任务：旧版本在跑不应把新版本拖住。
+                                           旧数据没有 source_assign_id 时退回全局判断，
+                                           否则它们永远被当成「无未完成工序」。
+                                         -->
+                                         and (a.group_code &lt;&gt; 'industrial'
+                                              or t3.source_assign_id = a.assign_id
+                                              or t3.source_assign_id is null)
                                          and (p.status is null or p.status not in ('2', '9')))
                      )
                 )
@@ -1291,6 +1336,21 @@
        where (del_flag is null or del_flag = '0')
          and combo_id = #{comboId}
          and task_status &lt;&gt; '40'
+       order by task_no desc
+  </select>
+
+  <!--
+    某派发记录下的未结单任务（不限支线）。
+    工业化组同一张表可有多条版本任务并行，靠 source_assign_id 区分。
+  -->
+  <select id="selectOpenTaskBySourceAssign" resultMap="SysDevTaskResult">
+      <include refid="selectSysDevTaskVo"/>
+       where (del_flag is null or del_flag = '0')
+         and task_status &lt;&gt; '40'
+         and source_assign_id = #{sourceAssignId}
+         and exists (select 1 from sys_dev_task_file tf
+                      where tf.task_id = sys_dev_task.task_id
+                        and tf.file_id = #{fileId})
        order by task_no desc
   </select>
 

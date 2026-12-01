@@ -673,7 +673,7 @@ export default {
     },
     /** 取某条支线的工序定义；派发可用性（dispatchable）由后端算好 */
     loadProcessDefs(line) {
-      return processDefs(line.lineType, this.fileId, this.taskId, this.currentComboId).then(res => {
+      return processDefs(line.lineType, this.fileId, this.taskId, this.currentComboId, this.assignId).then(res => {
         const defs = res.data || []
         line.processes = defs.map(d => ({
           processId: d.processId || null,

@@ -55,16 +55,8 @@ public class AssignGroupHandler
     @Autowired
     private AssignSupport support;
 
-    /** 版本升级：工业化组作废旧任务、系统组收口该表工序 */
-    @Autowired
-    private AssignTerminateHandler assignTerminateHandler;
-
     @Autowired
     private com.ruoyi.file.mapper.SysDevTaskMapper sysDevTaskMapper;
-
-    /** 工业化组的两条支线：作废旧任务时两条都要查 */
-    private static final java.util.List<String> INDUSTRIAL_LINES = java.util.Arrays.asList(
-            DevLineEnum.INDUSTRIAL_DEV.getCode(), DevLineEnum.INDUSTRIAL_TEST.getCode());
 
     /* ================================================================
        第 1 层：审核派发到组
@@ -181,19 +173,16 @@ public class AssignGroupHandler
                     + "」，不可派发（仅「已归档」或「开发中」可派发）");
         }
 
+        /*
+         * 版本升级处置。先只读校验状态，再按组清理旧任务：
+         *   工业化组：新旧版本任务并行，不作废旧任务；
+         *   系统组：一项目一任务覆盖多表，只收口该表工序，不动任务与其他表。
+         * 只遍历本次 groups，所以只影响本轮被派发的组。
+         */
         List<String> upgradeNotes = new ArrayList<>();
         for (DevGroupEnum group : groups)
         {
-            if (group == DevGroupEnum.INDUSTRIAL)
-            {
-                AjaxResult r = forceCloseIndustrialTasks(fileId, upgradeNotes);
-                if (!support.isSuccess(r))
-                {
-                    support.markRollbackOnly();
-                    return r;
-                }
-            }
-            else if (group == DevGroupEnum.SYSTEM)
+            if (group == DevGroupEnum.SYSTEM)
             {
                 closeSystemProcesses(fileId, fileManage.getFileName(), upgradeNotes);
             }
@@ -279,44 +268,6 @@ public class AssignGroupHandler
             msg += "；" + String.join("；", upgradeNotes);
         }
         return AjaxResult.success(msg);
-    }
-
-    /**
-     * 版本升级：把该表在工业化组的旧版本未结单任务全部强制作废。
-     * <p>
-     * 工业化组有开发 / 测试两条支线，两条都要查。已结单的忽略（幂等）。
-     *
-     * @param fileId       需求表 ID
-     * @param upgradeNotes 收集提示文案
-     * @return 失败时返回错误（调用方回滚）
-     */
-    private AjaxResult forceCloseIndustrialTasks(String fileId, List<String> upgradeNotes)
-    {
-        int closed = 0;
-        for (String lineCode : INDUSTRIAL_LINES)
-        {
-            List<com.ruoyi.file.domain.SysDevTask> opens =
-                    sysDevTaskMapper.selectOpenTaskByFileAndLine(fileId, lineCode);
-            if (opens == null || opens.isEmpty())
-            {
-                continue;
-            }
-            for (com.ruoyi.file.domain.SysDevTask t : opens)
-            {
-                AjaxResult r = assignTerminateHandler.forceEndLineOfTask(t, "需求表已升版");
-                if (!support.isSuccess(r))
-                {
-                    return r;
-                }
-                closed++;
-                upgradeNotes.add("已作废旧任务「" + t.getTaskNo() + "」");
-            }
-        }
-        if (closed > 0)
-        {
-            log.info("[AssignSvc] 版本升级：工业化组作废旧任务 {} 个（fileId={}）", closed, fileId);
-        }
-        return AjaxResult.success();
     }
 
     /**

@@ -93,6 +93,13 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
     }
 
     @Override
+    public List<Map<String, Object>> listProcessDefs(String fileId, String lineType, Long taskId,
+    String comboId, String assignId)
+    {
+        return devTaskQueryHandler.listProcessDefs(fileId, lineType, taskId, comboId, assignId);
+    }
+
+    @Override
     public SysDevTask getForDownload(Long taskId)
     {
         return devTaskQueryHandler.getForDownload(taskId);

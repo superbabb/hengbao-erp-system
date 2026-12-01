@@ -98,6 +98,17 @@ public interface ISysDevTaskService
                                                                 String comboId);
 
   /**
+   * 某条线的工序定义清单（派发记录维度）。
+   * <p>
+   * assignId 非空时按该派发记录定位任务，不按表查：
+   * 工业化组同一张表可能有新旧版本并行，各版本必须看各自的工序。
+   *
+   * @param assignId 组级派发记录 ID（可空）
+   */
+  java.util.List<java.util.Map<String, Object>> listProcessDefs(String fileId, String lineType, Long taskId,
+                                                                String comboId, String assignId);
+
+  /**
    * 开发需求列表预填。
    * <p>
    * 优先级：任务级 → 表级 → 项目级兼底。

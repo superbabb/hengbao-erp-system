@@ -372,6 +372,12 @@ public class DevTaskQueryHandler
     public List<Map<String, Object>> listProcessDefs(String fileId, String lineType, Long taskId,
     String comboId)
     {
+        return listProcessDefs(fileId, lineType, taskId, comboId, null);
+    }
+
+    public List<Map<String, Object>> listProcessDefs(String fileId, String lineType, Long taskId,
+    String comboId, String assignId)
+    {
         DevLineEnum line = DevLineEnum.of(lineType);
         if (line == null)
         {
@@ -422,6 +428,24 @@ public class DevTaskQueryHandler
             else if (sysDevTaskMapper.countTaskByCombo(comboId) > 0)
             {
                 previousRoundClosed = true;
+            }
+        }
+        else if (StringUtils.isNotEmpty(assignId))
+        {
+            /*
+             * 工业化组新旧版本并行：只认本派发记录的任务。
+             * 不能退回按 fileId 查 —— 那会拿到另一版本的任务，
+             * 新版本就显示成「已派、等它完结」，永远派不出去。
+             * 本记录还没建任务时保持空集，即整条线从头可派。
+             */
+            java.util.List<SysDevTask> open =
+                    sysDevTaskMapper.selectOpenTaskBySourceAssign(fileId, assignId);
+            Long currentTaskId = (open == null || open.isEmpty()) ? null : open.get(0).getTaskId();
+            if (currentTaskId != null)
+            {
+                support.addAll(dispatched, sysDevTaskMapper.selectActiveProcessCodesByTask(currentTaskId, lineType));
+                support.addAll(finished, sysDevTaskMapper.selectFinishedCodesByTask(currentTaskId, lineType));
+                indexByCode(recordByCode, fileDevProcessMapper.selectByTaskId(currentTaskId), lineType);
             }
         }
         else if (StringUtils.isNotEmpty(fileId))

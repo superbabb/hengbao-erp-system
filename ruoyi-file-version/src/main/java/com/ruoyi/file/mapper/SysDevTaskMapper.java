@@ -50,6 +50,19 @@ public interface SysDevTaskMapper
     /** 组合下全部未结单任务（不限支线），终止组合用 */
     List<SysDevTask> selectOpenTasksOfCombo(@Param("comboId") String comboId);
 
+    /**
+     * 某派发记录下的未结单任务（不限支线）。
+     * <p>
+     * 工业化组同一张表可能有新旧版本两条任务并行，
+     * 任务靠 source_assign_id 挂着具体那条派发记录，用它能精确定位。
+     *
+     * @param fileId         需求表 ID
+     * @param sourceAssignId 组级派发记录 ID
+     * @return 未结单任务；无则空列表
+     */
+    List<SysDevTask> selectOpenTaskBySourceAssign(@Param("fileId") String fileId,
+                                                  @Param("sourceAssignId") String sourceAssignId);
+
     /** 某组合的任务总数（不限状态） */
     int countTaskByCombo(@Param("comboId") String comboId);
 
