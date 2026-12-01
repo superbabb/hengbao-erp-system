@@ -1,0 +1,243 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+"http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.file.mapper.SysIndProductionMapper">
+
+    <resultMap type="com.ruoyi.file.domain.SysIndProduction" id="SysIndProductionResult">
+        <id     property="productionId" column="production_id" />
+        <result property="fileId"       column="file_id"       />
+        <result property="reqKey"       column="req_key"       />
+        <result property="chipModel"    column="chip_model"    />
+        <result property="dataType"     column="data_type"     />
+        <result property="reqFileName"  column="req_file_name" />
+        <result property="productionNo" column="production_no" />
+        <result property="status"       column="status"        />
+        <result property="taskId"       column="task_id"       />
+        <result property="packageName"  column="package_name"  />
+        <result property="pauseReason"  column="pause_reason"  />
+        <result property="pauseBy"      column="pause_by"      />
+        <result property="pauseTime"    column="pause_time"    />
+        <result property="resumeBy"     column="resume_by"     />
+        <result property="resumeTime"   column="resume_time"   />
+        <result property="finishTime"   column="finish_time"   />
+        <result property="importBatch"  column="import_batch"  />
+        <result property="delFlag"      column="del_flag"      />
+        <result property="createBy"     column="create_by"     />
+        <result property="createTime"   column="create_time"   />
+        <result property="updateBy"     column="update_by"     />
+        <result property="updateTime"   column="update_time"   />
+    </resultMap>
+
+    <resultMap type="com.ruoyi.file.domain.SysIndProductionCode" id="SysIndProductionCodeResult">
+        <id     property="id"             column="id"              />
+        <result property="productionId"   column="production_id"   />
+        <result property="industrialCode" column="industrial_code" />
+        <result property="specName"       column="spec_name"       />
+        <result property="source"         column="source"          />
+        <result property="createBy"       column="create_by"       />
+        <result property="createTime"     column="create_time"     />
+    </resultMap>
+
+    <sql id="cols">
+        production_id, file_id, req_key, chip_model, data_type, req_file_name,
+        production_no, status, task_id, package_name,
+        pause_reason, pause_by, pause_time, resume_by, resume_time,
+        finish_time, import_batch, del_flag,
+        create_by, create_time, update_by, update_time
+    </sql>
+
+    <select id="selectById" resultMap="SysIndProductionResult">
+        select <include refid="cols"/> from sys_ind_production
+         where production_id = #{productionId} and del_flag = '0'
+    </select>
+
+    <!-- 三要素查询：绑定了文件的按 file_id 认，历史导入未绑定的按 req_key 认 -->
+    <select id="selectByKey3" resultMap="SysIndProductionResult">
+        select top 1 <include refid="cols"/>
+          from sys_ind_production
+         where del_flag = '0'
+           and chip_model = #{chipModel}
+           and data_type = #{dataType}
+        <choose>
+            <when test="fileId != null and fileId != ''">
+                and file_id = #{fileId}
+            </when>
+            <otherwise>
+                and file_id is null and req_key = #{reqKey}
+            </otherwise>
+        </choose>
+    </select>
+
+    <select id="selectByTaskId" resultMap="SysIndProductionResult">
+        select top 1 <include refid="cols"/>
+          from sys_ind_production
+         where task_id = #{taskId} and del_flag = '0'
+    </select>
+
+    <select id="selectByFileId" resultMap="SysIndProductionResult">
+        select <include refid="cols"/>
+          from sys_ind_production
+         where file_id = #{fileId} and del_flag = '0'
+         order by create_time desc
+    </select>
+
+    <select id="selectList" parameterType="com.ruoyi.file.domain.SysIndProduction" resultMap="SysIndProductionResult">
+        select <include refid="cols"/>
+          from sys_ind_production
+         where del_flag = '0'
+        <if test="fileId != null and fileId != ''">
+            and file_id = #{fileId}
+        </if>
+        <if test="chipModel != null and chipModel != ''">
+            and chip_model like concat('%', #{chipModel}, '%')
+        </if>
+        <if test="dataType != null and dataType != ''">
+            and data_type = #{dataType}
+        </if>
+        <if test="status != null and status != ''">
+            and status = #{status}
+        </if>
+        <if test="productionNo != null and productionNo != ''">
+            and production_no like concat('%', #{productionNo}, '%')
+        </if>
+        <if test="reqFileName != null and reqFileName != ''">
+            and req_file_name like concat('%', #{reqFileName}, '%')
+        </if>
+        <if test="importBatch != null and importBatch != ''">
+            and import_batch = #{importBatch}
+        </if>
+         order by create_time desc
+    </select>
+
+    <!-- 休眠管理页：只列已休眠的，三要素模糊查询 -->
+    <select id="selectSleeping" resultMap="SysIndProductionResult">
+        select <include refid="cols"/>
+          from sys_ind_production
+         where del_flag = '0' and status = '25'
+        <if test="reqKey != null and reqKey != ''">
+            and req_key like concat('%', #{reqKey}, '%')
+        </if>
+        <if test="chipModel != null and chipModel != ''">
+            and chip_model like concat('%', #{chipModel}, '%')
+        </if>
+        <if test="dataType != null and dataType != ''">
+            and data_type = #{dataType}
+        </if>
+         order by pause_time desc
+    </select>
+
+    <insert id="insert" parameterType="com.ruoyi.file.domain.SysIndProduction">
+        insert into sys_ind_production (
+            production_id, file_id, req_key, chip_model, data_type, req_file_name,
+            production_no, status, task_id, package_name,
+            pause_reason, pause_by, pause_time, resume_by, resume_time,
+            finish_time, import_batch, del_flag,
+            create_by, create_time, update_by, update_time
+        ) values (
+            #{productionId}, #{fileId}, #{reqKey}, #{chipModel}, #{dataType}, #{reqFileName},
+            #{productionNo}, #{status}, #{taskId}, #{packageName},
+            #{pauseReason}, #{pauseBy}, #{pauseTime}, #{resumeBy}, #{resumeTime},
+            #{finishTime}, #{importBatch}, '0',
+            #{createBy}, getdate(), #{updateBy}, getdate()
+        )
+    </insert>
+
+    <update id="update" parameterType="com.ruoyi.file.domain.SysIndProduction">
+        update sys_ind_production
+        <set>
+            <if test="fileId != null and fileId != ''">file_id = #{fileId},</if>
+            <if test="reqKey != null and reqKey != ''">req_key = #{reqKey},</if>
+            <if test="chipModel != null and chipModel != ''">chip_model = #{chipModel},</if>
+            <if test="dataType != null and dataType != ''">data_type = #{dataType},</if>
+            <if test="reqFileName != null">req_file_name = #{reqFileName},</if>
+            <if test="productionNo != null">production_no = #{productionNo},</if>
+            <if test="status != null and status != ''">status = #{status},</if>
+            <if test="taskId != null">task_id = #{taskId},</if>
+            <if test="packageName != null">package_name = #{packageName},</if>
+            <if test="finishTime != null">finish_time = #{finishTime},</if>
+            update_by = #{updateBy},
+            update_time = getdate()
+        </set>
+         where production_id = #{productionId} and del_flag = '0'
+    </update>
+
+    <update id="updateStatus">
+        update sys_ind_production
+           set status = #{status}, update_by = #{updateBy}, update_time = getdate()
+         where production_id = #{productionId} and del_flag = '0'
+        <if test="sourceStatus != null and sourceStatus != ''">
+            and status = #{sourceStatus}
+        </if>
+    </update>
+
+    <update id="markSleep">
+        update sys_ind_production
+           set status = '25', pause_reason = #{pauseReason},
+               pause_by = #{operBy}, pause_time = getdate(),
+               update_by = #{operBy}, update_time = getdate()
+         where production_id = #{productionId} and del_flag = '0' and status = '20'
+    </update>
+
+    <update id="markResume">
+        update sys_ind_production
+           set status = '20', pause_reason = null,
+               resume_by = #{operBy}, resume_time = getdate(),
+               update_by = #{operBy}, update_time = getdate()
+         where production_id = #{productionId} and del_flag = '0' and status = '25'
+    </update>
+
+    <update id="markDone">
+        update sys_ind_production
+           set status = '40', finish_time = getdate(),
+               update_by = #{operBy}, update_time = getdate()
+         where production_id = #{productionId} and del_flag = '0' and status &lt;&gt; '40'
+    </update>
+
+    <update id="updatePackageName">
+        update sys_ind_production
+           set package_name = #{packageName}, update_by = #{updateBy}, update_time = getdate()
+         where production_id = #{productionId} and del_flag = '0'
+    </update>
+
+    <update id="bindTask">
+        update sys_ind_production
+           set task_id = #{taskId}, production_no = #{productionNo},
+               status = '20', update_by = #{updateBy}, update_time = getdate()
+         where production_id = #{productionId} and del_flag = '0'
+    </update>
+
+    <update id="softDelete">
+        update sys_ind_production
+           set del_flag = '1', update_by = #{updateBy}, update_time = getdate()
+         where production_id = #{productionId}
+    </update>
+
+    <!-- =============== 子表：工业化编号 =============== -->
+
+    <select id="selectCodes" resultMap="SysIndProductionCodeResult">
+        select id, production_id, industrial_code, spec_name, source, create_by, create_time
+          from sys_ind_production_code
+         where production_id = #{productionId}
+         order by industrial_code
+    </select>
+
+    <select id="selectCodesByCode" resultMap="SysIndProductionCodeResult">
+        select id, production_id, industrial_code, spec_name, source, create_by, create_time
+          from sys_ind_production_code
+         where industrial_code = #{industrialCode}
+    </select>
+
+    <insert id="insertCode" parameterType="com.ruoyi.file.domain.SysIndProductionCode">
+        insert into sys_ind_production_code (
+            id, production_id, industrial_code, spec_name, source, create_by, create_time
+        ) values (
+            #{id}, #{productionId}, #{industrialCode}, #{specName}, #{source}, #{createBy}, getdate()
+        )
+    </insert>
+
+    <delete id="deleteCodes">
+        delete from sys_ind_production_code where production_id = #{productionId}
+    </delete>
+
+</mapper>

@@ -381,4 +381,13 @@ public interface FileDevProcessMapper
     int voidUnstartedByFileAndTask(@Param("taskId") Long taskId,
                                    @Param("fileId") String fileId,
                                    @Param("devRemark") String devRemark);
+
+    /**
+     * 把任务下的工序挂到生产单上。
+     *
+     * @param taskId       任务 ID
+     * @param productionId 生产单 ID
+     * @return 更新行数
+     */
+    int bindProduction(@Param("taskId") Long taskId, @Param("productionId") String productionId);
 }

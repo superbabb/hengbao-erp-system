@@ -496,4 +496,11 @@
           and status = '0'
     </update>
 
+    <update id="bindProduction">
+        update sys_file_dev_process
+           set production_id = #{productionId}
+         where task_id = #{taskId}
+           and (production_id is null or production_id = '')
+    </update>
+
 </mapper>

@@ -26,16 +26,19 @@ public enum DevLineEnum
     )),
 
     /**
-     * 工业化线·支线①「开发链」；与 {@link #INDUSTRIAL_TEST} 可分开派发。
+     * 工业化线。工序链固定四道，末端「PPT 测试 / 送检出报告」按数据类型二选一，
+     * 不适用的一道在派发时直置为「不适用」（{@code status = 9}）。
+     * 编码沿用 {@code industrial_dev}，历史任务不改。
      */
-    INDUSTRIAL_DEV("industrial_dev", "工业化线·开发", "industrial", Arrays.asList(
+    INDUSTRIAL_DEV("industrial_dev", "工业化线", "industrial", Arrays.asList(
             new ProcessDef("ind_dev", "工业化开发", false),
             new ProcessDef("ind_checklist", "检测表开发", true),
             new ProcessDef("ind_package", "组工业化包", false),
+            new ProcessDef("ind_ppt_test", "PPT测试", true),
             new ProcessDef("ind_inspect", "送检出送检报告", true)
     )),
 
-    /** 工业化线·支线②「测试」 */
+    /** 工业化线·测试：旧支线，仅历史任务使用，不再新建 */
     INDUSTRIAL_TEST("industrial_test", "工业化线·测试", "industrial", Collections.singletonList(
             new ProcessDef("ind_ppt_test", "PPT测试", true)
     ));

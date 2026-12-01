@@ -23,7 +23,7 @@
 export const LINE_LABELS = {
   system: '系统线',
   data: '数据组线',
-  industrial_dev: '工业化·开发',
+  industrial_dev: '工业化线',
   industrial_test: '工业化·测试'
 }
 
@@ -55,10 +55,9 @@ export const GROUP_LABELS = {
 /** 组 → 下辖支线选项，label 与 LINE_LABELS 同源 */
 export const GROUP_LINES = {
   system: [{ lineType: 'system', label: LINE_LABELS.system }],
-  industrial: [
-    { lineType: 'industrial_dev', label: LINE_LABELS.industrial_dev },
-    { lineType: 'industrial_test', label: LINE_LABELS.industrial_test }
-  ],
+  // 工业化线已合并为一条：开发 → 检测表 → 组包 → PPT测试 / 送检出报告
+  // 末端按数据类型二选一，不适用的一道在派发时置为「不适用」
+  industrial: [{ lineType: 'industrial_dev', label: LINE_LABELS.industrial_dev }],
   data: [{ lineType: 'data', label: LINE_LABELS.data }]
 }
 

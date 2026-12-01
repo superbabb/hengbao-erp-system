@@ -7,6 +7,12 @@
         <el-button v-if="canEdit && !editing" size="mini" icon="el-icon-edit" style="margin-left:auto"
           @click="openEdit">编辑任务</el-button>
         <el-tag v-else-if="editing" size="mini" type="warning" style="margin-left:auto">编辑中</el-tag>
+        <el-tag v-if="prod && prod.status === '25'" size="mini" type="warning" effect="plain"
+          style="margin-left:auto">已休眠</el-tag>
+        <el-button v-if="prod && prod.status === '20'" v-hasPermi="['system:ind:prod:sleep']"
+          size="mini" icon="el-icon-video-pause" @click="doSleepProd">休眠</el-button>
+        <el-button v-if="prod && prod.status === '25'" v-hasPermi="['system:ind:prod:sleep']"
+          size="mini" type="warning" icon="el-icon-video-play" @click="doResumeProd">重启</el-button>
       </div>
     </el-page-header>
 
@@ -369,6 +375,7 @@
 <script>
 import { taskFiles, downloadTaskAllAttachZip, downloadSoftwareTaskDoc, taskProcessHistory,
   updateTaskInfo, searchAttachable, taskChangeLogs } from '@/api/fileversion/devtask'
+import { indProdByTask, sleepIndProd, resumeIndProd } from '@/api/fileversion/indprod'
 import { downloadFile } from '@/api/fileversion/file'
 import { downloadProcessAttachBlob } from '@/api/fileversion/mytask'
 import { searchProjects } from '@/api/fileversion/project'
@@ -414,6 +421,8 @@ export default {
       },
       docLoading: false,
       zipLoading: false,
+      /* 本任务对应的工业化生产单；非工业化任务为 null */
+      prod: null,
       /* 历史轮次：懒加载，展开时才拉 */
       historyRows: [],
       historyOpen: false,
@@ -511,6 +520,31 @@ export default {
     }
   },
   methods: {
+    /** 工业化任务才有生产单；非工业化任务不查，避免无权访问 */
+    loadProduction(taskId) {
+      this.prod = null
+      indProdByTask(taskId).then(res => {
+        this.prod = (res && res.data) || null
+      }).catch(() => { this.prod = null })
+    },
+    doSleepProd() {
+      this.$prompt('休眠原因（可留空）', '休眠生产单', {
+        inputPlaceholder: '例如：等待客户确认'
+      }).then(({ value }) => {
+        return sleepIndProd(this.prod.productionId, value || '')
+      }).then(res => {
+        this.$modal.msgSuccess(res.msg || '已休眠')
+        this.prod.status = '25'
+      }).catch(() => {})
+    },
+    doResumeProd() {
+      this.$modal.confirm('重启后该生产单回到进行中，确定重启？').then(() => {
+        return resumeIndProd(this.prod.productionId)
+      }).then(res => {
+        this.$modal.msgSuccess(res.msg || '已重启')
+        this.prod.status = '20'
+      }).catch(() => {})
+    },
     load() {
       const taskId = this.$route.query.taskId
       if (!taskId) {
@@ -525,6 +559,10 @@ export default {
         if (!d) {
           this.notFound = true
           return
+        }
+        // 只有工业化组的任务才关联生产单
+        if (String(d.groupCode || '').indexOf('industrial') >= 0) {
+          this.loadProduction(taskId)
         }
         this.task = {
           taskId: d.taskId || taskId,
