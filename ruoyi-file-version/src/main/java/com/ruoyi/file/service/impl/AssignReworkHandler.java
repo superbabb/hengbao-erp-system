@@ -58,6 +58,13 @@ public class AssignReworkHandler
     @Autowired
     private com.ruoyi.file.mapper.FileDevProcessHistMapper fileDevProcessHistMapper;
 
+    /** 工业化单与任务绑定：返工要记到单日志上 */
+    @Autowired
+    private com.ruoyi.file.mapper.SysIndProdTaskMapper sysIndProdTaskMapper;
+
+    @Autowired
+    private com.ruoyi.file.mapper.SysIndParamMapper sysIndParamMapper;
+
     @Autowired
     private AssignSupport support;
 
@@ -918,7 +925,38 @@ public class AssignReworkHandler
         fileDevProcessMapper.batchInsertFileDevProcess(rebuilt);
         log.info("[AssignSvc]   返工重建：任务 {} 第 {} 道「{}」→ {}，覆盖 {} 张表",
                 task.getTaskNo(), fromSeq, fromName, devUser.getNickName(), rebuilt.size());
+        writeReworkLog(task, fromSeq, fromName, devUser.getNickName());
         return rebuilt.size();
+    }
+
+    /** 返工记到工业化单日志上；未挂单的任务不记 */
+    private void writeReworkLog(com.ruoyi.file.domain.SysDevTask task, Integer fromSeq,
+                                String fromName, String devNick)
+    {
+        try
+        {
+            com.ruoyi.file.domain.SysIndProdTask bind =
+                    sysIndProdTaskMapper.selectByTaskId(task.getTaskId());
+            if (bind == null)
+            {
+                return;
+            }
+            com.ruoyi.file.domain.SysIndParam ind = sysIndParamMapper.selectById(bind.getParamId());
+            com.ruoyi.file.domain.SysIndParamLog entry = new com.ruoyi.file.domain.SysIndParamLog();
+            entry.setLogId(String.valueOf(cn.hutool.core.util.IdUtil.getSnowflake().nextId()));
+            entry.setParamId(bind.getParamId());
+            entry.setIndustrialCode(ind == null ? "" : ind.getIndustrialCode());
+            entry.setChangeType("rework");
+            entry.setFieldName("返工");
+            entry.setOldValue(task.getTaskNo());
+            entry.setNewValue("第" + fromSeq + "道「" + fromName + "」→ " + devNick);
+            entry.setOperBy(SecurityUtils.getUsername());
+            sysIndParamMapper.insertLog(entry);
+        }
+        catch (Exception e)
+        {
+            log.warn("[AssignSvc]   返工日志写入失败 taskId={}", task.getTaskId(), e);
+        }
     }
 
     /** 在支线定义里按编码找工序；找不到返回 null */
@@ -928,7 +966,7 @@ public class AssignReworkHandler
         {
             return null;
         }
-        for (DevLineEnum.ProcessDef d : line.getProcesses())
+        for (DevLineEnum.ProcessDef d : line.allProcesses())
         {
             if (processCode.equals(d.getCode()))
             {

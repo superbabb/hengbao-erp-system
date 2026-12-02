@@ -55,6 +55,85 @@ export function updateIndParam(data) {
   })
 }
 
+// 建工业化单：需求表 + 模块 + 数据类型 + 单号
+export function createIndOrder(data) {
+  return request({
+    url: '/system/file/indparam/create',
+    method: 'post',
+    data: data
+  })
+}
+
+// 待重启列表：只返回休眠中的单
+export function listSleepingOrder(query) {
+  return request({
+    url: '/system/file/indparam/sleeping',
+    method: 'get',
+    params: query
+  })
+}
+
+// 派发页查当前单：按派发记录 + 需求表定位
+export function getIndOrderByAssign(assignId, fileId) {
+  return request({
+    url: '/system/file/indparam/byAssign',
+    method: 'get',
+    params: { assignId, fileId }
+  })
+}
+
+// 某需求表某版本上挂的单
+export function getIndOrderByVersion(fileId, versionId) {
+  return request({
+    url: '/system/file/indparam/byVersion',
+    method: 'get',
+    params: { fileId, versionId }
+  })
+}
+
+// 已绑版本的单：待派发页选单下拉
+export function listBoundIndOrder(keyword) {
+  return request({
+    url: '/system/file/indparam/bound',
+    method: 'get',
+    params: { keyword }
+  })
+}
+
+// 该版本在工业化组的组级派发记录
+export function getIndOrderGroupAssign(fileId, versionId) {
+  return request({
+    url: '/system/file/indparam/groupAssign',
+    method: 'get',
+    params: { fileId, versionId }
+  })
+}
+
+// 手动挂单：历史单绑到需求表版本，并可一并挂上已有任务
+export function bindIndOrder(paramId, data) {
+  return request({
+    url: '/system/file/indparam/' + paramId + '/bind',
+    method: 'post',
+    data: data
+  })
+}
+
+// 休眠：检查表需已上传
+export function sleepIndOrder(paramId) {
+  return request({
+    url: '/system/file/indparam/' + paramId + '/sleep',
+    method: 'post'
+  })
+}
+
+// 重启：恢复后可继续派工序
+export function wakeIndOrder(paramId) {
+  return request({
+    url: '/system/file/indparam/' + paramId + '/wake',
+    method: 'post'
+  })
+}
+
 export function deleteIndParam(paramId) {
   return request({
     url: '/system/file/indparam/' + paramId,

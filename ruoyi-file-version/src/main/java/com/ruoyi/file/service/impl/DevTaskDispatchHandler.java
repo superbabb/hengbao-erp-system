@@ -59,6 +59,14 @@ public class DevTaskDispatchHandler
     @Autowired
     private com.ruoyi.file.mapper.FileDevProcessMapper fileDevProcessMapper;
 
+    /** 工业化单：派发时按单号取数据类型 */
+    @Autowired
+    private com.ruoyi.file.mapper.SysIndParamMapper sysIndParamMapper;
+
+    /** 工业化单与任务绑定 */
+    @Autowired
+    private com.ruoyi.file.mapper.SysIndProdTaskMapper sysIndProdTaskMapper;
+
     /** 项目实体：系统线派发时解析 / 新建项目 */
     @Autowired
     private com.ruoyi.file.service.ISysProjectService sysProjectService;
@@ -234,11 +242,12 @@ public class DevTaskDispatchHandler
     java.util.List<String> fileIds,
     java.util.List<java.util.Map<String, Object>> items, String remark,
     java.util.List<String> requirements, Long explicitTaskId,
-    String comboId)
+    String comboId, String paramId)
     {
-        log.info("[DevTask] 按工序派人：fileId={} explicitTaskId={} lineType={} projectType={} category={} orderNo={} projectName={} fileIds={} 工序数={} 需求条目数={} 用户={}",
+        log.info("[DevTask] 按工序派人：fileId={} explicitTaskId={} lineType={} projectType={} category={} orderNo={} projectName={} fileIds={} 工序数={} 需求条目数={} 工业化单={} 用户={}",
         fileId, explicitTaskId, lineType, projectType, category, orderNo, projectName,
-        fileIds, items == null ? 0 : items.size(), requirements == null ? 0 : requirements.size(), support.curUser());
+        fileIds, items == null ? 0 : items.size(), requirements == null ? 0 : requirements.size(),
+        paramId, support.curUser());
         if (StringUtils.isEmpty(lineType))
         {
             return AjaxResult.error("支线不能为空");
@@ -282,30 +291,16 @@ public class DevTaskDispatchHandler
             return AjaxResult.error("「" + group.getLabel() + "」是自助式线，不需要派人");
         }
 
-        /*
-         * 工业化线二选一：本需求 + 本组另一条支线已有任务（不限状态）时拒绝派发。
-         * 无需求表的临时任务跳过此校验。
-         */
-        if (group == DevGroupEnum.INDUSTRIAL && StringUtils.isNotEmpty(fileId))
+        /* 工业化单：任务与单绑定，末端工序由单的数据类型定 */
+        String indDataType = null;
+        if (StringUtils.isNotEmpty(paramId))
         {
-            // 本线已有任务时放行，仅拦截「本线未开工而另一条已被选走」
-            if (sysDevTaskMapper.countTaskByFileAndLine(fileId, lineType) == 0)
+            com.ruoyi.file.domain.SysIndParam ind = sysIndParamMapper.selectById(paramId);
+            if (ind == null || "1".equals(ind.getDelFlag()))
             {
-                for (String sibling : DevGroupEnum.lineCodesOf(group.getCode()))
-                {
-                    if (sibling.equals(lineType))
-                    {
-                        continue;
-                    }
-                    if (sysDevTaskMapper.countTaskByFileAndLine(fileId, sibling) > 0)
-                    {
-                        DevLineEnum sibLine = DevLineEnum.of(sibling);
-                        return AjaxResult.error("本需求已选择「"
-                        + (sibLine == null ? sibling : sibLine.getLabel())
-                        + "」，工业化线只能走一条，不能再派「" + line.getLabel() + "」");
-                    }
-                }
+                return AjaxResult.error("工业化单不存在");
             }
+            indDataType = ind.getDataType();
         }
 
         /*
@@ -529,25 +524,31 @@ public class DevTaskDispatchHandler
          * <p>
          * 无需求表补派（existTask 非空）也要校：指定了任务就说明是往已有线里追加，
          * 不能跳道。真正不校验的只有「无表且无任务」的新建入口。
+         * <p>
+         * 末端二选一：编码合法性看 allProcesses，顺序只校固定部分，
+         * 两种末端共用同一位置。
          */
         java.util.List<DevLineEnum.ProcessDef> defs = line.getProcesses();
+        java.util.List<DevLineEnum.ProcessDef> validDefs = line.allProcesses();
+        int fixedCount = line.getEndProcesses().isEmpty() ? defs.size() : defs.size() - 1;
         if (StringUtils.isNotEmpty(fileId) || existTask != null)
         {
             for (java.util.Map<String, Object> item : items)
             {
                 String code = item.get("processCode") == null ? null : String.valueOf(item.get("processCode"));
-                int idx = indexOfProcess(defs, code);
+                int idx = indexOfProcess(validDefs, code);
                 if (idx < 0)
                 {
                     return AjaxResult.error("支线「" + line.getLabel() + "」里没有工序：" + code);
                 }
-                for (int i = 0; i < idx; i++)
+                int upper = Math.min(idx, fixedCount);
+                for (int i = 0; i < upper; i++)
                 {
-                    DevLineEnum.ProcessDef prev = defs.get(i);
+                    DevLineEnum.ProcessDef prev = validDefs.get(i);
                     if (!finished.contains(prev.getCode()))
                     {
                         return AjaxResult.error("「" + prev.getName() + "」还没有完成，不能先派「"
-                        + defs.get(idx).getName() + "」—— 这道线要按工序顺序一道一道派");
+                        + validDefs.get(idx).getName() + "」—— 这道线要按工序顺序一道一道派");
                     }
                 }
             }
@@ -558,7 +559,7 @@ public class DevTaskDispatchHandler
             for (java.util.Map<String, Object> item : items)
             {
                 String code = item.get("processCode") == null ? null : String.valueOf(item.get("processCode"));
-                if (indexOfProcess(defs, code) < 0)
+                if (indexOfProcess(validDefs, code) < 0)
                 {
                     return AjaxResult.error("支线「" + line.getLabel() + "」里没有工序：" + code);
                 }
@@ -672,6 +673,19 @@ public class DevTaskDispatchHandler
             if (def == null)
             {
                 return AjaxResult.error("支线「" + line.getLabel() + "」里没有工序：" + processCode);
+            }
+            /* 末端二选一：与单的数据类型对不上就拒绝，否则建出的工序永远凑不满结单口径 */
+            if (StringUtils.isNotEmpty(paramId) && DevLineEnum.INDUSTRIAL_DEV == line
+                    && isEndProcessCode(processCode))
+            {
+                String wantEnd = DevLineEnum.DATA_TYPE_FORMAL.equals(indDataType)
+                        ? DevLineEnum.END_CODE_PPT : DevLineEnum.END_CODE_INSPECT;
+                if (!wantEnd.equals(processCode))
+                {
+                    DevLineEnum.ProcessDef want = findProcess(line, wantEnd);
+                    return AjaxResult.error("该单数据类型为「" + (indDataType == null ? "未填" : indDataType)
+                            + "」，末端工序应为「" + (want == null ? wantEnd : want.getName()) + "」");
+                }
             }
             SysUser dev = sysUserMapper.selectUserById(devUserId);
             if (dev == null)
@@ -799,6 +813,9 @@ public class DevTaskDispatchHandler
             }
             // 任务级需求条目：无需求表建任务、或临时派单补写时由派发人员填写，整表覆盖
             support.saveTaskRequirements(taskId, line, requirements);
+            // 已有任务补派时确保与工业化单绑定
+            bindIndOrder(paramId, indDataType, existTask.getTaskId(), existTask.getTaskNo(),
+                    String.join("；", done));
             log.info("[DevTask]   已派（追加到已有任务 {}）新建 {} 道工序：{}",
             existTask.getTaskNo(), newProcesses.size(), String.join("；", done));
             AjaxResult appended = AjaxResult.success("已派发：" + String.join("；", done));
@@ -868,6 +885,8 @@ public class DevTaskDispatchHandler
         }
         // 任务级需求条目：无需求表建任务、或临时派单补写时由派发人员填写，整表覆盖
         support.saveTaskRequirements(task.getTaskId(), line, requirements);
+        // 与工业化单绑定：末端工序已按单的数据类型选定
+        bindIndOrder(paramId, indDataType, task.getTaskId(), taskNo, String.join("；", done));
         log.info("[DevTask]   已派：任务 {}（{}）共 {} 道工序：{}",
         taskNo, lineType, newProcesses.size(), String.join("；", done));
 
@@ -915,7 +934,7 @@ public class DevTaskDispatchHandler
     /** 在支线的工序清单里按编码找定义 */
     private DevLineEnum.ProcessDef findProcess(DevLineEnum line, String processCode)
     {
-        for (DevLineEnum.ProcessDef def : line.getProcesses())
+        for (DevLineEnum.ProcessDef def : line.allProcesses())
         {
             if (def.getCode().equals(processCode))
             {
@@ -923,6 +942,74 @@ public class DevTaskDispatchHandler
             }
         }
         return null;
+    }
+
+    /** 是不是末端候选工序（PPT 测试 / 送检出报告） */
+    private boolean isEndProcessCode(String processCode)
+    {
+        return DevLineEnum.END_CODE_PPT.equals(processCode)
+                || DevLineEnum.END_CODE_INSPECT.equals(processCode);
+    }
+
+    /**
+     * 写「任务↔工业化单」绑定。
+     * 已达同一张单就不动；换单则改绑 —— 否则页面显示的单与结单口径会不一致。
+     * 每次实际挂上/改绑都记一条工单日志，派发页的日志区靠它。
+     *
+     * @param detail 本次派了什么，写进日志的新值
+     */
+    private void bindIndOrder(String paramId, String dataType, Long taskId, String taskNo, String detail)
+    {
+        if (StringUtils.isEmpty(paramId) || taskId == null)
+        {
+            return;
+        }
+        com.ruoyi.file.domain.SysIndProdTask exist = sysIndProdTaskMapper.selectByTaskId(taskId);
+        if (exist != null)
+        {
+            if (!paramId.equals(exist.getParamId()))
+            {
+                sysIndProdTaskMapper.rebindTask(taskId, paramId, dataType);
+                log.info("[DevTask]   任务 {} 改绑工业化单 {} → {}（{}）",
+                        taskId, exist.getParamId(), paramId, dataType);
+                writeOrderLog(paramId, "assign", "改绑任务", exist.getParamId(), paramId);
+            }
+            return;
+        }
+        com.ruoyi.file.domain.SysIndProdTask row = new com.ruoyi.file.domain.SysIndProdTask();
+        row.setId(String.valueOf(IdUtil.getSnowflake().nextId()));
+        row.setParamId(paramId);
+        row.setTaskId(taskId);
+        row.setDataType(dataType);
+        row.setCreateBy(SecurityUtils.getUsername());
+        sysIndProdTaskMapper.insert(row);
+        log.info("[DevTask]   任务 {} 已绑定工业化单 {}（{}）", taskId, paramId, dataType);
+        writeOrderLog(paramId, "assign", "派发工序", "",
+                (StringUtils.isNotEmpty(taskNo) ? taskNo : String.valueOf(taskId)) + "：" + detail);
+    }
+
+    /** 工单日志；异常不影响派发 */
+    private void writeOrderLog(String paramId, String changeType, String fieldName,
+                               String oldValue, String newValue)
+    {
+        try
+        {
+            com.ruoyi.file.domain.SysIndParam ind = sysIndParamMapper.selectById(paramId);
+            com.ruoyi.file.domain.SysIndParamLog entry = new com.ruoyi.file.domain.SysIndParamLog();
+            entry.setLogId(String.valueOf(IdUtil.getSnowflake().nextId()));
+            entry.setParamId(paramId);
+            entry.setIndustrialCode(ind == null ? "" : ind.getIndustrialCode());
+            entry.setChangeType(changeType);
+            entry.setFieldName(fieldName);
+            entry.setOldValue(oldValue == null ? "" : oldValue);
+            entry.setNewValue(newValue == null ? "" : newValue);
+            entry.setOperBy(SecurityUtils.getUsername());
+            sysIndParamMapper.insertLog(entry);
+        }
+        catch (Exception e)
+        {
+            log.warn("[DevTask]   工单日志写入失败 paramId={} type={}", paramId, changeType, e);
+        }
     }
 
     /**

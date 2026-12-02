@@ -205,8 +205,7 @@ public class AssignGroupHandler
             FileAssign assign = new FileAssign();
             assign.setAssignId(String.valueOf(IdUtil.getSnowflake().nextId()));
             assign.setFileId(fileId);
-            // 组级记录不写 line_type：工业化组一条组级记录对应两条支线，
-            // 支线到派人时才确定。
+            // 组级记录不写 line_type：支线到派人时才确定。
             assign.setLineType(null);
             assign.setGroupCode(group.getCode());
             assign.setVersionId(versionId);

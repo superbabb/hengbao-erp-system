@@ -26,19 +26,31 @@ public enum DevLineEnum
     )),
 
     /**
-     * 工业化线·支线①「开发链」；与 {@link #INDUSTRIAL_TEST} 可分开派发。
+     * 工业化线。
+     * <p>
+     * 前 3 道固定，第 4 道按数据类型二选一：
+     * 正式数据走 PPT 测试，测试数据 / 无数据走送检出报告。
+     * 见 {@link #processesFor(String)}。
      */
-    INDUSTRIAL_DEV("industrial_dev", "工业化线·开发", "industrial", Arrays.asList(
-            new ProcessDef("ind_dev", "工业化开发", false),
-            new ProcessDef("ind_checklist", "检测表开发", true),
-            new ProcessDef("ind_package", "组工业化包", false),
-            new ProcessDef("ind_inspect", "送检出送检报告", true)
-    )),
+    INDUSTRIAL_DEV("industrial_dev", "工业化线", "industrial",
+            Arrays.asList(
+                    new ProcessDef("ind_dev", "工业化开发", false),
+                    new ProcessDef("ind_checklist", "检测表开发", true),
+                    new ProcessDef("ind_package", "组工业化包", false)
+            ),
+            Arrays.asList(
+                    new ProcessDef("ind_ppt_test", "PPT测试", true),
+                    new ProcessDef("ind_inspect", "送检出送检报告", true)
+            ));
 
-    /** 工业化线·支线②「测试」 */
-    INDUSTRIAL_TEST("industrial_test", "工业化线·测试", "industrial", Collections.singletonList(
-            new ProcessDef("ind_ppt_test", "PPT测试", true)
-    ));
+    /** 触发 PPT 测试末端的数据类型；其余类型走送检出报告 */
+    public static final String DATA_TYPE_FORMAL = "正式数据";
+
+    /** 正式数据末端的工序编码 */
+    public static final String END_CODE_PPT = "ind_ppt_test";
+
+    /** 测试数据 / 无数据末端的工序编码 */
+    public static final String END_CODE_INSPECT = "ind_inspect";
 
     /** 线路编码（与 sys_file_assign.line_type 一致） */
     private final String code;
@@ -48,15 +60,25 @@ public enum DevLineEnum
 
     private final String roleKey;
 
-    /** 该线路的过程清单（串行，顺序即执行顺序） */
+    /** 该线路的固定过程清单（串行，顺序即执行顺序），不含末端候选 */
     private final List<ProcessDef> processes;
 
+    /** 末端候选过程；无末端的线路为空列表 */
+    private final List<ProcessDef> endProcesses;
+
     DevLineEnum(String code, String label, String roleKey, List<ProcessDef> processes)
+    {
+        this(code, label, roleKey, processes, Collections.emptyList());
+    }
+
+    DevLineEnum(String code, String label, String roleKey,
+                List<ProcessDef> processes, List<ProcessDef> endProcesses)
     {
         this.code = code;
         this.label = label;
         this.roleKey = roleKey;
         this.processes = Collections.unmodifiableList(processes);
+        this.endProcesses = Collections.unmodifiableList(endProcesses);
     }
 
     public String getCode()
@@ -74,9 +96,66 @@ public enum DevLineEnum
         return roleKey;
     }
 
+    /** 固定过程 + 默认末端（送检出报告） */
     public List<ProcessDef> getProcesses()
     {
-        return processes;
+        return processesFor(null);
+    }
+
+    /** 末端候选；无末端概念的线路为空列表 */
+    public List<ProcessDef> getEndProcesses()
+    {
+        return endProcesses;
+    }
+
+    /**
+     * 按数据类型取完整过程清单：固定过程 + 该类型对应的末端。
+     *
+     * @param dataType 数据类型；为空或无法识别时按测试数据 / 无数据处理
+     * @return 过程清单，可直接用于生成工序记录
+     */
+    public List<ProcessDef> processesFor(String dataType)
+    {
+        if (endProcesses.isEmpty())
+        {
+            return processes;
+        }
+        String wantCode = DATA_TYPE_FORMAL.equals(dataType) ? END_CODE_PPT : END_CODE_INSPECT;
+        ProcessDef end = null;
+        for (ProcessDef def : endProcesses)
+        {
+            if (wantCode.equals(def.getCode()))
+            {
+                end = def;
+                break;
+            }
+        }
+        if (end == null)
+        {
+            return processes;
+        }
+        List<ProcessDef> all = new ArrayList<>(processes.size() + 1);
+        all.addAll(processes);
+        all.add(end);
+        return all;
+    }
+
+    /**
+     * 全部合法过程编码：固定过程 + 全部末端候选。
+     * <p>
+     * 派发时校验工序编码用。不能用 {@link #getProcesses()} ——
+     * 它只含默认末端，另一种末端会被判为非法。
+     */
+    public List<ProcessDef> allProcesses()
+    {
+        if (endProcesses.isEmpty())
+        {
+            return processes;
+        }
+        List<ProcessDef> all = new ArrayList<>(processes.size() + endProcesses.size());
+        all.addAll(processes);
+        all.addAll(endProcesses);
+        return all;
     }
 
     /**

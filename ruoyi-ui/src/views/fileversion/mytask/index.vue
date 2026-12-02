@@ -24,8 +24,10 @@
     <pending-assign-panel v-else-if="activeTab === 'pendingAssign'" key="tab-pending-assign"
       :dispatch-loading="dispatchLoading" :dispatcher-loading="dispatcherLoading"
       :dispatch-list="dispatchList" :reassignable="reassignable"
+      :show-industrial="isIndustrialDispatcher || isAdmin"
       :keyword.sync="curKeyword" :pending-type.sync="pendingAssignType"
       @download-file="handleDownloadFile" @open-dispatch="handleOpenDispatch"
+      @create-order="handleCreateIndOrder" @dispatch-order="handleDispatchByOrder"
       @terminate="handleTerminateLine" @open-reassign="handleOpenReassign" />
 
     <!-- ⑤ 返工（临时派单） -->
@@ -299,6 +301,10 @@
         <el-form-item label="过程">
           <span class="check-file-name">{{ completeForm.processName }}</span>
         </el-form-item>
+        <el-form-item v-if="isPackageComplete" label="包名" required>
+          <el-input v-model="completeForm.packageName" maxlength="255"
+            placeholder="组包后的包名，必填" />
+        </el-form-item>
         <!-- 数据组：不要附件与开发说明，改为提供「下载需求表」 -->
         <el-form-item v-if="isDataComplete" label="需求表">
           <el-button size="mini" type="primary" plain icon="el-icon-download"
@@ -401,6 +407,9 @@
               <template slot-scope="scope">
                 <el-tag :type="processStatusType(scope.row.status, scope.row)" size="mini">{{ processStatusLabel(scope.row.status, scope.row) }}</el-tag>
               </template>
+            </el-table-column>
+            <el-table-column v-if="isIndustrialDispatcher" label="包名" min-width="140" show-overflow-tooltip>
+              <template slot-scope="scope">{{ scope.row.packageName || '--' }}</template>
             </el-table-column>
             <el-table-column label="附件" min-width="190" show-overflow-tooltip>
               <template slot-scope="scope">
@@ -618,7 +627,7 @@ export default {
       completeVisible: false,
       submitting: false,
       attachFileList: [],
-      completeForm: { processId: null, fileId: null, fileName: '', processName: '', needAttach: '0', lineType: '', remark: '' },
+      completeForm: { processId: null, fileId: null, fileName: '', processCode: '', processName: '', needAttach: '0', lineType: '', remark: '', packageName: '' },
       // 数据组下载需求表时的按钮 loading
       reqDownloading: false
     }
@@ -642,6 +651,10 @@ export default {
      */
     isDataComplete() {
       return this.completeForm.lineType === 'data'
+    },
+    /** 组工业化包工序：提交时必须填包名 */
+    isPackageComplete() {
+      return this.completeForm.processCode === 'ind_package'
     },
     isDataTab() {
       return this.activeTab === 'dataTodo' || this.activeTab === 'dataDone'
@@ -1260,6 +1273,28 @@ export default {
       })
     },
     /**
+     * 工业化组：还没选单就直接进派发页，页面呈现「选单 / 建单」态。
+     */
+    handleCreateIndOrder() {
+      this.$router.push({ path: '/aux/processdispatch', query: { groupCode: 'industrial' } })
+    },
+    /**
+     * 工业化组：选了单再进派发页，按单的版本定位派发记录。
+     */
+    handleDispatchByOrder(order) {
+      if (!order || !order.paramId) {
+        return
+      }
+      const q = {
+        groupCode: 'industrial',
+        paramId: order.paramId,
+        fileId: order.fileId,
+        versionId: order.versionId,
+        fileName: order.fileName || order.reqFileName
+      }
+      this.$router.push({ path: '/aux/processdispatch', query: q })
+    },
+    /**
      * 打开「逐工序派发」独立页面（路由跳转），参数走 query。
      * 只放非空值：vue-router 会把 null 变成字符串 "null"，
      * 而「无需求表建任务」那条路 fileId 就是空的，必须让它真的缺席。
@@ -1800,10 +1835,12 @@ export default {
         processId: row.processId,
         fileId: row.fileId,
         fileName: row.fileName,
+        processCode: row.processCode || '',
         processName: (row.seqNo ? row.seqNo + '. ' : '') + row.processName,
         needAttach: row.needAttach || '0',
         lineType: row.lineType || '',
-        remark: ''
+        remark: '',
+        packageName: ''
       }
       this.attachFileList = []
       this.completeVisible = true
@@ -1851,6 +1888,10 @@ export default {
         this.$message.warning('该过程需要上传附件后才能提交')
         return
       }
+      if (this.isPackageComplete && !(this.completeForm.packageName || '').trim()) {
+        this.$message.warning('请填写包名')
+        return
+      }
       // 数据组线是自助式的：点完成即结束，不经过验收
       const selfService = this.completeForm.lineType === 'data'
       this.$modal.confirm(selfService
@@ -1860,6 +1901,9 @@ export default {
         formData.append('processId', this.completeForm.processId)
         if (this.completeForm.remark) {
           formData.append('remark', this.completeForm.remark)
+        }
+        if (this.isPackageComplete) {
+          formData.append('packageName', (this.completeForm.packageName || '').trim())
         }
         if (file) {
           formData.append('file', file)

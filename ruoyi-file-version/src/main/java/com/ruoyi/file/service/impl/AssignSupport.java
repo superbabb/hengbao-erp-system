@@ -52,6 +52,9 @@ public class AssignSupport
     /** 过程状态：已作废 / 不适用 */
     public static final String PROCESS_VOID = "9";
 
+    /** 组工业化包工序编码：提交时必须填包名 */
+    public static final String PROCESS_CODE_PACKAGE = "ind_package";
+
     /**
      * 「不适用」工序备注前缀。
      * <p>

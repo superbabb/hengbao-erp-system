@@ -850,11 +850,11 @@ public class FileAssignController extends BaseController
     @PreAuthorize("@ss.hasPermi('system:file:dev:finish')")
     @Log(title = "开发任务", businessType = BusinessType.UPDATE)
     @PostMapping("/req/process/complete")
-    public AjaxResult completeProcess(MultipartFile file, String processId, String remark) {
-        log.info("[AssignAPI] >>> POST /req/process/complete（开发人员提交完成）processId={} remark={} 附件={}",
-                processId, remark, file == null ? "无" : (file.getOriginalFilename() + "/" + file.getSize() + "B"));
+    public AjaxResult completeProcess(MultipartFile file, String processId, String remark, String packageName) {
+        log.info("[AssignAPI] >>> POST /req/process/complete（开发人员提交完成）processId={} remark={} 包名={} 附件={}",
+                processId, remark, packageName, file == null ? "无" : (file.getOriginalFilename() + "/" + file.getSize() + "B"));
         log.info("[AssignAPI]     当前用户：{}", curUser());
-        AjaxResult result = fileAssignService.completeProcess(processId, file, remark);
+        AjaxResult result = fileAssignService.completeProcess(processId, file, remark, packageName);
         logOut("/req/process/complete", result);
         return result;
     }

@@ -79,6 +79,15 @@ public class SysIndParamServiceImpl implements ISysIndParamService
     @Autowired
     private SysIndParamMapper sysIndParamMapper;
 
+    @Autowired
+    private com.ruoyi.file.mapper.SysIndModuleMapper sysIndModuleMapper;
+
+    @Autowired
+    private com.ruoyi.file.mapper.SysIndProdTaskMapper sysIndProdTaskMapper;
+
+    @Autowired
+    private com.ruoyi.file.mapper.FileAssignMapper fileAssignMapper;
+
     @Override
     public List<SysIndParam> selectList(SysIndParam query)
     {
@@ -299,6 +308,237 @@ public class SysIndParamServiceImpl implements ISysIndParamService
             entry.setOperBy(operUser);
             sysIndParamMapper.insertLog(entry);
         }
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public AjaxResult createOrder(SysIndParam param)
+    {
+        if (param == null)
+        {
+            return AjaxResult.error("参数为空");
+        }
+        String reqFileName = trimToNull(param.getReqFileName());
+        String chipModel = trimToNull(param.getChipModel());
+        String dataType = trimToNull(param.getDataType());
+        String code = trimToNull(param.getIndustrialCode());
+        String fileId = trimToNull(param.getFileId());
+        String versionId = trimToNull(param.getVersionId());
+        if (versionId == null)
+        {
+            return AjaxResult.error("请选择需求表版本");
+        }
+        if (reqFileName == null)
+        {
+            return AjaxResult.error("请填写需求表名称");
+        }
+        if (chipModel == null)
+        {
+            return AjaxResult.error("请选择模块");
+        }
+        if (dataType == null)
+        {
+            return AjaxResult.error("请选择数据类型");
+        }
+        if (!"正式数据".equals(dataType) && !"测试数据".equals(dataType) && !"无数据".equals(dataType))
+        {
+            return AjaxResult.error("数据类型只能是正式数据 / 测试数据 / 无数据");
+        }
+        if (code == null)
+        {
+            return AjaxResult.error("请填写工业化编号");
+        }
+        if (sysIndModuleMapper.countEnabledByCode(chipModel) <= 0)
+        {
+            return AjaxResult.error("模块未维护或已停用：" + chipModel);
+        }
+        SysIndParam dup = sysIndParamMapper.selectByCode(code);
+        if (dup != null)
+        {
+            return AjaxResult.error("工业化编号「" + code + "」已存在");
+        }
+        // 同一版本只挂一张单：两张单争同一版本会各自派任务，工序重复
+        SysIndParam onVersion = sysIndParamMapper.selectByVersion(fileId, versionId, null);
+        if (onVersion != null)
+        {
+            return AjaxResult.error("该版本已挂单「" + onVersion.getIndustrialCode() + "」");
+        }
+
+        param.setParamId(newId());
+        param.setReqFileName(reqFileName);
+        param.setChipModel(chipModel);
+        param.setDataType(dataType);
+        param.setIndustrialCode(code);
+        param.setFileId(fileId);
+        param.setVersionId(versionId);
+        // spec_name 参与五要素唯一键，不能为 null
+        param.setSpecName("");
+        param.setImportBatch(null);
+        param.setImportWarn(null);
+        param.setCreateBy(SecurityUtils.getUsername());
+        sysIndParamMapper.insert(param);
+        writeOrderLog(param.getParamId(), code, "create", "工业化单", "",
+                chipModel + " / " + dataType + " / " + versionId);
+        return AjaxResult.success(param);
+    }
+
+    @Override
+    public List<SysIndParam> selectSleeping(SysIndParam query)
+    {
+        SysIndParam q = query == null ? new SysIndParam() : query;
+        q.setStatus("1");
+        return sysIndParamMapper.selectList(q);
+    }
+
+    @Override
+    public SysIndParam selectByAssign(String assignId, String fileId)
+    {
+        if (StringUtils.isEmpty(fileId))
+        {
+            return null;
+        }
+        com.ruoyi.file.domain.SysIndProdTask bind =
+                sysIndProdTaskMapper.selectByAssignAndFile(assignId, fileId);
+        return bind == null ? null : sysIndParamMapper.selectById(bind.getParamId());
+    }
+
+    @Override
+    public SysIndParam selectByVersion(String fileId, String versionId)
+    {
+        if (StringUtils.isEmpty(versionId))
+        {
+            return null;
+        }
+        return sysIndParamMapper.selectByVersion(fileId, versionId, null);
+    }
+
+    @Override
+    public List<SysIndParam> selectUnbound(String keyword)
+    {
+        return sysIndParamMapper.selectUnbound(keyword);
+    }
+
+    @Override
+    public List<SysIndParam> selectBound(String keyword)
+    {
+        return sysIndParamMapper.selectBound(keyword);
+    }
+
+    @Override
+    public java.util.Map<String, Object> findGroupAssign(String fileId, String versionId)
+    {
+        if (StringUtils.isEmpty(fileId) || StringUtils.isEmpty(versionId))
+        {
+            return null;
+        }
+        com.ruoyi.file.domain.FileAssign q = new com.ruoyi.file.domain.FileAssign();
+        q.setFileId(fileId);
+        q.setVersionId(versionId);
+        q.setGroupCode("industrial");
+        com.ruoyi.file.domain.FileAssign a = fileAssignMapper.selectLatestGroupAssign(q);
+        if (a == null)
+        {
+            return null;
+        }
+        java.util.Map<String, Object> m = new java.util.LinkedHashMap<>();
+        m.put("assignId", a.getAssignId());
+        m.put("closeFlag", a.getCloseFlag());
+        m.put("closeRemark", a.getCloseRemark());
+        return m;
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public AjaxResult bindOrder(String paramId, String fileId, String versionId, List<Long> taskIds)
+    {
+        SysIndParam order = StringUtils.isEmpty(paramId) ? null : sysIndParamMapper.selectById(paramId);
+        if (order == null || "1".equals(order.getDelFlag()))
+        {
+            return AjaxResult.error("工业化单不存在");
+        }
+        if (StringUtils.isEmpty(versionId))
+        {
+            return AjaxResult.error("请选择需求表版本");
+        }
+        // 同一版本只挂一张单
+        SysIndParam onVersion = sysIndParamMapper.selectByVersion(fileId, versionId, paramId);
+        if (onVersion != null)
+        {
+            return AjaxResult.error("该版本已挂单「" + onVersion.getIndustrialCode() + "」");
+        }
+        String user = SecurityUtils.getUsername();
+        sysIndParamMapper.updateBind(paramId, fileId, versionId, user);
+
+        // 未指定任务时，自动收拢该版本下未挂单的工业化任务
+        java.util.List<Long> targets = taskIds;
+        if (targets == null || targets.isEmpty())
+        {
+            targets = sysIndProdTaskMapper.selectUnboundIndustrialTasks(fileId, versionId);
+        }
+        int bound = 0;
+        if (targets != null)
+        {
+            for (Long tid : targets)
+            {
+                if (tid == null || sysIndProdTaskMapper.countByTaskId(tid) > 0)
+                {
+                    continue;
+                }
+                com.ruoyi.file.domain.SysIndProdTask row = new com.ruoyi.file.domain.SysIndProdTask();
+                row.setId(newId());
+                row.setParamId(paramId);
+                row.setTaskId(tid);
+                row.setDataType(order.getDataType());
+                row.setCreateBy(user);
+                sysIndProdTaskMapper.insert(row);
+                bound++;
+            }
+        }
+        writeOrderLog(paramId, order.getIndustrialCode(), "bind", "需求表版本",
+                StringUtils.isEmpty(order.getVersionId()) ? "(未绑定)" : order.getVersionId(),
+                versionId + (bound > 0 ? "（挂任务 " + bound + " 条）" : ""));
+        return AjaxResult.success("已挂单" + (bound > 0 ? "，绑定任务 " + bound + " 条" : ""));
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public AjaxResult sleepOrder(String paramId)
+    {
+        SysIndParam old = StringUtils.isEmpty(paramId) ? null : sysIndParamMapper.selectById(paramId);
+        if (old == null || "1".equals(old.getDelFlag()))
+        {
+            return AjaxResult.error("工业化单不存在");
+        }
+        if ("1".equals(old.getStatus()))
+        {
+            return AjaxResult.error("该单已休眠");
+        }
+        if (sysIndParamMapper.countChecklistUploaded(paramId) <= 0)
+        {
+            return AjaxResult.error("检查表未上传，不能休眠");
+        }
+        String user = SecurityUtils.getUsername();
+        sysIndParamMapper.updateSleepState(paramId, "1", user, user);
+        writeOrderLog(paramId, old.getIndustrialCode(), "sleep", "状态", "正常", "休眠");
+        return AjaxResult.success("已休眠");
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public AjaxResult wakeOrder(String paramId)
+    {
+        SysIndParam old = StringUtils.isEmpty(paramId) ? null : sysIndParamMapper.selectById(paramId);
+        if (old == null || "1".equals(old.getDelFlag()))
+        {
+            return AjaxResult.error("工业化单不存在");
+        }
+        if (!"1".equals(old.getStatus()))
+        {
+            return AjaxResult.error("该单未休眠");
+        }
+        sysIndParamMapper.updateSleepState(paramId, "0", null, SecurityUtils.getUsername());
+        writeOrderLog(paramId, old.getIndustrialCode(), "wake", "状态", "休眠", "正常");
+        return AjaxResult.success("已重启");
     }
 
     @Override
@@ -544,6 +784,25 @@ public class SysIndParamServiceImpl implements ISysIndParamService
         }
         String t = s.trim();
         return t.isEmpty() ? null : t;
+    }
+
+    /**
+     * 工单操作日志：一条变更一行。
+     * change_type：create 建单 / bind 挂单 / assign 派发 / rework 返工 / sleep 休眠 / wake 重启
+     */
+    private void writeOrderLog(String paramId, String industrialCode, String changeType,
+                               String fieldName, String oldValue, String newValue)
+    {
+        SysIndParamLog entry = new SysIndParamLog();
+        entry.setLogId(newId());
+        entry.setParamId(paramId);
+        entry.setIndustrialCode(industrialCode);
+        entry.setChangeType(changeType);
+        entry.setFieldName(fieldName);
+        entry.setOldValue(oldValue == null ? "" : oldValue);
+        entry.setNewValue(newValue == null ? "" : newValue);
+        entry.setOperBy(SecurityUtils.getUsername());
+        sysIndParamMapper.insertLog(entry);
     }
 
     private static String newId()

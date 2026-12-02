@@ -97,9 +97,9 @@ public class FileAssignServiceImpl implements IFileAssignService
     }
 
     @Override
-    public AjaxResult completeProcess(String processId, MultipartFile attachFile, String remark)
+    public AjaxResult completeProcess(String processId, MultipartFile attachFile, String remark, String packageName)
     {
-        return assignProcessHandler.completeProcess(processId, attachFile, remark);
+        return assignProcessHandler.completeProcess(processId, attachFile, remark, packageName);
     }
 
     @Override

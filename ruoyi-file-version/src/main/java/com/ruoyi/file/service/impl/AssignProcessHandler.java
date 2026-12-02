@@ -45,6 +45,14 @@ public class AssignProcessHandler
     @Autowired
     private SysDevTaskMapper sysDevTaskMapper;
 
+    /** 工业化单与任务绑定：结单口径按单的数据类型定末端道数 */
+    @Autowired
+    private com.ruoyi.file.mapper.SysIndProdTaskMapper sysIndProdTaskMapper;
+
+    /** 工业化单：组包名回写 */
+    @Autowired
+    private com.ruoyi.file.mapper.SysIndParamMapper sysIndParamMapper;
+
     /** 组合派发：读组合与成员 */
     @Autowired
     private com.ruoyi.file.mapper.SysReqComboMapper sysReqComboMapper;
@@ -61,10 +69,11 @@ public class AssignProcessHandler
        ================================================================ */
 
     @Transactional(rollbackFor = Exception.class)
-    public AjaxResult completeProcess(String processId, MultipartFile attachFile, String remark)
+    public AjaxResult completeProcess(String processId, MultipartFile attachFile, String remark, String packageName)
     {
-        log.info("[AssignSvc] completeProcess 入参 processId={} remark={} 附件={} 用户={}",
-                processId, remark, attachFile == null ? "无" : attachFile.getOriginalFilename(), support.curUserBrief());
+        log.info("[AssignSvc] completeProcess 入参 processId={} remark={} 包名={} 附件={} 用户={}",
+                processId, remark, packageName,
+                attachFile == null ? "无" : attachFile.getOriginalFilename(), support.curUserBrief());
         if (StringUtils.isEmpty(processId))
         {
             return AjaxResult.error("过程ID不能为空");
@@ -101,6 +110,14 @@ public class AssignProcessHandler
                 && StringUtils.isEmpty(process.getAttachPath()))
         {
             return AjaxResult.error("该过程需要上传附件后才能提交");
+        }
+
+        // 组工业化包：包名必填
+        String pkgName = StringUtils.trim(packageName);
+        if (AssignSupport.PROCESS_CODE_PACKAGE.equals(process.getProcessCode())
+                && StringUtils.isEmpty(pkgName))
+        {
+            return AjaxResult.error("请填写包名");
         }
 
         String attachPath = process.getAttachPath();
@@ -146,6 +163,27 @@ public class AssignProcessHandler
         {
             // 两个 update 的 where 都带 status='0'，走到这里说明并发下状态已被改过
             return AjaxResult.error("提交失败，该过程状态已变化，请刷新后重试");
+        }
+
+        if (AssignSupport.PROCESS_CODE_PACKAGE.equals(process.getProcessCode())
+                && StringUtils.isNotEmpty(pkgName))
+        {
+            if (process.getTaskId() != null)
+            {
+                fileDevProcessMapper.updatePackageNameByScope(process.getTaskId(), process.getLineType(),
+                        process.getProcessCode(), SecurityUtils.getUserId(), pkgName);
+                // 同步到工业化单：任务详情与单列表要能看到包名
+                com.ruoyi.file.domain.SysIndProdTask bind =
+                        sysIndProdTaskMapper.selectByTaskId(process.getTaskId());
+                if (bind != null)
+                {
+                    sysIndParamMapper.updatePackageNameByParamId(bind.getParamId(), pkgName);
+                }
+            }
+            else
+            {
+                fileDevProcessMapper.updatePackageNameById(processId, pkgName);
+            }
         }
 
         if (!selfService)
@@ -326,7 +364,8 @@ public class AssignProcessHandler
 
         /*
          * 结单判定：该支线在**每张关联表**上都已完成**每道工序定义**。
-         * 预期工序数 = 关联表数 × 支线工序定义数；
+         * 预期工序数 = 关联表数 × 该任务实际工序定义数；
+         * 工业化线的末端二选一，按任务所属工业化单的数据类型定。
          * 只看「未完结 = 0」会把「工业化线只派了前半段」误判为可结单。
          */
         int tableCount = sysDevTaskMapper.countFilesByTaskId(taskId);
@@ -335,12 +374,13 @@ public class AssignProcessHandler
             // 无关联表（无需求表的临时任务）退回按单表算
             tableCount = 1;
         }
-        int expected = tableCount * line.getProcesses().size();
+        com.ruoyi.file.domain.SysIndProdTask bind = sysIndProdTaskMapper.selectByTaskId(taskId);
+        int expected = tableCount * line.processesFor(bind == null ? null : bind.getDataType()).size();
         int finished = sysDevTaskMapper.countFinishedByTaskIdAndLine(taskId, task.getLineType());
         if (finished < expected)
         {
             log.info("[AssignSvc] 任务 {} 的支线「{}」预期 {} 道工序（{} 表 × {} 道），已完结 {} 道，暂不结单",
-                    taskId, line.getLabel(), expected, tableCount, line.getProcesses().size(), finished);
+                    taskId, line.getLabel(), expected, tableCount, expected / Math.max(tableCount, 1), finished);
             return;
         }
 

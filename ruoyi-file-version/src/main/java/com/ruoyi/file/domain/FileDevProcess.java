@@ -94,4 +94,7 @@ public class FileDevProcess extends BaseEntity
 
     /** 验收意见（不通过时写原因） */
     private String verifyRemark;
+
+    /** 组包名：组工业化包提交时填写 */
+    private String packageName;
 }

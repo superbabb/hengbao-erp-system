@@ -11,6 +11,14 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <result property="reqFileName"    column="req_file_name"   />
         <result property="specName"       column="spec_name"       />
         <result property="industrialCode" column="industrial_code" />
+        <result property="fileId"        column="file_id"        />
+        <result property="versionId"     column="version_id"     />
+        <result property="versionName"   column="version_name"   />
+        <result property="fileName"      column="file_name"      />
+        <result property="matchId"        column="match_id"        />
+        <result property="status"         column="status"          />
+        <result property="sleepBy"        column="sleep_by"        />
+        <result property="sleepTime"      column="sleep_time"      />
         <result property="importBatch"    column="import_batch"    />
         <result property="importWarn"     column="import_warn"     />
         <result property="delFlag"        column="del_flag"        />
@@ -22,8 +30,26 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 
     <sql id="cols">
         param_id, chip_model, data_type, req_file_name, spec_name, industrial_code,
+        file_id, version_id, match_id,
+        status, sleep_by, sleep_time,
         import_batch, import_warn, del_flag,
         create_by, create_time, update_by, update_time
+    </sql>
+
+    <!-- 带需求表/版本名的展示列：list 与 sleeping 共用 -->
+    <sql id="colsWithNames">
+        p.param_id, p.chip_model, p.data_type, p.req_file_name, p.spec_name, p.industrial_code,
+        p.file_id, p.version_id, p.match_id,
+        p.status, p.sleep_by, p.sleep_time,
+        p.import_batch, p.import_warn, p.del_flag,
+        p.create_by, p.create_time, p.update_by, p.update_time,
+        fv.version_name      as version_name,
+        coalesce(fv.original_name, sf.file_name) as file_name
+    </sql>
+
+    <sql id="joinsWithNames">
+        left join sys_file_version fv on fv.version_id = p.version_id
+        left join sys_file sf on sf.file_id = p.file_id
     </sql>
 
     <select id="selectById" resultMap="SysIndParamResult">
@@ -54,46 +80,119 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     </select>
 
     <select id="selectList" parameterType="com.ruoyi.file.domain.SysIndParam" resultMap="SysIndParamResult">
-        select <include refid="cols"/>
-          from sys_ind_param
-         where del_flag = '0'
+        select <include refid="colsWithNames"/>
+          from sys_ind_param p
+          <include refid="joinsWithNames"/>
+         where p.del_flag = '0'
         <if test="industrialCode != null and industrialCode != ''">
-            and industrial_code like concat('%', #{industrialCode}, '%')
+            and p.industrial_code like concat('%', #{industrialCode}, '%')
         </if>
         <if test="chipModel != null and chipModel != ''">
-            and chip_model like concat('%', #{chipModel}, '%')
+            and p.chip_model like concat('%', #{chipModel}, '%')
         </if>
         <if test="reqFileName != null and reqFileName != ''">
-            and req_file_name like concat('%', #{reqFileName}, '%')
+            and p.req_file_name like concat('%', #{reqFileName}, '%')
         </if>
         <if test="specName != null and specName != ''">
-            and spec_name like concat('%', #{specName}, '%')
+            and p.spec_name like concat('%', #{specName}, '%')
         </if>
         <if test="dataType != null and dataType != ''">
-            and data_type = #{dataType}
+            and p.data_type = #{dataType}
+        </if>
+        <if test="status != null and status != ''">
+            and p.status = #{status}
+        </if>
+        <if test="fileId != null and fileId != ''">
+            and p.file_id = #{fileId}
+        </if>
+        <if test="versionId != null and versionId != ''">
+            and p.version_id = #{versionId}
         </if>
         <!-- 匹配状态：unmatched 未匹配（spec_name 空）/ matched 已匹配 -->
         <if test='params.matchState != null and params.matchState == "unmatched"'>
-            and spec_name = ''
+            and p.spec_name = ''
         </if>
         <if test='params.matchState != null and params.matchState == "matched"'>
-            and spec_name &lt;&gt; ''
+            and p.spec_name &lt;&gt; ''
         </if>
         <if test='params.hasWarn != null and params.hasWarn == "1"'>
-            and import_warn is not null and import_warn &lt;&gt; ''
+            and p.import_warn is not null and p.import_warn &lt;&gt; ''
         </if>
-        order by create_time desc, param_id desc
+        order by p.create_time desc, p.param_id desc
     </select>
 
     <insert id="insert" parameterType="com.ruoyi.file.domain.SysIndParam">
         insert into sys_ind_param (
             param_id, chip_model, data_type, req_file_name, spec_name, industrial_code,
+            file_id, version_id, match_id,
+            status,
             import_batch, import_warn, del_flag, create_by, create_time
         ) values (
             #{paramId}, #{chipModel}, #{dataType}, #{reqFileName}, #{specName}, #{industrialCode},
+            #{fileId}, #{versionId}, #{matchId},
+            '0',
             #{importBatch}, #{importWarn}, '0', #{createBy}, getdate()
         )
     </insert>
+
+    <!-- 历史任务挂单：把已有的单补绑到一组任务上 -->
+    <update id="updateBind">
+        update sys_ind_param
+           set file_id = #{fileId}, version_id = #{versionId},
+               update_by = #{updateBy}, update_time = getdate()
+         where param_id = #{paramId}
+    </update>
+
+    <!-- 同一版本只应挂一张单；excludeId 用于编辑时排除自身 -->
+    <select id="selectByVersion" resultMap="SysIndParamResult">
+        select top 1 <include refid="cols"/>
+          from sys_ind_param
+         where del_flag = '0'
+           and file_id = #{fileId}
+           and version_id = #{versionId}
+        <if test="excludeId != null and excludeId != ''">
+            and param_id &lt;&gt; #{excludeId}
+        </if>
+    </select>
+
+    <!-- 历史导入单：未绑版本，可按编号 / 模块 / 需求表名模糊查 -->
+    <select id="selectUnbound" resultMap="SysIndParamResult">
+        select top 50 <include refid="cols"/>
+          from sys_ind_param
+         where del_flag = '0'
+           and version_id is null
+        <if test="keyword != null and keyword != ''">
+            and (industrial_code like concat('%', #{keyword}, '%')
+                 or chip_model like concat('%', #{keyword}, '%')
+                 or req_file_name like concat('%', #{keyword}, '%'))
+        </if>
+         order by create_time desc
+    </select>
+
+    <!-- 已绑版本的可派单：选单下拉 -->
+    <select id="selectBound" resultMap="SysIndParamResult">
+        select top 100 <include refid="cols"/>
+          from sys_ind_param
+         where del_flag = '0'
+           and status = '0'
+           and version_id is not null
+        <if test="keyword != null and keyword != ''">
+            and (industrial_code like concat('%', #{keyword}, '%')
+                 or chip_model like concat('%', #{keyword}, '%')
+                 or req_file_name like concat('%', #{keyword}, '%'))
+        </if>
+         order by create_time desc
+    </select>
+
+    <update id="updateSleepState">
+        update sys_ind_param
+           set status = #{status},
+               sleep_by = #{sleepBy},
+               sleep_time = case when #{status} = '1' then getdate() else sleep_time end,
+               update_by = #{updateBy},
+               update_time = getdate()
+         where param_id = #{paramId}
+    </update>
 
     <update id="update" parameterType="com.ruoyi.file.domain.SysIndParam">
         update sys_ind_param
@@ -103,6 +202,8 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="reqFileName != null">req_file_name = #{reqFileName},</if>
             <if test="specName != null">spec_name = #{specName},</if>
             <if test="industrialCode != null">industrial_code = #{industrialCode},</if>
+            <if test="fileId != null">file_id = #{fileId},</if>
+            <if test="versionId != null">version_id = #{versionId},</if>
             <if test="importBatch != null">import_batch = #{importBatch},</if>
             <if test="importWarn != null">import_warn = #{importWarn},</if>
             update_by = #{updateBy},
@@ -113,6 +214,26 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 
     <update id="softDelete">
         update sys_ind_param set del_flag = '1', update_by = #{updateBy}, update_time = getdate()
+         where param_id = #{paramId}
+    </update>
+
+    <!--
+      该单下已上传的检查表工序数。休眠前要求 &gt; 0。
+      排除 status='9'：「结束本线」补建的作废占位没有附件，不算已上传；
+      从未派出时也为 0，同样拦住。
+    -->
+    <select id="countChecklistUploaded" resultType="int">
+        select count(1)
+          from sys_ind_prod_task b
+          join sys_file_dev_process p on p.task_id = b.task_id
+         where b.param_id = #{paramId}
+           and p.process_code = 'ind_checklist'
+           and p.status &lt;&gt; '9'
+           and p.attach_path is not null and p.attach_path &lt;&gt; ''
+    </select>
+
+    <update id="updatePackageNameByParamId">
+        update sys_ind_param set package_name = #{packageName}, update_time = getdate()
          where param_id = #{paramId}
     </update>
 

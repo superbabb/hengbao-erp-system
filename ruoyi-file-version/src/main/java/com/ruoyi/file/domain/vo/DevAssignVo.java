@@ -110,7 +110,7 @@ public class DevAssignVo
     // ---- 以下仅「已派人 / 可更换人员」列表用 ----
 
     /**
-     * 支线编码（{@code system} / {@code industrial_dev} / {@code industrial_test}）；只有人员级记录才有值。
+     * 支线编码（{@code system} / {@code industrial_dev}）；只有人员级记录才有值。
      */
     private String lineType;
 
