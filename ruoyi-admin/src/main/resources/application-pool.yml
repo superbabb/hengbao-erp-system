@@ -1,0 +1,25 @@
+# 数据源配置
+spring:
+    datasource:
+        pool:
+            driver-class-name: com.microsoft.sqlserver.jdbc.SQLServerDriver
+            # 预编译语句缓存走 SQL Server 驱动参数
+            jdbc-url: jdbc:sqlserver://196.98.99.239:1433;DatabaseName=DB_Compliance_Test;loginTimeout=30;socketTimeout=60000;disableStatementPooling=false;statementPoolingCacheSize=50
+            username: sdpemc
+            password: master /00+master /00+
+            # 最小空闲连接数。Hikari 默认等于 maximum-pool-size，必须显式指定
+            minimum-idle: 20
+            # 最大连接数
+            maximum-pool-size: 200
+            # 获取连接的最大等待时间，毫秒
+            connection-timeout: 60000
+            # 空闲连接存活时间，毫秒，最小 10000
+            idle-timeout: 300000
+            # 连接最大存活时间，毫秒，需大于 idle-timeout
+            max-lifetime: 900000
+            # 连接有效性检测
+            connection-test-query: SELECT 1
+            # 连接泄漏检测，超时只打告警日志不强制回收，毫秒
+            leak-detection-threshold: 30000
+            # 连接池名称，监控页展示用
+            pool-name: RuoYiHikari
