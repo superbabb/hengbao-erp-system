@@ -88,6 +88,48 @@ export const constantRoutes = [
         meta: { title: '个人中心', icon: 'user' }
       }
     ]
+  },
+  {
+    // 工业化组按组合派发；入口在审核中心与组合管理，不占菜单位
+    path: '/combopublish',
+    component: Layout,
+    hidden: true,
+    children: [
+      {
+        path: '',
+        component: () => import('@/views/fileversion/combopublish/index'),
+        name: 'ComboPublish',
+        meta: { title: '组合派发', icon: 'component' }
+      }
+    ]
+  },
+  {
+    // 组合批次详情：从组合管理页的「查看详情」进来
+    path: '/combobatch',
+    component: Layout,
+    hidden: true,
+    children: [
+      {
+        path: '',
+        component: () => import('@/views/fileversion/combobatch/index'),
+        name: 'ComboBatch',
+        meta: { title: '组合批次详情', icon: 'documentation' }
+      }
+    ]
+  },
+  {
+    // 单表派发到组（原审核弹窗），与组合派发同一页面形态
+    path: '/assignpublish',
+    component: Layout,
+    hidden: true,
+    children: [
+      {
+        path: '',
+        component: () => import('@/views/fileversion/assignpublish/index'),
+        name: 'AssignPublish',
+        meta: { title: '派发到组', icon: 'tree' }
+      }
+    ]
   }
 ]
 

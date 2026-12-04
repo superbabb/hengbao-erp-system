@@ -32,6 +32,12 @@ public enum ReqActionEnum {
     FINISH("finish", "完成", ReqStatusEnum.DEVELOPING, ReqStatusEnum.FINISHED),
 
     /**
+     * 标记完成（未经组级派发）：40 已归档 → 60 已完成。
+     * 组合派发不写组级派发记录、不推进表状态，组合做完时表仍在 40。
+     */
+    FINISH_FROM_ARCHIVED("finish", "完成", ReqStatusEnum.ARCHIVED, ReqStatusEnum.FINISHED),
+
+    /**
      * 临时派单返工：60 已完成 → 50 开发中，只适用于开发组线。
      */
     REWORK("rework", "返工", ReqStatusEnum.FINISHED, ReqStatusEnum.DEVELOPING),

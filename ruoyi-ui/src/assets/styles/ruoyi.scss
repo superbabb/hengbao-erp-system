@@ -91,12 +91,16 @@
 /*
   表格：全站统一视觉。
   ------------------------------------------------------------------
-  RuoYi 本身只有一段表头补丁，没有表格样式体系；各页面曾各自用
-  ::v-deep 覆盖，同名类取值还不一致。这里收口成一处，取值来自
-  审核页（#fafbfc / #2c3e50 / 600 字重）。
-
   颜色与尺寸都走 :root 变量（见 index.scss），调样式只改变量。
-  页面级只应保留业务性样式（如超期行标红），不再重写表头 / hover。
+
+  层次约定（从浅到深）：
+    表头       --table-header-bg
+    主表内容行  --table-row-bg
+    展开容器    --table-expanded-bg
+    子表表头    --table-nested-header-bg
+    子表内容行  --table-nested-row-bg
+
+  页面级只应保留业务性样式（如超期行标红），不再重写表头 / hover / 背景。
 */
 .el-table {
   font-size: var(--table-font-size);
@@ -117,6 +121,31 @@
   td.el-table__cell,
   th.el-table__cell {
     padding: var(--table-cell-padding);
+  }
+
+  /* 内容区浅色背景。固定列必须同步，否则 fixed 层透明会透出下层内容 */
+  .el-table__body-wrapper td.el-table__cell,
+  .el-table__fixed-body-wrapper td.el-table__cell {
+    background-color: var(--table-row-bg);
+  }
+
+  /* 展开行：比内容区深一档，子表因此凹进去。
+     必须写在上面 td 规则之后：两者特异性相同，靠顺序决定胜负。 */
+  .el-table__body-wrapper td.el-table__expanded-cell {
+    background-color: var(--table-expanded-bg);
+  }
+
+  /* 展开区里的子表：表头再深一档，内容行介于主表与展开容器之间 */
+  .el-table__expanded-cell .el-table {
+    .el-table__header-wrapper th,
+    .el-table__fixed-header-wrapper th {
+      background-color: var(--table-nested-header-bg);
+    }
+
+    .el-table__body-wrapper td.el-table__cell,
+    .el-table__fixed-body-wrapper td.el-table__cell {
+      background-color: var(--table-nested-row-bg);
+    }
   }
 
   .el-table__body .cell {

@@ -28,4 +28,13 @@ public interface FileDispatchOverviewMapper
      * @return 派发明细；无记录返回空列表
      */
     List<DispatchLineVo> selectDispatchLines(@Param("fileIds") List<String> fileIds);
+
+    /**
+     * 一批需求表下的组合派发明细。
+     * <p>有组合的表不写组级派发记录，工业化线由组合承载，需单独查一层。
+     *
+     * @param fileIds 需求表 ID 集合
+     * @return 组合派发明细；无记录返回空列表
+     */
+    List<DispatchLineVo> selectDispatchComboLines(@Param("fileIds") List<String> fileIds);
 }

@@ -1,0 +1,505 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+"http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.file.mapper.SysReqComboMapper">
+
+    <resultMap type="com.ruoyi.file.domain.SysReqComboElem" id="SysReqComboElemResult">
+        <id     property="elemId"     column="elem_id"     />
+        <result property="elemSeq"    column="elem_seq"    />
+        <result property="elemName"   column="elem_name"   />
+        <result property="required"   column="required"    />
+        <result property="status"     column="status"      />
+        <result property="remark"     column="remark"      />
+        <result property="createBy"   column="create_by"   />
+        <result property="createTime" column="create_time" />
+        <result property="updateBy"   column="update_by"   />
+        <result property="updateTime" column="update_time" />
+    </resultMap>
+
+    <resultMap type="com.ruoyi.file.domain.SysReqCombo" id="SysReqComboResult">
+        <id     property="comboId"        column="combo_id"        />
+        <result property="comboKey"       column="combo_key"       />
+        <result property="comboLabel"     column="combo_label"     />
+        <result property="elemCount"      column="elem_count"      />
+        <result property="industrialCode" column="industrial_code" />
+        <result property="status"         column="status"          />
+        <result property="assignId"       column="assign_id"       />
+        <result property="assignBy"       column="assign_by"       />
+        <result property="assignTime"     column="assign_time"     />
+        <result property="groupCode"      column="group_code"      />
+        <result property="remark"         column="remark"          />
+        <result property="closeFlag"      column="close_flag"      />
+        <result property="closeBy"        column="close_by"        />
+        <result property="closeByName"    column="close_by_name"   />
+        <result property="closeTime"      column="close_time"      />
+        <result property="closeRemark"    column="close_remark"    />
+        <result property="createBy"       column="create_by"       />
+        <result property="createTime"     column="create_time"     />
+        <result property="delFlag"        column="del_flag"        />
+        <result property="batchId"        column="batch_id"        />
+    </resultMap>
+
+    <resultMap type="com.ruoyi.file.domain.SysReqComboItem" id="SysReqComboItemResult">
+        <id     property="itemId"      column="item_id"      />
+        <result property="comboId"     column="combo_id"     />
+        <result property="elemSeq"     column="elem_seq"     />
+        <result property="fileId"      column="file_id"      />
+        <result property="versionId"   column="version_id"   />
+        <result property="createTime"  column="create_time"  />
+        <result property="fileName"    column="file_name"    />
+        <result property="reqCode"     column="req_code"     />
+        <result property="auditStatus" column="audit_status" />
+    </resultMap>
+
+    <!-- ==================== 要素 ==================== -->
+
+    <select id="selectElemList" parameterType="com.ruoyi.file.domain.SysReqComboElem" resultMap="SysReqComboElemResult">
+        select elem_id, elem_seq, elem_name, required, status, remark,
+               create_by, create_time, update_by, update_time
+          from sys_req_combo_elem
+        <where>
+            <if test="status != null and status != ''">and status = #{status}</if>
+            <if test="elemName != null and elemName != ''">and elem_name like concat('%', #{elemName}, '%')</if>
+        </where>
+        order by elem_seq asc
+    </select>
+
+    <select id="selectElemById" resultMap="SysReqComboElemResult">
+        select elem_id, elem_seq, elem_name, required, status, remark,
+               create_by, create_time, update_by, update_time
+          from sys_req_combo_elem
+         where elem_id = #{elemId}
+    </select>
+
+    <insert id="insertElem" parameterType="com.ruoyi.file.domain.SysReqComboElem">
+        insert into sys_req_combo_elem (elem_id, elem_seq, elem_name, required, status, remark,
+                                        create_by, create_time)
+        values (#{elemId}, #{elemSeq}, #{elemName}, #{required}, #{status}, #{remark},
+                #{createBy}, getdate())
+    </insert>
+
+    <update id="updateElem" parameterType="com.ruoyi.file.domain.SysReqComboElem">
+        update sys_req_combo_elem
+        <set>
+            <if test="elemSeq != null">elem_seq = #{elemSeq},</if>
+            <if test="elemName != null and elemName != ''">elem_name = #{elemName},</if>
+            <if test="required != null and required != ''">required = #{required},</if>
+            <if test="status != null and status != ''">status = #{status},</if>
+            <if test="remark != null">remark = #{remark},</if>
+            update_by = #{updateBy},
+            update_time = getdate()
+        </set>
+        where elem_id = #{elemId}
+    </update>
+
+    <select id="countActiveElem" resultType="int">
+        select count(1) from sys_req_combo_elem where status = '0'
+    </select>
+
+    <delete id="deleteElem">
+        delete from sys_req_combo_elem where elem_id = #{elemId}
+    </delete>
+
+    <select id="countItemsByElemSeq" resultType="int">
+        select count(1)
+          from sys_req_combo_item i
+          join sys_req_combo c on c.combo_id = i.combo_id
+         where i.elem_seq = #{elemSeq} and c.del_flag = '0'
+    </select>
+
+    <select id="selectMaxElemSeq" resultType="int">
+        select isnull(max(elem_seq), 0) from sys_req_combo_elem
+    </select>
+
+    <!-- ==================== 组合 ==================== -->
+
+    <select id="selectComboById" resultMap="SysReqComboResult">
+        select combo_id, combo_key, combo_label, elem_count, industrial_code, status,
+               assign_id, assign_by, assign_time, group_code, remark,
+               close_flag, close_by, close_by_name, close_time, close_remark,
+               create_by, create_time, del_flag
+          from sys_req_combo
+         where combo_id = #{comboId}
+    </select>
+
+    <select id="selectComboByKey" resultMap="SysReqComboResult">
+        select top 1 combo_id, combo_key, combo_label, elem_count, industrial_code, status,
+               assign_id, assign_by, assign_time, group_code, remark,
+               close_flag, close_by, close_by_name, close_time, close_remark,
+               create_by, create_time, del_flag
+          from sys_req_combo
+         where combo_key = #{comboKey} and del_flag = '0'
+    </select>
+
+    <select id="selectComboList" parameterType="com.ruoyi.file.domain.SysReqCombo" resultMap="SysReqComboResult">
+        select combo_id, combo_key, combo_label, elem_count, industrial_code, status,
+               assign_id, assign_by, assign_time, group_code, remark,
+               close_flag, close_by, close_by_name, close_time, close_remark,
+               batch_id, create_by, create_time, del_flag
+          from sys_req_combo
+         where del_flag = '0'
+        <if test="batchId != null and batchId != ''">and batch_id = #{batchId}</if>
+        <if test="comboLabel != null and comboLabel != ''">
+            and combo_label like concat('%', #{comboLabel}, '%')
+        </if>
+        <if test="industrialCode != null and industrialCode != ''">
+            and industrial_code like concat('%', #{industrialCode}, '%')
+        </if>
+        <if test="status != null and status != ''">and status = #{status}</if>
+        <if test="params.beginTime != null and params.beginTime != ''">
+            and CONVERT(varchar(10), create_time, 112) &gt;= REPLACE(#{params.beginTime}, '-', '')
+        </if>
+        <if test="params.endTime != null and params.endTime != ''">
+            and CONVERT(varchar(10), create_time, 112) &lt;= REPLACE(#{params.endTime}, '-', '')
+        </if>
+        <!--
+          分组排序：已派发的置顶、按派发时间倒序；未派发的按创建时间倒序。
+          两组不交错，分页拼接后仍保持分组连续。
+        -->
+        order by case when status = '0' then 1 else 0 end,
+                 case when status = '0' then null else assign_time end desc,
+                 create_time desc, combo_id desc
+    </select>
+
+    <insert id="insertCombo" parameterType="com.ruoyi.file.domain.SysReqCombo">
+        insert into sys_req_combo (combo_id, combo_key, combo_label, elem_count, industrial_code,
+                                   status, remark, batch_id, create_by, create_time, del_flag)
+        values (#{comboId}, #{comboKey}, #{comboLabel}, #{elemCount}, #{industrialCode},
+                '0', #{remark}, #{batchId}, #{createBy}, getdate(), '0')
+    </insert>
+
+    <!-- ==================== 组合批次 ==================== -->
+
+    <resultMap type="com.ruoyi.file.domain.SysReqComboBatch" id="ComboBatchResult">
+        <id     property="batchId"      column="batch_id"      />
+        <result property="elemSnapshot" column="elem_snapshot" />
+        <result property="comboCount"   column="combo_count"   />
+        <result property="remark"       column="remark"        />
+        <result property="createBy"     column="create_by"     />
+        <result property="createTime"   column="create_time"   />
+    </resultMap>
+
+    <insert id="insertBatch" parameterType="com.ruoyi.file.domain.SysReqComboBatch">
+        insert into sys_req_combo_batch (batch_id, elem_snapshot, combo_count, remark, create_by, create_time)
+        values (#{batchId}, #{elemSnapshot}, #{comboCount}, #{remark}, #{createBy}, getdate())
+    </insert>
+
+    <select id="selectBatchById" resultMap="ComboBatchResult">
+        select batch_id, elem_snapshot, combo_count, remark, create_by, create_time
+          from sys_req_combo_batch
+         where batch_id = #{batchId}
+    </select>
+
+    <!--
+      批次列表：按创建时间倒序（历史记录口径）。
+      combo_count 取实际未删除的组合数，而非建批次时的快照值 ——
+      组合被删后，页面上的数量要跟着变。
+    -->
+    <select id="selectBatchList" resultMap="ComboBatchResult">
+        select b.batch_id, b.elem_snapshot, b.remark, b.create_by, b.create_time,
+               (select count(1) from sys_req_combo c
+                 where c.batch_id = b.batch_id and c.del_flag = '0') as combo_count
+          from sys_req_combo_batch b
+        <where>
+            <if test="keyword != null and keyword != ''">
+                and b.elem_snapshot like concat('%', #{keyword}, '%')
+            </if>
+        </where>
+         order by b.create_time desc, b.batch_id desc
+    </select>
+
+    <update id="updateCombo" parameterType="com.ruoyi.file.domain.SysReqCombo">
+        update sys_req_combo
+        <set>
+            <if test="comboLabel != null">combo_label = #{comboLabel},</if>
+            <if test="industrialCode != null">industrial_code = #{industrialCode},</if>
+            <if test="remark != null">remark = #{remark},</if>
+            <if test="status != null and status != ''">status = #{status},</if>
+        </set>
+        where combo_id = #{comboId}
+    </update>
+
+    <update id="softDeleteCombo">
+        update sys_req_combo set del_flag = '1' where combo_id = #{comboId}
+    </update>
+
+    <update id="markComboAssigned">
+        update sys_req_combo
+           set status = '1',
+               assign_id = #{assignId},
+               assign_by = #{assignBy},
+               assign_time = getdate(),
+               group_code = #{groupCode}
+         where combo_id = #{comboId}
+           and status = '0'
+    </update>
+
+    <!-- 一张表可属于多个组合，按组合 ID 去重后排序：未派发的在前，便于派发时优先选取 -->
+    <select id="selectCombosByFileId" resultMap="SysReqComboResult">
+        select c.combo_id, c.combo_key, c.combo_label, c.elem_count, c.industrial_code, c.status,
+               c.assign_id, c.assign_by, c.assign_time, c.group_code, c.remark,
+               c.close_flag, c.close_by, c.close_by_name, c.close_time, c.close_remark,
+               c.create_by, c.create_time, c.del_flag
+          from sys_req_combo c
+         where c.del_flag = '0'
+           and exists (select 1 from sys_req_combo_item i
+                        where i.combo_id = c.combo_id and i.file_id = #{fileId})
+         order by case when c.status = '0' then 0 else 1 end, c.create_time desc, c.combo_id desc
+    </select>
+
+    <select id="selectDispatchableCombos" resultMap="SysReqComboResult">
+        select c.combo_id, c.combo_key, c.combo_label, c.elem_count, c.industrial_code, c.status,
+               c.assign_id, c.assign_by, c.assign_time, c.group_code, c.remark,
+               c.close_flag, c.close_by, c.close_by_name, c.close_time, c.close_remark,
+               c.create_by, c.create_time, c.del_flag
+          from sys_req_combo c
+         where c.del_flag = '0'
+           and c.status = '0'
+           <!-- 任一成员不可派（已作废、已完成、已删除）则整组不列，避免选完才报错 -->
+           and not exists (
+               select 1 from sys_req_combo_item i
+                 left join sys_file sf on sf.file_id = i.file_id
+                where i.combo_id = c.combo_id
+                  and (sf.file_id is null
+                       or (sf.delete_flag is not null and sf.delete_flag &lt;&gt; '0')
+                       or isnull(sf.is_folder, '0') = '1'
+                       or sf.audit_status not in ('40', '50')))
+        <if test="keyword != null and keyword != ''">
+            and (c.combo_key like concat('%', #{keyword}, '%')
+                 or c.combo_label like concat('%', #{keyword}, '%')
+                 or c.industrial_code like concat('%', #{keyword}, '%')
+                 or exists (select 1 from sys_req_combo_item i
+                              join sys_file sf on sf.file_id = i.file_id
+                             where i.combo_id = c.combo_id
+                               and (sf.file_name like concat('%', #{keyword}, '%')
+                                    or sf.req_code like concat('%', #{keyword}, '%'))))
+        </if>
+         order by c.create_time desc, c.combo_id desc
+    </select>
+
+    <!--
+      终止组合：只置终止标记，status 保持 '1'（已派发未完成）。
+      与 sys_file_assign 的关闭语义一致 —— 派发历史保留，
+      组合仍在「已派发」列表里可查，只是标注已终止、不再出现在待分派清单。
+    -->
+    <update id="markComboClosed">
+        update sys_req_combo
+           set close_flag = '1',
+               close_by = #{closeBy},
+               close_by_name = #{closeByName},
+               close_time = getdate(),
+               close_remark = #{closeRemark}
+         where combo_id = #{comboId}
+           and del_flag = '0'
+           and isnull(close_flag, '0') = '0'
+    </update>
+
+    <update id="markComboFinished">
+        <!-- 已终止的组合不再翻成「已完成」：终止是人为判断本段不需再做，与正常完工不同 -->
+        update sys_req_combo set status = '2'
+         where combo_id = #{comboId} and status = '1' and isnull(close_flag, '0') = '0'
+    </update>
+
+    <!-- 该表所属、尚未完成的组合数。未派发（0）也算：否则表被其他组收口到 60 后，
+         该组合就再也派不出去了（组合派发拒绝 60 成员）。 -->
+    <select id="countUnfinishedComboByFile" resultType="int">
+        select count(distinct c.combo_id)
+          from sys_req_combo c
+          join sys_req_combo_item i on i.combo_id = c.combo_id
+         where i.file_id = #{fileId}
+           and c.del_flag = '0'
+           and c.status in ('0', '1')
+           and isnull(c.close_flag, '0') = '0'
+    </select>
+
+    <select id="countCombosByFile" resultType="int">
+        select count(distinct c.combo_id)
+          from sys_req_combo c
+          join sys_req_combo_item i on i.combo_id = c.combo_id
+         where i.file_id = #{fileId} and c.del_flag = '0'
+    </select>
+
+<!-- ==================== 「已派发」页签的组合视图 ==================== -->
+    <resultMap type="com.ruoyi.file.domain.vo.ComboAssignVo" id="ComboAssignVoResult">
+        <id     property="comboId"      column="combo_id"       />
+        <result property="comboLabel"   column="combo_label"    />
+        <result property="mainFileName" column="main_file_name" />
+        <result property="mainFileId"   column="main_file_id"   />
+        <result property="elemCount"    column="elem_count"     />
+        <result property="status"       column="status"         />
+        <result property="assignBy"     column="assign_by"      />
+        <result property="assignByName" column="assign_by_name" />
+        <result property="assignTime"   column="assign_time"    />
+        <result property="groupCode"    column="group_code"     />
+        <result property="closeFlag"    column="close_flag"     />
+        <result property="taskNo"       column="task_no"        />
+        <result property="taskStatus"   column="task_status"    />
+    </resultMap>
+
+    <!--
+      我派发的组合。assign_by 存账号（与 sys_file_assign 一致），昵称走 sys_user 现查。
+      主成员名取槽位最小的那张；任务取该组合最新一条，用于展示进展。
+    -->
+    <select id="selectAssignedCombos" resultMap="ComboAssignVoResult">
+        select c.combo_id, c.combo_label, c.elem_count, c.status,
+               c.assign_by, u.nick_name as assign_by_name,
+               c.assign_time, c.group_code, c.close_flag,
+               m.file_name as main_file_name, m.file_id as main_file_id,
+               t.task_no, t.task_status
+          from sys_req_combo c
+          left join sys_user u on u.user_name = c.assign_by
+          outer apply (
+              select top 1 sf.file_name, i.file_id
+                from sys_req_combo_item i
+                join sys_file sf on sf.file_id = i.file_id
+               where i.combo_id = c.combo_id
+               order by i.elem_seq
+          ) m
+          outer apply (
+              select top 1 d.task_no, d.task_status
+                from sys_dev_task d
+               where d.combo_id = c.combo_id
+               order by d.task_id desc
+          ) t
+         where c.del_flag = '0'
+           and c.status in ('1', '2')
+           and c.assign_by = #{assignBy}
+        <if test="keyword != null and keyword != ''">
+           and exists (select 1 from sys_req_combo_item k
+                         join sys_file kf on kf.file_id = k.file_id
+                        where k.combo_id = c.combo_id
+                          and kf.file_name like concat('%', #{keyword}, '%'))
+        </if>
+         order by c.assign_time desc
+    </select>
+
+    <!-- 某张需求表所属的已派发组合：时间线用 -->
+    <select id="selectAssignedCombosByFileId" resultMap="ComboAssignVoResult">
+        select c.combo_id, c.combo_label, c.elem_count, c.status,
+               c.assign_by, u.nick_name as assign_by_name,
+               c.assign_time, c.group_code, c.close_flag,
+               m.file_name as main_file_name, m.file_id as main_file_id,
+               t.task_no, t.task_status
+          from sys_req_combo c
+          join sys_req_combo_item ci on ci.combo_id = c.combo_id
+          left join sys_user u on u.user_name = c.assign_by
+          outer apply (
+              select top 1 sf.file_name, i.file_id
+                from sys_req_combo_item i
+                join sys_file sf on sf.file_id = i.file_id
+               where i.combo_id = c.combo_id
+               order by i.elem_seq
+          ) m
+          outer apply (
+              select top 1 d.task_no, d.task_status
+                from sys_dev_task d
+               where d.combo_id = c.combo_id
+               order by d.task_id desc
+          ) t
+         where ci.file_id = #{fileId}
+           and c.del_flag = '0'
+           and c.status in ('1', '2')
+         order by c.assign_time desc
+    </select>
+
+    <!-- ==================== 成员 ==================== -->
+
+    <insert id="batchInsertItems">
+        insert into sys_req_combo_item (item_id, combo_id, elem_seq, file_id, version_id, create_time)
+        values
+        <foreach collection="items" item="it" separator=",">
+            (#{it.itemId}, #{it.comboId}, #{it.elemSeq}, #{it.fileId}, #{it.versionId}, getdate())
+        </foreach>
+    </insert>
+
+    <select id="selectItemsByComboId" resultMap="SysReqComboItemResult">
+        select i.item_id, i.combo_id, i.elem_seq, i.file_id, i.version_id, i.create_time,
+               sf.file_name, sf.req_code, sf.audit_status
+          from sys_req_combo_item i
+          left join sys_file sf on sf.file_id = i.file_id
+         where i.combo_id = #{comboId}
+         order by i.elem_seq asc
+    </select>
+
+    <select id="selectItemsByComboIds" resultMap="SysReqComboItemResult">
+        select i.item_id, i.combo_id, i.elem_seq, i.file_id, i.version_id, i.create_time,
+               sf.file_name, sf.req_code, sf.audit_status
+          from sys_req_combo_item i
+          left join sys_file sf on sf.file_id = i.file_id
+         where i.combo_id in
+         <foreach collection="comboIds" item="cid" open="(" separator="," close=")">#{cid}</foreach>
+         order by i.combo_id, i.elem_seq asc
+    </select>
+
+    <select id="selectItemsInOtherCombos" resultMap="SysReqComboItemResult">
+        select i.item_id, i.combo_id, i.elem_seq, i.file_id,
+               sf.file_name, sf.req_code
+          from sys_req_combo_item i
+          join sys_req_combo c on c.combo_id = i.combo_id
+          left join sys_file sf on sf.file_id = i.file_id
+         where c.del_flag = '0'
+           and i.file_id in
+           <foreach collection="fileIds" item="fid" open="(" separator="," close=")">#{fid}</foreach>
+        <if test="excludeComboId != null and excludeComboId != ''">
+            and c.combo_id &lt;&gt; #{excludeComboId}
+        </if>
+    </select>
+
+    <select id="selectFilesByIds" resultMap="SysReqComboItemResult">
+        select sf.file_id, sf.file_name, sf.req_code, sf.audit_status,
+               (select top 1 v.version_id
+                  from sys_file_version v
+                 where v.file_id = sf.file_id
+                   and v.is_current = '1'
+                   and (v.delete_flag is null or v.delete_flag = '0')) as version_id
+          from sys_file sf
+         where sf.file_id in
+         <foreach collection="fileIds" item="fid" open="(" separator="," close=")">#{fid}</foreach>
+    </select>
+
+    <!-- ==================== 候选需求表 ==================== -->
+    <!--
+      可选入组合的需求表：已归档（40）、非文件夹。
+      已在其他组合中的表也作为候选 —— 同表可同时属于多个组合（重叠），
+      否则只能建第一批组合。已有组合数在前端提示。
+    -->
+    <!--
+      候选需求表。
+      top 200：放宽到 60 后候选从十几条涨到两千多（生产库 98.8% 是已完成），
+      全量返回会把选表弹窗卡死。选表本就依赖关键词，200 条足够。
+    -->
+    <select id="selectCandidateFiles" resultMap="SysReqComboItemResult">
+        select top 200 sf.file_id, sf.file_name, sf.req_code, sf.audit_status
+          from sys_file sf
+         where (sf.delete_flag is null or sf.delete_flag = '0')
+           and isnull(sf.is_folder, '0') = '0'
+           <!--
+             40 已归档、50 开发中、60 已完成都可入选。
+             60 也收：能否进组合与表是否完成无因果关系 ——
+             只经系统组 / 数据组做完、工业化线一次没碰的表就该能组合。
+           -->
+           and sf.audit_status in ('40', '50', '60')
+           <!--
+             准则一：曾经派发过工业化线（含已关闭 / 已终止）→ 永久不可进组合。
+             单表派过工业化线的表不能再走组合；反之有组合的表不能单表派工业化组。
+           -->
+           and not exists (select 1 from sys_file_assign a
+                            where a.file_id = sf.file_id
+                              and a.group_code = 'industrial'
+                              and a.assign_level = 'group')
+           <!-- 准则二：已派工业化线且未结单的才排除 —— 同一支线不能两处并行 -->
+           and not exists (select 1 from sys_dev_task_file tf
+                             join sys_dev_task t on t.task_id = tf.task_id
+                            where tf.file_id = sf.file_id
+                              and t.group_code = 'industrial'
+                              and t.task_status &lt;&gt; '40'
+                              and (t.del_flag is null or t.del_flag = '0'))
+        <if test="keyword != null and keyword != ''">
+            and (sf.file_name like concat('%', #{keyword}, '%')
+                 or sf.req_code like concat('%', #{keyword}, '%'))
+        </if>
+        order by sf.req_code asc, sf.create_time asc
+    </select>
+
+</mapper>

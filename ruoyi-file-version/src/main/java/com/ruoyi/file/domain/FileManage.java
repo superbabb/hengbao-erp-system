@@ -32,6 +32,19 @@ public class FileManage extends BaseEntity
     @Deprecated
     private String businessType;
 
+    /**
+     * 审核中心待派发页的行类型 —— 非表字段。
+     * <p>
+     * {@code file} 普通需求表；{@code combo} 组合行（成员表收起后由它代表）。
+     * 空值等同 {@code file}，兼容其它页签。
+     */
+    private String rowType;
+
+    /**
+     * 组合行对应的组合 ID —— 非表字段，仅 {@code rowType='combo'} 时有值。
+     */
+    private String comboId;
+
     /** 文件标签（dict_value 列表，多标签） */
     private List<String> tags;
 
@@ -106,6 +119,14 @@ public class FileManage extends BaseEntity
      * 存 {@code '1'} / {@code '0'}。
      */
     private String hasPendingVersion;
+
+    /**
+     * 是否已完成新旧匹配（0:否 1:是），仅作列表展示用，不落库。
+     * <p>
+     * 旧文件（doc/docx）看 sys_file.match_id；新文件（xls/xlsx）看
+     * sys_file_match.new_file_id 是否存在（商务组也算已处理）。
+     */
+    private String matchedFlag;
 
     /**
      * 最新版本的审核状态（过渡期新增，非数据库直接列）。

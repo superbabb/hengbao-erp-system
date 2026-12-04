@@ -65,4 +65,16 @@ public class DispatchLineVo
 
     /** 该组在本需求下已建的支线编码，逗号拼接 */
     private String taskLines;
+
+    /** 组合ID；仅组合派发行有值 */
+    private String comboId;
+
+    /** 组合展示名（主成员名等 N 张）；仅组合派发行有值 */
+    private String comboLabel;
+
+    /** 组合内成员表数量 */
+    private Integer comboElemCount;
+
+    /** 组合状态：1 已派发、2 已完成；仅组合派发行有值 */
+    private String comboStatus;
 }

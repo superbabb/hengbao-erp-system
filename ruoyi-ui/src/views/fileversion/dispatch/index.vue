@@ -8,7 +8,8 @@
       系统线额外有项目类型 / 分类 / 施工单号 / 任务编号预览。
     -->
     <div class="page-head">
-      <el-button size="small" icon="el-icon-back" @click="goBack">返回</el-button>
+      <el-button class="btn-back" size="small" type="warning" icon="el-icon-back"
+        @click="goBack">返回</el-button>
       <span class="page-title">逐工序派发</span>
       <span v-if="fileName" class="page-sub">{{ fileName }}</span>
     </div>
@@ -222,7 +223,7 @@
           <div class="wb-foot">
             <div class="foot-left">{{ footHint }}</div>
             <div class="foot-right">
-              <el-button size="small" @click="goBack">返回</el-button>
+              <el-button class="btn-back" size="small" type="warning" @click="goBack">返回</el-button>
               <!--
                 结束本线：后续工序不需要做时，把未派出的工序标为「不适用」，
                 任务随即结单。与「派发本工序」并列，每个阶段都能做这个判断。
@@ -243,26 +244,26 @@
           </div>
           <!-- 工序明细表：只列当前支线的工序；单元格自动换行，备注完整展示 -->
           <el-table :data="activeProcesses" size="mini" border style="width:100%" class="process-table">
-            <el-table-column label="序" width="52" align="center" :show-overflow-tooltip="false">
+            <el-table-column label="序" prop="seqNo" width="52" align="center" :show-overflow-tooltip="false" sortable :sort-method="sortBySeqNo">
               <template slot-scope="s">{{ s.row.seqNo || '--' }}</template>
             </el-table-column>
-            <el-table-column label="工序" min-width="110" :show-overflow-tooltip="false">
+            <el-table-column label="工序" prop="processName" min-width="110" :show-overflow-tooltip="false" sortable>
               <template slot-scope="s">{{ s.row.processName }}</template>
             </el-table-column>
-            <el-table-column label="状态" width="110" align="center" :show-overflow-tooltip="false">
+            <el-table-column label="状态" prop="status" width="110" align="center" :show-overflow-tooltip="false" sortable :sort-method="sortByStatusCode">
               <template slot-scope="s">
                 <span class="state-chip" :class="'state-' + s.row.rawState">{{ processStateText(s.row) }}</span>
               </template>
             </el-table-column>
             <!-- 承接人显示「昵称（用户名）」，与任务详情页一致；老数据无昵称时只显示账号 -->
-            <el-table-column label="承接人" width="150" align="center" :show-overflow-tooltip="false">
+            <el-table-column label="承接人" prop="devUserName" width="150" align="center" :show-overflow-tooltip="false" sortable>
               <template slot-scope="s">{{ devLabel(s.row.devUserName, s.row.devUserNickName) }}</template>
             </el-table-column>
             <!-- 完成时间取自工序的 dev_finish_time；期望完成时间在任务上，工序级没有 -->
-            <el-table-column label="完成时间" width="150" align="center" :show-overflow-tooltip="false">
+            <el-table-column label="完成时间" prop="devFinishTime" width="150" align="center" :show-overflow-tooltip="false" sortable>
               <template slot-scope="s">{{ s.row.devFinishTime || '--' }}</template>
             </el-table-column>
-            <el-table-column label="备注" min-width="420" class-name="cell-remark">
+            <el-table-column label="备注" prop="devRemark" min-width="420" class-name="cell-remark" sortable>
               <template slot-scope="s">{{ s.row.devRemark || '--' }}</template>
             </el-table-column>
           </el-table>
@@ -362,6 +363,8 @@ export default {
       checkedFileIds: [],
       // 从 query 带下来的初选表：init 后会重新回填一次
       presetFileIds: [],
+      // 当前派发所属组合（组合派发时由 query 传入）
+      currentComboId: null,
       // 当前支线：工业化线由开关在「开发 / 测试」间切换，左侧只展示它的工序
       activeLine: null,
       form: {
@@ -484,8 +487,8 @@ export default {
      *   ③ 必须还有未派出的后续工序，否则本就已完成。
      */
     canEndLine() {
-      // 没有组级派发记录就没有可终止的对象（临时派单 / 无需求表建任务不来这里）
-      if (!this.assignId || this.groupCode !== 'industrial') {
+      // 有组级派发记录，或是已派发的组合 —— 两者都有可终止的对象
+      if ((!this.assignId && !this.currentComboId) || this.groupCode !== 'industrial') {
         return false
       }
       const ps = this.activeProcesses
@@ -589,8 +592,10 @@ export default {
     /** 把 query 同步到组件状态并重新初始化 */
     applyQuery(q) {
       this.fileId = q.fileId || null
-      // 'TASK:' 是待派发列表给无表任务合成的身份，不是真实派发记录，不能当 assignId 用
-      this.assignId = (q.assignId && String(q.assignId).indexOf('TASK:') !== 0) ? q.assignId : null
+      // 'TASK:' / 'COMBO:' 是待派发列表合成的身份，不是真实派发记录，不能当 assignId 用
+      const rawAssign = q.assignId ? String(q.assignId) : ''
+      this.assignId = (rawAssign && rawAssign.indexOf('TASK:') !== 0
+        && rawAssign.indexOf('COMBO:') !== 0) ? q.assignId : null
       this.taskId = q.taskId || null
       this.groupCode = q.groupCode || 'system'
       this.fileName = q.fileName || ''
@@ -612,6 +617,8 @@ export default {
       this.checkedFileIds = ids
       // pickDefault 会再 resetForm 一次，所以要留一份，init 完成后回填
       this.presetFileIds = ids.slice()
+      // 组合派发：任务挂到组合上，防重与结单按组合而不按表
+      this.currentComboId = q.comboId || null
       this.hasProjectAttrs = false
       this.form.projectType = ''
       this.form.category = ''
@@ -666,7 +673,7 @@ export default {
     },
     /** 取某条支线的工序定义；派发可用性（dispatchable）由后端算好 */
     loadProcessDefs(line) {
-      return processDefs(line.lineType, this.fileId, this.taskId).then(res => {
+      return processDefs(line.lineType, this.fileId, this.taskId, this.currentComboId, this.assignId).then(res => {
         const defs = res.data || []
         line.processes = defs.map(d => ({
           processId: d.processId || null,
@@ -862,6 +869,15 @@ export default {
      * 只收当前可见的勾选（与 otherFiles 求交集）；只有一张时返回 null。
      */
     effectiveFileIds() {
+      // 组合派发：query 已带全部成员，按原顺序提交，不再受系统线限制
+      // presetFileIds 不含主表（它已在 fileId 里），所以非空即代表多表
+      if (this.presetFileIds && this.presetFileIds.length > 0) {
+        const preset = []
+        const push = id => { if (id && preset.indexOf(id) === -1) preset.push(id) }
+        push(this.fileId)
+        this.presetFileIds.forEach(push)
+        return preset.length > 1 ? preset : null
+      }
       if (!this.isSystemLine || !this.fileId) {
         return null
       }
@@ -971,6 +987,40 @@ export default {
      * 与任务详情页同一口径：没昵称或昵称等于账号时只显示账号。
      */
     devLabel,
+    /** 「序」按数值排序，未派过的工序序号为空，排在末尾 */
+    sortBySeqNo(a, b) {
+      const va = a ? a.seqNo : null
+      const vb = b ? b.seqNo : null
+      const blankA = va === null || va === undefined || va === ''
+      const blankB = vb === null || vb === undefined || vb === ''
+      if (blankA && blankB) {
+        return 0
+      }
+      if (blankA) {
+        return 1
+      }
+      if (blankB) {
+        return -1
+      }
+      return Number(va) - Number(vb)
+    },
+    /** 状态按码值排序，未派过的工序无状态，排在末尾 */
+    sortByStatusCode(a, b) {
+      const va = a ? a.status : null
+      const vb = b ? b.status : null
+      const blankA = va === null || va === undefined || va === ''
+      const blankB = vb === null || vb === undefined || vb === ''
+      if (blankA && blankB) {
+        return 0
+      }
+      if (blankA) {
+        return 1
+      }
+      if (blankB) {
+        return -1
+      }
+      return String(va).localeCompare(String(vb))
+    },
     /**
      * 工序状态文案。
      * status 以工序记录为准；没派过（记录不存在）时回退到 dispatchable 推导。
@@ -1004,7 +1054,9 @@ export default {
      */
     handleEndLine() {
       const line = this.activeLineObj
-      if (!line || !this.assignId) {
+      // 组合任务没有组级派发记录，用与待分派列表一致的合成身份 'COMBO:<id>'
+      const assignRef = this.assignId || (this.currentComboId ? ('COMBO:' + this.currentComboId) : null)
+      if (!line || !assignRef) {
         return
       }
       const pending = this.activeProcesses.filter(p => !p.dispatched && p.status == null)
@@ -1025,7 +1077,7 @@ export default {
         }
       ).then(({ value }) => {
         self.ending = true
-        return terminateLine(self.assignId, line.lineType, (value || '').trim() || null)
+        return terminateLine(assignRef, line.lineType, (value || '').trim() || null)
       }).then(res => {
         self.ending = false
         self.$modal.msgSuccess((res && res.msg) || '已结束本线')
@@ -1123,6 +1175,8 @@ export default {
         projectName: this.isSystemLine ? (this.form.projectName.trim() || null) : null,
         // 勾选了其他表时传一组；只一张时为 null
         fileIds: this.effectiveFileIds(),
+        // 组合派发：后端据此把任务绑到组合，并按组合判重
+        comboId: this.currentComboId,
         // 开发需求列表：编辑器显示时传；不显示时为 null，后端不动已有条目
         requirements: requirements,
         remark: this.form.remark,
@@ -1191,6 +1245,14 @@ export default {
   align-items: center;
   gap: 10px;
   margin-bottom: 12px;
+}
+
+/*
+ * 返回按钮：宽度是原按钮的两倍，用橙色与主操作（派发本工序，蓝色）区分。
+ * 不用红色：红色已被「结束本线」占用。
+ */
+.btn-back {
+  min-width: 140px;
 }
 .page-title { font-size: 16px; font-weight: 600; }
 .page-sub { color: #6b7280; font-size: 13px; }

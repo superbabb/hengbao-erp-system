@@ -70,13 +70,13 @@ public class SysDevTaskController extends BaseController
    */
   @PreAuthorize("@ss.hasPermi('system:file:assign:staff')")
   @GetMapping("/processDefs")
-  public AjaxResult processDefs(String lineType, String fileId, Long taskId)
+  public AjaxResult processDefs(String lineType, String fileId, Long taskId, String comboId, String assignId)
   {
       if (DevLineEnum.of(lineType) == null)
       {
           return AjaxResult.error("未知支线：" + lineType);
       }
-      return AjaxResult.success(sysDevTaskService.listProcessDefs(fileId, lineType, taskId));
+      return AjaxResult.success(sysDevTaskService.listProcessDefs(fileId, lineType, taskId, comboId, assignId));
   }
 
   /**
@@ -275,9 +275,14 @@ public class SysDevTaskController extends BaseController
               }
           }
       }
+      /*
+       * 组合 ID：工业化组从待派发页派工序时传，任务挂到组合上，
+       * 防重与结单都按组合而不是按表。
+       */
+      String comboId = body.get("comboId") == null ? null : String.valueOf(body.get("comboId"));
       return sysDevTaskService.dispatchTasks(fileId, assignId, lineType,
               projectType, category, orderNo, projectName,
-              fileIds, items, remark, requirements, taskId);
+              fileIds, items, remark, requirements, taskId, comboId);
   }
 
   /** 请求体里的数字字段：支持 number 与数字字符串，空值返回 null */

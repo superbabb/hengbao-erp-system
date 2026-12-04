@@ -45,6 +45,9 @@ public class ReqReportVo
     @Data
     public static class Line
     {
+        /** 任务ID：按任务展开的线（如组合任务）填，返工用它 */
+        private Long taskId;
+
         /** 派发记录ID */
         private String assignId;
 

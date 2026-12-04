@@ -1,0 +1,201 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+"http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.file.mapper.SysFileMatchMapper">
+
+    <resultMap type="com.ruoyi.file.domain.SysFileMatch" id="SysFileMatchResult">
+        <id     property="matchId"    column="match_id"    />
+        <result property="newFileId"  column="new_file_id" />
+        <result property="matchType"  column="match_type"  />
+        <result property="folderId"   column="folder_id"   />
+        <result property="delFlag"    column="del_flag"    />
+        <result property="createBy"   column="create_by"   />
+        <result property="createTime" column="create_time" />
+    </resultMap>
+
+    <!--
+      文件夹列表：只列含 doc/docx/xls/xlsx 子文件的文件夹。
+      oldCount/newCount 是两侧文件数，matchedOldCount 是已挂组的旧文件数，
+      handledNewCount 是右列已处理数。
+      handled_new 里的 EXISTS 不能写在 SUM(CASE...) 里（SQL Server 不允许聚合参数嵌子查询），
+      改放 outer apply 单独算。
+      完成标记不落库，按「两侧都没有未处理文件」实时算：
+      旧侧未处理 = old_cnt - matched_old，新侧未处理 = new_cnt - handled_new。
+      右列已处理要认 match_id：后缀是 xls/xlsx 但本质属旧文件时，标商务后只在 match_id 上留痕。
+      隐藏：被隐藏文件夹的子孙按 current_path 前缀排除。
+    -->
+    <select id="selectFolderList" resultType="com.ruoyi.file.domain.vo.FolderMatchVo">
+        select sf.file_id          as folderId,
+               sf.file_name        as folderName,
+               sf.current_path     as currentPath,
+               agg.old_cnt         as oldCount,
+               agg.new_cnt         as newCount,
+               agg.matched_old     as matchedOldCount,
+               h.handled_new       as handledNewCount,
+               case when agg.old_cnt - agg.matched_old &lt;= 0
+                         and agg.new_cnt - h.handled_new &lt;= 0
+                    then '1' else '0' end as matchFlag
+          from sys_file sf
+          join (
+              select f.parent_id,
+                     sum(case when lower(f.file_type) in ('doc','docx') then 1 else 0 end) as old_cnt,
+                     sum(case when lower(f.file_type) in ('xls','xlsx') then 1 else 0 end) as new_cnt,
+                     sum(case when lower(f.file_type) in ('doc','docx') and f.match_id is not null then 1 else 0 end) as matched_old
+                from sys_file f
+               where f.is_folder = '0'
+                 and (f.delete_flag is null or f.delete_flag = '0')
+                 and f.parent_id is not null
+                 and lower(f.file_type) in ('doc','docx','xls','xlsx')
+               group by f.parent_id
+          ) agg on agg.parent_id = sf.file_id
+          outer apply (
+              select count(1) as handled_new
+                from sys_file f2
+               where f2.parent_id = sf.file_id
+                 and f2.is_folder = '0'
+                 and (f2.delete_flag is null or f2.delete_flag = '0')
+                 and lower(f2.file_type) in ('xls','xlsx')
+                 and (f2.match_id is not null
+                      or exists (select 1 from sys_file_match m
+                                  where m.new_file_id = f2.file_id and m.del_flag = '0'))
+          ) h
+        where sf.is_folder = '1'
+          and (sf.delete_flag is null or sf.delete_flag = '0')
+        <if test="onlyUnfinished">
+          and (agg.old_cnt - agg.matched_old &gt; 0 or agg.new_cnt - h.handled_new &gt; 0)
+        </if>
+        <if test="onlyOld">
+          and agg.new_cnt = 0
+        </if>
+        <if test="keyword != null and keyword != ''">
+          and (sf.file_name like concat('%', #{keyword}, '%')
+               or sf.current_path like concat('%', #{keyword}, '%'))
+        </if>
+          and not exists (
+              select 1 from sys_match_hide hd
+                join sys_file hf on hf.file_id = hd.folder_id
+               where hf.current_path is not null and len(hf.current_path) &gt; 0
+                 and sf.current_path like
+                     replace(replace(replace(replace(hf.current_path, '!', '!!'),
+                                             '%', '!%'), '_', '!_'), '[', '![') + '%'
+                     escape '!'
+          )
+        order by oldCount desc, currentPath, folderName
+    </select>
+
+    <!--
+      某文件夹内参与匹配的文件，带角色与已配对状态。新文件的 matchId 取自其所属组，便于解除。
+      旧文件：doc/docx，或文件名含「商务」的任意后缀。
+      排序：未处理的在前、已匹配/已处理的置底，同类按文件名。
+    -->
+    <select id="selectFolderFiles" resultType="com.ruoyi.file.domain.vo.FolderFileVo">
+        select f.file_id   as fileId,
+               f.file_name as fileName,
+               lower(f.file_type) as fileType,
+               case when lower(f.file_type) in ('doc','docx') then 'old' else 'new' end as fileRole,
+               f.parent_id as folderId,
+               coalesce(f.match_id,
+                        (select top 1 m.match_id from sys_file_match m
+                          where m.new_file_id = f.file_id and m.del_flag = '0')) as matchId,
+               coalesce(
+                   (select top 1 m.match_type from sys_file_match m
+                     where m.match_id = f.match_id and m.del_flag = '0'),
+                   (select top 1 m.match_type from sys_file_match m
+                     where m.new_file_id = f.file_id and m.del_flag = '0')) as matchType,
+               case when f.match_id is not null then '1'
+                    when exists (select 1 from sys_file_match m
+                                  where m.new_file_id = f.file_id and m.del_flag = '0') then '1'
+                    else '0' end as handled
+          from sys_file f
+         where f.parent_id = #{folderId}
+           and f.is_folder = '0'
+           and (f.delete_flag is null or f.delete_flag = '0')
+           and lower(f.file_type) in ('doc','docx','xls','xlsx')
+         order by handled, f.file_name
+    </select>
+
+    <select id="selectById" resultMap="SysFileMatchResult">
+        select match_id, new_file_id, match_type, folder_id, del_flag, create_by, create_time
+          from sys_file_match
+         where match_id = #{matchId} and del_flag = '0'
+    </select>
+
+    <select id="selectByNewFileId" resultMap="SysFileMatchResult">
+        select top 1 match_id, new_file_id, match_type, folder_id, del_flag, create_by, create_time
+          from sys_file_match
+         where new_file_id = #{newFileId} and del_flag = '0'
+    </select>
+
+    <insert id="insert" parameterType="com.ruoyi.file.domain.SysFileMatch">
+        <!-- new_file_id 商务组为 NULL，必须显式给 jdbcType，否则驱动按 OTHER 处理会报错 -->
+        insert into sys_file_match (match_id, new_file_id, match_type, folder_id, del_flag, create_by, create_time)
+        values (#{matchId}, #{newFileId,jdbcType=VARCHAR}, #{matchType}, #{folderId}, '0', #{createBy}, getdate())
+    </insert>
+
+    <delete id="deleteById">
+        delete from sys_file_match where match_id = #{matchId}
+    </delete>
+
+    <!-- 把旧文件挂到组；调用方保证 fileIds 都是 doc/docx -->
+    <update id="bindOldFiles">
+        update sys_file set match_id = #{matchId}
+         where file_id in
+        <foreach collection="fileIds" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+           and is_folder = '0'
+    </update>
+
+    <!-- 解除一个组的全部旧文件绑定 -->
+    <update id="unbindByMatchId">
+        update sys_file set match_id = null where match_id = #{matchId}
+    </update>
+
+    <!-- 根路径下的直接子文件夹（隐藏配置只能选这一层） -->
+    <select id="selectRootFolders" resultType="com.ruoyi.file.domain.vo.FolderHideVo">
+        select sf.file_id      as folderId,
+               sf.file_name    as folderName,
+               sf.current_path as currentPath,
+               case when exists (select 1 from sys_match_hide hd
+                                  where hd.folder_id = sf.file_id) then '1'
+                    else '0' end as hidden
+          from sys_file sf
+         where sf.is_folder = '1'
+           and (sf.delete_flag is null or sf.delete_flag = '0')
+           and (sf.parent_id is null or sf.parent_id = '' or sf.parent_id = 'root')
+         order by sf.file_name
+    </select>
+
+    <delete id="deleteAllHide">
+        delete from sys_match_hide
+    </delete>
+
+    <insert id="insertHide">
+        insert into sys_match_hide (hide_id, folder_id, create_by, create_time)
+        values (#{hideId}, #{folderId}, #{createBy}, getdate())
+    </insert>
+
+    <!-- 该文件是否已被别的组占用（旧文件看 match_id，新文件看 new_file_id） -->
+    <select id="countFileTaken" resultType="int">
+        select count(1)
+          from sys_file f
+         where f.file_id = #{fileId}
+           and (f.match_id is not null
+                or exists (select 1 from sys_file_match m
+                            where m.new_file_id = f.file_id and m.del_flag = '0'))
+    </select>
+
+    <select id="selectFileById" resultType="com.ruoyi.file.domain.vo.FolderFileVo">
+        select f.file_id   as fileId,
+               f.file_name as fileName,
+               lower(f.file_type) as fileType,
+               f.parent_id as folderId,
+               f.match_id  as matchId
+          from sys_file f
+         where f.file_id = #{fileId}
+           and f.is_folder = '0'
+           and (f.delete_flag is null or f.delete_flag = '0')
+    </select>
+
+</mapper>

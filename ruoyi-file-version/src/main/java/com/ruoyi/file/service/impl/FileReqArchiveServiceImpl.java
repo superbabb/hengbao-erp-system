@@ -6,15 +6,18 @@ import com.ruoyi.common.utils.SecurityUtils;
 import com.ruoyi.common.utils.StringUtils;
 import com.ruoyi.file.domain.FileManage;
 import com.ruoyi.file.domain.FileVersion;
+import com.ruoyi.file.domain.SysFileMatch;
 import com.ruoyi.file.domain.enums.ReqActionEnum;
 import com.ruoyi.file.domain.enums.ReqStatusEnum;
 import com.ruoyi.file.domain.vo.ReqArchiveDTO;
 import com.ruoyi.file.mapper.FileManageMapper;
 import com.ruoyi.file.mapper.FileVersionMapper;
+import com.ruoyi.file.mapper.SysFileMatchMapper;
 import com.ruoyi.file.service.IFileManageService;
 import com.ruoyi.file.service.IFileOperLogService;
 import com.ruoyi.file.service.IFileReqArchiveService;
 import com.ruoyi.file.service.IFileReqFlowService;
+import cn.hutool.core.util.IdUtil;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -58,6 +61,9 @@ public class FileReqArchiveServiceImpl implements IFileReqArchiveService
     /** 目录解析、文件移动与标签读写（归档流程共用） */
     @Autowired
     private IFileManageService fileManageService;
+
+    @Autowired
+    private SysFileMatchMapper sysFileMatchMapper;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -201,10 +207,48 @@ public class FileReqArchiveServiceImpl implements IFileReqArchiveService
            throw new RuntimeException(String.valueOf(moveResult.get("msg")));
        }
 
+        /* 5. 勾选了「标注为新文件」时建一个仅新的组（旧文件侧为空） */
+        if (Boolean.TRUE.equals(dto.getMarkNewFile()))
+        {
+            markNewFileGroup(fileId);
+        }
+
         AjaxResult result = AjaxResult.success("归档成功");
         result.put("reqCode", reqCode);
         return result;
     }
+
+    /**
+     * 把归档后的新文件（xls/xlsx）单独建组，match_type='3'。
+     * 非 xls/xlsx 或已被占用的文件静默跳过。
+     *
+     * @param fileId 已归档完成的需求 file_id
+     */
+    private void markNewFileGroup(String fileId)
+    {
+        FileManage file = fileManageMapper.selectFileManageById(fileId);
+        if (file == null)
+        {
+            return;
+        }
+        String type = file.getFileType() == null ? "" : file.getFileType().toLowerCase();
+        if (!"xls".equals(type) && !"xlsx".equals(type))
+        {
+            return;
+        }
+        if (sysFileMatchMapper.countFileTaken(fileId) > 0)
+        {
+            return;
+        }
+        SysFileMatch match = new SysFileMatch();
+        match.setMatchId(String.valueOf(IdUtil.getSnowflake().nextId()));
+        match.setNewFileId(fileId);
+        match.setMatchType("3");
+        match.setFolderId(file.getParentId());
+        match.setCreateBy(SecurityUtils.getUsername());
+        sysFileMatchMapper.insert(match);
+    }
+
     /**
      * 把源文件并入已有需求，作为它的一个新版本：沿用目标需求编号，
      * 源版本改挂到目标需求下并重排版本号，目标需求主表指向新版本，

@@ -8,8 +8,7 @@ import com.ruoyi.file.domain.SysProject;
 import com.ruoyi.file.domain.vo.SysProjectVo;
 import com.ruoyi.file.mapper.SysProjectMapper;
 import com.ruoyi.file.service.ISysProjectService;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
@@ -22,10 +21,10 @@ import java.util.List;
  *
  * @author ruoyi
  */
+@Slf4j
 @Service
 public class SysProjectServiceImpl implements ISysProjectService
 {
-    private static final Logger log = LoggerFactory.getLogger(SysProjectServiceImpl.class);
 
     @Autowired
     private SysProjectMapper sysProjectMapper;

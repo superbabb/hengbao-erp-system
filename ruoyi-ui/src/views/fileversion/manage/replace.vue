@@ -37,22 +37,22 @@
 
       <el-table v-if="candidates.length" ref="candTable" v-loading="loading" :data="candidates" size="small" border
         max-height="460" highlight-current-row @current-change="onPick">
-        <el-table-column label="需求编号" prop="reqCode" width="160" align="center">
+        <el-table-column label="需求编号" prop="reqCode" width="160" align="center" sortable>
           <template slot-scope="scope">{{ scope.row.reqCode || '--' }}</template>
         </el-table-column>
-        <el-table-column label="文件名" min-width="280" show-overflow-tooltip>
+        <el-table-column label="文件名" prop="originalName" min-width="280" show-overflow-tooltip sortable>
           <template slot-scope="scope">{{ scope.row.originalName || scope.row.fileName || '--' }}</template>
         </el-table-column>
-        <el-table-column label="版本" width="90" align="center">
+        <el-table-column label="版本" prop="versionNumber" width="90" align="center" sortable :sort-method="sortByVersion">
           <template slot-scope="scope">
             <!-- 这里是系统版本序号（第几个版本），不是文件名里的版本号 -->
             {{ scope.row.versionNumber ? ('第 ' + scope.row.versionNumber + ' 版') : '--' }}
           </template>
         </el-table-column>
-        <el-table-column label="项目" prop="projectName" min-width="140" show-overflow-tooltip>
+        <el-table-column label="项目" prop="projectName" min-width="140" show-overflow-tooltip sortable>
           <template slot-scope="scope">{{ scope.row.projectName || '--' }}</template>
         </el-table-column>
-        <el-table-column label="存放路径" prop="currentPath" min-width="180" show-overflow-tooltip>
+        <el-table-column label="存放路径" prop="currentPath" min-width="180" show-overflow-tooltip sortable>
           <template slot-scope="scope">{{ scope.row.currentPath || '--' }}</template>
         </el-table-column>
       </el-table>
@@ -169,6 +169,23 @@ export default {
     },
     onPick(row) {
       this.picked = row
+    },
+    /** 版本按数字比较，空版本排末尾 */
+    sortByVersion(a, b) {
+      const va = a ? a.versionNumber : null
+      const vb = b ? b.versionNumber : null
+      const blankA = va === null || va === undefined || va === ''
+      const blankB = vb === null || vb === undefined || vb === ''
+      if (blankA && blankB) {
+        return 0
+      }
+      if (blankA) {
+        return 1
+      }
+      if (blankB) {
+        return -1
+      }
+      return Number(va) - Number(vb)
     },
     handleSubmit() {
       if (!this.replaceFile) {

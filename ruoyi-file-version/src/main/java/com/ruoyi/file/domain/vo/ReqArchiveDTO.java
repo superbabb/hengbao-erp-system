@@ -39,4 +39,10 @@ public class ReqArchiveDTO
      * 并入的目标需求ID（可选）：非空时把本次归档的文件并入该需求，作为它的一个新版本。
      */
     private String mergeIntoFileId;
+
+    /**
+     * 是否把归档后的文件标注为新文件（无旧版需求表）。
+     * 仅对 xls/xlsx 生效，并入已有需求时忽略。
+     */
+    private Boolean markNewFile;
 }

@@ -41,6 +41,35 @@ public interface SysDevTaskMapper
                                                 @Param("lineType") String lineType);
 
     /**
+     * 某组合 + 某支线的未结单任务。工业化组按组合派发时用它防重：
+     * 同一组合同一支线只能有一条未结单任务，不同组合可以并行。
+     */
+    List<SysDevTask> selectOpenTaskByCombo(@Param("comboId") String comboId,
+                                           @Param("lineType") String lineType);
+
+    /** 组合下全部未结单任务（不限支线），终止组合用 */
+    List<SysDevTask> selectOpenTasksOfCombo(@Param("comboId") String comboId);
+
+    /**
+     * 某派发记录下的未结单任务（不限支线）。
+     * <p>
+     * 工业化组同一张表可能有新旧版本两条任务并行，
+     * 任务靠 source_assign_id 挂着具体那条派发记录，用它能精确定位。
+     *
+     * @param fileId         需求表 ID
+     * @param sourceAssignId 组级派发记录 ID
+     * @return 未结单任务；无则空列表
+     */
+    List<SysDevTask> selectOpenTaskBySourceAssign(@Param("fileId") String fileId,
+                                                  @Param("sourceAssignId") String sourceAssignId);
+
+    /** 某组合的任务总数（不限状态） */
+    int countTaskByCombo(@Param("comboId") String comboId);
+
+    /** 某组合未结单的任务数 */
+    int countUnfinishedTaskByCombo(@Param("comboId") String comboId);
+
+    /**
      * 某需求 + 某支线最近的一条任务（不限状态）。
      * <p>
      * 用于判断「这条线历史上跑过没有」。返回非 null 但没有未结单任务时，

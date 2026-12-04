@@ -457,4 +457,43 @@
           and status = '0'
     </update>
 
+    <!--
+      版本升级：某任务下某张表未完结的工序全部作废。
+      已完成('2') 不动 —— 那部分活真干完了，作废会丢掉事实。
+    -->
+    <update id="voidUnfinishedByFileAndTask">
+        update sys_file_dev_process
+        set status = '9',
+            dev_remark = #{devRemark}
+        where task_id = #{taskId}
+          and file_id = #{fileId}
+          and status in ('0', '1')
+    </update>
+
+    <!--
+      版本升级：某任务下某张表待验收的工序置为已通过。
+      写上验收痕迹，便于时间线区分「人工验收」与「自动通过」。
+    -->
+    <update id="passPendingByFileAndTask">
+        update sys_file_dev_process
+        set status = '2',
+            verify_by = #{verifyBy},
+            verify_name = #{verifyName},
+            verify_time = GETDATE(),
+            verify_remark = #{verifyRemark}
+        where task_id = #{taskId}
+          and file_id = #{fileId}
+          and status = '1'
+    </update>
+
+    <!-- 版本升级：某任务下某张表未开始的工序置为作废 -->
+    <update id="voidUnstartedByFileAndTask">
+        update sys_file_dev_process
+        set status = '9',
+            dev_remark = #{devRemark}
+        where task_id = #{taskId}
+          and file_id = #{fileId}
+          and status = '0'
+    </update>
+
 </mapper>

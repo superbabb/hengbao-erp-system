@@ -7,7 +7,7 @@
       :layout="layout"
       :page-sizes="pageSizes"
       :pager-count="pagerCount"
-      :total="total"
+      :total="safeTotal"
       v-bind="$attrs"
       @size-change="handleSizeChange"
       @current-change="handleCurrentChange"
@@ -66,9 +66,28 @@ export default {
     }
   },
   computed: {
+    /**
+     * total 必须是有效非负数字。
+     * el-pagination 的 internalPageCount 只在 typeof total === 'number' 时才算页码总数，
+     * 否则返回 null，next 按钮永远不置灰、页码也不封顶。
+     */
+    safeTotal() {
+      const n = Number(this.total)
+      return Number.isFinite(n) && n > 0 ? n : 0
+    },
+    /**
+     * 每页条数必须是正整数。
+     * el-pagination 内部用 isNaN(val) ? 10 : val 赋值，而 isNaN(0) 和 isNaN(null) 都是 false，
+     * 会把 0 当真值，导致页面总数 = total / 0 = 无穷大，于是能无限翻页。
+     */
+    safeLimit() {
+      const n = Number(this.limit)
+      return Number.isFinite(n) && n > 0 ? Math.floor(n) : 10
+    },
     currentPage: {
       get() {
-        return this.page
+        const n = Number(this.page)
+        return Number.isFinite(n) && n >= 1 ? Math.floor(n) : 1
       },
       set(val) {
         this.$emit('update:page', val)
@@ -76,7 +95,7 @@ export default {
     },
     pageSize: {
       get() {
-        return this.limit
+        return this.safeLimit
       },
       set(val) {
         this.$emit('update:limit', val)
@@ -85,7 +104,7 @@ export default {
   },
   methods: {
     handleSizeChange(val) {
-      if (this.currentPage * val > this.total) {
+      if (this.currentPage * val > this.safeTotal) {
         this.currentPage = 1
       }
       this.$emit('pagination', { page: this.currentPage, limit: val })

@@ -1,0 +1,632 @@
+package com.ruoyi.file.service.impl;
+
+import java.io.ByteArrayInputStream;
+import java.io.InputStream;
+import java.security.MessageDigest;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import cn.hutool.core.util.IdUtil;
+import com.ruoyi.common.core.domain.AjaxResult;
+import com.ruoyi.common.utils.SecurityUtils;
+import com.ruoyi.common.utils.StringUtils;
+import com.ruoyi.file.domain.SysIndParam;
+import com.ruoyi.file.domain.SysIndParamLog;
+import com.ruoyi.file.mapper.SysIndParamMapper;
+import com.ruoyi.file.service.ISysIndParamService;
+import lombok.extern.slf4j.Slf4j;
+import org.apache.poi.ss.usermodel.Cell;
+import org.apache.poi.ss.usermodel.DataFormatter;
+import org.apache.poi.ss.usermodel.Row;
+import org.apache.poi.ss.usermodel.Sheet;
+import org.apache.poi.ss.usermodel.Workbook;
+import org.apache.poi.ss.usermodel.WorkbookFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
+
+/**
+ * 工业化参数总表 Service 实现
+ * <p>
+ * 只处理 5 个业务列：芯片型号 / 数据类型 / 项目需求表名 / 生产规范名称 / 工业化编号。
+ *
+ * @author ruoyi
+ */
+@Slf4j
+@Service
+public class SysIndParamServiceImpl implements ISysIndParamService
+{
+
+    /** 一次导入的行数上限 */
+    private static final int MAX_ROWS = 20000;
+
+    /** 工业化编号列的表头，缺这一列直接拒绝导入 */
+    private static final String HEADER_CODE = "工业化编号";
+
+    /** 编号标准长度，非 14 位只警告不拒绝 */
+    private static final int CODE_STD_LEN = 14;
+
+    private static final List<String> DATA_TYPES = java.util.Arrays.asList("正式数据", "测试数据", "无数据");
+
+    /**
+     * 表头名 → 字段名，只识别 5 个业务列。
+     * 匹配时先做去空格小写，故别名也用小写。
+     */
+    private static final Map<String, String> HEADER_MAP = new HashMap<>();
+    static
+    {
+        HEADER_MAP.put("芯片型号", "chipModel");
+        HEADER_MAP.put("芯片", "chipModel");
+        HEADER_MAP.put("数据类型", "dataType");
+        HEADER_MAP.put("数据", "dataType");
+        HEADER_MAP.put("项目需求表名称", "reqFileName");
+        HEADER_MAP.put("需求表名称", "reqFileName");
+        HEADER_MAP.put("项目需求表", "reqFileName");
+        HEADER_MAP.put("生产规范名称", "specName");
+        HEADER_MAP.put("生产规范", "specName");
+        HEADER_MAP.put("规范名称", "specName");
+        HEADER_MAP.put("工业化编号", "industrialCode");
+        HEADER_MAP.put("编号", "industrialCode");
+        HEADER_MAP.put("工业化编码", "industrialCode");
+    }
+
+    @Autowired
+    private SysIndParamMapper sysIndParamMapper;
+
+    @Override
+    public List<SysIndParam> selectList(SysIndParam query)
+    {
+        return sysIndParamMapper.selectList(query == null ? new SysIndParam() : query);
+    }
+
+    @Override
+    public SysIndParam selectById(String paramId)
+    {
+        return StringUtils.isEmpty(paramId) ? null : sysIndParamMapper.selectById(paramId);
+    }
+
+    @Override
+    public List<SysIndParamLog> selectLogs(String paramId)
+    {
+        return StringUtils.isEmpty(paramId) ? new ArrayList<>() : sysIndParamMapper.selectLogs(paramId);
+    }
+
+    /* ================================================================
+       导入
+       ================================================================ */
+
+    @Override
+    public Map<String, Object> previewImport(MultipartFile file)
+    {
+        Map<String, Object> out = new LinkedHashMap<>();
+        Parsed parsed;
+        try
+        {
+            parsed = parse(file);
+        }
+        catch (Exception e)
+        {
+            log.warn("[IndParam] 预览解析失败", e);
+            out.put("ok", false);
+            out.put("message", "文件解析失败：" + e.getMessage());
+            return out;
+        }
+
+        out.put("ok", parsed.errors.isEmpty());
+        out.put("errors", parsed.errors);
+        out.put("totalRows", parsed.rows.size());
+        // 工业化编号为空的行不入库，预览时先把数量报出来
+        out.put("droppedRows", parsed.droppedRows);
+        out.put("importableRows", parsed.rows.size() - parsed.droppedRows);
+        out.put("mappedColumns", parsed.mappedColumns);
+        out.put("ignoredColumns", parsed.ignoredColumns);
+        out.put("warnSummary", parsed.warnSummary);
+        out.put("sample", parsed.sample);
+        return out;
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public AjaxResult doImport(MultipartFile file)
+    {
+        Parsed parsed;
+        try
+        {
+            parsed = parse(file);
+        }
+        catch (Exception e)
+        {
+            log.warn("[IndParam] 导入解析失败", e);
+            return AjaxResult.error("文件解析失败：" + e.getMessage());
+        }
+        if (!parsed.errors.isEmpty())
+        {
+            return AjaxResult.error(String.join("；", parsed.errors));
+        }
+        if (parsed.rows.isEmpty())
+        {
+            return AjaxResult.error("文件没有数据行");
+        }
+        if (sysIndParamMapper.countImportByHash(parsed.fileHash) > 0)
+        {
+            return AjaxResult.error("该文件已导入过，如需重新导入请先清理已有参数");
+        }
+
+        String batchNo = "IMP" + new SimpleDateFormat("yyyyMMddHHmmss").format(new Date());
+        String operUser = SecurityUtils.getUsername();
+        int inserted = 0;
+        int updated = 0;
+        int skipped = 0;
+
+        for (SysIndParam row : parsed.rows)
+        {
+            row.setImportBatch(batchNo);
+            row.setCreateBy(operUser);
+            row.setUpdateBy(operUser);
+            // spec_name 是唯一键的一列，不能留 NULL（SQL Server 把 NULL 当相等会撞唯一索引）
+            if (row.getSpecName() == null)
+            {
+                row.setSpecName("");
+            }
+
+            String code = trimToNull(row.getIndustrialCode());
+            if (code == null)
+            {
+                // 工业化编号为空的行不入库（业务方 2026-11-16 决定）
+                skipped++;
+                continue;
+            }
+            SysIndParam existing = sysIndParamMapper.selectByKey5(
+                    row.getChipModel(), row.getDataType(), row.getReqFileName(),
+                    row.getSpecName(), code);
+            if (existing != null)
+            {
+                row.setParamId(existing.getParamId());
+                sysIndParamMapper.update(row);
+                updated++;
+            }
+            else
+            {
+                row.setParamId(newId());
+                sysIndParamMapper.insert(row);
+                inserted++;
+            }
+        }
+
+        // 导入只记批次，不逐字段记日志
+        SysIndParamLog summary = new SysIndParamLog();
+        summary.setLogId(newId());
+        summary.setParamId("");
+        summary.setChangeType("import");
+        summary.setFieldName("batch");
+        summary.setNewValue("fileHash=" + parsed.fileHash
+                + " 新增" + inserted + " 更新" + updated + " 跳过" + skipped);
+        summary.setBatchNo(batchNo);
+        summary.setOperBy(operUser);
+        sysIndParamMapper.insertLog(summary);
+
+        log.info("[IndParam] 导入完成 batch={} 新增={} 更新={} 跳过={}", batchNo, inserted, updated, skipped);
+        AjaxResult ok = AjaxResult.success("新增 " + inserted + " 行，更新 " + updated
+                + " 行，跳过 " + skipped + " 行");
+        ok.put("batchNo", batchNo);
+        ok.put("inserted", inserted);
+        ok.put("updated", updated);
+        ok.put("skipped", skipped);
+        ok.put("warnSummary", parsed.warnSummary);
+        return ok;
+    }
+
+    /* ================================================================
+       编辑与删除
+       ================================================================ */
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public AjaxResult updateParam(SysIndParam param)
+    {
+        if (param == null || StringUtils.isEmpty(param.getParamId()))
+        {
+            return AjaxResult.error("参数不存在");
+        }
+        SysIndParam old = sysIndParamMapper.selectById(param.getParamId());
+        if (old == null || "1".equals(old.getDelFlag()))
+        {
+            return AjaxResult.error("参数不存在");
+        }
+        param.setUpdateBy(SecurityUtils.getUsername());
+
+        // 编号不允许清空：库内该列是 NOT NULL，且空编号不参与入库
+        String newCode = trimToNull(param.getIndustrialCode());
+        if (newCode == null)
+        {
+            return AjaxResult.error("工业化编号不能为空");
+        }
+        if (param.getSpecName() == null)
+        {
+            param.setSpecName("");
+        }
+
+        // 编号改动要判重：唯一索引兜底，但先给出可读提示
+        if (!newCode.equals(old.getIndustrialCode()))
+        {
+            SysIndParam dup = sysIndParamMapper.selectByCode(newCode);
+            if (dup != null && !dup.getParamId().equals(old.getParamId()))
+            {
+                return AjaxResult.error("工业化编号「" + newCode + "」已被其他记录占用");
+            }
+        }
+
+        sysIndParamMapper.update(param);
+        writeEditLogs(old, param);
+        return AjaxResult.success();
+    }
+
+    /** 逐字段比对写日志，只记真正变化的列 */
+    private void writeEditLogs(SysIndParam old, SysIndParam upd)
+    {
+        Map<String, String[]> fields = new LinkedHashMap<>();
+        fields.put("chipModel", new String[] {"芯片型号", old.getChipModel(), upd.getChipModel()});
+        fields.put("dataType", new String[] {"数据类型", old.getDataType(), upd.getDataType()});
+        fields.put("reqFileName", new String[] {"项目需求表名称", old.getReqFileName(), upd.getReqFileName()});
+        fields.put("specName", new String[] {"生产规范名称", old.getSpecName(), upd.getSpecName()});
+        fields.put("industrialCode", new String[] {"工业化编号", old.getIndustrialCode(), upd.getIndustrialCode()});
+
+        String operUser = SecurityUtils.getUsername();
+        for (Map.Entry<String, String[]> e : fields.entrySet())
+        {
+            String[] f = e.getValue();
+            String before = f[1] == null ? "" : f[1];
+            String after = f[2] == null ? "" : f[2];
+            // 未传的字段（null）视为不修改，不产生日志
+            if (f[2] == null || before.equals(after))
+            {
+                continue;
+            }
+            SysIndParamLog entry = new SysIndParamLog();
+            entry.setLogId(newId());
+            entry.setParamId(old.getParamId());
+            entry.setIndustrialCode(upd.getIndustrialCode() == null ? old.getIndustrialCode() : upd.getIndustrialCode());
+            entry.setChangeType("edit");
+            entry.setFieldName(f[0]);
+            entry.setOldValue(before);
+            entry.setNewValue(after);
+            entry.setOperBy(operUser);
+            sysIndParamMapper.insertLog(entry);
+        }
+    }
+
+    @Override
+    public AjaxResult deleteParam(String paramId)
+    {
+        SysIndParam old = sysIndParamMapper.selectById(paramId);
+        if (old == null || "1".equals(old.getDelFlag()))
+        {
+            return AjaxResult.error("参数不存在");
+        }
+        sysIndParamMapper.softDelete(paramId, SecurityUtils.getUsername());
+        return AjaxResult.success();
+    }
+
+    /* ================================================================
+       Excel 解析
+       ================================================================ */
+
+    /** 解析结果：预览与导入共用 */
+    private static class Parsed
+    {
+        /** 文件内容指纹，用于防重复导入 */
+        String fileHash;
+        List<String> errors = new ArrayList<>();
+        List<String> mappedColumns = new ArrayList<>();
+        List<String> ignoredColumns = new ArrayList<>();
+        Map<String, Integer> warnSummary = new LinkedHashMap<>();
+        List<SysIndParam> rows = new ArrayList<>();
+        /** 工业化编号为空、将被剔除的行数 */
+        int droppedRows;
+        List<Map<String, Object>> sample = new ArrayList<>();
+
+        /** 列索引 → 字段名，未识别的列为 null */
+        String[] fieldByIndex;
+    }
+
+    private Parsed parse(MultipartFile file) throws Exception
+    {
+        Parsed p = new Parsed();
+        if (file == null || file.isEmpty())
+        {
+            p.errors.add("请选择要导入的文件");
+            return p;
+        }
+        String name = file.getOriginalFilename() == null ? "" : file.getOriginalFilename().toLowerCase();
+        if (!name.endsWith(".xlsx") && !name.endsWith(".xls"))
+        {
+            p.errors.add("只支持 .xlsx / .xls 文件");
+            return p;
+        }
+
+        DataFormatter fmt = new DataFormatter();
+        byte[] bytes = file.getBytes();
+        p.fileHash = sha256(bytes);
+        try (InputStream is = new ByteArrayInputStream(bytes);
+             Workbook wb = WorkbookFactory.create(is))
+        {
+            if (wb.getNumberOfSheets() == 0)
+            {
+                p.errors.add("文件没有工作表");
+                return p;
+            }
+            Sheet sheet = wb.getSheetAt(0);
+            Row header = sheet.getRow(sheet.getFirstRowNum());
+            if (header == null)
+            {
+                p.errors.add("表头行为空");
+                return p;
+            }
+
+            int lastCol = header.getLastCellNum();
+            p.fieldByIndex = new String[Math.max(lastCol, 0)];
+            boolean hasCodeCol = false;
+            for (int i = 0; i < lastCol; i++)
+            {
+                String raw = cellText(header.getCell(i), fmt);
+                String key = raw.replaceAll("\\s+", "").toLowerCase();
+                if (key.isEmpty())
+                {
+                    continue;
+                }
+                String field = HEADER_MAP.get(key);
+                if (field == null)
+                {
+                    // 未识别的列（客户、年份、卡种等 8 列）直接忽略，不报错
+                    p.ignoredColumns.add(raw);
+                    continue;
+                }
+                // 同名列只认第一个，避免后面的覆盖前面的
+                boolean taken = false;
+                for (String f : p.fieldByIndex)
+                {
+                    if (field.equals(f))
+                    {
+                        taken = true;
+                        break;
+                    }
+                }
+                if (taken)
+                {
+                    p.ignoredColumns.add(raw + "（重复列）");
+                    continue;
+                }
+                p.fieldByIndex[i] = field;
+                p.mappedColumns.add(raw + " → " + field);
+                if ("industrialCode".equals(field))
+                {
+                    hasCodeCol = true;
+                }
+            }
+            if (!hasCodeCol)
+            {
+                p.errors.add("表头缺少「" + HEADER_CODE + "」列，无法导入");
+                return p;
+            }
+
+            int firstDataRow = header.getRowNum() + 1;
+            int lastRow = sheet.getLastRowNum();
+            int dataRows = 0;
+            for (int r = firstDataRow; r <= lastRow; r++)
+            {
+                Row row = sheet.getRow(r);
+                if (row == null)
+                {
+                    continue;
+                }
+                SysIndParam param = buildParam(row, p, fmt);
+                if (param == null)
+                {
+                    continue;
+                }
+                dataRows++;
+                if (dataRows > MAX_ROWS)
+                {
+                    p.errors.add("数据行超过上限 " + MAX_ROWS + " 行，请分批导入");
+                    return p;
+                }
+                p.rows.add(param);
+                if (trimToNull(param.getIndustrialCode()) == null)
+                {
+                    p.droppedRows++;
+                }
+                if (p.sample.size() < 5)
+                {
+                    p.sample.add(toSample(param));
+                }
+            }
+        }
+        return p;
+    }
+
+    /** 整行为空返回 null；否则按映射取值并做校验与截断 */
+    private SysIndParam buildParam(Row row, Parsed p, DataFormatter fmt)
+    {
+        String[] v = new String[p.fieldByIndex.length];
+        boolean blank = true;
+        for (int i = 0; i < p.fieldByIndex.length; i++)
+        {
+            if (p.fieldByIndex[i] == null)
+            {
+                continue;
+            }
+            v[i] = cellText(row.getCell(i), fmt);
+            if (!v[i].isEmpty())
+            {
+                blank = false;
+            }
+        }
+        if (blank)
+        {
+            return null;
+        }
+
+        SysIndParam param = new SysIndParam();
+        List<String> warns = new ArrayList<>();
+        for (int i = 0; i < p.fieldByIndex.length; i++)
+        {
+            String field = p.fieldByIndex[i];
+            if (field == null)
+            {
+                continue;
+            }
+            String raw = v[i] == null ? "" : v[i];
+            String cut = cutWithWarn(raw, maxLenOf(field), fieldLabel(field), warns);
+            setField(param, field, cut);
+        }
+
+        // spec_name 参与唯一键，空值统一转空串
+        if (param.getSpecName() == null)
+        {
+            param.setSpecName("");
+        }
+
+        // 编号格式：只警告不拒绝（历史数据 178 行非标准，7 行非十六进制）
+        String code = trimToNull(param.getIndustrialCode());
+        if (code != null)
+        {
+            if (!code.matches("[0-9A-Fa-f]+"))
+            {
+                warns.add("编号非十六进制");
+            }
+            else if (code.length() != CODE_STD_LEN)
+            {
+                warns.add("编号长度" + code.length() + "位");
+            }
+        }
+
+        String dt = trimToNull(param.getDataType());
+        if (dt != null && !DATA_TYPES.contains(dt))
+        {
+            warns.add("数据类型异常:" + dt);
+        }
+
+        if (!warns.isEmpty())
+        {
+            // 去重后拼接，同一行同一类问题不重复计数
+            List<String> uniq = new ArrayList<>(new java.util.LinkedHashSet<>(warns));
+            param.setImportWarn(String.join("；", uniq));
+            for (String w : uniq)
+            {
+                // 统计按类别归并，具体值只留前若干条，避免摘要过长
+                String key = w.contains(":") ? w.substring(0, w.indexOf(':')) : w;
+                p.warnSummary.merge(key, 1, Integer::sum);
+            }
+        }
+        return param;
+    }
+
+    private String cellText(Cell cell, DataFormatter fmt)
+    {
+        if (cell == null)
+        {
+            return "";
+        }
+        return fmt.formatCellValue(cell).replace('\u00A0', ' ').trim();
+    }
+
+    private static String trimToNull(String s)
+    {
+        if (s == null)
+        {
+            return null;
+        }
+        String t = s.trim();
+        return t.isEmpty() ? null : t;
+    }
+
+    private static String newId()
+    {
+        return String.valueOf(IdUtil.getSnowflake().nextId());
+    }
+
+    /** 文件内容 SHA-256，用作导入幂等键 */
+    private static String sha256(byte[] bytes) throws Exception
+    {
+        MessageDigest md = MessageDigest.getInstance("SHA-256");
+        byte[] d = md.digest(bytes);
+        StringBuilder sb = new StringBuilder(64);
+        for (byte b : d)
+        {
+            sb.append(String.format("%02x", b));
+        }
+        return sb.toString();
+    }
+
+    /** 按列宽截断，超长记一条警告 */
+    private String cutWithWarn(String raw, int max, String label, List<String> warns)
+    {
+        if (raw == null)
+        {
+            return null;
+        }
+        if (raw.length() <= max)
+        {
+            return raw;
+        }
+        warns.add(label + "超长已截断");
+        return raw.substring(0, max);
+    }
+
+    private static int maxLenOf(String field)
+    {
+        switch (field)
+        {
+            case "chipModel":       return 100;
+            case "dataType":        return 20;
+            case "reqFileName":     return 500;
+            case "specName":        return 500;
+            case "industrialCode":  return 50;
+            default:                return 500;
+        }
+    }
+
+    private static String fieldLabel(String field)
+    {
+        switch (field)
+        {
+            case "chipModel":       return "芯片型号";
+            case "dataType":        return "数据类型";
+            case "reqFileName":     return "项目需求表名称";
+            case "specName":        return "生产规范名称";
+            case "industrialCode":  return "工业化编号";
+            default:                return field;
+        }
+    }
+
+    private void setField(SysIndParam p, String field, String value)
+    {
+        switch (field)
+        {
+            case "chipModel":       p.setChipModel(value); break;
+            case "dataType":        p.setDataType(value); break;
+            case "reqFileName":     p.setReqFileName(value); break;
+            case "specName":        p.setSpecName(value); break;
+            case "industrialCode":  p.setIndustrialCode(value); break;
+            default: break;
+        }
+    }
+
+    private Map<String, Object> toSample(SysIndParam p)
+    {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("industrialCode", p.getIndustrialCode());
+        m.put("chipModel", p.getChipModel());
+        m.put("dataType", p.getDataType());
+        m.put("reqFileName", p.getReqFileName());
+        m.put("specName", p.getSpecName());
+        m.put("importWarn", p.getImportWarn());
+        return m;
+    }
+}

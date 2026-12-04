@@ -131,11 +131,11 @@
               </el-col>
             </el-row>
             <el-form-item label="备注">
-              <el-input v-model="editForm.remark" type="textarea" :autosize="{ minRows: 8, maxRows: 16 }"
+              <el-input v-model="editForm.remark" type="textarea" :autosize="{ minRows: 4, maxRows: 8 }"
                 maxlength="1000" show-word-limit placeholder="可选" />
             </el-form-item>
             <el-form-item label="开发备注">
-              <el-input v-model="editForm.workerRemark" type="textarea" :autosize="{ minRows: 8, maxRows: 16 }"
+              <el-input v-model="editForm.workerRemark" type="textarea" :autosize="{ minRows: 4, maxRows: 8 }"
                 maxlength="1000" show-word-limit placeholder="可选" />
             </el-form-item>
           </el-form>
@@ -148,14 +148,14 @@
             <span class="count">{{ (editing ? editFiles : (task.files || [])).length }} 张</span>
           </div>
           <el-table :data="editing ? editFiles : (task.files || [])" size="small" border>
-            <el-table-column label="需求表" min-width="320" show-overflow-tooltip>
+            <el-table-column label="需求表" prop="fileName" min-width="320" show-overflow-tooltip sortable>
               <template slot-scope="s">
                 <el-link v-if="s.row.fileId && !editing" type="primary" :underline="false"
                   @click="downloadReqFile(s.row)">{{ s.row.fileName || '--' }}</el-link>
                 <span v-else>{{ s.row.fileName || '--' }}</span>
               </template>
             </el-table-column>
-            <el-table-column label="需求编号" width="190" align="center">
+            <el-table-column label="需求编号" prop="reqCode" width="190" align="center" sortable>
               <template slot-scope="s">{{ s.row.reqCode || '--' }}</template>
             </el-table-column>
             <!-- 工业化线一表一派、工序串行，不提供增减需求表 → 无操作列 -->
@@ -179,16 +179,20 @@
             <h3>工序</h3>
             <span class="count">{{ (task.processes || []).length }} 道</span>
           </div>
-          <el-table v-if="isIndustrial" :data="task.processes || []" size="small" border>
-            <el-table-column label="工序名称" width="220">
+          <el-table v-if="isIndustrial" :data="task.processes || []" size="small" border
+      :default-sort="{ prop: 'seqNo', order: 'ascending' }">
+            <el-table-column label="工序名称" prop="seqNo" width="220" sortable :sort-method="sortBySeqNo">
               <template slot-scope="s">
                 {{ (s.row.seqNo ? s.row.seqNo + '. ' : '') + (s.row.processName || s.row.processCode || '--') }}
               </template>
             </el-table-column>
-            <el-table-column label="承接人" width="160" align="center">
+            <el-table-column label="承接人" prop="devUserName" width="160" align="center" sortable>
               <template slot-scope="s">{{ devLabel(s.row.devUserName, s.row.devUserNickName) }}</template>
             </el-table-column>
-            <el-table-column label="备注" min-width="420" class-name="cell-remark">
+            <el-table-column label="完成时间" prop="devFinishTime" width="150" align="center" sortable>
+              <template slot-scope="s">{{ parseTime(s.row.devFinishTime, '{y}-{m}-{d} {h}:{i}') || '--' }}</template>
+            </el-table-column>
+            <el-table-column label="备注" prop="devRemark" min-width="420" class-name="cell-remark" sortable>
               <template slot-scope="s">
                 <span v-if="s.row.devRemark">{{ s.row.devRemark }}</span>
                 <span v-else class="none-text">--</span>
@@ -204,24 +208,25 @@
               </template>
             </el-table-column>
           </el-table>
-          <el-table v-else :data="task.processes || []" size="small" border>
-            <el-table-column label="过程" width="220">
+          <el-table v-else :data="task.processes || []" size="small" border
+      :default-sort="{ prop: 'seqNo', order: 'ascending' }">
+            <el-table-column label="过程" prop="seqNo" width="220" sortable :sort-method="sortBySeqNo">
               <template slot-scope="s">{{ s.row.seqNo }}. {{ s.row.processName }}</template>
             </el-table-column>
-            <el-table-column label="提交人" width="160" align="center">
+            <el-table-column label="提交人" prop="devUserName" width="160" align="center" sortable>
               <template slot-scope="s">{{ devLabel(s.row.devUserName, s.row.devUserNickName) }}</template>
             </el-table-column>
-            <el-table-column label="状态" width="110" align="center">
+            <el-table-column label="状态" prop="status" width="110" align="center" sortable :sort-method="sortByStatusCode">
               <template slot-scope="s">
                 <el-tag size="mini" :type="processStatusType(s.row.status, s.row)">
                   {{ processStatusLabel(s.row.status, s.row) }}
                 </el-tag>
               </template>
             </el-table-column>
-            <el-table-column label="开发完成时间" width="180" align="center">
+            <el-table-column label="开发完成时间" prop="devFinishTime" width="180" align="center" sortable>
               <template slot-scope="s">{{ parseTime(s.row.devFinishTime, '{y}-{m}-{d} {h}:{i}') || '--' }}</template>
             </el-table-column>
-            <el-table-column label="备注" min-width="420" class-name="cell-remark">
+            <el-table-column label="备注" prop="devRemark" min-width="420" class-name="cell-remark" sortable>
               <template slot-scope="s">
                 <span v-if="s.row.devRemark">{{ s.row.devRemark }}</span>
                 <span v-else class="none-text">--</span>
@@ -245,29 +250,30 @@
               <div class="history-round">
                 第 {{ g.round }} 轮 · {{ g.timeText }}
               </div>
-              <el-table :data="g.rows" size="mini" border>
-                <el-table-column label="工序" width="200">
+              <el-table :data="g.rows" size="mini" border
+      :default-sort="{ prop: 'seqNo', order: 'ascending' }">
+                <el-table-column label="工序" prop="seqNo" width="200" sortable :sort-method="sortBySeqNo">
                   <template slot-scope="s">
                     {{ (s.row.seqNo ? s.row.seqNo + '. ' : '') + (s.row.processName || s.row.processCode || '--') }}
                   </template>
                 </el-table-column>
-                <el-table-column label="状态" width="100" align="center">
+                <el-table-column label="状态" prop="status" width="100" align="center" sortable :sort-method="sortByStatusCode">
                   <template slot-scope="s">
                     <el-tag size="mini" :type="processStatusType(s.row.status, s.row)">
                       {{ processStatusLabel(s.row.status, s.row) }}
                     </el-tag>
                   </template>
                 </el-table-column>
-                <el-table-column label="承接人" width="150" align="center">
+                <el-table-column label="承接人" prop="devUserName" width="150" align="center" sortable>
                   <template slot-scope="s">{{ devLabel(s.row.devUserName, s.row.devUserNickName) }}</template>
                 </el-table-column>
-                <el-table-column label="完成时间" width="150" align="center">
+                <el-table-column label="完成时间" prop="devFinishTime" width="150" align="center" sortable>
                   <template slot-scope="s">{{ parseTime(s.row.devFinishTime, '{y}-{m}-{d} {h}:{i}') || '--' }}</template>
                 </el-table-column>
-                <el-table-column label="验收" width="130" align="center">
+                <el-table-column label="验收" prop="verifyName" width="130" align="center" sortable>
                   <template slot-scope="s">{{ s.row.verifyName || '--' }}</template>
                 </el-table-column>
-                <el-table-column label="附件" min-width="180">
+                <el-table-column label="附件" prop="attachName" min-width="180" sortable>
                   <template slot-scope="s">
                     <el-link v-if="s.row.attachPath || s.row.attachName" type="primary" :underline="false"
                       @click="downloadAttach(s.row)">{{ s.row.attachName || '下载附件' }}</el-link>
@@ -565,6 +571,40 @@ export default {
     processStatusLabel,
     processStatusType,
     devLabel,
+    /** 工序按序号数值排序，空序号排末尾 */
+    sortBySeqNo(a, b) {
+      const va = a ? a.seqNo : null
+      const vb = b ? b.seqNo : null
+      const blankA = va === null || va === undefined || va === ''
+      const blankB = vb === null || vb === undefined || vb === ''
+      if (blankA && blankB) {
+        return 0
+      }
+      if (blankA) {
+        return 1
+      }
+      if (blankB) {
+        return -1
+      }
+      return Number(va) - Number(vb)
+    },
+    /** 状态按码值排序，无状态排末尾 */
+    sortByStatusCode(a, b) {
+      const va = a ? a.status : null
+      const vb = b ? b.status : null
+      const blankA = va === null || va === undefined || va === ''
+      const blankB = vb === null || vb === undefined || vb === ''
+      if (blankA && blankB) {
+        return 0
+      }
+      if (blankA) {
+        return 1
+      }
+      if (blankB) {
+        return -1
+      }
+      return String(va).localeCompare(String(vb))
+    },
     downloadReqFile(row) {
       if (!row || !row.fileId) {
         return

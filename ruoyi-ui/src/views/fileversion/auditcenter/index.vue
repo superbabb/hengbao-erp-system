@@ -31,35 +31,38 @@
         </el-form-item>
       </el-form>
 
-      <el-table v-loading="invalidLoading" :data="invalidList" size="small" border>
-        <el-table-column label="文件名称" prop="fileName" min-width="200" show-overflow-tooltip>
+      <el-table v-loading="invalidLoading" :data="invalidList" size="small" border
+        :default-sort="{ prop: 'createTime', order: 'descending' }"
+        @sort-change="onInvalidSortChange">
+        <el-table-column label="文件名称" prop="fileName" min-width="200">
           <template slot-scope="scope">{{ displayFileName(scope.row) }}</template>
         </el-table-column>
-        <el-table-column label="项目名称" prop="projectName" min-width="120" show-overflow-tooltip>
+        <el-table-column label="项目名称" prop="projectName" min-width="120" sortable="custom">
           <template slot-scope="scope">{{ scope.row.projectName || '--' }}</template>
         </el-table-column>
-        <el-table-column label="版本号" width="90" align="center">
+        <el-table-column label="版本号" prop="versionNumber" width="90" align="center" sortable="custom">
           <template slot-scope="scope">{{ scope.row.versionNumber || '所有版本' }}</template>
         </el-table-column>
-        <el-table-column label="申请人" width="150" align="center">
+        <el-table-column label="申请人" prop="applyUserNickName" width="150" align="center" sortable="custom">
           <template slot-scope="scope">
             {{ scope.row.applyUserNickName || scope.row.applyUserName || '--' }}
           </template>
         </el-table-column>
-        <el-table-column label="申请原因" prop="applyReason" min-width="180" show-overflow-tooltip>
+        <el-table-column label="申请原因" prop="applyReason" min-width="180" sortable="custom">
           <template slot-scope="scope">{{ scope.row.applyReason || '--' }}</template>
         </el-table-column>
-        <el-table-column label="状态" width="90" align="center">
+        <el-table-column label="状态" prop="auditStatus" width="90" align="center" sortable="custom">
           <template slot-scope="scope">
             <el-tag v-if="scope.row.auditStatus === '0'" type="warning" size="mini">待审核</el-tag>
             <el-tag v-else-if="scope.row.auditStatus === '1'" type="success" size="mini">已同意</el-tag>
             <el-tag v-else type="danger" size="mini">已驳回</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="审核意见" min-width="160" show-overflow-tooltip>
+        <el-table-column label="审核意见" prop="auditRemark" min-width="160" sortable="custom">
           <template slot-scope="scope">{{ scope.row.auditRemark || '--' }}</template>
         </el-table-column>
-        <el-table-column label="申请时间" width="150" align="center">
+        <el-table-column label="申请时间" prop="createTime" width="150" align="center" sortable="custom"
+          :sort-orders="['descending','ascending',null]">
           <template slot-scope="scope">{{ parseTime(scope.row.createTime, '{y}-{m}-{d} {h}:{i}') || '--' }}</template>
         </el-table-column>
         <el-table-column label="操作" width="160" align="center" fixed="right">
@@ -78,8 +81,29 @@
       <div v-if="!invalidLoading && !invalidList.length" class="empty-tip">当前没有作废申请</div>
     </template>
 
+    <!-- 已派发页签：需求表 / 组合 两维视图切换 -->
+    <div v-if="activeTab === 'assigned'" class="assigned-view-switch">
+      <el-radio-group v-model="assignedView" size="mini" @change="switchAssignedView">
+        <el-radio-button label="file">需求表</el-radio-button>
+        <el-radio-button label="combo">组合</el-radio-button>
+      </el-radio-group>
+    </div>
+
+    <!-- 查询区（组合视图）：按成员表名模糘匹配 -->
+    <el-form v-if="isComboView" size="small" :inline="true" v-show="showSearch"
+      label-width="80px" style="margin-top: 4px">
+      <el-form-item label="成员表名">
+        <el-input id="comboKeyword" v-model="comboQuery.keyword" placeholder="输入组合内需求表名" clearable
+          style="width: 220px" @keyup.enter.native="handleComboQuery" />
+      </el-form-item>
+      <el-form-item>
+        <el-button type="primary" icon="el-icon-search" size="mini" @click="handleComboQuery">搜索</el-button>
+        <el-button icon="el-icon-refresh" size="mini" @click="resetComboQuery">重置</el-button>
+      </el-form-item>
+    </el-form>
+
     <!-- 查询区：表单绑当前分池自己的条件对象，切 Tab 不带上一条查询 -->
-    <el-form v-if="!isInvalidTab" :model="curQuery" ref="queryForm" size="small" :inline="true" v-show="showSearch"
+    <el-form v-else-if="!isInvalidTab" :model="curQuery" ref="queryForm" size="small" :inline="true" v-show="showSearch"
       label-width="80px" style="margin-top: 4px">
       <el-form-item label="需求名称" prop="fileName">
         <el-input id="fileName" v-model="curQuery.fileName" placeholder="输入需求名称" clearable style="width: 200px"
@@ -95,38 +119,97 @@
       </el-form-item>
     </el-form>
 
-    <el-table v-if="!isInvalidTab" v-loading="loading" :data="list" size="small" border>
-      <el-table-column label="需求编号" prop="reqCode" width="150" align="center">
+    <!-- 组合视图：本审核人派发出去的组合 -->
+    <el-table v-if="isComboView" v-loading="comboLoading" :data="comboList" size="small" border
+      :default-sort="{ prop: 'assignTime', order: 'descending' }"
+      @sort-change="onComboSortChange">
+      <el-table-column label="组合" prop="comboLabel" min-width="320" class-name="req-name-col" sortable="custom">
+        <template slot-scope="scope">
+          <span class="req-name">{{ comboNames(scope.row) }}</span>
+        </template>
+      </el-table-column>
+      <el-table-column label="成员数" prop="elemCount" width="80" align="center" sortable="custom">
+        <template slot-scope="scope">{{ scope.row.elemCount || 0 }} 张</template>
+      </el-table-column>
+      <el-table-column label="派发去向" width="110" align="center">
+        <template slot-scope="scope">{{ groupLabel(scope.row.groupCode) || '--' }}</template>
+      </el-table-column>
+      <el-table-column label="派发时间" prop="assignTime" width="150" align="center" sortable="custom"
+        :sort-orders="['descending','ascending',null]">
+        <template slot-scope="scope">{{ parseTime(scope.row.assignTime, '{y}-{m}-{d} {h}:{i}') || '--' }}</template>
+      </el-table-column>
+      <el-table-column label="任务" width="150" align="center">
+        <template slot-scope="scope">
+          <span v-if="scope.row.taskNo">{{ scope.row.taskNo }}</span>
+          <span v-else class="muted">未派工序</span>
+        </template>
+      </el-table-column>
+      <el-table-column label="状态" width="100" align="center">
+        <template slot-scope="scope">
+          <el-tag :type="comboStateType(scope.row)" size="mini" effect="plain">
+            {{ comboStateLabel(scope.row) }}
+          </el-tag>
+        </template>
+      </el-table-column>
+      <el-table-column label="操作" width="110" align="center" fixed="right">
+        <template slot-scope="scope">
+          <el-button size="mini" type="text" icon="el-icon-time"
+            @click="handleOpenComboTimeline(scope.row)">时间线</el-button>
+        </template>
+      </el-table-column>
+    </el-table>
+
+    <pagination v-if="isComboView" v-show="comboTotal > 0" :total="comboTotal"
+      :page.sync="comboQuery.pageNum" :limit.sync="comboQuery.pageSize" @pagination="getComboList" />
+
+    <el-table v-else-if="!isInvalidTab" ref="reqTable" v-loading="loading" :data="list" size="small" border
+      :default-sort="{ prop: 'updateTime', order: 'descending' }" @sort-change="onSortChange">
+      <el-table-column label="需求编号" prop="reqCode" width="150" align="center" :sortable="colSortable">
         <template slot-scope="scope">
           <span v-if="scope.row.reqCode">{{ scope.row.reqCode }}</span>
           <span v-else>--</span>
         </template>
       </el-table-column>
-      <el-table-column label="需求名称" prop="fileName" min-width="170" show-overflow-tooltip class-name="req-name-col">
+      <el-table-column label="需求名称" prop="fileName" min-width="170" class-name="req-name-col" :sortable="colSortable">
         <template slot-scope="scope">
-          <span class="req-name">{{ displayFileName(scope.row) }}</span>
+          <!-- 组合行：成员表收起后由一行代表，名称用 & 连接并允许换行 -->
+          <template v-if="isComboRow(scope.row)">
+            <el-tag size="mini" type="warning" effect="plain" style="margin-right:6px">组合</el-tag>
+            <span class="req-name">{{ scope.row.fileName }}</span>
+          </template>
+          <span v-else class="req-name">{{ displayFileName(scope.row) }}</span>
         </template>
       </el-table-column>
-      <el-table-column label="项目名称" prop="projectName" min-width="110" show-overflow-tooltip>
+      <el-table-column label="项目名称" prop="projectName" min-width="110" :sortable="colSortable">
         <template slot-scope="scope">{{ scope.row.projectName || '--' }}</template>
       </el-table-column>
       <el-table-column v-if="activeTab !== 'assigned'" label="状态" width="100" align="center">
         <template slot-scope="scope">
-          <dict-tag :options="dict.type.req_status" :value="rowStatus(scope.row)" />
+          <!-- 组合行的状态由成员表决定，这一列对组合没有意义 -->
+          <span v-if="isComboRow(scope.row)">--</span>
+          <dict-tag v-else :options="dict.type.req_status" :value="rowStatus(scope.row)" />
         </template>
       </el-table-column>
-      <el-table-column label="上传人" width="130" show-overflow-tooltip>
+      <el-table-column label="上传人" width="130">
         <template slot-scope="scope">
           <span>{{ scope.row.createByNickName || scope.row.createBy || '--' }}</span>
         </template>
       </el-table-column>
-      <el-table-column label="更新时间" prop="updateTime" width="160" align="center">
+      <el-table-column label="更新时间" prop="updateTime" width="160" align="center" :sortable="colSortable"
+        :sort-orders="['descending','ascending',null]">
         <template slot-scope="scope">
           <span>{{ parseTime(scope.row.updateTime || scope.row.createTime, '{y}-{m}-{d} {h}:{i}') }}</span>
         </template>
       </el-table-column>
       <el-table-column label="操作" width="240" align="center" fixed="right">
         <template slot-scope="scope">
+          <!-- 组合行：只有派发，其余动作针对单张表，不适用 -->
+          <template v-if="isComboRow(scope.row)">
+            <el-button key="btn-combo-assign" size="mini" type="text"
+              icon="el-icon-s-promotion"
+              @click="handleOpenComboAssign(scope.row)" v-hasPermi="['system:file:check:audit']">派发</el-button>
+          </template>
+          <template v-else>
           <!-- 相邻的 v-if 按钮须显式 key，避免 Vue 复用同一元素 -->
           <!-- 已驳回的附件已被物理删除，不提供下载入口 -->
           <el-button v-if="rowStatus(scope.row) !== '20'" key="btn-download" size="mini" type="text"
@@ -149,11 +232,12 @@
           <!-- 时间线：审核记录 + 操作日志 -->
           <el-button key="btn-timeline" size="mini" type="text" icon="el-icon-time"
             @click="handleOpenTimeline(scope.row)">时间线</el-button>
+          </template>
         </template>
       </el-table-column>
     </el-table>
 
-    <pagination v-if="!isInvalidTab" v-show="total > 0" :total="total" :page.sync="curQuery.pageNum"
+    <pagination v-else-if="!isInvalidTab" v-show="total > 0" :total="total" :page.sync="curQuery.pageNum"
       :limit.sync="curQuery.pageSize" @pagination="getList" />
 
     <!-- 审核弹窗 -->
@@ -215,6 +299,11 @@
               </div>
             </el-alert>
           </template>
+          <el-form-item label="新文件">
+            <el-checkbox v-model="checkForm.markNewFile" :disabled="!!checkForm.mergeIntoFileId">
+              标注为新文件（无旧版需求表）
+            </el-checkbox>
+          </el-form-item>
           <el-form-item label="审核意见" prop="remark">
           <el-input id="remark" v-model="checkForm.remark" type="textarea" :rows="4" maxlength="1000" show-word-limit
             placeholder="请填写审核意见（必填）" />
@@ -284,6 +373,12 @@
           </div>
         </el-form-item>
 
+        <el-form-item label="新文件">
+          <el-checkbox v-model="archiveForm.markNewFile" :disabled="!!archiveForm.mergeIntoFileId">
+            标注为新文件（无旧版需求表）
+          </el-checkbox>
+        </el-form-item>
+
         <el-form-item label="归档说明">
           <el-input v-model="archiveForm.remark" type="textarea" :rows="3" maxlength="1000" show-word-limit
             placeholder="可选。会记入需求时间线" />
@@ -295,54 +390,7 @@
       </div>
     </el-dialog>
 
-    <!-- 派发到组弹窗 -->
-    <el-dialog custom-class="app-dialog" title="派发到组" :visible.sync="assignVisible" append-to-body
-      :close-on-click-modal="false">
-      <el-form label-width="110px">
-        <el-form-item label="需求名称">
-          <span class="check-file-name">{{ assignForm.fileName }}</span>
-        </el-form-item>
-        <el-form-item label="派发去向">
-          <!-- 三个平级组，审核直接派到具体组 -->
-          <el-checkbox-group v-model="assignForm.groupCodes">
-            <el-checkbox label="data">数据组</el-checkbox>
-            <el-checkbox label="system">系统组</el-checkbox>
-            <el-checkbox label="industrial">工业化组</el-checkbox>
-          </el-checkbox-group>
-          <div class="tip-text">
-            可多选；同一个组、同一个版本不可重复派发。
-          </div>
-        </el-form-item>
-
-        <!-- 勾选系统组时展开：开发需求列表（派发任务时汇总生成任务书） -->
-        <template v-if="assignToSystem">
-          <el-divider content-position="left">开发需求列表</el-divider>
-
-          <el-form-item label="需求列表" required>
-            <div class="soft-req-list">
-              <div v-for="(item, idx) in softForm.requirementList" :key="idx" class="soft-req-row">
-                <span class="soft-req-no">{{ idx + 1 }}</span>
-                <el-input v-model="softForm.requirementList[idx]" type="textarea" :rows="1"
-                  autosize size="small" placeholder="请输入需求描述" />
-                <el-button type="text" size="mini" icon="el-icon-delete"
-                  :disabled="softForm.requirementList.length <= 1"
-                  @click="removeRequirement(idx)" />
-              </div>
-              <el-button type="text" size="mini" icon="el-icon-plus"
-                @click="addRequirement">增加一条</el-button>
-            </div>
-          </el-form-item>
-        </template>
-
-        <el-form-item label="派发说明">
-          <el-input v-model="assignForm.remark" type="textarea" :rows="2" maxlength="1000" placeholder="可选" />
-        </el-form-item>
-      </el-form>
-      <div slot="footer">
-        <el-button type="primary" :loading="assignSubmitting" @click="submitAssign">确定</el-button>
-        <el-button @click="assignVisible = false">取消</el-button>
-      </div>
-    </el-dialog>
+    <!-- 派发到组：独立页，见 views/fileversion/assignpublish -->
 
     <!-- 时间线弹窗 -->
     <el-dialog custom-class="app-dialog" title="需求时间线" :visible.sync="timelineVisible" append-to-body>
@@ -395,10 +443,10 @@
         </el-form-item>
         <el-table v-if="applyFiles.length" :data="applyFiles" size="mini" border max-height="220"
           highlight-current-row @current-change="onApplyFilePick">
-          <el-table-column label="文件名称" prop="fileName" min-width="200" show-overflow-tooltip>
+          <el-table-column label="文件名称" prop="fileName" min-width="200">
             <template slot-scope="scope">{{ displayFileName(scope.row) }}</template>
           </el-table-column>
-          <el-table-column label="项目" prop="projectName" min-width="120" show-overflow-tooltip>
+          <el-table-column label="项目" prop="projectName" min-width="120">
             <template slot-scope="scope">{{ scope.row.projectName || '--' }}</template>
           </el-table-column>
         </el-table>
@@ -424,11 +472,42 @@
 </template>
 
 <script>
-import { listAuditCenter, checkReq, assignReqGroup, getReqTimeline, archiveReq, matchReqByName, listMergeTargets } from '@/api/fileversion/reqcenter'
+import { listAuditCenter, checkReq, getReqTimeline, archiveReq, matchReqByName, listMergeTargets, listAuditCenterCombos } from '@/api/fileversion/reqcenter'
 import { operTypeLabel } from '@/utils/fileversion/operType'
 import { GROUP_LABELS } from '@/utils/fileversion/dict'
 import { downloadFile, listDirTree, listFile, listAudit, auditFile, addAudit, getAuditUsers } from '@/api/fileversion/file'
 import { saveAs } from 'file-saver'
+import { applyTableSort } from '@/utils/fileversion/tableSort'
+
+/**
+ * 需求审核列表的可排序列。
+ * selectAuditCenterList 的 sf 与派生表 lv 都含 create_time/update_time，
+ * 不带别名会报列名不明确，所以全带 sf. 前缀。
+ */
+const SORT_COLS = {
+  reqCode: 'sf.req_code',
+  fileName: 'sf.file_name',
+  projectName: 'sf.project_name',
+  updateTime: 'sf.update_time'
+}
+
+/** 作废审核表可排序列；文件名称是三级兜底表达式，不进白名单 */
+const INVALID_SORT_COLS = {
+  projectName: 'a.project_name',
+  versionNumber: 'a.version_number',
+  applyUserNickName: 'a.apply_user_nick_name',
+  applyReason: 'a.apply_reason',
+  auditStatus: 'a.audit_status',
+  auditRemark: 'a.audit_remark',
+  createTime: 'a.create_time'
+}
+
+/** 已派发组合视图的可排序列；任务号是 outer apply 派生列，不进白名单 */
+const COMBO_SORT_COLS = {
+  comboLabel: 'c.combo_label',
+  elemCount: 'c.elem_count',
+  assignTime: 'c.assign_time'
+}
 
 export default {
   name: 'AuditCenter',
@@ -453,19 +532,13 @@ export default {
         // 目标目录 ID（目录树选中后回填）
         targetDirId: null,
         // 同系列命中时自动并入该需求，作为它的新版本
-        mergeIntoFileId: null
+        mergeIntoFileId: null,
+        // 归档后标注为新文件（无旧版需求表），默认勾选
+        markNewFile: true
       },
       checkRules: {
         checkResult: [{ required: true, message: '请选择审核结果', trigger: 'change' }],
         remark: [{ required: true, message: '审核意见不能为空', trigger: 'blur' }]
-      },
-      // 派发弹窗
-      assignVisible: false,
-      assignSubmitting: false,
-      assignForm: { fileId: null, fileName: '', groupCodes: [], remark: '' },
-      // 开发需求列表（勾选系统组时展开）
-      softForm: {
-        requirementList: ['']
       },
       // 归档弹窗
       archiveVisible: false,
@@ -479,7 +552,9 @@ export default {
         targetDirId: null,
         // 项目名与业务类型从目标目录继承，不在此表单
         mergeIntoFileId: null,
-        remark: ''
+        remark: '',
+        // 归档后标注为新文件（无旧版需求表），默认勾选
+        markNewFile: true
       },
       // 目标路径的树形下拉
       dirPopoverVisible: false,
@@ -498,6 +573,12 @@ export default {
       // 时间线弹窗
       timelineVisible: false,
       timelineLoading: false,
+      // 「已派发」页签的两维视图：file 需求表 / combo 组合
+      assignedView: 'file',
+      comboLoading: false,
+      comboList: [],
+      comboTotal: 0,
+      comboQuery: { pageNum: 1, pageSize: 10, keyword: null },
       timelineItems: [],
       // 作废审核页签
       invalidLoading: false,
@@ -533,15 +614,19 @@ export default {
     isInvalidTab() {
       return this.activeTab === 'invalid'
     },
-    /** 派发去向是否包含系统组：控制软件开发任务表单的展开 */
-    assignToSystem() {
-      return (this.assignForm.groupCodes || []).indexOf('system') >= 0
+    /** 「已派发」页签是否切到了组合视图 */
+    isComboView() {
+      return this.activeTab === 'assigned' && this.assignedView === 'combo'
     },
     /**
      * 当前分池的查询条件：返回 queryMap 里的对象本身，模板 v-model 直接写入它。
      */
     curQuery() {
       return this.queryMap[this.activeTab] || { pageNum: 1, pageSize: 10, fileName: null, projectName: null }
+    },
+    /** 待派发是两条查询内存合并后手工分页，后端读不到排序列，页签下不开三角 */
+    colSortable() {
+      return this.activeTab === 'toAssign' ? false : 'custom'
     },
     /**
      * 能否填「并入需求」：目标路径已选定且不是根目录。
@@ -610,6 +695,72 @@ export default {
     }
   },
   methods: {
+    /** 已派发页签切换需求表 / 组合视图 */
+    switchAssignedView() {
+      if (this.isComboView) {
+        this.getComboList()
+      } else {
+        this.getList()
+      }
+    },
+    /** 我派发的组合 */
+    getComboList() {
+      this.comboLoading = true
+      listAuditCenterCombos(this.comboQuery).then(res => {
+        this.comboList = res.rows || []
+        this.comboTotal = Number(res.total) || 0
+      }).catch(() => {
+        this.comboList = []
+        this.comboTotal = 0
+      }).finally(() => {
+        this.comboLoading = false
+      })
+    },
+    handleComboQuery() {
+      this.comboQuery.pageNum = 1
+      this.getComboList()
+    },
+    /** 组合视图表头排序：交给后端，取消时回落 assign_time desc */
+    onComboSortChange(sort) {
+      applyTableSort(this.comboQuery, sort, COMBO_SORT_COLS)
+      this.getComboList()
+    },
+    resetComboQuery() {
+      this.comboQuery.keyword = null
+      this.comboQuery.pageNum = 1
+      this.getComboList()
+    },
+    /**
+     * 组合成员名：combo_label 是成员文件名用 $ 拼接的长串，
+     * 每个成员占一行、行尾用 $ 承接下一行；单成员不换行。
+     */
+    comboNames(row) {
+      const parts = (row.comboLabel || row.mainFileName || '')
+        .split('$').map(s => s.trim()).filter(s => s)
+      return parts.length ? parts.join('$\n') : '--'
+    },
+    /** 组合状态：已终止优先，其次已完成 / 进行中 */
+    comboStateLabel(row) {
+      if (row.closeFlag === '1') {
+        return '已终止'
+      }
+      return row.status === '2' ? '已完成' : '进行中'
+    },
+    comboStateType(row) {
+      if (row.closeFlag === '1') {
+        return 'danger'
+      }
+      return row.status === '2' ? 'success' : 'primary'
+    },
+    /** 组合时间线：取主成员那张表的时间线（带组合节点） */
+    handleOpenComboTimeline(row) {
+      const fileId = row.mainFileId
+      if (!fileId) {
+        this.$message.info('该组合没有可查看的成员表')
+        return
+      }
+      this.handleOpenTimeline({ fileId })
+    },
     /**
      * 列表行的状态：开发中 / 已完成（50/60）取文件级，其余取最新版本级。
      */
@@ -628,6 +779,11 @@ export default {
       // 作废页签走自己的数据源
       if (this.isInvalidTab) {
         this.getInvalidList()
+        return
+      }
+      // 组合视图走组合数据源
+      if (this.isComboView) {
+        this.getComboList()
         return
       }
       const q = this.ensureQuery(this.activeTab)
@@ -660,11 +816,33 @@ export default {
     /** 切换分池：各分池保留自己的页码与查询条件 */
     handleTabChange() {
       this.ensureQuery(this.activeTab)
+      // 换分池即换数据集，表头排序一并清掉，避免箭头与实际排序脱节
+      Object.keys(this.queryMap).forEach(k => {
+        this.queryMap[k].orderByColumn = null
+        this.queryMap[k].isAsc = null
+      })
+      if (this.$refs.reqTable) {
+        this.$refs.reqTable.clearSort()
+      }
       this.getList()
     },
     /** 搜索：只作用于当前分池 */
     handleQuery() {
       this.curQuery.pageNum = 1
+      this.getList()
+    },
+    /**
+     * 表头排序：交给后端，取消时回落 mapper 自带的 update_time desc。
+     * 待派发由两条查询内存合并分页，后端读不到排序列，页签下不显示排序三角。
+     */
+    onSortChange(sort) {
+      // 参数已空说明是切页签清箭头触发的，不用再查一次
+      if (!sort || !sort.order) {
+        if (!this.curQuery.orderByColumn) {
+          return
+        }
+      }
+      applyTableSort(this.curQuery, sort, SORT_COLS)
       this.getList()
     },
     /** 重置：只清当前分池的条件，别的分池不动 */
@@ -681,7 +859,12 @@ export default {
     /** 拉作废申请列表 */
     getInvalidList() {
       this.invalidLoading = true
-      const q = { fileName: this.invalidQuery.fileName || null, pageNum: 1, pageSize: 200 }
+      const q = {
+        fileName: this.invalidQuery.fileName || null,
+        pageNum: 1, pageSize: 200,
+        orderByColumn: this.invalidQuery.orderByColumn || null,
+        isAsc: this.invalidQuery.isAsc || null
+      }
       // 空字符串表示「全部」，不传状态条件
       if (this.invalidQuery.auditStatus) {
         q.auditStatus = this.invalidQuery.auditStatus
@@ -693,6 +876,13 @@ export default {
       }).finally(() => {
         this.invalidLoading = false
       })
+    },
+    /** 作废表表头排序：交给后端，取消时回落 create_time desc */
+    onInvalidSortChange(sort) {
+      const col = sort && sort.order ? INVALID_SORT_COLS[sort.prop] : null
+      this.invalidQuery.orderByColumn = col || null
+      this.invalidQuery.isAsc = col ? (sort.order === 'ascending' ? 'asc' : 'desc') : null
+      this.getInvalidList()
     },
     handleInvalidQuery() {
       this.getInvalidList()
@@ -839,7 +1029,8 @@ export default {
         // S12：审核通过即自动归档，归档路径随审核一起提交
         targetPath: '',
         // 目标目录 ID（目录树选中后回填）
-        targetDirId: null
+        targetDirId: null,
+        markNewFile: true
       }
       // 并入候选与匹配结果都是弹窗级状态，打开前先清掉上一次的残留
       this.mergeTargets = []
@@ -872,7 +1063,9 @@ export default {
           // 驳回时后端不会用到
           targetPath: passed ? this.checkForm.targetPath : null,
           // 通过时若命中同系列则并入该需求作为新版本，不生成新编号
-          mergeIntoFileId: passed ? (this.checkForm.mergeIntoFileId || null) : null
+          mergeIntoFileId: passed ? (this.checkForm.mergeIntoFileId || null) : null,
+          // 并入不产生新需求表，不标新
+          markNewFile: passed && !this.checkForm.mergeIntoFileId ? !!this.checkForm.markNewFile : false
         }).then(() => {
           this.$modal.msgSuccess('审核完成')
           this.checkVisible = false
@@ -891,7 +1084,8 @@ export default {
         targetPath: '',
         targetDirId: null,
         mergeIntoFileId: null,
-        remark: ''
+        remark: '',
+        markNewFile: true
       }
       this.mergeTargets = []
       this.dirFilter = ''
@@ -1179,7 +1373,8 @@ export default {
           fileId: this.archiveForm.fileId,
           remark: this.archiveForm.remark,
           targetPath: target || null,
-          mergeIntoFileId: this.archiveForm.mergeIntoFileId || null
+          mergeIntoFileId: this.archiveForm.mergeIntoFileId || null,
+          markNewFile: merging ? false : !!this.archiveForm.markNewFile
         })
       }).then(res => {
         this.$modal.msgSuccess((res && res.msg) || '归档成功')
@@ -1189,57 +1384,29 @@ export default {
         this.archiveSubmitting = false
       })
     },
-    /** 打开派发弹窗 */
-    handleOpenAssign(row) {
-      this.assignForm = {
-        fileId: row.fileId,
-        fileName: row.currentVersionOriginalName || row.fileName,
-        // 默认派给三个组，与常规流程一致；审核可按实际情况取消勾选
-        groupCodes: ['data', 'system', 'industrial'],
-        remark: ''
-      }
-      // 每次打开重置需求列表，避免沿用上一份的输入
-      this.softForm = {
-        requirementList: ['']
-      }
-      this.assignVisible = true
+    /** 派发：跳独立页（与组合派发同一形态），逻辑见 views/fileversion/assignpublish */
+    /** 待派发页的组合行：成员表收起后由它代表 */
+    isComboRow(row) {
+      return !!row && row.rowType === 'combo'
     },
-    /** 需求列表加一行 */
-    addRequirement() {
-      this.softForm.requirementList.push('')
-    },
-    /** 需求列表删一行（至少保留一条） */
-    removeRequirement(idx) {
-      if (this.softForm.requirementList.length <= 1) {
-        return
-      }
-      this.softForm.requirementList.splice(idx, 1)
-    },
-    /** 提交派发（可多选） */
-    submitAssign() {
-      if (!this.assignForm.groupCodes || !this.assignForm.groupCodes.length) {
-        this.$message.warning('请至少选择一个派发去向（数据组 / 系统组 / 工业化组）')
-        return
-      }
-      // 勾选系统组时必须填写需求列表
-      let requirementList = []
-      if (this.assignToSystem) {
-        const reqs = (this.softForm.requirementList || []).filter(s => s && s.trim())
-        if (!reqs.length) {
-          this.$message.warning('请至少填写一条开发需求')
-          return
+    /** 组合行派发：进派发页，三组默认全选，逐表静默跳过已派过的 */
+    handleOpenComboAssign(row) {
+      this.$router.push({
+        path: '/assignpublish',
+        query: {
+          comboId: row.comboId,
+          fileName: row.fileName
         }
-        requirementList = reqs.map(s => s.trim())
-      }
-      this.assignSubmitting = true
-      assignReqGroup(this.assignForm.fileId, this.assignForm.groupCodes, this.assignForm.remark, requirementList)
-        .then(() => {
-          this.$modal.msgSuccess('派发成功')
-          this.assignVisible = false
-          this.getList()
-        }).catch(() => {}).finally(() => {
-          this.assignSubmitting = false
-        })
+      })
+    },
+    handleOpenAssign(row) {
+      this.$router.push({
+        path: '/assignpublish',
+        query: {
+          fileId: row.fileId,
+          fileName: row.currentVersionOriginalName || row.fileName
+        }
+      })
     },
     /** 打开时间线 */
     handleOpenTimeline(row) {
@@ -1285,6 +1452,24 @@ export default {
         })
       })
       /*
+       * 新增版本节点：第 1 版叫「上传」，由后端下发并已含在 logs 里，这里跳过；
+       * 从 V2 起才作为独立节点，标题用版本名区分来源（并入 / 替换 / 手动上传）。
+       */
+      const versions = data.versions || []
+      versions.forEach(v => {
+        if (String(v.versionNumber) === '1') {
+          return
+        }
+        items.push({
+          time: v.createTime ? this.parseTime(v.createTime, '{y}-{m}-{d} {h}:{i}') : '',
+          sortKey: v.createTime ? new Date(v.createTime).getTime() : 0,
+          type: '',
+          title: '新增版本 ' + (v.versionName || ('V' + v.versionNumber)),
+          detail: v.originalName || '',
+          operator: v.createByName || v.createBy || ''
+        })
+      })
+      /*
        * 派发节点（审核 → 组）。
        * 去向不在 sys_file_oper_log 里（该表无目标组字段），
        * 由后端从 sys_file_assign 单独下发，且只含第 1 层（group）。
@@ -1306,6 +1491,24 @@ export default {
             : (a.assignByName || a.assignBy || '')
         })
       })
+      /*
+       * 组合派发节点：有组合的表不写组级派发记录，工业化线由组合承载，
+       * 只能从 sys_req_combo 取，否则时间线上看不到它是怎么进的工业化组。
+       */
+      const combos = data.combos || []
+      combos.forEach(c => {
+        const n = c.elemCount || 1
+        items.push({
+          time: c.assignTime ? this.parseTime(c.assignTime, '{y}-{m}-{d} {h}:{i}') : '',
+          sortKey: c.assignTime ? new Date(c.assignTime).getTime() : 0,
+          type: c.status === '2' ? 'success' : 'info',
+          title: '随组合派发到' + this.groupLabel(c.groupCode),
+          detail: '组合含 ' + n + ' 张表；'
+            + (c.taskNo ? ('任务 ' + c.taskNo) : '尚未派工序')
+            + (c.status === '2' ? '（组合已完成）' : ''),
+          operator: c.assignByName || c.assignBy || ''
+        })
+      })
       items.sort((a, b) => b.sortKey - a.sortKey)
       return items
     },
@@ -1321,11 +1524,15 @@ export default {
 </script>
 
 <style scoped>
-/* 需求名称列：配合 show-overflow-tooltip，需 nowrap 才能产生溢出被检测到 */
+/*
+ * 需求名称列：长名称换行完整展示。
+ * 不用 show-overflow-tooltip：悬浮提示层会与表格行重叠，改换行展开。
+ * pre-line 让组合成员的 $ 断行生效，单行名称的表现与 normal 相同。
+ */
 .audit-center>>>.el-table .req-name-col .cell {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: pre-line;
+  word-break: break-all;
+  line-height: 20px;
 }
 
 .audit-center .req-name {
@@ -1400,6 +1607,14 @@ export default {
   color: #8993A4;
   font-size: 12px;
 }
+/* 已派发页签的维度切换：与查询区拉开一点距离 */
+.audit-center .assigned-view-switch {
+  margin: 6px 0 2px;
+}
+
+.audit-center .muted {
+  color: #909399;
+}
 </style>
 
 <style>
@@ -1419,27 +1634,4 @@ export default {
   overflow: auto;
 }
 
-/* 软件开发任务：需求列表逐行编辑 */
-.audit-center .soft-req-list {
-  width: 100%;
-}
-
-.audit-center .soft-req-row {
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
-  margin-bottom: 6px;
-}
-
-.audit-center .soft-req-no {
-  flex: 0 0 20px;
-  line-height: 30px;
-  color: #8993A4;
-  font-size: 12px;
-  text-align: right;
-}
-
-.audit-center .soft-req-row .el-textarea {
-  flex: 1;
-}
 </style>
