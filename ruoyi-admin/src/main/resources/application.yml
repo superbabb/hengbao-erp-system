@@ -74,7 +74,7 @@ spring:
     basename: i18n/messages
   profiles:
     # 数据源配置
-    active: druid
+    active: pool
   # 文件上传
   servlet:
      multipart:

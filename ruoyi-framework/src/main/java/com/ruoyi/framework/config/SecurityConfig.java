@@ -144,7 +144,7 @@ public class SecurityConfig
                         requests.antMatchers("/login", "/register", "/captchaImage").permitAll()
                                 // 静态资源，可匿名访问
                                 .antMatchers(HttpMethod.GET, "/", "/*.html", "/**/*.html", "/**/*.css", "/**/*.js", "/profile/**").permitAll()
-                                .antMatchers("/swagger-ui.html", "/swagger-resources/**", "/webjars/**", "/*/api-docs", "/druid/**").permitAll()
+                                .antMatchers("/swagger-ui.html", "/swagger-resources/**", "/webjars/**", "/*/api-docs").permitAll()
                                 .antMatchers("/websocket/**").permitAll()
                                 .antMatchers("/magic/web/**").permitAll()
                                 // 除上面外的所有请求全部需要鉴权认证
@@ -170,7 +170,7 @@ public class SecurityConfig
                         permitAllUrl.getUrls().forEach(url -> requests.antMatchers(url).permitAll());
                         // 静态资源，可匿名访问
                         requests.antMatchers(HttpMethod.GET, "/", "/*.html", "/**/*.html", "/**/*.css", "/**/*.js", "/profile/**").permitAll()
-                                .antMatchers("/swagger-ui.html", "/swagger-resources/**", "/webjars/**", "/*/api-docs", "/druid/**").permitAll()
+                                .antMatchers("/swagger-ui.html", "/swagger-resources/**", "/webjars/**", "/*/api-docs").permitAll()
                                 .antMatchers("/websocket/**").permitAll()
                                 .antMatchers("/magic/web/**").permitAll()
                                 // 除上面外的所有请求全部需要鉴权认证

@@ -61,3 +61,4 @@ doc/*
 /release/
 /ruoyi-ui/dev.err
 /ruoyi-ui/dev.out
+/sql/迁移-连接池监控菜单.sql
