@@ -198,6 +198,14 @@
                 <span v-else class="none-text">--</span>
               </template>
             </el-table-column>
+            <!-- 工业化线：备注里带 SVN 地址时给一个入口 -->
+            <el-table-column label="资源" width="110" align="center">
+              <template slot-scope="s">
+                <el-button v-if="hasSvn(s.row)" size="mini" type="text"
+                  @click="openSvn(s.row)">看资源</el-button>
+                <span v-else class="none-text">--</span>
+              </template>
+            </el-table-column>
             <el-table-column label="附件" width="220">
               <template slot-scope="s">
                 <el-link v-if="s.row.attachPath || s.row.attachName" type="primary" :underline="false"
@@ -363,6 +371,10 @@
         <el-button @click="addVisible = false">取消</el-button>
       </div>
     </el-dialog>
+
+    <!-- SVN 资源抽屉 -->
+    <svn-resource-drawer :visible.sync="svnVisible" :remark="svnRemark"
+      :remark-name="svnRemarkName" />
   </div>
 </template>
 
@@ -381,6 +393,7 @@ import {
   TASK_CATEGORIES_SHORT as CATEGORIES
 } from '@/utils/fileversion/dict'
 import { devLabel } from '@/utils/fileversion/format'
+import SvnResourceDrawer from '../components/SvnResourceDrawer'
 
 // 变更日志快照的字段中文名（顺序即展示顺序）
 const SNAPSHOT_LABELS = {
@@ -401,10 +414,15 @@ const SNAPSHOT_LABELS = {
 
 export default {
   name: 'TaskDetail',
+  components: { SvnResourceDrawer },
   data() {
     return {
       loading: false,
       notFound: false,
+      // SVN 资源抽屉
+      svnVisible: false,
+      svnRemark: '',
+      svnRemarkName: '',
       task: {
         taskId: null, taskNo: '', lineType: '', groupCode: '', taskStatus: '',
         projectId: '', projectName: '', projectType: '', category: '', orderNo: '',
@@ -511,6 +529,15 @@ export default {
     }
   },
   methods: {
+    /** 备注里是否含 SVN 地址：只做粗判，精确解析交给后端 */
+    hasSvn(row) {
+      return !!(row && row.devRemark && row.devRemark.indexOf('/svn/') >= 0)
+    },
+    openSvn(row) {
+      this.svnRemark = row.devRemark || ''
+      this.svnRemarkName = (row.seqNo ? row.seqNo + '. ' : '') + (row.processName || row.processCode || '')
+      this.svnVisible = true
+    },
     load() {
       const taskId = this.$route.query.taskId
       if (!taskId) {
