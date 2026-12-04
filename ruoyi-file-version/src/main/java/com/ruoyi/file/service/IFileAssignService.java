@@ -111,7 +111,7 @@ public interface IFileAssignService
      * @param remark     开发说明（可选）
      * @return 结果
      */
-    AjaxResult completeProcess(String processId, MultipartFile attachFile, String remark);
+    AjaxResult completeProcess(String processId, MultipartFile attachFile, String remark, String packageName);
 
     /**
      * 派发人员验收过程：通过置「已完成」(2) 并记录验收信息，不通过退回「未开始」(0)。

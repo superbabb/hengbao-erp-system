@@ -481,15 +481,14 @@ public class FileQueryHandler {
             Map<String, Object> one = new LinkedHashMap<>();
             if ("devSystem".equals(id) || "devIndustrial".equals(id)) {
                 Long uid = SecurityUtils.getUserId();
-                // 工序状态：0 未开始、1 待验收
-                one.put("todo", listSize(sysDevTaskMapper.selectMyTasksByProcess(uid, "0", null)));
-                one.put("toVerify", listSize(sysDevTaskMapper.selectMyTasksByProcess(uid, "1", null)));
+                // 工序状态：0 未开始、1 待验收；count 与列表同口径
+                one.put("todo", sysDevTaskMapper.countMyTasksByProcess(uid, "0", null));
+                one.put("toVerify", sysDevTaskMapper.countMyTasksByProcess(uid, "1", null));
             } else if ("dispatchSystem".equals(id) || "dispatchIndustrial".equals(id)) {
                 String group = "dispatchSystem".equals(id) ? "system" : "industrial";
-                one.put("toAssign", listSize(sysDevTaskMapper.selectPendingDispatchFiles(group)));
-                // 待验收任务按组过滤
-                one.put("toClose", listSize(sysDevTaskMapper.selectPendingUpperVerifyTasks(
-                        Collections.singletonList(group))));
+                one.put("toAssign", sysDevTaskMapper.countPendingDispatchFiles(group));
+                // 与「待我验收」列表同口径
+                one.put("toClose", sysDevTaskMapper.countUpperVerifyRows(group));
                 /* 待我验收数量：与「我的任务 → 待我验收」页签同源（每任务计 1 行） */
                 one.put("toVerify", sysDevTaskMapper.countUpperVerifyRows(group));
             } else if ("data".equals(id)) {
@@ -504,11 +503,6 @@ public class FileQueryHandler {
             all.put(id, one);
         }
         return all;
-    }
-
-    /** 列表长度（null 安全） */
-    private int listSize(List<?> list) {
-        return list == null ? 0 : list.size();
     }
 
     /**

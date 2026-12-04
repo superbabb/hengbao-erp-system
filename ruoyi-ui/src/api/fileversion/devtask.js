@@ -192,11 +192,11 @@ export function taskChangeLogs(taskId) {
 // 带 fileId 时每道工序会多出 dispatched / dispatchable 两个标记，
 // 前端据此只让「当前可派」的那一道能选人（工序串行）。
 // assignId 非空时按该派发记录定任务：工业化组新旧版本并行时各看各的工序。
-export function processDefs(lineType, fileId, taskId, comboId, assignId) {
+export function processDefs(lineType, fileId, taskId, comboId, assignId, paramId) {
   return request({
     url: '/system/file/devtask/processDefs',
     method: 'get',
-    params: { lineType: lineType, fileId: fileId, taskId: taskId, comboId: comboId, assignId: assignId }
+    params: { lineType: lineType, fileId: fileId, taskId: taskId, comboId: comboId, assignId: assignId, paramId: paramId }
   })
 }
 

@@ -48,7 +48,7 @@ public class DevTaskSupport
     @Autowired
     private com.ruoyi.file.mapper.SysDevTaskRequirementMapper taskRequirementMapper;
 
-    /** 是不是工业化线的支线（industrial_dev / industrial_test） */
+    /** 是不是工业化线的支线（industrial_dev） */
     public boolean isIndustrialLine(String lineType)
     {
         return lineType != null && lineType.startsWith("industrial");
@@ -60,6 +60,23 @@ public class DevTaskSupport
         if (codes != null)
         {
             target.addAll(codes);
+        }
+    }
+
+    /**
+     * 标记当前事务只能回滚。
+     * {@code AjaxResult.error} 正常返回时已执行的写操作会被提交，用它避免半成品落库。
+     */
+    public void markRollbackOnly()
+    {
+        try
+        {
+            org.springframework.transaction.interceptor.TransactionAspectSupport
+                    .currentTransactionStatus().setRollbackOnly();
+        }
+        catch (Exception e)
+        {
+            log.warn("[DevTask] 标记回滚失败（可能不在事务中）：{}", e.getMessage());
         }
     }
 
@@ -114,12 +131,17 @@ public class DevTaskSupport
     /** 工序在清单里的序号（从 1 开始） */
     public int seqOf(DevLineEnum line, String processCode)
     {
+        java.util.List<DevLineEnum.ProcessDef> defs = line.allProcesses();
+        int fixed = line.getEndProcesses().isEmpty()
+                ? defs.size()
+                : defs.size() - line.getEndProcesses().size();
         int i = 1;
-        for (DevLineEnum.ProcessDef def : line.getProcesses())
+        for (DevLineEnum.ProcessDef def : defs)
         {
             if (def.getCode().equals(processCode))
             {
-                return i;
+                // 末端候选（PPT 测试 / 送检）共用同一序号
+                return i > fixed ? fixed + 1 : i;
             }
             i++;
         }

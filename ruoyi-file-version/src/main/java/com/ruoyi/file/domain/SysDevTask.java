@@ -86,7 +86,7 @@ public class SysDevTask extends BaseEntity
   private String processCode;
 
   /**
-   * 支线：{@code system} / {@code industrial_dev} / {@code industrial_test}。
+   * 支线：{@code system} / {@code industrial_dev}。
    */
   private String lineType;
 

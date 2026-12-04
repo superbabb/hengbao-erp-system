@@ -48,8 +48,8 @@ public interface FileAssignMapper
     FileAssign selectLatestGroupAssign(FileAssign query);
 
     /**
-     * 替换归档件后把该需求全部派发记录的版本指向换成新版本。
-     * 关闭信息的业务列为 close_flag / close_by / close_time / close_remark ，
+     * 替换归档件后把该需求全部派发记录（含已关闭）的版本指向换成新版本。
+     * 关闭信息的业务列为 close_flag / close_by / close_time / close_remark。
      *
      * @param fileId        需求表 ID
      * @param oldVersionIds 旧版本 ID

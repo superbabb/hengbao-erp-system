@@ -50,6 +50,10 @@ public class AssignTerminateHandler
     @Autowired
     private SysDevTaskMapper sysDevTaskMapper;
 
+    /** 工业化单与任务绑定：末端二选一按单的数据类型定 */
+    @Autowired
+    private com.ruoyi.file.mapper.SysIndProdTaskMapper sysIndProdTaskMapper;
+
     /** 任务变更日志：终止本线时补一条快照，供详情页「修改记录」查看 */
     @Autowired
     private com.ruoyi.file.mapper.SysDevTaskChangeLogMapper sysDevTaskChangeLogMapper;
@@ -677,7 +681,7 @@ public class AssignTerminateHandler
             }
         }
         List<FileDevProcess> created = new ArrayList<>();
-        List<DevLineEnum.ProcessDef> defs = line.getProcesses();
+        List<DevLineEnum.ProcessDef> defs = lineDefsOf(task, line);
         for (String fid : fileIds)
         {
             for (int i = 0; i < defs.size(); i++)
@@ -812,7 +816,7 @@ public class AssignTerminateHandler
         String mark = AssignSupport.NOT_APPLICABLE_MARK + "派发人员终止本线"
                 + (StringUtils.isEmpty(remark) ? "" : "：" + remark);
         List<FileDevProcess> created = new ArrayList<>();
-        List<DevLineEnum.ProcessDef> defs = line.getProcesses();
+        List<DevLineEnum.ProcessDef> defs = lineDefsOf(task, line);
         for (String fid : fileIds)
         {
             for (int i = 0; i < defs.size(); i++)
@@ -1057,5 +1061,21 @@ public class AssignTerminateHandler
             }
         }
         return result;
+    }
+
+    /**
+     * 该任务实际的工序清单。
+     * <p>
+     * 工业化线末端二选一：按任务绑定的单取数据类型，
+     * 补建「不适用」占位时才能与结单口径一致。
+     */
+    private List<DevLineEnum.ProcessDef> lineDefsOf(com.ruoyi.file.domain.SysDevTask task, DevLineEnum line)
+    {
+        if (task == null || line == null)
+        {
+            return line == null ? new ArrayList<>() : line.getProcesses();
+        }
+        com.ruoyi.file.domain.SysIndProdTask bind = sysIndProdTaskMapper.selectByTaskId(task.getTaskId());
+        return line.processesFor(bind == null ? null : bind.getDataType());
     }
 }

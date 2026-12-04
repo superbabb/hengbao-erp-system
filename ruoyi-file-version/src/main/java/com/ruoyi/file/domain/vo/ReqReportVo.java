@@ -51,7 +51,7 @@ public class ReqReportVo
         /** 派发记录ID */
         private String assignId;
 
-        /** 支线编码（system / data / industrial_dev / industrial_test） */
+        /** 支线编码（system / data / industrial_dev） */
         private String lineType;
 
         /** 所属组编码 */
@@ -118,5 +118,8 @@ public class ReqReportVo
 
         /** 提交时间 */
         private Date devFinishTime;
+
+        /** 组包名：组工业化包工序才有值 */
+        private String packageName;
     }
 }

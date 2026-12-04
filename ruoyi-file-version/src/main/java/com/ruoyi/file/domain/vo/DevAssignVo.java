@@ -110,7 +110,7 @@ public class DevAssignVo
     // ---- 以下仅「已派人 / 可更换人员」列表用 ----
 
     /**
-     * 支线编码（{@code system} / {@code industrial_dev} / {@code industrial_test}）；只有人员级记录才有值。
+     * 支线编码（{@code system} / {@code industrial_dev}）；只有人员级记录才有值。
      */
     private String lineType;
 
@@ -127,6 +127,9 @@ public class DevAssignVo
 
     /** 所属组合 ID；非组合行为空 */
     private String comboId;
+
+    /** 组合是否已有未结单任务（1 / 0）：1 表示该组合正在做，继续派发不要求建单 */
+    private Integer comboHasTask;
 
     /** 组合键：成员 file_id 按槽位顺序用 $ 拼接 */
     private String comboKey;

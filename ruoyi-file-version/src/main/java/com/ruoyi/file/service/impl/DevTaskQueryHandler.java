@@ -44,6 +44,13 @@ public class DevTaskQueryHandler
     @Autowired
     private com.ruoyi.file.mapper.FileDevProcessMapper fileDevProcessMapper;
 
+    /** 工业化单与任务绑定：工序展示按单的数据类型定末端 */
+    @Autowired
+    private com.ruoyi.file.mapper.SysIndProdTaskMapper sysIndProdTaskMapper;
+
+    @Autowired
+    private com.ruoyi.file.mapper.SysIndParamMapper sysIndParamMapper;
+
     @Autowired
     private com.ruoyi.file.mapper.FileManageMapper fileManageMapper;
 
@@ -378,6 +385,17 @@ public class DevTaskQueryHandler
     public List<Map<String, Object>> listProcessDefs(String fileId, String lineType, Long taskId,
     String comboId, String assignId)
     {
+        return listProcessDefs(fileId, lineType, taskId, comboId, assignId, null);
+    }
+
+    /**
+     * 工序定义清单。
+     *
+     * @param paramId 工业化单 ID；非空时末端按该单的数据类型定，优先于从任务反查
+     */
+    public List<Map<String, Object>> listProcessDefs(String fileId, String lineType, Long taskId,
+    String comboId, String assignId, String paramId)
+    {
         DevLineEnum line = DevLineEnum.of(lineType);
         if (line == null)
         {
@@ -483,7 +501,8 @@ public class DevTaskQueryHandler
             }
         }
 
-        List<DevLineEnum.ProcessDef> defs = line.getProcesses();
+        List<DevLineEnum.ProcessDef> defs = line.processesFor(
+                resolveIndDataType(paramId, taskId, fileId, lineType));
         List<Map<String, Object>> rows = new java.util.ArrayList<>();
         for (int i = 0; i < defs.size(); i++)
         {
@@ -585,6 +604,36 @@ public class DevTaskQueryHandler
                 target.put(r.getProcessCode(), r);
             }
         }
+    }
+
+    /**
+     * 工业化单的数据类型。
+     * <p>
+     * paramId 优先（派发页刚建单时任务可能还没建）；否则从任务反查绑定。
+     */
+    private String resolveIndDataType(String paramId, Long taskId, String fileId, String lineType)
+    {
+        if (StringUtils.isNotEmpty(paramId))
+        {
+            com.ruoyi.file.domain.SysIndParam ind = sysIndParamMapper.selectById(paramId);
+            return ind == null ? null : ind.getDataType();
+        }
+        Long tid = taskId;
+        if (tid == null && StringUtils.isNotEmpty(fileId))
+        {
+            java.util.List<SysDevTask> open =
+                    sysDevTaskMapper.selectOpenTaskByFileAndLine(fileId, lineType);
+            if (open != null && !open.isEmpty())
+            {
+                tid = open.get(0).getTaskId();
+            }
+        }
+        if (tid == null)
+        {
+            return null;
+        }
+        com.ruoyi.file.domain.SysIndProdTask bind = sysIndProdTaskMapper.selectByTaskId(tid);
+        return bind == null ? null : bind.getDataType();
     }
 
     /* ================================================================
@@ -891,9 +940,24 @@ public class DevTaskQueryHandler
                 seen.add(p.getProcessCode());
             }
         }
+        /*
+         * 末端二选一：以任务里实际出现的末端为准。
+         * 只用默认末端会误判 —— 走 PPT 测试的单，送检永远“没派出”。
+         */
+        boolean hasPpt = seen.contains(DevLineEnum.END_CODE_PPT);
+        boolean hasInspect = seen.contains(DevLineEnum.END_CODE_INSPECT);
         for (DevLineEnum.ProcessDef def : line.getProcesses())
         {
-            if (!seen.contains(def.getCode()))
+            String code = def.getCode();
+            if (DevLineEnum.END_CODE_PPT.equals(code) && hasInspect && !hasPpt)
+            {
+                continue;
+            }
+            if (DevLineEnum.END_CODE_INSPECT.equals(code) && hasPpt && !hasInspect)
+            {
+                continue;
+            }
+            if (!seen.contains(code))
             {
                 return Boolean.FALSE;
             }

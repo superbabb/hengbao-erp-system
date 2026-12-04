@@ -94,9 +94,9 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
 
     @Override
     public List<Map<String, Object>> listProcessDefs(String fileId, String lineType, Long taskId,
-    String comboId, String assignId)
+    String comboId, String assignId, String paramId)
     {
-        return devTaskQueryHandler.listProcessDefs(fileId, lineType, taskId, comboId, assignId);
+        return devTaskQueryHandler.listProcessDefs(fileId, lineType, taskId, comboId, assignId, paramId);
     }
 
     @Override
@@ -112,9 +112,9 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
     java.util.List<String> fileIds,
     java.util.List<java.util.Map<String, Object>> items, String remark,
     java.util.List<String> requirements, Long explicitTaskId,
-    String comboId)
+    String comboId, String paramId)
     {
-        return devTaskDispatchHandler.dispatchTasks(fileId, assignId, lineType, projectType, category, orderNo, projectName, fileIds, items, remark, requirements, explicitTaskId, comboId);
+        return devTaskDispatchHandler.dispatchTasks(fileId, assignId, lineType, projectType, category, orderNo, projectName, fileIds, items, remark, requirements, explicitTaskId, comboId, paramId);
     }
 
     @Override

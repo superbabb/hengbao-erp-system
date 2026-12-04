@@ -850,11 +850,11 @@ public class FileAssignController extends BaseController
     @PreAuthorize("@ss.hasPermi('system:file:dev:finish')")
     @Log(title = "开发任务", businessType = BusinessType.UPDATE)
     @PostMapping("/req/process/complete")
-    public AjaxResult completeProcess(MultipartFile file, String processId, String remark) {
-        log.info("[AssignAPI] >>> POST /req/process/complete（开发人员提交完成）processId={} remark={} 附件={}",
-                processId, remark, file == null ? "无" : (file.getOriginalFilename() + "/" + file.getSize() + "B"));
+    public AjaxResult completeProcess(MultipartFile file, String processId, String remark, String packageName) {
+        log.info("[AssignAPI] >>> POST /req/process/complete（开发人员提交完成）processId={} remark={} 包名={} 附件={}",
+                processId, remark, packageName, file == null ? "无" : (file.getOriginalFilename() + "/" + file.getSize() + "B"));
         log.info("[AssignAPI]     当前用户：{}", curUser());
-        AjaxResult result = fileAssignService.completeProcess(processId, file, remark);
+        AjaxResult result = fileAssignService.completeProcess(processId, file, remark, packageName);
         logOut("/req/process/complete", result);
         return result;
     }
@@ -930,30 +930,6 @@ public class FileAssignController extends BaseController
         log.info("[AssignAPI]     过程行数={}", rows == null ? 0 : rows.size());
         AjaxResult result = AjaxResult.success(rows);
         logOut("/req/process/list", result);
-        return result;
-    }
-
-    /**
-     * 查询某需求的派发记录（按派发时间倒序）
-     */
-    @PreAuthorize("@ss.hasPermi('system:file:list')")
-    @GetMapping("/req/assign/list/{fileId}")
-    public AjaxResult assignList(@PathVariable("fileId") String fileId) {
-        log.info("[AssignAPI] >>> GET /req/assign/list/{}（某需求的派发记录）", fileId);
-        log.info("[AssignAPI]     当前用户：{}", curUser());
-        List<com.ruoyi.file.domain.FileAssign> rows = fileAssignService.listByFileId(fileId);
-        log.info("[AssignAPI]     派发记录={} 条", rows == null ? 0 : rows.size());
-        if (rows != null)
-        {
-            for (com.ruoyi.file.domain.FileAssign a : rows)
-            {
-                log.info("[AssignAPI]       assignId={} level={} group={} line={} devUser={} parent={}",
-                        a.getAssignId(), a.getAssignLevel(), a.getGroupCode(), a.getLineType(),
-                        a.getDevUserName(), a.getParentAssignId());
-            }
-        }
-        AjaxResult result = AjaxResult.success(rows);
-        logOut("/req/assign/list", result);
         return result;
     }
 }

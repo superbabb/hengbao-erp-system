@@ -34,6 +34,43 @@ public interface ISysIndParamService
     /** 页面编辑，逐字段记变更日志 */
     AjaxResult updateParam(SysIndParam param);
 
+    /**
+     * 建工业化单：需求表 + 模块 + 数据类型 + 单号 → sys_ind_param 写一行。
+     * <p>
+     * 模块必须存在于 sys_ind_module 且为启用状态；单号不得重复。
+     */
+    AjaxResult createOrder(SysIndParam param);
+
+    /** 休眠：检查表需已上传，休眠后从派发页与我的任务中隐藏 */
+    AjaxResult sleepOrder(String paramId);
+
+    /** 重启：休眠单恢复为正常，可继续派工序 */
+    AjaxResult wakeOrder(String paramId);
+
+    /** 待重启列表：status=1 的单，按三要素或单号模糊查 */
+    List<SysIndParam> selectSleeping(SysIndParam query);
+
+    /** 派发页查当前单：按派发记录 + 需求表定位；未建任务时返回 null */
+    SysIndParam selectByAssign(String assignId, String fileId);
+
+    /** 某需求表某版本上挂的单；无单返回 null。派发页据此找派发记录 */
+    SysIndParam selectByVersion(String fileId, String versionId);
+
+    /** 某需求组合上挂的单；无单返回 null */
+    SysIndParam selectByCombo(String comboId);
+
+    /** 历史遗留：未绑版本的单，供手动挂单下拉 */
+    List<SysIndParam> selectUnbound(String keyword);
+
+    /** 已绑版本、未休眠的单：待派发页选单下拉 */
+    List<SysIndParam> selectBound(String keyword);
+
+    /** 该版本在工业化组的组级派发记录；无记录时返回 null */
+    java.util.Map<String, Object> findGroupAssign(String fileId, String versionId);
+
+    /** 手动挂单：把历史单绑到需求表版本，并把指定任务挂上去 */
+    AjaxResult bindOrder(String paramId, String fileId, String versionId, List<Long> taskIds);
+
     /** 逻辑删 */
     AjaxResult deleteParam(String paramId);
 }
