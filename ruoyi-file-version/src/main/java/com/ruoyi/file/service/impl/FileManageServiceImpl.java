@@ -1086,7 +1086,10 @@ public class FileManageServiceImpl implements IFileManageService {
         if (fileManage.getParams() != null && fileManage.getParams().containsKey("parentPath")) {
             parentPath = (String) fileManage.getParams().get("parentPath");
         }
-        if (parentPath == null || parentPath.isEmpty()) {
+        if (StringUtils.isEmpty(parentPath)) {
+            if (StringUtils.isEmpty(fileManage.getParentId())) {
+                fileManage.setParentId("root");
+            }
             return true;
         }
         if ("/".equals(parentPath)) {
