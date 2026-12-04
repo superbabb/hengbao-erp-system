@@ -23,22 +23,19 @@
 export const LINE_LABELS = {
   system: '系统线',
   data: '数据组线',
-  industrial_dev: '工业化·开发',
-  industrial_test: '工业化·测试'
+  industrial_dev: '工业化线'
 }
 
 /**
  * 任务表「支线」列专用的一套文案。
  *
- * 与 LINE_LABELS 的差异：这里是按「组」的口径写的，
- * 且 industrial_test 显示为工序名「PPT测试」而非支线名。
+ * 与 LINE_LABELS 的差异：这里是按「组」的口径写的。
  * 两套并存是历史遗留，统一前不要互换使用。
  */
 export const TASK_LINE_LABELS = {
   system: '系统组',
   data: '数据组',
-  industrial_dev: '工业化开发',
-  industrial_test: 'PPT测试'
+  industrial_dev: '工业化开发'
 }
 
 /**
@@ -56,8 +53,7 @@ export const GROUP_LABELS = {
 export const GROUP_LINES = {
   system: [{ lineType: 'system', label: LINE_LABELS.system }],
   industrial: [
-    { lineType: 'industrial_dev', label: LINE_LABELS.industrial_dev },
-    { lineType: 'industrial_test', label: LINE_LABELS.industrial_test }
+    { lineType: 'industrial_dev', label: LINE_LABELS.industrial_dev }
   ],
   data: [{ lineType: 'data', label: LINE_LABELS.data }]
 }

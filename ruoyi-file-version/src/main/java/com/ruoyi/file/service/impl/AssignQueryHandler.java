@@ -465,6 +465,7 @@ public class AssignQueryHandler
                     pv.setDevUserName(p.getDevUserName());
                     pv.setDevUserNickName(nickNameOf(p, nickCache));
                     pv.setDevFinishTime(p.getDevFinishTime());
+                    pv.setPackageName(p.getPackageName());
                     if (!StringUtils.isEmpty(p.getAttachPath()))
                     {
                         attachCount++;
@@ -546,6 +547,7 @@ public class AssignQueryHandler
                 pv.setDevUserName(p.getDevUserName());
                 pv.setDevUserNickName(nickNameOf(p, nickCache));
                 pv.setDevFinishTime(p.getDevFinishTime());
+                pv.setPackageName(p.getPackageName());
                 if (!StringUtils.isEmpty(p.getAttachPath()))
                 {
                     attachCount++;

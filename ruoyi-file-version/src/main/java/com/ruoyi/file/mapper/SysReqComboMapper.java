@@ -96,7 +96,10 @@ public interface SysReqComboMapper
     /** 组合完成：status 1 → 2，返回更新行数 */
     int markComboFinished(@Param("comboId") String comboId);
 
-    /** 该表所属、已派发未完成的组合数 */
+    /**
+     * 该表所属、尚未完成的组合数。
+     * status in ('0','1') 且未 close：未派发也算，避免表被收口到 60 后组合再也派不出去。
+     */
     int countUnfinishedComboByFile(@Param("fileId") String fileId);
 
     /** 该表所属的未删除组合数，用于生成时提示 */

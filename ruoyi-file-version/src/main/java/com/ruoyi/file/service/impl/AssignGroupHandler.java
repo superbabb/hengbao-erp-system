@@ -194,6 +194,8 @@ public class AssignGroupHandler
             AjaxResult flowResult = fileReqFlowService.changeStatus(fileId, ReqActionEnum.ASSIGN, remark);
             if (!support.isSuccess(flowResult))
             {
+                // closeSystemProcesses 可能已写库，须回滚避免半成品
+                support.markRollbackOnly();
                 return flowResult;
             }
         }
@@ -205,8 +207,7 @@ public class AssignGroupHandler
             FileAssign assign = new FileAssign();
             assign.setAssignId(String.valueOf(IdUtil.getSnowflake().nextId()));
             assign.setFileId(fileId);
-            // 组级记录不写 line_type：工业化组一条组级记录对应两条支线，
-            // 支线到派人时才确定。
+            // 组级记录不写 line_type：支线到派人时才确定。
             assign.setLineType(null);
             assign.setGroupCode(group.getCode());
             assign.setVersionId(versionId);

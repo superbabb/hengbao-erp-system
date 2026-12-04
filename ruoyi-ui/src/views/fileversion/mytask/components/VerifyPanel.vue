@@ -142,6 +142,14 @@
                 <el-table-column label="开发说明" min-width="420" class-name="cell-remark">
                   <template slot-scope="s">{{ s.row.devRemark || '--' }}</template>
                 </el-table-column>
+                <!-- 备注里带 SVN 地址时给一个入口 -->
+                <el-table-column label="资源" width="90" align="center">
+                  <template slot-scope="s">
+                    <el-button v-if="hasSvn(s.row)" size="mini" type="text"
+                      @click="openSvn(s.row)">看资源</el-button>
+                    <span v-else>--</span>
+                  </template>
+                </el-table-column>
                 <el-table-column label="状态" width="100" align="center">
                   <template slot-scope="s">
                     <el-tag size="mini" :type="processStatusType(s.row.status, s.row)">{{ processStatusLabel(s.row.status, s.row) }}</el-tag>
@@ -168,6 +176,10 @@
       <div v-if="!verifyLoading && !upperVerifyLoading && !displayCount" class="empty-tip">
         当前没有待处理的任务
       </div>
+
+      <!-- SVN 资源抽屉 -->
+      <svn-resource-drawer :visible.sync="svnVisible" :remark="svnRemark"
+        :remark-name="svnRemarkName" />
     </div>
 
     <!-- ① 过程清单：待完成 / 待验收 / 已完成 / 全部（开发人员） -->
@@ -175,12 +187,14 @@
 
 <script>
 import { lineLabel, processStatusLabel, processStatusType } from '@/utils/fileversion/dict'
+import SvnResourceDrawer from '../../components/SvnResourceDrawer'
 
 /**
  * 待我验收面板：系统组按任务平铺、工业化组按任务展开工序。
  */
 export default {
   name: 'VerifyPanel',
+  components: { SvnResourceDrawer },
   props: {
     verifyLoading: {
       type: Boolean,
@@ -198,6 +212,14 @@ export default {
     keyword: {
       type: String,
       default: ''
+    }
+  },
+  data() {
+    return {
+      // SVN 资源抽屉
+      svnVisible: false,
+      svnRemark: '',
+      svnRemarkName: ''
     }
   },
   computed: {
@@ -237,6 +259,15 @@ export default {
     lineLabel,
     processStatusLabel,
     processStatusType,
+    /** 备注里是否含 SVN 地址：只做粗判，精确解析交给后端 */
+    hasSvn(row) {
+      return !!(row && row.devRemark && row.devRemark.indexOf('/svn/') >= 0)
+    },
+    openSvn(row) {
+      this.svnRemark = row.devRemark || ''
+      this.svnRemarkName = (row.seqNo ? row.seqNo + '. ' : '') + (row.processName || row.processCode || '')
+      this.svnVisible = true
+    },
     /**
      * 该任务下待验收（status='1'）的工序；没有则返回 null（按钮据此显隐）。
      * 按状态找出真正待验收的那道，而不是直接取 processes[0]。

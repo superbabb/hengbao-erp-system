@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+"http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.file.mapper.SysIndProdTaskMapper">
+
+    <resultMap type="com.ruoyi.file.domain.SysIndProdTask" id="SysIndProdTaskResult">
+        <id     property="id"         column="id"          />
+        <result property="paramId"    column="param_id"    />
+        <result property="taskId"     column="task_id"     />
+        <result property="dataType"   column="data_type"   />
+        <result property="createBy"   column="create_by"   />
+        <result property="createTime" column="create_time" />
+    </resultMap>
+
+    <select id="selectByTaskId" resultMap="SysIndProdTaskResult">
+        select top 1 id, param_id, task_id, data_type, create_by, create_time
+          from sys_ind_prod_task where task_id = #{taskId}
+    </select>
+
+    <!-- 组合派发与多表任务没有可用的 source_assign_id，
+         退回按「任务关联了该表」匹配，否则派发页拿不到已绑的单 -->
+    <select id="selectByAssignAndFile" resultMap="SysIndProdTaskResult">
+        select top 1 b.id, b.param_id, b.task_id, b.data_type, b.create_by, b.create_time
+          from sys_ind_prod_task b
+          join sys_dev_task t on t.task_id = b.task_id
+         where (t.del_flag is null or t.del_flag = '0')
+           and (
+               (t.source_assign_id = #{assignId} and t.source_file_id = #{fileId})
+               or exists (select 1 from sys_dev_task_file tf
+                           where tf.task_id = t.task_id and tf.file_id = #{fileId})
+           )
+         order by case when t.source_assign_id = #{assignId} then 0 else 1 end,
+                  b.create_time desc
+    </select>
+
+    <select id="selectByParamId" resultMap="SysIndProdTaskResult">
+        select id, param_id, task_id, data_type, create_by, create_time
+          from sys_ind_prod_task where param_id = #{paramId}
+         order by create_time desc
+    </select>
+
+    <select id="countByTaskId" resultType="int">
+        select count(1) from sys_ind_prod_task where task_id = #{taskId}
+    </select>
+
+    <insert id="insert" parameterType="com.ruoyi.file.domain.SysIndProdTask">
+        insert into sys_ind_prod_task (id, param_id, task_id, data_type, create_by, create_time)
+        values (#{id}, #{paramId}, #{taskId}, #{dataType}, #{createBy}, getdate())
+    </insert>
+
+    <update id="rebindTask">
+        update sys_ind_prod_task
+           set param_id = #{paramId}, data_type = #{dataType}
+         where task_id = #{taskId}
+    </update>
+
+    <delete id="deleteByTaskId">
+        delete from sys_ind_prod_task where task_id = #{taskId}
+    </delete>
+
+    <!--
+      该版本下未挂单的工业化任务：手动挂单时自动收拢。
+      兼容历史：早期派发记录的 version_id 为空，按同文件归并，否则历史任务永远挂不上。
+    -->
+    <select id="selectUnboundIndustrialTasks" resultType="java.lang.Long">
+        select t.task_id
+          from sys_dev_task t
+         where t.line_type = 'industrial_dev'
+           and t.group_code = 'industrial'
+           and (t.del_flag is null or t.del_flag = '0')
+           and t.source_file_id = #{fileId}
+           and (
+               /* 主路径：任务挂的组级派发记录属于该版本 */
+               exists (select 1 from sys_file_assign a
+                        where a.assign_id = t.source_assign_id
+                          and a.file_id = #{fileId}
+                          and (a.version_id = #{versionId} or a.version_id is null))
+               /* 兼底：任务本身没挂派发记录，但工序上带了 */
+               or exists (select 1 from sys_file_dev_process p
+                           where p.task_id = t.task_id
+                             and p.assign_id in (select a2.assign_id from sys_file_assign a2
+                                                  where a2.file_id = #{fileId}
+                                                    and (a2.version_id = #{versionId}
+                                                         or a2.version_id is null)))
+           )
+           and not exists (select 1 from sys_ind_prod_task b where b.task_id = t.task_id)
+    </select>
+
+</mapper>

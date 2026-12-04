@@ -34,7 +34,7 @@ public class FileDevProcessHist
     /** 所属任务ID */
     private Long taskId;
 
-    /** 线路类型：system / industrial_dev / industrial_test / data */
+    /** 线路类型：system / industrial_dev / data */
     private String lineType;
 
     /** 过程编码，如 sys_dev / ind_checklist */

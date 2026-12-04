@@ -27,7 +27,7 @@ public class MyTaskVo
     /** 所属任务编号（新任务体系）；无任务的旧数据为 null */
     private String taskNo;
 
-    /** 线路：system / data / industrial_dev / industrial_test */
+    /** 线路：system / data / industrial_dev */
     private String lineType;
 
     /** 过程编码 */
@@ -78,4 +78,7 @@ public class MyTaskVo
 
     /** 当前路径 */
     private String currentPath;
+
+    /** 组包名：组工业化包工序提交时填写，验收方据此核对 */
+    private String packageName;
 }

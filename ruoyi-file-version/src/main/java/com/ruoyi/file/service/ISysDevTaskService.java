@@ -55,7 +55,7 @@ public interface ISysDevTaskService
    *
    * @param fileId      需求ID
    * @param assignId    来源派发记录（组级那条，用作 {@code source_assign_id} 幂等判据）
-   * @param lineType    支线（system / industrial_dev / industrial_test）
+   * @param lineType    支线（system / industrial_dev）
    * @param projectType 项目类型 A/B/C/D（系统线必填，工业化线不填）
    * @param category    分类 COMM/SOCIAL/FINANCE/BOXLABEL/OTHER（系统线必填，
    *                    并决定任务编号前缀：箱盒贴 QS、其余 DS）
@@ -68,6 +68,7 @@ public interface ISysDevTaskService
    * @param requirements 开发需求列表（无需求表建任务、或临时派单补写时由派发人员填写；null 表示不修改）
    * @param taskId      无需求表补派的目构任务 ID；有表任务传 null
    * @param comboId     所属组合 ID（工业化组按组合派发时传）；非空时任务防重按组合，不按表
+   * @param paramId     工业化单 ID；非空时任务与单绑定，末端工序按单的数据类型定
    * @return 结果
    */
   AjaxResult dispatchTasks(String fileId, String assignId, String lineType,
@@ -75,7 +76,8 @@ public interface ISysDevTaskService
                            String projectName,
                            java.util.List<String> fileIds,
                            java.util.List<java.util.Map<String, Object>> items, String remark,
-                           java.util.List<String> requirements, Long taskId, String comboId);
+                           java.util.List<String> requirements, Long taskId, String comboId,
+                           String paramId);
 
   /**
    * 某支线的工序定义清单（带「已派 / 可派」标记）。
@@ -106,7 +108,7 @@ public interface ISysDevTaskService
    * @param assignId 组级派发记录 ID（可空）
    */
   java.util.List<java.util.Map<String, Object>> listProcessDefs(String fileId, String lineType, Long taskId,
-                                                                String comboId, String assignId);
+                                                                String comboId, String assignId, String paramId);
 
   /**
    * 开发需求列表预填。

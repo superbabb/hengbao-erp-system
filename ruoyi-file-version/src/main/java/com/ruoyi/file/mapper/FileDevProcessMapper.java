@@ -381,4 +381,17 @@ public interface FileDevProcessMapper
     int voidUnstartedByFileAndTask(@Param("taskId") Long taskId,
                                    @Param("fileId") String fileId,
                                    @Param("devRemark") String devRemark);
+
+    /**
+     * 组包工序提交时写包名；圈定口径与提交一致（任务 + 支线 + 编码 + 本人）。
+     */
+    int updatePackageNameByScope(@Param("taskId") Long taskId,
+                                 @Param("lineType") String lineType,
+                                 @Param("processCode") String processCode,
+                                 @Param("devUserId") Long devUserId,
+                                 @Param("packageName") String packageName);
+
+    /** 无任务的工序按主键写包名 */
+    int updatePackageNameById(@Param("processId") String processId,
+                              @Param("packageName") String packageName);
 }

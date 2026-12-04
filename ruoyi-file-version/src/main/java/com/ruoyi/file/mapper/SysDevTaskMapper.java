@@ -205,6 +205,9 @@ public interface SysDevTaskMapper
    */
   java.util.List<DevAssignVo> selectPendingDispatchFiles(@Param("groupCode") String groupCode);
 
+  /** 与 {@link #selectPendingDispatchFiles} 同口径的行数，供首页角标 */
+  int countPendingDispatchFiles(@Param("groupCode") String groupCode);
+
     /**
      * 临时派单的可选需求：已归档、未删除，关键词模糊匹配（不看是否派到本组）。
      *
@@ -325,6 +328,11 @@ public interface SysDevTaskMapper
      * @param statusIn      任务状态，逗号多值；为空则不限
      */
     java.util.List<SysDevTask> selectMyTasksByProcess(@Param("userId") Long userId,
+            @Param("processStatus") String processStatus,
+            @Param("statusIn") String statusIn);
+
+    /** 与 {@link #selectMyTasksByProcess} 同口径的行数，供首页角标 */
+    int countMyTasksByProcess(@Param("userId") Long userId,
             @Param("processStatus") String processStatus,
             @Param("statusIn") String statusIn);
 

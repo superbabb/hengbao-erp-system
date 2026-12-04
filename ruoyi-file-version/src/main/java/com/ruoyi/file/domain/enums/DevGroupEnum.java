@@ -11,7 +11,7 @@ import java.util.List;
  *   ─────────────────────────
  *   数据组    data           —— 自助式，无派人、无验收
  *   系统组    system         —— 派人 → 提交 → 验收
- *   工业化组  industrial     —— 同上，内部再分「开发 / 测试」两条支线
+ *   工业化组  industrial     —— 同上，内部只有一条「工业化线」
  * </pre>
  *
  * <pre>
@@ -34,7 +34,7 @@ public enum DevGroupEnum
     /** 系统组（顶层，需要派人到具体开发者） */
     SYSTEM("system", "系统组", "system_leader", "system", 1, null, true),
 
-    /** 工业化组（顶层，内部含开发 / 测试两条支线，需要派人） */
+    /** 工业化组（顶层，内含一条工业化线，需要派人） */
     INDUSTRIAL("industrial", "工业化组", "industrial_leader", "industrial", 1, null, true);
 
     /** 组编码（与 sys_file_assign.group_code 一致） */

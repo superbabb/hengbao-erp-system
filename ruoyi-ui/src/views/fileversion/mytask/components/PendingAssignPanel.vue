@@ -53,7 +53,59 @@
       </el-table>
     </div>
 
-    <!-- 工业化组 / 数据组：逐表显示，结构相同，走同一个 v-for -->
+    <!-- 工业化组：按工业化单派发。需求表行不再直接列出，先选单 -->
+    <div v-if="industrialVisible" class="verify-group-block">
+      <div class="verify-group-title">
+        工业化组
+      </div>
+
+      <div class="ind-pick-bar">
+        <el-select v-model="pickedOrder" filterable remote clearable
+          :remote-method="searchOrders" :loading="ordersLoading"
+          placeholder="选工业化单（编号 / 模块 / 需求表）" style="width: 360px">
+          <el-option v-for="o in orderOptions" :key="o.paramId"
+            :label="o.industrialCode + ' · ' + o.chipModel + ' · ' + o.dataType"
+            :value="o.paramId" />
+        </el-select>
+        <el-button size="small" type="primary" :disabled="!pickedOrder"
+          @click="goDispatch">派发</el-button>
+        <el-button size="small" type="success" @click="$emit('create-order')">新建工业化单</el-button>
+      </div>
+
+      <!-- 已派到本组但还没派完工序的任务：历史无单任务也靠这里继续派 -->
+      <template v-if="industrialFiltered.length">
+        <div class="ind-hist-title">待派发任务</div>
+        <el-table v-loading="dispatchLoading" :data="industrialFiltered" size="small" border>
+          <el-table-column label="需求名称" prop="fileName" min-width="240" sortable>
+            <template slot-scope="scope">
+              <div v-if="scope.row.comboId" class="combo-cell">
+                <el-tag size="mini" type="warning" effect="plain">
+                  组合 {{ scope.row.comboFileCount }} 张
+                </el-tag>
+                <div v-for="(n, i) in comboMemberNames(scope.row)" :key="i" class="combo-member">
+                  {{ i + 1 }}. {{ n }}
+                </div>
+              </div>
+              <span v-else>{{ scope.row.fileName || '--' }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="需求编号" prop="reqCode" width="150" align="center" sortable>
+            <template slot-scope="scope">{{ scope.row.reqCode || '---' }}</template>
+          </el-table-column>
+          <el-table-column label="审核派发人" prop="assignByName" width="110" align="center" sortable>
+            <template slot-scope="scope">{{ scope.row.assignByName || '--' }}</template>
+          </el-table-column>
+          <el-table-column label="操作" width="140" align="center" fixed="right">
+            <template slot-scope="scope">
+              <el-button size="mini" type="primary"
+                @click="$emit('open-dispatch', scope.row)">继续派发</el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+      </template>
+    </div>
+
+    <!-- 数据组：逐表显示 -->
     <div v-for="blk in blocks" :key="blk.key" class="verify-group-block">
       <div class="verify-group-title">
         {{ blk.title }}
@@ -100,7 +152,8 @@
     </div>
 
     <!-- 三块都空时的提示 -->
-    <div v-if="!dispatchLoading && !systemRows.length && !blocks.length" class="empty-tip">
+    <div v-if="!dispatchLoading && !systemRows.length && !blocks.length && !industrialFiltered.length"
+      class="empty-tip">
       当前没有待派发的需求
     </div>
 
@@ -181,9 +234,10 @@
 
 <script>
 import { lineLabel } from '@/utils/fileversion/dict'
+import { listBoundIndOrder } from '@/api/fileversion/indparam'
 
 /**
- * 待分派面板：待派发（系统组按项目、工业化组/数据组逐表）+ 已派人可更换。
+ * 待分派面板：待派发（系统组按项目、工业化组按单、数据组逐表）+ 已派人可更换。
  */
 export default {
   name: 'PendingAssignPanel',
@@ -193,6 +247,11 @@ export default {
       default: false
     },
     dispatcherLoading: {
+      type: Boolean,
+      default: false
+    },
+    /** 是否显示工业化组的按单派发块 */
+    showIndustrial: {
       type: Boolean,
       default: false
     },
@@ -216,7 +275,27 @@ export default {
       default: ''
     }
   },
+  data() {
+    return {
+      // 工业化组：选单下拉
+      pickedOrder: null,
+      orderOptions: [],
+      ordersLoading: false
+    }
+  },
+  mounted() {
+    if (this.showIndustrial) {
+      this.searchOrders('')
+    }
+  },
   computed: {
+    industrialVisible() {
+      return this.showIndustrial
+    },
+    /** 工业化组待派发行：按关键词过滤 */
+    industrialFiltered() {
+      return this.flt(this.industrialRows)
+    },
     systemRows() {
       return this.flt(this.byPendingType(
         this.dispatchList.filter(r => (r.groupCode || '') === 'system')))
@@ -230,12 +309,11 @@ export default {
         this.dispatchList.filter(r => (r.groupCode || '') === 'data'))
     },
     /**
-     * 工业化组 / 数据组两块（列结构相同，模板一个 v-for）。
-     * 系统组列不同，单独写；搜索无结果时整块不渲染。
+     * 数据组块（列结构与原来的工业化组行相同，模板一个 v-for）。
+     * 工业化组已改成按单派发，不再走这里。
      */
     blocks() {
       return [
-        { key: 'industrial', title: '工业化组', rows: this.flt(this.industrialRows), showAction: true },
         // 数据组只监看、不派人，故不给「逐工序派人」按钮
         { key: 'data', title: '数据组', rows: this.flt(this.dataRows), showAction: false }
       ].filter(b => b.rows.length)
@@ -255,6 +333,24 @@ export default {
   },
   methods: {
     lineLabel,
+    /** 选单下拉：远端搜索已绑版本的单 */
+    searchOrders(kw) {
+      this.ordersLoading = true
+      listBoundIndOrder(kw || undefined).then(res => {
+        this.orderOptions = res.data || []
+        this.ordersLoading = false
+      }).catch(() => {
+        this.ordersLoading = false
+      })
+    },
+    /** 选完单点派发：把单作为一行交给上层跳派发页 */
+    goDispatch() {
+      const o = this.orderOptions.find(x => x.paramId === this.pickedOrder)
+      if (!o) {
+        return
+      }
+      this.$emit('dispatch-order', o)
+    },
     /** 按需求名称关键词过滤，空关键词不过滤 */
     flt(rows) {
       const k = (this.keyword || '').trim().toLowerCase()
@@ -286,3 +382,17 @@ export default {
   }
 }
 </script>
+
+<style scoped>
+.ind-pick-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 0;
+}
+.ind-hist-title {
+  margin: 8px 0 6px;
+  font-size: 13px;
+  color: #606266;
+}
+</style>
