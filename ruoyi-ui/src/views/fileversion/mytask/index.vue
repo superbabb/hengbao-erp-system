@@ -1315,6 +1315,8 @@ export default {
       if (row.temp) q.temp = 1
       // 组合行：任务挂到组合上，防重与结单按组合，不按表
       if (row.comboId) q.comboId = row.comboId
+      // 组合已有未结单任务：继续派发不要求建单，直接进工作台
+      if (row.comboHasTask) q.comboHasTask = 1
       // 多表派发：fileIds 为逗号分隔字符串（组合行为全部成员）。单表时不传
       if (row.fileIds) {
         const ids = String(row.fileIds).split(',').filter(Boolean)

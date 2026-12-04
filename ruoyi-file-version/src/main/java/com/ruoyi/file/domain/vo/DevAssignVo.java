@@ -128,6 +128,9 @@ public class DevAssignVo
     /** 所属组合 ID；非组合行为空 */
     private String comboId;
 
+    /** 组合是否已有未结单任务（1 / 0）：1 表示该组合正在做，继续派发不要求建单 */
+    private Integer comboHasTask;
+
     /** 组合键：成员 file_id 按槽位顺序用 $ 拼接 */
     private String comboKey;
 

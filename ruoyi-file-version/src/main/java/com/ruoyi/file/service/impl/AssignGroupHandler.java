@@ -194,6 +194,8 @@ public class AssignGroupHandler
             AjaxResult flowResult = fileReqFlowService.changeStatus(fileId, ReqActionEnum.ASSIGN, remark);
             if (!support.isSuccess(flowResult))
             {
+                // closeSystemProcesses 可能已写库，须回滚避免半成品
+                support.markRollbackOnly();
                 return flowResult;
             }
         }

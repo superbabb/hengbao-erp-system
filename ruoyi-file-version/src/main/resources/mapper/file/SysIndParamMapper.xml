@@ -13,6 +13,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <result property="industrialCode" column="industrial_code" />
         <result property="fileId"        column="file_id"        />
         <result property="versionId"     column="version_id"     />
+        <result property="comboId"       column="combo_id"       />
         <result property="versionName"   column="version_name"   />
         <result property="fileName"      column="file_name"      />
         <result property="matchId"        column="match_id"        />
@@ -30,7 +31,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 
     <sql id="cols">
         param_id, chip_model, data_type, req_file_name, spec_name, industrial_code,
-        file_id, version_id, match_id,
+        file_id, version_id, combo_id, match_id,
         status, sleep_by, sleep_time,
         import_batch, import_warn, del_flag,
         create_by, create_time, update_by, update_time
@@ -39,7 +40,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <!-- 带需求表/版本名的展示列：list 与 sleeping 共用 -->
     <sql id="colsWithNames">
         p.param_id, p.chip_model, p.data_type, p.req_file_name, p.spec_name, p.industrial_code,
-        p.file_id, p.version_id, p.match_id,
+        p.file_id, p.version_id, p.combo_id, p.match_id,
         p.status, p.sleep_by, p.sleep_time,
         p.import_batch, p.import_warn, p.del_flag,
         p.create_by, p.create_time, p.update_by, p.update_time,
@@ -124,12 +125,12 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <insert id="insert" parameterType="com.ruoyi.file.domain.SysIndParam">
         insert into sys_ind_param (
             param_id, chip_model, data_type, req_file_name, spec_name, industrial_code,
-            file_id, version_id, match_id,
+            file_id, version_id, combo_id, match_id,
             status,
             import_batch, import_warn, del_flag, create_by, create_time
         ) values (
             #{paramId}, #{chipModel}, #{dataType}, #{reqFileName}, #{specName}, #{industrialCode},
-            #{fileId}, #{versionId}, #{matchId},
+            #{fileId}, #{versionId}, #{comboId}, #{matchId},
             '0',
             #{importBatch}, #{importWarn}, '0', #{createBy}, getdate()
         )
@@ -155,12 +156,24 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         </if>
     </select>
 
-    <!-- 历史导入单：未绑版本，可按编号 / 模块 / 需求表名模糊查 -->
+    <!-- 同一组合只应挂一张单；excludeId 用于编辑时排除自身 -->
+    <select id="selectByCombo" resultMap="SysIndParamResult">
+        select top 1 <include refid="cols"/>
+          from sys_ind_param
+         where del_flag = '0'
+           and combo_id = #{comboId}
+        <if test="excludeId != null and excludeId != ''">
+            and param_id &lt;&gt; #{excludeId}
+        </if>
+    </select>
+
+    <!-- 历史导入单：未绑版本，可按编号 / 模块 / 需求表名模糊查。组合单不在此列 -->
     <select id="selectUnbound" resultMap="SysIndParamResult">
         select top 50 <include refid="cols"/>
           from sys_ind_param
          where del_flag = '0'
            and version_id is null
+           and combo_id is null
         <if test="keyword != null and keyword != ''">
             and (industrial_code like concat('%', #{keyword}, '%')
                  or chip_model like concat('%', #{keyword}, '%')

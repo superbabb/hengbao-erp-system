@@ -63,6 +63,23 @@ public class DevTaskSupport
         }
     }
 
+    /**
+     * 标记当前事务只能回滚。
+     * {@code AjaxResult.error} 正常返回时已执行的写操作会被提交，用它避免半成品落库。
+     */
+    public void markRollbackOnly()
+    {
+        try
+        {
+            org.springframework.transaction.interceptor.TransactionAspectSupport
+                    .currentTransactionStatus().setRollbackOnly();
+        }
+        catch (Exception e)
+        {
+            log.warn("[DevTask] 标记回滚失败（可能不在事务中）：{}", e.getMessage());
+        }
+    }
+
     /* ================================================================
     编号生成
     ================================================================ */

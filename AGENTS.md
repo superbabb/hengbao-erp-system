@@ -1,5 +1,7 @@
 本电脑命令行环境使用pwsh指令, 不允许使用powershell。
 
+本电脑提供python, nodejs, java, c++运行环境
+
 本项目是Springboot+vue2的需求表管理系统，使用sqlserver作为数据库。
 
 本地数据库连接必须使用sqlcmd -E命令连接, 本地数据库为DB_Compliance
@@ -17,7 +19,10 @@
 
 localhost系统：
 密码统一为123456a.
-196.98.99.239:1051：
+
+admin密码为"1q4w72e68r@hbgf"
+
+测试环境系统:196.98.99.239:1051：
 密码统一为123456a.
 admin密码为"1q4w72e68r@hbgf"
 
@@ -31,8 +36,6 @@ admin密码为"1q4w72e68r@hbgf"
 22	aud	审核	
 23	buss	商务用户			
 24	tech	技术用户	
-
-
 
 196.98.99.239：
 

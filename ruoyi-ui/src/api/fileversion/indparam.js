@@ -91,6 +91,15 @@ export function getIndOrderByVersion(fileId, versionId) {
   })
 }
 
+// 某需求组合上挂的单
+export function getIndOrderByCombo(comboId) {
+  return request({
+    url: '/system/file/indparam/byCombo',
+    method: 'get',
+    params: { comboId }
+  })
+}
+
 // 已绑版本的单：待派发页选单下拉
 export function listBoundIndOrder(keyword) {
   return request({

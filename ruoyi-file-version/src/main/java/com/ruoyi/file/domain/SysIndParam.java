@@ -40,6 +40,9 @@ public class SysIndParam extends BaseEntity
     /** 绑定的需求表版本 ID，派发以此为准；历史单为空 */
     private String versionId;
 
+    /** 绑定的需求组合 sys_req_combo.combo_id；按版本挂单时为空 */
+    private String comboId;
+
     /** 只读展示：版本名 / 需求表名，不由前端提交 */
     private String versionName;
 

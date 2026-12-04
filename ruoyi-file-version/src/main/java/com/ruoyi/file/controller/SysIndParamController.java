@@ -115,6 +115,15 @@ public class SysIndParamController extends BaseController
         return p == null ? AjaxResult.success() : AjaxResult.success(p);
     }
 
+    /** 某需求组合上挂的单；无单时 data 为空 */
+    @PreAuthorize("@ss.hasPermi('system:ind:param:list')")
+    @GetMapping("/byCombo")
+    public AjaxResult byCombo(String comboId)
+    {
+        SysIndParam p = sysIndParamService.selectByCombo(comboId);
+        return p == null ? AjaxResult.success() : AjaxResult.success(p);
+    }
+
     /** 未绑版本的历史单：手动挂单下拉 */
     @PreAuthorize("@ss.hasPermi('system:ind:param:list')")
     @GetMapping("/unbound")

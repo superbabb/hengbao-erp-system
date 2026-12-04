@@ -89,12 +89,14 @@ public class FileReqEditServiceImpl implements IFileReqEditService
         }
 
         // 1. 标签（null 表示本次不改；空列表表示清空）
+        boolean wrote = false;
         if (tags != null)
         {
             fileManageService.saveFileTags(fileId, tags);
             fileManage.setTags(tags);
             fileOperLogService.insertFileOperLog(fileManage, "set_tag", null, null,
                     "修改需求标签：" + (tags.isEmpty() ? "（清空）" : String.join(",", tags)));
+            wrote = true;
         }
 
         // 2. 附件（物理文件写入在事务内，原文件删除延后到提交后）
@@ -103,8 +105,13 @@ public class FileReqEditServiceImpl implements IFileReqEditService
             AjaxResult replaceResult = replaceFile(file, fileId);
             if (!isSuccess(replaceResult))
             {
+                if (wrote)
+                {
+                    markRollbackOnly();
+                }
                 return replaceResult;
             }
+            wrote = true;
         }
 
         // 3. 已驳回：流转回待审核；待审核提交后状态不变，继续等待审核
@@ -114,6 +121,10 @@ public class FileReqEditServiceImpl implements IFileReqEditService
             AjaxResult flowResult = fileReqFlowService.changeStatus(fileId, ReqActionEnum.RESUBMIT, remark);
             if (!isSuccess(flowResult))
             {
+                if (wrote)
+                {
+                    markRollbackOnly();
+                }
                 return flowResult;
             }
             return AjaxResult.success("已提交，需求回到「待审核」状态");
@@ -200,6 +211,7 @@ public class FileReqEditServiceImpl implements IFileReqEditService
         catch (Exception e)
         {
             log.error("替换需求附件失败：fileId={}", fileId, e);
+            markRollbackOnly();
             return AjaxResult.error("附件替换失败：" + e.getMessage());
         }
     }
@@ -305,6 +317,20 @@ public class FileReqEditServiceImpl implements IFileReqEditService
         }
         Object code = result.get(AjaxResult.CODE_TAG);
         return code != null && "200".equals(String.valueOf(code));
+    }
+
+    /** AjaxResult.error 正常返回时标记回滚，避免已写入半成品被提交 */
+    private void markRollbackOnly()
+    {
+        try
+        {
+            org.springframework.transaction.interceptor.TransactionAspectSupport
+                    .currentTransactionStatus().setRollbackOnly();
+        }
+        catch (Exception e)
+        {
+            log.warn("标记回滚失败（可能不在事务中）：{}", e.getMessage());
+        }
     }
 
     /**

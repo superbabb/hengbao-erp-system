@@ -88,6 +88,9 @@ public class SysIndParamServiceImpl implements ISysIndParamService
     @Autowired
     private com.ruoyi.file.mapper.FileAssignMapper fileAssignMapper;
 
+    @Autowired
+    private com.ruoyi.file.mapper.SysReqComboMapper sysReqComboMapper;
+
     @Override
     public List<SysIndParam> selectList(SysIndParam query)
     {
@@ -324,13 +327,32 @@ public class SysIndParamServiceImpl implements ISysIndParamService
         String code = trimToNull(param.getIndustrialCode());
         String fileId = trimToNull(param.getFileId());
         String versionId = trimToNull(param.getVersionId());
-        if (versionId == null)
+        String comboId = trimToNull(param.getComboId());
+        // 按组合挂单：组合没有单一版本，用组合标签当需求表名
+        if (comboId != null)
+        {
+            com.ruoyi.file.domain.SysReqCombo combo = sysReqComboMapper.selectComboById(comboId);
+            if (combo == null || "1".equals(combo.getDelFlag()))
+            {
+                return AjaxResult.error("需求组合不存在");
+            }
+            if (reqFileName == null)
+            {
+                reqFileName = trimToNull(combo.getComboLabel());
+            }
+        }
+        if (comboId == null && versionId == null)
         {
             return AjaxResult.error("请选择需求表版本");
         }
         if (reqFileName == null)
         {
             return AjaxResult.error("请填写需求表名称");
+        }
+        // 组合标签由多张表名拼接，可能超过列宽 nvarchar(1000)
+        if (reqFileName.length() > 1000)
+        {
+            reqFileName = reqFileName.substring(0, 1000);
         }
         if (chipModel == null)
         {
@@ -357,11 +379,22 @@ public class SysIndParamServiceImpl implements ISysIndParamService
         {
             return AjaxResult.error("工业化编号「" + code + "」已存在");
         }
-        // 同一版本只挂一张单：两张单争同一版本会各自派任务，工序重复
-        SysIndParam onVersion = sysIndParamMapper.selectByVersion(fileId, versionId, null);
-        if (onVersion != null)
+        // 同一版本（或同一组合）只挂一张单：两张单争同一张表会各自派任务，工序重复
+        if (comboId != null)
         {
-            return AjaxResult.error("该版本已挂单「" + onVersion.getIndustrialCode() + "」");
+            SysIndParam onCombo = sysIndParamMapper.selectByCombo(comboId, null);
+            if (onCombo != null)
+            {
+                return AjaxResult.error("该组合已挂单「" + onCombo.getIndustrialCode() + "」");
+            }
+        }
+        else
+        {
+            SysIndParam onVersion = sysIndParamMapper.selectByVersion(fileId, versionId, null);
+            if (onVersion != null)
+            {
+                return AjaxResult.error("该版本已挂单「" + onVersion.getIndustrialCode() + "」");
+            }
         }
 
         param.setParamId(newId());
@@ -369,8 +402,9 @@ public class SysIndParamServiceImpl implements ISysIndParamService
         param.setChipModel(chipModel);
         param.setDataType(dataType);
         param.setIndustrialCode(code);
-        param.setFileId(fileId);
-        param.setVersionId(versionId);
+        param.setComboId(comboId);
+        param.setFileId(comboId == null ? fileId : null);
+        param.setVersionId(comboId == null ? versionId : null);
         // spec_name 参与五要素唯一键，不能为 null
         param.setSpecName("");
         param.setImportBatch(null);
@@ -378,7 +412,7 @@ public class SysIndParamServiceImpl implements ISysIndParamService
         param.setCreateBy(SecurityUtils.getUsername());
         sysIndParamMapper.insert(param);
         writeOrderLog(param.getParamId(), code, "create", "工业化单", "",
-                chipModel + " / " + dataType + " / " + versionId);
+                chipModel + " / " + dataType + " / " + (comboId == null ? versionId : "组合:" + comboId));
         return AjaxResult.success(param);
     }
 
@@ -410,6 +444,16 @@ public class SysIndParamServiceImpl implements ISysIndParamService
             return null;
         }
         return sysIndParamMapper.selectByVersion(fileId, versionId, null);
+    }
+
+    @Override
+    public SysIndParam selectByCombo(String comboId)
+    {
+        if (StringUtils.isEmpty(comboId))
+        {
+            return null;
+        }
+        return sysIndParamMapper.selectByCombo(comboId, null);
     }
 
     @Override

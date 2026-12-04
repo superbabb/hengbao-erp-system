@@ -56,6 +56,9 @@ public interface ISysIndParamService
     /** 某需求表某版本上挂的单；无单返回 null。派发页据此找派发记录 */
     SysIndParam selectByVersion(String fileId, String versionId);
 
+    /** 某需求组合上挂的单；无单返回 null */
+    SysIndParam selectByCombo(String comboId);
+
     /** 历史遗留：未绑版本的单，供手动挂单下拉 */
     List<SysIndParam> selectUnbound(String keyword);
 

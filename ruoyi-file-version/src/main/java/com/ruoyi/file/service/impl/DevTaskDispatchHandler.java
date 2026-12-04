@@ -377,11 +377,15 @@ public class DevTaskDispatchHandler
         String effectiveProjectName = null;
         // 项目 ID 提到方法级：建任务 / 复用任务时都要用；非系统线恒为 null
         String effectiveProjectId = null;
+        /* resolveByName 可能新建项目，之后若校验失败需回滚，故标记脏事务 */
+        boolean txDirty = false;
         /* 系统线且项目名非空时，按名称解析或新建项目。
-         * 不要求 fileId：「无需求表建任务」也要能归到项目下。 */
+         * 不要求 fileId：「无需求表建任务」也要能归到项目下。
+         * 需求表 project_id 回写推迟到全部校验通过之后，避免半成品落库。 */
         if (DevLineEnum.SYSTEM == line && StringUtils.isNotEmpty(projectName))
         {
             SysProject proj = sysProjectService.resolveByName(projectName);
+            txDirty = true;
             if (proj != null)
             {
                 /*
@@ -404,25 +408,12 @@ public class DevTaskDispatchHandler
                 if (!foreign.isEmpty())
                 {
                     log.warn("[DevTask] 拒绝派发：以下需求表已归属其他项目：{}", foreign);
-                    return AjaxResult.error("这些需求表已归属其他项目，不能一并派入本项目："
+                    return failDirty(txDirty, "这些需求表已归属其他项目，不能一并派入本项目："
                     + String.join("、", foreign));
                 }
 
                 effectiveProjectName = proj.getProjectName();
                 effectiveProjectId = proj.getProjectId();
-                // 逐张回写 project_id（关联键）与 project_name（展示冗余）
-                for (String fid : targetFileIds)
-                {
-                    FileManage fileUpd = new FileManage();
-                    fileUpd.setFileId(fid);
-                    fileUpd.setProjectId(proj.getProjectId());
-                    fileUpd.setProjectName(effectiveProjectName);
-                    fileUpd.setUpdateBy(SecurityUtils.getUsername());
-                    fileUpd.setUpdateTime(DateUtils.getNowDate());
-                    fileManageMapper.updateFileManage(fileUpd);
-                }
-                log.info("[DevTask] 项目关联已写入需求表 {} 张：projectId={} projectName={}",
-                targetFileIds.size(), proj.getProjectId(), effectiveProjectName);
             }
         }
 
@@ -495,30 +486,6 @@ public class DevTaskDispatchHandler
         sourceAssignId, dispatched, existTask == null ? "新建" : existTask.getTaskNo());
 
         /*
-         * 新一轮：任务覆盖的表若已「已完成」，回退到开发中。
-         * 需求表被重新临时派发后自然不算完成，状态必须跟着回退，
-         * 否则按 audit_status 过滤的列表会看不见这轮工作。
-         */
-        if (existTask == null && StringUtils.isNotEmpty(fileId))
-        {
-            for (String fid : targetFileIds)
-            {
-                boolean finished60 = com.ruoyi.file.domain.enums.ReqStatusEnum.FINISHED.getCode()
-                .equals(fileReqFlowService.getStatus(fid));
-                if (finished60)
-                {
-                    AjaxResult flow = fileReqFlowService.changeStatus(fid,
-                    com.ruoyi.file.domain.enums.ReqActionEnum.REWORK,
-                    "临时派单：重新开启一轮");
-                    if (flow == null || !"200".equals(String.valueOf(flow.get(AjaxResult.CODE_TAG))))
-                    {
-                        return flow;
-                    }
-                }
-            }
-        }
-
-        /*
          * 工序串行校验：本次要派的每道工序，其在 DevLineEnum 里前面的工序必须
          * 已在**本轮**完结（'2' 验收通过 / '9' 已作废；旧轮不算）。返工不走这里。
          * <p>
@@ -539,7 +506,7 @@ public class DevTaskDispatchHandler
                 int idx = indexOfProcess(validDefs, code);
                 if (idx < 0)
                 {
-                    return AjaxResult.error("支线「" + line.getLabel() + "」里没有工序：" + code);
+                    return failDirty(txDirty, "支线「" + line.getLabel() + "」里没有工序：" + code);
                 }
                 int upper = Math.min(idx, fixedCount);
                 for (int i = 0; i < upper; i++)
@@ -547,7 +514,7 @@ public class DevTaskDispatchHandler
                     DevLineEnum.ProcessDef prev = validDefs.get(i);
                     if (!finished.contains(prev.getCode()))
                     {
-                        return AjaxResult.error("「" + prev.getName() + "」还没有完成，不能先派「"
+                        return failDirty(txDirty, "「" + prev.getName() + "」还没有完成，不能先派「"
                         + validDefs.get(idx).getName() + "」—— 这道线要按工序顺序一道一道派");
                     }
                 }
@@ -561,7 +528,7 @@ public class DevTaskDispatchHandler
                 String code = item.get("processCode") == null ? null : String.valueOf(item.get("processCode"));
                 if (indexOfProcess(validDefs, code) < 0)
                 {
-                    return AjaxResult.error("支线「" + line.getLabel() + "」里没有工序：" + code);
+                    return failDirty(txDirty, "支线「" + line.getLabel() + "」里没有工序：" + code);
                 }
             }
         }
@@ -581,7 +548,7 @@ public class DevTaskDispatchHandler
                 {
                     if (existTask == null || !t.getTaskId().equals(existTask.getTaskId()))
                     {
-                        return AjaxResult.error("该组合已在任务「" + t.getTaskNo()
+                        return failDirty(txDirty, "该组合已在任务「" + t.getTaskNo()
                         + "」中派过本支线，请先完成该任务");
                     }
                 }
@@ -607,7 +574,7 @@ public class DevTaskDispatchHandler
                     {
                         FileManage f = fileManageMapper.selectFileManageById(fid);
                         String fname = (f == null || StringUtils.isEmpty(f.getFileName())) ? fid : f.getFileName();
-                        return AjaxResult.error("需求「" + fname + "」已在任务「" + t.getTaskNo()
+                        return failDirty(txDirty, "需求「" + fname + "」已在任务「" + t.getTaskNo()
                         + "」中派过本支线，请先完成该任务，或走临时派单（返工）");
                     }
                 }
@@ -658,21 +625,21 @@ public class DevTaskDispatchHandler
             Long devUserId = toLong(item.get("devUserId"));
             if (StringUtils.isEmpty(processCode))
             {
-                return AjaxResult.error("有一道工序没填工序编码");
+                return failDirty(txDirty, "有一道工序没填工序编码");
             }
             if (devUserId == null)
             {
-                return AjaxResult.error("请为每一道工序选择开发人员");
+                return failDirty(txDirty, "请为每一道工序选择开发人员");
             }
             if (dispatched.contains(processCode))
             {
-                return AjaxResult.error("工序「" + processCode + "」已经派过人了，如需更换请用对应操作");
+                return failDirty(txDirty, "工序「" + processCode + "」已经派过人了，如需更换请用对应操作");
             }
             // 工序定义必须存在 —— 防止前端传来不在清单里的编码
             DevLineEnum.ProcessDef def = findProcess(line, processCode);
             if (def == null)
             {
-                return AjaxResult.error("支线「" + line.getLabel() + "」里没有工序：" + processCode);
+                return failDirty(txDirty, "支线「" + line.getLabel() + "」里没有工序：" + processCode);
             }
             /* 末端二选一：与单的数据类型对不上就拒绝，否则建出的工序永远凑不满结单口径 */
             if (StringUtils.isNotEmpty(paramId) && DevLineEnum.INDUSTRIAL_DEV == line
@@ -683,18 +650,18 @@ public class DevTaskDispatchHandler
                 if (!wantEnd.equals(processCode))
                 {
                     DevLineEnum.ProcessDef want = findProcess(line, wantEnd);
-                    return AjaxResult.error("该单数据类型为「" + (indDataType == null ? "未填" : indDataType)
+                    return failDirty(txDirty, "该单数据类型为「" + (indDataType == null ? "未填" : indDataType)
                             + "」，末端工序应为「" + (want == null ? wantEnd : want.getName()) + "」");
                 }
             }
             SysUser dev = sysUserMapper.selectUserById(devUserId);
             if (dev == null)
             {
-                return AjaxResult.error("开发人员不存在");
+                return failDirty(txDirty, "开发人员不存在");
             }
             if (!"0".equals(dev.getStatus()))
             {
-                return AjaxResult.error("开发人员「" + dev.getNickName() + "」已停用");
+                return failDirty(txDirty, "开发人员「" + dev.getNickName() + "」已停用");
             }
 
             /*
@@ -751,6 +718,43 @@ public class DevTaskDispatchHandler
 
             dispatched.add(processCode);
             done.add(processLabel(def, line) + " → " + dev.getNickName());
+        }
+
+        /* 校验全部通过后再写：项目回写 + 已完成表 REWORK */
+        if (StringUtils.isNotEmpty(effectiveProjectId) && !targetFileIds.isEmpty())
+        {
+            for (String fid : targetFileIds)
+            {
+                FileManage fileUpd = new FileManage();
+                fileUpd.setFileId(fid);
+                fileUpd.setProjectId(effectiveProjectId);
+                fileUpd.setProjectName(effectiveProjectName);
+                fileUpd.setUpdateBy(SecurityUtils.getUsername());
+                fileUpd.setUpdateTime(DateUtils.getNowDate());
+                fileManageMapper.updateFileManage(fileUpd);
+            }
+            txDirty = true;
+            log.info("[DevTask] 项目关联已写入需求表 {} 张：projectId={} projectName={}",
+                    targetFileIds.size(), effectiveProjectId, effectiveProjectName);
+        }
+        if (existTask == null && StringUtils.isNotEmpty(fileId))
+        {
+            for (String fid : targetFileIds)
+            {
+                boolean finished60 = com.ruoyi.file.domain.enums.ReqStatusEnum.FINISHED.getCode()
+                        .equals(fileReqFlowService.getStatus(fid));
+                if (finished60)
+                {
+                    AjaxResult flow = fileReqFlowService.changeStatus(fid,
+                            com.ruoyi.file.domain.enums.ReqActionEnum.REWORK,
+                            "临时派单：重新开启一轮");
+                    txDirty = true;
+                    if (flow == null || !"200".equals(String.valueOf(flow.get(AjaxResult.CODE_TAG))))
+                    {
+                        return failDirty(txDirty, flow);
+                    }
+                }
+            }
         }
 
         if (existTask != null)
@@ -931,6 +935,25 @@ public class DevTaskDispatchHandler
         }
     }
 
+    /** 事务已有写入时，AjaxResult.error 需先标记回滚，避免半成品提交 */
+    private AjaxResult failDirty(boolean txDirty, String message)
+    {
+        if (txDirty)
+        {
+            support.markRollbackOnly();
+        }
+        return AjaxResult.error(message);
+    }
+
+    private AjaxResult failDirty(boolean txDirty, AjaxResult result)
+    {
+        if (txDirty)
+        {
+            support.markRollbackOnly();
+        }
+        return result == null ? AjaxResult.error("操作失败") : result;
+    }
+
     /** 在支线的工序清单里按编码找定义 */
     private DevLineEnum.ProcessDef findProcess(DevLineEnum line, String processCode)
     {
@@ -952,9 +975,6 @@ public class DevTaskDispatchHandler
     }
 
     /**
-     * 写「任务↔工业化单」绑定。
-     * 已达同一张单就不动；换单则改绑 —— 否则页面显示的单与结单口径会不一致。
-     * 每次实际挂上/改绑都记一条工单日志，派发页的日志区靠它。
      *
      * @param detail 本次派了什么，写进日志的新值
      */
@@ -1065,12 +1085,6 @@ public class DevTaskDispatchHandler
     }
 
     /**
-     * 任务上要落的名称：组合派发走拼接，其余沿用原逻辑。
-     * <p>
-     * 只有「工业化组 + combo_id 非空」才把全部成员表名用 & 拼接：
-     * 组合任务一任务覆盖多表，只显示主表名认不出是哪几张。
-     * 系统线即使 combo_id 误传也不拼 —— 它的 project_name 是项目名，
-     * 拼进去会污染项目维度的展示与搜索。
      *
      * @param line               支线
      * @param group              派发组

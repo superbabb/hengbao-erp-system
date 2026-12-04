@@ -682,6 +682,12 @@ public class FileUploadHandler {
             return created;
         } catch (Exception e) {
             log.error("提交需求失败：{}", fileName, e);
+            try {
+                org.springframework.transaction.interceptor.TransactionAspectSupport
+                        .currentTransactionStatus().setRollbackOnly();
+            } catch (Exception ignored) {
+                // 可能不在事务中
+            }
             return AjaxResult.error("上传失败：" + e.getMessage());
         }
     }

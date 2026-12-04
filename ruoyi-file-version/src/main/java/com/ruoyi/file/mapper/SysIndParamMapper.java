@@ -62,6 +62,10 @@ public interface SysIndParamMapper
                                 @Param("versionId") String versionId,
                                 @Param("excludeId") String excludeId);
 
+    /** 某个组合上已挂的单（同一组合不应挂两张），建单前查重 */
+    SysIndParam selectByCombo(@Param("comboId") String comboId,
+                              @Param("excludeId") String excludeId);
+
     /** 未绑定版本的可挂单（历史导入单），用于手动挂单下拉 */
     List<SysIndParam> selectUnbound(@Param("keyword") String keyword);
 

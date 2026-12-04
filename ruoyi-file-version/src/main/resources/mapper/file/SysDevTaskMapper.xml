@@ -495,6 +495,7 @@
      <result property="taskNo"         column="task_no"          />
      <!-- 组合行：组合整体一行，前端按 fileIds 一次派发 -->
      <result property="comboId"        column="combo_id"         />
+     <result property="comboHasTask"   column="combo_has_task"   />
      <result property="comboKey"       column="combo_key"        />
      <result property="comboLabel"     column="combo_label"      />
      <result property="comboFileCount" column="combo_file_count" />
@@ -504,13 +505,17 @@
  <!--
      待派发：已派到本组、还没有在本组建过任务的需求表。
  -->
- <select id="selectPendingDispatchFiles" resultMap="PendingDispatchResult">
-     <!--
-       同一 part_key 内只保留一行：分组键 = 系统线且 project_id 非空时按项目，其余按需求表；
-       取 assign_time 最新的那条。需求升版后同一需求会有多轮组级派发记录，
-       只有最新那轮才是本次派发该沿用的（source_assign_id 要能定位到在跑的任务）。
-       project_file_count 需数不同的需求表，用 CTE 抽出基础集再 join 聚合派生表。
-     -->
+ <!--
+   待派发清单公共体：select / count 共用，保证首页角标与列表同口径。
+   同一 part_key 内只保留一行：分组键 = 系统线且 project_id 非空时按项目，其余按需求表；
+   取 assign_time 最新的那条。需求升版后同一需求会有多轮组级派发记录，
+   只有最新那轮才是本次派发该沿用的（source_assign_id 要能定位到在跑的任务）。
+ -->
+ <!--
+   CTE 与主体拆开：SQL Server 不允许把 CTE 放进 from ( ) 子查询，
+   count 必须用「with ... , cnt as (主体) select count(1) from cnt」串起来。
+ -->
+ <sql id="pendingDispatchCte">
      with base as (
          select a.assign_id, a.file_id, a.version_id, a.group_code, a.line_type,
                 a.assign_by_name, a.assign_time,
@@ -548,7 +553,8 @@
                      then a.file_id + '|' + isnull(a.version_id, '')
                      else a.file_id end as part_key,
                 cast(null as bigint) as task_id,
-                cast(null as varchar(40)) as task_no
+                cast(null as varchar(40)) as task_no,
+                cast(0 as tinyint) as combo_has_task
            from sys_file_assign a
            join sys_file sf on sf.file_id = a.file_id
            left join (
@@ -655,51 +661,6 @@
                                          and (p.status is null or p.status not in ('2', '9')))
                      )
                 )
-        union all
-        <!--
-          无需求表任务（仅工业化开发 / 测试两条支线）。
-          这类任务没有 sys_file_assign 与 sys_file 行，上面的分支 join 不到，
-          但它同样需要「派下一道工序」，所以在这里补一行。
-          assign_id / part_key 用 'TASK:<id>' 合成，file_id 用工序表同一个 NOFILE: 前缀占位。
-          展示名用「任务编号:备注」：无表可显示，靠建任务时填的说明区分。
-        -->
-        select 'TASK:' + cast(t.task_id as varchar(50)) as assign_id,
-               'NOFILE:' + cast(t.task_id as varchar(50)) as file_id,
-               '' as version_id,
-               t.group_code,
-               t.line_type,
-               '' as assign_by_name,
-               t.create_time as assign_time,
-               '' as req_code,
-               '' as project_name,
-               '' as current_path,
-               cast(null as varchar(100)) as project_id,
-               cast(case when isnull(t.remark, '') = '' then t.task_no
-                         else t.task_no + ':' + t.remark end as nvarchar(1000)) as show_file_name,
-               '' as assigned_groups,
-               t.line_type as dispatched_lines,
-               cast(null as varchar(50)) as combo_id,
-               cast(null as varchar(600)) as combo_key,
-               cast(null as nvarchar(2000)) as combo_label,
-               cast(null as int) as elem_seq,
-               'TASK:' + cast(t.task_id as varchar(50)) as part_key,
-               t.task_id,
-               t.task_no
-          from sys_dev_task t
-         where (t.del_flag is null or t.del_flag = '0')
-           and t.group_code = #{groupCode}
-           <!-- 只放开工业化线：系统线只有一道工序，派完即结单，不需要补派 -->
-           and t.line_type = 'industrial_dev'
-           and t.task_status = '20'
-           <!-- 工业化单休眠中：不进待派发，只走待重启页 -->
-           and not exists (select 1 from sys_ind_prod_task b
-                             join sys_ind_param ip on ip.param_id = b.param_id
-                            where b.task_id = t.task_id and ip.status = '1')
-           and (t.source_file_id is null or t.source_file_id = '')
-           <!-- 当前没有进行中 / 待验收的工序，才回到待分派（与上面条件②同口径） -->
-           and not exists (select 1 from sys_file_dev_process p
-                            where p.task_id = t.task_id
-                              and (p.status is null or p.status not in ('2', '9')))
          union all
          <!--
            组合派发行（工业化组）：有组合的成员表不写 sys_file_assign，
@@ -730,7 +691,12 @@
                 c.combo_id, c.combo_key, c.combo_label, i.elem_seq,
                 'COMBO:' + c.combo_id as part_key,
                 cast(null as bigint) as task_id,
-                cast(null as varchar(40)) as task_no
+                cast(null as varchar(40)) as task_no,
+                cast(case when exists (select 1 from sys_dev_task th
+                                        where th.combo_id = c.combo_id
+                                          and th.task_status &lt;&gt; '40'
+                                          and (th.del_flag is null or th.del_flag = '0'))
+                          then 1 else 0 end as tinyint) as combo_has_task
            from sys_req_combo c
            join sys_req_combo_item i on i.combo_id = c.combo_id
           where c.del_flag = '0'
@@ -790,7 +756,8 @@
                cast(null as int) as elem_seq,
                t.source_file_id as part_key,
                t.task_id,
-               t.task_no
+               t.task_no,
+               cast(0 as tinyint) as combo_has_task
           from sys_dev_task t
           join sys_file sf on sf.file_id = t.source_file_id
           left join (
@@ -826,12 +793,16 @@
                             where p.task_id = t.task_id
                               and (p.status is null or p.status not in ('2', '9')))
      )
+ </sql>
+
+ <!-- 外层筛选：列表与 count 共用 -->
+ <sql id="pendingDispatchSelect">
      select b.assign_id, b.file_id, b.version_id, b.group_code, b.line_type,
             b.assign_by_name, b.assign_time,
             b.req_code, b.project_name, b.current_path, b.project_id,
             b.show_file_name, b.assigned_groups, b.dispatched_lines,
             b.task_id, b.task_no,
-            b.combo_id, b.combo_key, b.combo_label,
+            b.combo_id, b.combo_key, b.combo_label, b.combo_has_task,
             pc.cnt as project_file_count,
             case when b.combo_id is not null then pc.cnt else null end as combo_file_count,
             fa.file_ids
@@ -856,7 +827,29 @@
         -->
         and (b.combo_id is null
              or pc.cnt = (select count(1) from sys_req_combo_item ci where ci.combo_id = b.combo_id))
+ </sql>
+
+ <!-- 列表用：CTE + 主体直接拼接；count 不能这么包 -->
+ <sql id="pendingDispatchBody">
+     <include refid="pendingDispatchCte"/>
+     <include refid="pendingDispatchSelect"/>
+ </sql>
+
+ <select id="selectPendingDispatchFiles" resultMap="PendingDispatchResult">
+     <include refid="pendingDispatchBody"/>
       order by b.assign_time desc
+ </select>
+
+ <!--
+   SQL Server 不允许 CTE 出现在 from ( ) 子查询里，
+   所以 count 用第二个 CTE 接主体，再对 CTE 聚合。
+ -->
+ <select id="countPendingDispatchFiles" resultType="int">
+     <include refid="pendingDispatchCte"/>
+     , pending_cnt as (
+         <include refid="pendingDispatchSelect"/>
+     )
+     select count(1) from pending_cnt
  </select>
 
  <!--
@@ -1096,6 +1089,25 @@
      order by case when expect_finish_time is null then 1 else 0 end,
               expect_finish_time asc,
               task_id desc
+ </select>
+
+ <!-- 与 selectMyTasksByProcess 同口径，供首页角标计数 -->
+ <select id="countMyTasksByProcess" resultType="int">
+     select count(1)
+       from sys_dev_task
+      where (del_flag is null or del_flag = '0')
+        and exists (
+            select 1 from sys_file_dev_process p
+             where p.task_id = sys_dev_task.task_id
+               and p.dev_user_id = #{userId}
+               <if test="processStatus != null and processStatus != ''">
+                 and p.status = #{processStatus}
+               </if>
+        )
+        <if test="statusIn != null and statusIn != ''">
+          and task_status in
+          <foreach collection="statusIn.split(',')" item="st" open="(" separator="," close=")">#{st}</foreach>
+        </if>
  </select>
 
 

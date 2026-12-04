@@ -12,19 +12,70 @@
         @click="goBack">返回</el-button>
       <span class="page-title">逐工序派发</span>
       <span v-if="fileName" class="page-sub">{{ fileName }}</span>
-      <el-button v-if="canCreateIndOrder" class="btn-ind-order" size="small"
-        type="primary" icon="el-icon-document-add" @click="openIndOrder">{{ indOrderCode ? '换工业化单' : '建工业化单' }}</el-button>
+      <el-button v-if="canSwapIndOrder" class="btn-ind-order" size="small"
+        type="primary" icon="el-icon-document-add" @click="backToPick">换工业化单</el-button>
       <el-button v-if="canSleepOrder" class="btn-ind-sleep" size="small"
         type="warning" icon="el-icon-moon" @click="doSleepOrder">休眠</el-button>
       <span v-if="indOrderCode" class="ind-order-tag">工业化单 {{ indOrderCode }} · {{ indOrderDataType }}</span>
     </div>
 
     <!--
-      工业化组未选单时的门槛：只渲染选单/建单，不渲染工作台。
-      选了单就拿到 fileId + versionId + paramId，再进下面的工作台。
+      工业化组无单时：只有建单/选单，不渲染项目条、工序条、工作台、日志。
+      审核派发到本组后必然处于无单状态，所以这是进页的默认形态。
     -->
     <div v-if="needPickOrder" class="ind-pick-card">
-      <h3 class="ind-pick-title">选择工业化单</h3>
+      <h3 class="ind-pick-title">新建工业化单</h3>
+
+      <el-form :model="indOrderForm" label-width="110px" size="small" class="ind-pick-form">
+        <el-form-item label="需求表" required>
+          <!-- 组合没有单一需求表：直接展示组合名；从待派发行进来时已带 fileId，只补版本 -->
+          <span v-if="indOrderForm.comboId" class="ind-order-file">
+            {{ fileName || '组合' }}</span>
+          <template v-else-if="!fileId">
+            <el-select v-model="indOrderForm.fileId" filterable remote clearable
+              :remote-method="searchReqFiles" :loading="reqFileLoading"
+              placeholder="搜已归档需求表" style="width: 100%" @change="onPickReqFile">
+              <el-option v-for="f in reqFileOptions" :key="f.fileId"
+                :label="f.fileName" :value="f.fileId" />
+            </el-select>
+          </template>
+          <span v-else class="ind-order-file">{{ fileName || '--' }}</span>
+        </el-form-item>
+        <el-form-item v-if="!indOrderForm.comboId" label="版本" required>
+          <el-select v-model="indOrderForm.versionId" filterable
+            placeholder="选需求表版本" style="width: 100%">
+            <el-option v-for="v in versionOptions" :key="v.versionId"
+              :label="(v.versionName || '') + (v.isCurrent === '1' ? '（当前）' : '')"
+              :value="v.versionId" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="模块" required>
+          <el-select v-model="indOrderForm.chipModel" filterable
+            placeholder="选择模块型号" style="width: 100%">
+            <el-option v-for="m in moduleOptions" :key="m.moduleId"
+              :label="m.moduleCode" :value="m.moduleCode">
+              <span>{{ m.moduleCode }}</span>
+              <span v-if="m.moduleName && m.moduleName !== m.moduleCode" class="ind-order-alias">
+                {{ m.moduleName }}</span>
+            </el-option>
+          </el-select>
+        </el-form-item>
+        <el-form-item label="数据类型" required>
+          <el-radio-group v-model="indOrderForm.dataType">
+            <el-radio label="正式数据">正式数据</el-radio>
+            <el-radio label="测试数据">测试数据</el-radio>
+            <el-radio label="无数据">无数据</el-radio>
+          </el-radio-group>
+        </el-form-item>
+        <el-form-item label="工业化编号" required>
+          <el-input v-model="indOrderForm.industrialCode" maxlength="50" />
+        </el-form-item>
+        <el-form-item>
+          <el-button type="primary" :loading="indOrderSaving" @click="submitIndOrder">创建</el-button>
+        </el-form-item>
+      </el-form>
+
+      <div class="ind-pick-sep"></div>
 
       <el-form label-width="110px" size="small" class="ind-pick-form">
         <el-form-item label="已有单">
@@ -37,10 +88,7 @@
           </el-select>
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" :disabled="!pickedOrderId" @click="usePickedOrder">
-            用这张单派发
-          </el-button>
-          <el-button @click="openIndOrder">新建工业化单</el-button>
+          <el-button :disabled="!pickedOrderId" @click="usePickedOrder">用这张单派发</el-button>
           <el-button @click="openBindDialog">历史任务挂单</el-button>
         </el-form-item>
       </el-form>
@@ -305,62 +353,6 @@
       </section>
     </div>
 
-    <!-- 建工业化单：需求表 + 模块 + 数据类型 + 单号 -->
-    <el-dialog custom-class="app-dialog" title="建工业化单" :visible.sync="indOrderVisible"
-      append-to-body :close-on-click-modal="false" width="520px">
-      <el-form :model="indOrderForm" label-width="110px" size="small">
-        <el-form-item label="已有单">
-          <el-select v-model="indOrderForm.paramId" clearable filterable
-            style="width: 100%" @change="onPickIndOrder">
-            <el-option v-for="o in existOrders" :key="o.paramId"
-              :label="o.industrialCode + ' · ' + o.chipModel + ' · ' + o.dataType" :value="o.paramId" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="需求表" :required="!indOrderForm.paramId && !fileId">
-          <!-- 态一（无上下文表）：先搜表再选版本 -->
-          <template v-if="!fileId && !indOrderForm.paramId">
-            <el-select v-model="indOrderForm.fileId" filterable remote clearable
-              :remote-method="searchReqFiles" :loading="reqFileLoading"
-              placeholder="搜已归档需求表" style="width: 100%" @change="onPickReqFile">
-              <el-option v-for="f in reqFileOptions" :key="f.fileId"
-                :label="f.fileName" :value="f.fileId" />
-            </el-select>
-            <el-select v-if="indOrderForm.fileId" v-model="indOrderForm.versionId"
-              filterable placeholder="选版本" style="width: 100%; margin-top: 6px">
-              <el-option v-for="v in versionOptions" :key="v.versionId"
-                :label="(v.versionName || '') + (v.isCurrent === '1' ? '（当前）' : '')"
-                :value="v.versionId" />
-            </el-select>
-          </template>
-          <span v-else class="ind-order-file">{{ indOrderForm.reqFileName || fileName || '--' }}</span>
-        </el-form-item>
-        <el-form-item label="模块" :required="!indOrderForm.paramId">
-          <el-select v-model="indOrderForm.chipModel" filterable :disabled="!!indOrderForm.paramId"
-            placeholder="选择模块型号" style="width: 100%">
-            <el-option v-for="m in moduleOptions" :key="m.moduleId"
-              :label="m.moduleCode" :value="m.moduleCode">
-              <span>{{ m.moduleCode }}</span>
-              <span v-if="m.moduleName && m.moduleName !== m.moduleCode" class="ind-order-alias">
-                {{ m.moduleName }}</span>
-            </el-option>
-          </el-select>
-        </el-form-item>
-        <el-form-item label="数据类型" :required="!indOrderForm.paramId">
-          <el-radio-group v-model="indOrderForm.dataType" :disabled="!!indOrderForm.paramId">
-            <el-radio label="正式数据">正式数据</el-radio>
-            <el-radio label="测试数据">测试数据</el-radio>
-            <el-radio label="无数据">无数据</el-radio>
-          </el-radio-group>
-        </el-form-item>
-        <el-form-item label="工业化编号" :required="!indOrderForm.paramId">
-          <el-input v-model="indOrderForm.industrialCode" maxlength="50" :disabled="!!indOrderForm.paramId" />
-        </el-form-item>
-      </el-form>
-      <div slot="footer">
-        <el-button type="primary" :loading="indOrderSaving" @click="submitIndOrder">确定</el-button>
-        <el-button @click="indOrderVisible = false">取消</el-button>
-      </div>
-    </el-dialog>
 
     <!-- 历史任务挂单：把未绑版本的历史单绑到某版本，并自动收拢该版本的任务 -->
     <el-dialog custom-class="app-dialog" title="历史任务挂单" :visible.sync="bindVisible"
@@ -413,9 +405,9 @@ import { listDevUsers } from '@/api/fileversion/reqcenter'
 import { listFileOperLog } from '@/api/fileversion/fileOperLog'
 import { operTypeLabel as operTypeLabelOf } from '@/utils/fileversion/operType'
 import { searchProjects } from '@/api/fileversion/project'
-import { createIndOrder, getIndOrderByAssign, sleepIndOrder, listIndParam,
+import { createIndOrder, getIndOrderByAssign, sleepIndOrder,
   indParamLogs, listBoundIndOrder, getIndOrderGroupAssign, getIndOrderByVersion,
-  listUnboundIndOrder, bindIndOrder } from '@/api/fileversion/indparam'
+  listUnboundIndOrder, bindIndOrder, getIndOrderByCombo } from '@/api/fileversion/indparam'
 import { indModuleOptions } from '@/api/fileversion/indmodule'
 import {
   GROUP_LINES,
@@ -460,7 +452,6 @@ export default {
       noFileDispatched: [],
 
       // 建工业化单弹窗
-      indOrderVisible: false,
       indOrderSaving: false,
       indOrderForm: { reqFileName: '', chipModel: '', dataType: '正式数据', industrialCode: '' },
       moduleOptions: [],
@@ -468,7 +459,6 @@ export default {
       indOrderId: null,
       indOrderCode: '',
       indOrderDataType: '',
-      existOrders: [],
 
       loading: false,
       submitting: false,
@@ -525,6 +515,8 @@ export default {
       presetFileIds: [],
       // 当前派发所属组合（组合派发时由 query 传入）
       currentComboId: null,
+      // 组合已有未结单任务（query 带下来）：为真时继续派发不要求建单
+      comboHasTask: false,
       // 当前支线：工业化线由开关在「开发 / 测试」间切换，左侧只展示它的工序
       activeLine: null,
       form: {
@@ -596,13 +588,22 @@ export default {
     lineSummary() {
       return (this.lines || []).map(l => l.label).join(' / ') || '--'
     },
-    /** 工业化组未选单：只渲染选单/建单卡片 */
+    /**
+     * 工业化组未建单：只渲染建单表单，不渲染工作台。
+     * 组合已有未结单任务时不阻断，继续派工序。
+     */
     needPickOrder() {
-      return this.groupCode === 'industrial' && !this.fileId && !this.paramId
+      if (this.groupCode !== 'industrial' || this.indOrderId) {
+        return false
+      }
+      if (this.currentComboId) {
+        return !this.comboHasTask
+      }
+      return true
     },
-    /** 工业化组有需求表时才能建单：单上的需求表名取自本页 */
-    canCreateIndOrder() {
-      return this.groupCode === 'industrial' && !!this.fileId && !!this.fileName
+    /** 已有单才能换单；无单时页面内直接就是建单表单 */
+    canSwapIndOrder() {
+      return this.groupCode === 'industrial' && !!this.indOrderId
     },
     /** 已挂单且未休眠时可点休眠 */
     canSleepOrder() {
@@ -752,6 +753,8 @@ export default {
       this.fileId = q.fileId || null
       this.versionId = q.versionId || null
       this.paramId = q.paramId || null
+      // 选单派发已指定工业化单，直接进工作台，不再走建单态
+      this.indOrderId = q.paramId || null
       // 'TASK:' / 'COMBO:' 是待派发列表合成的身份，不是真实派发记录，不能当 assignId 用
       const rawAssign = q.assignId ? String(q.assignId) : ''
       this.assignId = (rawAssign && rawAssign.indexOf('TASK:') !== 0
@@ -779,6 +782,7 @@ export default {
       this.presetFileIds = ids.slice()
       // 组合派发：任务挂到组合上，防重与结单按组合而不按表
       this.currentComboId = q.comboId || null
+      this.comboHasTask = q.comboHasTask === '1' || q.comboHasTask === 1 || q.comboHasTask === true
       this.hasProjectAttrs = false
       this.form.projectType = ''
       this.form.category = ''
@@ -809,20 +813,28 @@ export default {
         this.form.projectName = ''
         this.form.projectId = null
       }
-      // 工业化组还没选单：只渲染选单卡片，不初始化工作台
-      if (this.groupCode === 'industrial' && !this.fileId && !this.paramId) {
+      // 工业化组未建单：只渲染建单表单，工作台不初始化
+      if (this.needPickOrder) {
+        this.initPickForm()
         return
       }
       this.init()
     },
-    /** 查当前单：优先按版本精确查，否则按派发记录 + 需求表 */
+    /** 查当前单：组合按 combo_id，其余按版本或派发记录 + 需求表 */
     loadIndOrder() {
-      if (this.groupCode !== 'industrial' || !this.fileId) {
+      if (this.groupCode !== 'industrial' || this.taskId) {
         return
       }
-      const req = this.versionId
-        ? getIndOrderByVersion(this.fileId, this.versionId)
-        : getIndOrderByAssign(this.assignId, this.fileId)
+      let req
+      if (this.currentComboId) {
+        req = getIndOrderByCombo(this.currentComboId)
+      } else if (this.fileId) {
+        req = this.versionId
+          ? getIndOrderByVersion(this.fileId, this.versionId)
+          : getIndOrderByAssign(this.assignId, this.fileId)
+      } else {
+        return
+      }
       req.then(res => {
         const o = res && res.data
         if (o && o.paramId) {
@@ -1272,12 +1284,14 @@ export default {
     goBack() {
       this.$router.push({ path: '/mytask', query: { tab: 'pendingAssign' } })
     },
-    /* ---------- 建工业化单 ---------- */
-    openIndOrder() {
+    /* ---------- 无单态：建单 / 换单 ---------- */
+    /** 进页初始化建单表单；从待派发行进来时 fileId 已带，组合行带 comboId */
+    initPickForm() {
       this.indOrderForm = {
         paramId: '',
         fileId: this.fileId || '',
         versionId: this.versionId || '',
+        comboId: this.currentComboId || '',
         reqFileName: this.fileName,
         chipModel: '',
         dataType: '正式数据',
@@ -1285,59 +1299,32 @@ export default {
       }
       this.reqFileOptions = []
       this.versionOptions = []
-      this.indOrderVisible = true
       if (!this.moduleOptions.length) {
         indModuleOptions().then(res => {
           this.moduleOptions = res.data || []
         }).catch(() => {})
       }
-      // 该需求表已有的单：可直接挂上，不重复建
-      this.existOrders = []
-      listIndParam({ reqFileName: this.fileName, status: '0', pageNum: 1, pageSize: 100 })
-        .then(res => {
-          this.existOrders = res.rows || []
-        }).catch(() => {})
+      // 组合没有单一版本，不拉版本列表
+      if (this.fileId && !this.currentComboId) {
+        this.loadVersions(this.fileId)
+      }
+      this.searchBoundOrders('')
     },
-    /** 选了已有单：回填并锁住三要素 */
-    onPickIndOrder(paramId) {
-      if (!paramId) {
-        this.indOrderForm.industrialCode = ''
-        this.indOrderForm.chipModel = ''
-        this.indOrderForm.dataType = '正式数据'
-        return
-      }
-      const o = this.existOrders.find(x => x.paramId === paramId)
-      if (o) {
-        this.indOrderForm.chipModel = o.chipModel || ''
-        this.indOrderForm.dataType = o.dataType || '正式数据'
-        this.indOrderForm.industrialCode = o.industrialCode || ''
-      }
+    /** 换单：回到建单/选单态 */
+    backToPick() {
+      this.indOrderId = null
+      this.paramId = null
+      this.indOrderCode = ''
+      this.indOrderDataType = ''
+      this.initPickForm()
     },
     submitIndOrder() {
       const f = this.indOrderForm
-      // 选已有单：直接挂上，不新建
-      if (f.paramId) {
-        this.indOrderId = f.paramId
-        this.indOrderCode = f.industrialCode || ''
-        this.indOrderDataType = f.dataType || ''
-        if (f.fileId) {
-          this.fileId = f.fileId
-          this.versionId = f.versionId || null
-        }
-        this.indOrderVisible = false
-        if (this.fileId && this.versionId) {
-          this.resolveAssignThenInit()
-        } else {
-          this.reloadProcessDefs()
-        }
-        this.$modal.msgSuccess('已挂单 ' + this.indOrderCode)
-        return
-      }
-      if (!f.fileId) {
+      if (!f.comboId && !f.fileId) {
         this.$message.warning('请选择需求表')
         return
       }
-      if (!f.versionId) {
+      if (!f.comboId && !f.versionId) {
         this.$message.warning('请选择需求表版本')
         return
       }
@@ -1355,23 +1342,29 @@ export default {
       const reqName = f.reqFileName || (pickedFile && pickedFile.fileName) || ''
       createIndOrder({
         reqFileName: reqName,
-        fileId: f.fileId,
-        versionId: f.versionId,
+        fileId: f.comboId ? null : f.fileId,
+        versionId: f.comboId ? null : f.versionId,
+        comboId: f.comboId || null,
         chipModel: f.chipModel,
         dataType: f.dataType,
         industrialCode: f.industrialCode.trim()
       }).then(res => {
         this.indOrderSaving = false
-        this.indOrderVisible = false
         const created = res && res.data
         if (created && created.paramId) {
           this.indOrderId = created.paramId
           this.indOrderCode = created.industrialCode || ''
           this.indOrderDataType = created.dataType || ''
-          // 态一建完单要落到具体表版本，否则页面停在选单卡片
-          this.fileId = created.fileId || f.fileId
-          this.versionId = created.versionId || f.versionId
-          this.resolveAssignThenInit()
+          // 组合没有单一版本，建完单直接进工作台
+          if (created.comboId || f.comboId) {
+            this.currentComboId = created.comboId || f.comboId
+            this.init()
+          } else {
+            // 态一建完单要落到具体表版本，否则页面停在选单卡片
+            this.fileId = created.fileId || f.fileId
+            this.versionId = created.versionId || f.versionId
+            this.resolveAssignThenInit()
+          }
         }
         this.$modal.msgSuccess('工业化单已创建')
       }).catch(() => {
@@ -1413,7 +1406,12 @@ export default {
       getIndOrderGroupAssign(this.fileId, this.versionId).then(res => {
         const a = res && res.data
         if (!a || !a.assignId) {
+          // 审核还没派到本组：停在选单态，不渲染空工作台
           this.assignId = null
+          this.indOrderId = null
+          this.indOrderCode = ''
+          this.indOrderDataType = ''
+          this.initPickForm()
           this.$message.warning('该版本尚未派到工业化组')
           return
         }
@@ -1439,11 +1437,18 @@ export default {
       if (!fileId) {
         return
       }
+      this.loadVersions(fileId)
+    },
+    /** 拉某需求表的版本，默认选当前版 */
+    loadVersions(fileId) {
+      if (!fileId) {
+        return
+      }
       getFileVersionList(fileId).then(res => {
         const rows = res.data || res.rows || []
         this.versionOptions = rows.filter(v => !v.deleteFlag || v.deleteFlag === '0')
         const cur = this.versionOptions.find(v => v.isCurrent === '1')
-        if (cur) {
+        if (cur && !this.indOrderForm.versionId) {
           this.indOrderForm.versionId = cur.versionId
         }
       }).catch(() => {})
@@ -1746,6 +1751,7 @@ export default {
 }
 .ind-pick-title { margin: 0 0 4px; font-size: 15px; }
 .ind-pick-form { max-width: 520px; }
+.ind-pick-sep { margin: 18px 0; border-top: 1px solid #ebeef5; }
 /* 日志：工单条目标记 */
 .tl-dot-order { background: #e6a23c; }
 .tl-detail { margin-top: 2px; color: #606266; font-size: 12px; }
