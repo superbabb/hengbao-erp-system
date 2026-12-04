@@ -137,9 +137,8 @@
     <!--
         替换归档件后把该需求全部派发记录的版本指向换成新版本。
         必须包含已关闭记录：派发判重按「需求 + 组 + 版本」查，且该查询有意让
-        已关闭记录参与判重（见 selectLatestGroupAssign），只改未关闭的会让
-        关闭保护失效，已终止的组可被重复派发。
-        关闭的历史真相由 close_flag / close_by / close_time / close_remark 承载。
+        含已关闭派发一并改 version_id：判重按「需求+组+版本」，已关闭也参与。
+        只改未关闭会使关闭保护失效。关闭真相由 close_flag/close_by/close_time/close_remark 承载。
         oldVersionIds 为空时只改 version_id is null 的历史记录。
     -->
     <update id="rebindAssignVersion">

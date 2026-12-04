@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -26,6 +27,10 @@ public class FileDispatchOverviewController extends BaseController
     @Autowired
     private IFileDispatchOverviewService dispatchOverviewService;
 
+    /** 已派发概览的排序列，与前端 dispatchoverview 页表头一致；派发数量 / 派发时间是派生表达式，不支持排序 */
+    private static final List<String> SORT_COLUMNS =
+            Arrays.asList("sf.req_code", "sf.project_name", "sf.audit_status");
+
     /**
      * 有派发记录的需求表清单，按需求名称模糊检索。
      */
@@ -33,7 +38,7 @@ public class FileDispatchOverviewController extends BaseController
     @GetMapping("/list")
     public TableDataInfo list(@RequestParam(value = "fileName", required = false) String fileName)
     {
-        startPage();
+        startPage(SORT_COLUMNS);
         List<DispatchOverviewVo> list = dispatchOverviewService.listFiles(fileName);
         return getDataTable(list);
     }

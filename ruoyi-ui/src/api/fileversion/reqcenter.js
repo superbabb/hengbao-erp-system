@@ -12,14 +12,6 @@ export function checkReq(data) {
   })
 }
 
-// 查询某需求的审核记录（时间线）
-export function listReqCheck(fileId) {
-  return request({
-    url: '/system/file/check/list/' + fileId,
-    method: 'get'
-  })
-}
-
 // 提交需求（「我的提交」页顶端入口）
 // 单个文件；此时还不知道属于哪个需求，先作为独立需求入库（状态 10），
 // 项目名称 / 业务类型 / 存放路径均由审核在归档时补齐。
@@ -88,17 +80,6 @@ export function assignReqGroup(fileId, groupCodes, remark, requirementList) {
   })
 }
 
-// 派发人员验收过程。
-// pass=true 通过 → 已完成；false 退回 → 未开始（开发人员可重新提交）
-// 全部已派支线都通过后，主线由 50 流转到 60
-export function verifyReqProcess(processId, pass, remark) {
-  return request({
-    url: '/system/file/req/process/verify',
-    method: 'post',
-    data: { processId: processId, pass: pass, remark: remark }
-  })
-}
-
 // 审核中心列表（与当前审核人员相关的需求）
 // tab：pending 待我审核 / checked 我审核过的 / assigned 我派发的
 // 与需求中心不同：不做状态可见性过滤，能看到相关需求的全部状态
@@ -118,6 +99,15 @@ export function getReqTimeline(fileId, scope) {
     // scope='public'（项目下载页）：后端只下发上传/审核/归档；
     // 不传（审核中心）：额外下发派发/返工/完成。
     params: scope ? { scope } : {}
+  })
+}
+
+// 「已派发」页签的组合视图：本审核人派发出去的组合
+export function listAuditCenterCombos(query) {
+  return request({
+    url: '/system/file/req/auditCenter/combos',
+    method: 'get',
+    params: query
   })
 }
 
@@ -142,14 +132,6 @@ export function listDevUsers(groupCode) {
 export function listReqProcess(fileId) {
   return request({
     url: '/system/file/req/process/list/' + fileId,
-    method: 'get'
-  })
-}
-
-// 查询某需求的派发记录（按派发时间倒序）
-export function listReqAssign(fileId) {
-  return request({
-    url: '/system/file/req/assign/list/' + fileId,
     method: 'get'
   })
 }

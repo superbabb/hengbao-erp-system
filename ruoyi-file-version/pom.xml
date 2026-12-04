@@ -47,5 +47,18 @@
             <artifactId>poi-tl</artifactId>
             <version>1.10.3</version>
         </dependency>
+
+        <!-- SVN 资源代理：WebDAV PROPFIND 与文件流 -->
+        <dependency>
+            <groupId>com.squareup.okhttp3</groupId>
+            <artifactId>okhttp</artifactId>
+        </dependency>
+
+        <!-- 读 rar 压缩包的文件清单 -->
+        <dependency>
+            <groupId>com.github.junrar</groupId>
+            <artifactId>junrar</artifactId>
+            <version>7.5.5</version>
+        </dependency>
     </dependencies>
 </project>

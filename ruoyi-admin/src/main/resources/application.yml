@@ -62,7 +62,7 @@ management:
 user:
   password:
     # 密码最大错误次数
-    maxRetryCount: 5
+    maxRetryCount: 100
     # 密码锁定时间（默认10分钟）
     lockTime: 10
 
@@ -222,3 +222,19 @@ minio:
 template:
   Instruction: 1_软件开发任务指示书_V1.6.docx
   Requirements: 2_软件开发任务需求列表_V1.5.docx
+
+# SVN 资源代理：工业化组产出物放在 VisualSVN，系统内代理访问与预览
+# 密码走环境变量 SVN_PASS；未设置时请求会 401，功能不可用但不影响启动
+svn:
+  enabled: true
+  base-url: http://192.168.20.3/svn/
+  username: ${SVN_USER:sdpema}
+  password: ${SVN_PASS:}
+  # 允许访问的路径前缀，杜绝 SSRF；多个用逗号分隔
+  allowed-prefixes: /svn/ind/,/svn/bd/
+  connect-timeout-ms: 5000
+  read-timeout-ms: 30000
+  # 目录列表内存缓存（秒）
+  dir-cache-seconds: 300
+  # 压缩包清单缓存（秒）
+  archive-cache-seconds: 1800

@@ -28,6 +28,7 @@
         <result property="verifyName"    column="verify_name"     />
         <result property="verifyTime"    column="verify_time"     />
         <result property="verifyRemark"  column="verify_remark"   />
+        <result property="packageName"   column="package_name"    />
         <result property="createBy"      column="create_by"       />
         <result property="createTime"    column="create_time"     />
     </resultMap>
@@ -41,7 +42,7 @@
                p.process_code, p.process_name,
                p.seq_no, p.need_attach, p.status, p.attach_path, p.attach_name,
                p.dev_user_id, p.dev_user_name, p.dev_finish_time, p.dev_remark,
-               p.verify_by, p.verify_name, p.verify_time, p.verify_remark,
+               p.verify_by, p.verify_name, p.verify_time, p.verify_remark, p.package_name,
                p.create_by, p.create_time,
                u.nick_name as dev_user_nick_name
           from sys_file_dev_process p
@@ -184,12 +185,13 @@
         <result property="reqCode"       column="req_code"        />
         <result property="projectName"   column="project_name"    />
         <result property="currentPath"   column="current_path"    />
+        <result property="packageName"   column="package_name"    />
     </resultMap>
 
     <select id="selectMyTasks" resultMap="MyTaskResult">
         select p.process_id, p.file_id, p.assign_id, p.task_id, p.line_type, p.process_code, p.process_name,
                p.seq_no, p.need_attach, p.status, p.attach_path, p.attach_name,
-               p.dev_remark, p.dev_finish_time, p.verify_remark, p.dev_user_name,
+               p.dev_remark, p.dev_finish_time, p.verify_remark, p.dev_user_name, p.package_name,
                sf.req_code, sf.project_name, sf.current_path,
                t.task_no,
                coalesce(fv.original_name, sf.file_name) as show_file_name
@@ -224,6 +226,10 @@
         <if test="status != null and status != ''">
             and p.status = #{status}
         </if>
+        <!-- 工业化单休眠中：不出现在我的任务 -->
+        and not exists (select 1 from sys_ind_prod_task b
+                          join sys_ind_param ip on ip.param_id = b.param_id
+                         where b.task_id = p.task_id and ip.status = '1')
         order by p.create_time desc, p.line_type, p.seq_no
     </select>
 
@@ -234,7 +240,7 @@
     <select id="selectPendingVerifyProcesses" resultMap="MyTaskResult">
         select p.process_id, p.file_id, p.assign_id, p.line_type, p.process_code, p.process_name,
                p.seq_no, p.need_attach, p.status, p.attach_path, p.attach_name,
-               p.dev_remark, p.dev_finish_time, p.verify_remark, p.dev_user_name,
+               p.dev_remark, p.dev_finish_time, p.verify_remark, p.dev_user_name, p.package_name,
                sf.req_code, sf.project_name, sf.current_path,
                coalesce(fv.original_name, sf.file_name) as show_file_name
         from sys_file_dev_process p
@@ -455,6 +461,60 @@
             dev_user_name = #{devUserName}
         where assign_id = #{assignId}
           and status = '0'
+    </update>
+
+    <!--
+      版本升级：某任务下某张表未完结的工序全部作废。
+      已完成('2') 不动 —— 那部分活真干完了，作废会丢掉事实。
+    -->
+    <update id="voidUnfinishedByFileAndTask">
+        update sys_file_dev_process
+        set status = '9',
+            dev_remark = #{devRemark}
+        where task_id = #{taskId}
+          and file_id = #{fileId}
+          and status in ('0', '1')
+    </update>
+
+    <!--
+      版本升级：某任务下某张表待验收的工序置为已通过。
+      写上验收痕迹，便于时间线区分「人工验收」与「自动通过」。
+    -->
+    <update id="passPendingByFileAndTask">
+        update sys_file_dev_process
+        set status = '2',
+            verify_by = #{verifyBy},
+            verify_name = #{verifyName},
+            verify_time = GETDATE(),
+            verify_remark = #{verifyRemark}
+        where task_id = #{taskId}
+          and file_id = #{fileId}
+          and status = '1'
+    </update>
+
+    <!-- 版本升级：某任务下某张表未开始的工序置为作废 -->
+    <update id="voidUnstartedByFileAndTask">
+        update sys_file_dev_process
+        set status = '9',
+            dev_remark = #{devRemark}
+        where task_id = #{taskId}
+          and file_id = #{fileId}
+          and status = '0'
+    </update>
+
+
+    <update id="updatePackageNameByScope">
+        update sys_file_dev_process
+           set package_name = #{packageName}
+         where task_id = #{taskId}
+           and line_type = #{lineType}
+           and process_code = #{processCode}
+           and dev_user_id = #{devUserId}
+    </update>
+
+    <update id="updatePackageNameById">
+        update sys_file_dev_process set package_name = #{packageName}
+         where process_id = #{processId}
     </update>
 
 </mapper>

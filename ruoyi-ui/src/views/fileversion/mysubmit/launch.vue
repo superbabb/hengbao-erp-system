@@ -52,7 +52,7 @@
       -->
       <el-table v-if="seriesList.length" v-loading="seriesLoading" :data="seriesList" size="small" border
         max-height="420">
-        <el-table-column label="版本" width="110" align="center">
+        <el-table-column label="版本" prop="versionDisplay" width="110" align="center" sortable>
           <template slot-scope="scope">
             <!--
               只用后端解析出的完整版本名（V1.3 / S1.5）。
@@ -62,17 +62,18 @@
             {{ scope.row.versionDisplay || '无版本号' }}
           </template>
         </el-table-column>
-        <el-table-column label="文件名" prop="originalName" min-width="240" show-overflow-tooltip>
+        <el-table-column label="文件名" prop="originalName" min-width="240" show-overflow-tooltip sortable>
           <template slot-scope="scope">{{ scope.row.originalName || '--' }}</template>
         </el-table-column>
-        <el-table-column label="状态" width="110" align="center">
+        <el-table-column label="状态" prop="auditStatus" width="110" align="center" sortable
+          :sort-method="auditStatusSort">
           <template slot-scope="scope">
             <el-tag size="mini" :type="seriesTagType(scope.row.auditStatus)" effect="plain">
               {{ scope.row.auditStatusLabel || scope.row.auditStatus }}
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="上传人" width="110" align="center">
+        <el-table-column label="上传人" prop="createBy" width="110" align="center" sortable>
           <!-- 本人标「我」，其余显示账号名（历史数据可能为空） -->
           <template slot-scope="scope">
             <span :class="{ 'is-mine': scope.row.mine }">
@@ -80,12 +81,12 @@
             </span>
           </template>
         </el-table-column>
-        <el-table-column label="上传时间" width="160" align="center">
+        <el-table-column label="上传时间" prop="createTime" width="160" align="center" sortable>
           <template slot-scope="scope">
             {{ parseTime(scope.row.createTime, '{y}-{m}-{d} {h}:{i}') || '--' }}
           </template>
         </el-table-column>
-        <el-table-column label="需求编号" width="160" align="center">
+        <el-table-column label="需求编号" prop="reqCode" width="160" align="center" sortable>
           <template slot-scope="scope">{{ scope.row.reqCode || '--' }}</template>
         </el-table-column>
       </el-table>
@@ -239,6 +240,34 @@ export default {
         '10': 'warning', '20': 'danger', '30': 'primary',
         '40': 'success', '50': 'primary', '60': 'success'
       }[status] || 'info'
+    },
+    /**
+     * 状态排序码：展示上 ≥40 统一归并为「已归档」，排序按归并后的码值。
+     */
+    auditStatusSortCode(status) {
+      if (status === null || status === undefined || status === '') {
+        return null
+      }
+      const code = Number(status)
+      if (Number.isNaN(code)) {
+        return null
+      }
+      return code >= 40 ? 40 : code
+    },
+    /** 状态列排序：空值排末尾 */
+    auditStatusSort(a, b) {
+      const va = this.auditStatusSortCode(a && a.auditStatus)
+      const vb = this.auditStatusSortCode(b && b.auditStatus)
+      if (va === null && vb === null) {
+        return 0
+      }
+      if (va === null) {
+        return 1
+      }
+      if (vb === null) {
+        return -1
+      }
+      return va - vb
     },
     /** 取消：不发任何请求，直接回列表页 */
     handleCancel() {

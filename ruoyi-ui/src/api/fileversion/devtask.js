@@ -89,12 +89,13 @@ export function pendingUpperVerify() {
   })
 }
 
-// 临时派单：按关键词搜可派发的需求（已归档）
-export function searchFiles(keyword) {
+// 临时派单：按关键词搜可派发的需求（已归档 / 开发中 / 已完成）
+// groupCode 传当前派发组：本组已在进行中的表不返回
+export function searchFiles(keyword, groupCode) {
   return request({
     url: '/system/file/devtask/searchFiles',
     method: 'get',
-    params: { keyword: keyword }
+    params: { keyword: keyword, groupCode: groupCode }
   })
 }
 
@@ -190,11 +191,12 @@ export function taskChangeLogs(taskId) {
 // 来源是后端的 DevLineEnum，与建任务时用的是同一份定义。
 // 带 fileId 时每道工序会多出 dispatched / dispatchable 两个标记，
 // 前端据此只让「当前可派」的那一道能选人（工序串行）。
-export function processDefs(lineType, fileId, taskId) {
+// assignId 非空时按该派发记录定任务：工业化组新旧版本并行时各看各的工序。
+export function processDefs(lineType, fileId, taskId, comboId, assignId, paramId) {
   return request({
     url: '/system/file/devtask/processDefs',
     method: 'get',
-    params: { lineType: lineType, fileId: fileId, taskId: taskId }
+    params: { lineType: lineType, fileId: fileId, taskId: taskId, comboId: comboId, assignId: assignId, paramId: paramId }
   })
 }
 

@@ -110,7 +110,7 @@ public class DevAssignVo
     // ---- 以下仅「已派人 / 可更换人员」列表用 ----
 
     /**
-     * 支线编码（{@code system} / {@code industrial_dev} / {@code industrial_test}）；只有人员级记录才有值。
+     * 支线编码（{@code system} / {@code industrial_dev}）；只有人员级记录才有值。
      */
     private String lineType;
 
@@ -122,4 +122,24 @@ public class DevAssignVo
 
     /** 当前被派的开发人员昵称 */
     private String devUserNickName;
+
+    // ---- 以下仅组合行填写 ----
+
+    /** 所属组合 ID；非组合行为空 */
+    private String comboId;
+
+    /** 组合是否已有未结单任务（1 / 0）：1 表示该组合正在做，继续派发不要求建单 */
+    private Integer comboHasTask;
+
+    /** 组合键：成员 file_id 按槽位顺序用 $ 拼接 */
+    private String comboKey;
+
+    /** 组合展示名：成员需求表名用 $ 拼接 */
+    private String comboLabel;
+
+    /** 组合成员数 */
+    private Integer comboFileCount;
+
+    /** 本次一起派发的需求表，逗号分隔。组合行为全部成员，其余行为单表 */
+    private String fileIds;
 }

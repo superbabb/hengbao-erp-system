@@ -1,5 +1,6 @@
 package com.ruoyi.file.controller;
 
+import java.util.Arrays;
 import java.util.List;
 import javax.servlet.http.HttpServletResponse;
 
@@ -136,10 +137,18 @@ public class FileAuditController extends BaseController {
     /**
      * 查询文件审核列表
      */
+    /**
+     * 审核记录的排序列。该接口同时服务「审核记录」页与「作废审核」页签，
+     * 两边表头不同，白名单取并集。
+     */
+    private static final List<String> SORT_COLUMNS = Arrays.asList(
+            "a.create_time", "a.update_time", "a.project_name", "a.version_number",
+            "a.apply_user_nick_name", "a.apply_reason", "a.audit_status", "a.audit_remark");
+
     @PreAuthorize("@ss.hasPermi('system:file:audit:list')")
     @GetMapping("/list")
     public TableDataInfo list(FileAudit fileAudit) {
-        startPage();
+        startPage(SORT_COLUMNS);
         List<FileAudit> list = fileAuditService.selectFileAuditList(fileAudit);
         return getDataTable(list);
     }

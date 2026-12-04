@@ -16,6 +16,8 @@ import com.ruoyi.file.mapper.FileOperLogMapper;
 import com.ruoyi.file.service.IFileOperLogService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * 文件操作记录Service业务层处理
@@ -24,6 +26,9 @@ import org.springframework.stereotype.Service;
  */
 @Service
 public class FileOperLogServiceImpl implements IFileOperLogService {
+    /** 上传失败的操作类型，对应 sys_file_oper_log.oper_type */
+    private static final String OPER_TYPE_UPLOAD_FAIL = "upload_fail";
+
     @Autowired
     private FileOperLogMapper fileOperLogMapper;
 
@@ -83,6 +88,32 @@ public class FileOperLogServiceImpl implements IFileOperLogService {
 
         fileOperLog.setRemark(remark);
         return fileOperLog;
+    }
+
+    /**
+     * 上传失败日志：不参与上传接口的事务。
+     * 上传整体回滚时，失败原因恰恰是唯一需要留下的线索。
+     */
+    @Override
+    @Transactional(propagation = Propagation.REQUIRES_NEW, rollbackFor = Exception.class)
+    public int insertUploadFailLog(FileManage fileManage, String fileName, String reason) {
+        FileOperLog operLog = new FileOperLog();
+        operLog.setOperType(OPER_TYPE_UPLOAD_FAIL);
+        operLog.setFileName(cut(fileName, 255));
+        operLog.setRemark(cut(reason, 1400));
+        if (fileManage != null) {
+            operLog.setProjectName(cut(fileManage.getProjectName(), 100));
+            operLog.setFileSize(fileManage.getFileSize());
+        }
+        return insertFileOperLog(operLog);
+    }
+
+    /** 按列宽截断，避免一个超长原因导致日志本身写入失败 */
+    private String cut(String s, int max) {
+        if (s == null || s.length() <= max) {
+            return s;
+        }
+        return s.substring(0, max);
     }
 
     @Override

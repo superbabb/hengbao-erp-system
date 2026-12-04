@@ -20,6 +20,9 @@ import com.ruoyi.common.annotation.Log;
 import com.ruoyi.common.core.controller.BaseController;
 import com.ruoyi.common.core.domain.AjaxResult;
 import com.ruoyi.common.core.page.TableDataInfo;
+import com.ruoyi.common.core.page.PageDomain;
+import com.ruoyi.common.core.page.TableSupport;
+import org.springframework.http.HttpStatus;
 import com.ruoyi.common.enums.BusinessType;
 import com.ruoyi.common.utils.SecurityUtils;
 import com.ruoyi.common.utils.ServletUtils;
@@ -56,6 +59,14 @@ public class FileReqController extends BaseController
 {
     private static final Logger log = LoggerFactory.getLogger(FileReqController.class);
 
+    /** 审核中心需求列表的排序列，与前端表头一致；sf 与派生表 lv 同名列多，必须带别名 */
+    private static final List<String> REQ_SORT_COLUMNS = Arrays.asList(
+            "sf.req_code", "sf.file_name", "sf.project_name", "sf.update_time");
+
+    /** 已派发组合视图的排序列；任务号是 outer apply 派生列，不支持排序 */
+    private static final List<String> COMBO_SORT_COLUMNS =
+            Arrays.asList("c.combo_label", "c.elem_count", "c.assign_time");
+
     // 本类需要的服务
     @Autowired
     private IFileManageService fileManageService;
@@ -74,6 +85,12 @@ public class FileReqController extends BaseController
 
     @Autowired
     private IFileAssignService fileAssignService;
+
+    @Autowired
+    private IFileVersionService fileVersionService;
+
+    @Autowired
+    private SysUserMapper sysUserMapper;
 
 
 
@@ -111,6 +128,11 @@ public class FileReqController extends BaseController
             dto.setMergeIntoFileId(hasMerge ? mergeIntoFileId : null);
             dto.setProjectName(body.get("projectName") == null ? null : String.valueOf(body.get("projectName")));
             dto.setRemark("审核通过后自动归档");
+            /* 审核弹窗默认勾选「标注为新文件」，未传时按不标处理 */
+            if (body.get("markNewFile") != null)
+            {
+                dto.setMarkNewFile(Boolean.valueOf(String.valueOf(body.get("markNewFile"))));
+            }
             if (rawTags instanceof java.util.List)
             {
                 java.util.List<String> tags = new java.util.ArrayList<>();
@@ -188,7 +210,30 @@ public class FileReqController extends BaseController
     public TableDataInfo auditCenterList(FileManage fileManage, String auditTab) {
         // auditTab 需显式接收再放入 params：它不是 FileManage 的属性，Spring 不会自动绑定
         fileManage.getParams().put("auditTab", auditTab);
-        startPage();
+        /*
+         * 待派发含组合行，两条查询在内存合并后手工切片。
+         * 不能走 startPage()：PageHelper 的 SQL Server 方言解析不了派生表 + UNION 类的语句。
+         */
+        if ("toAssign".equals(auditTab)) {
+            List<FileManage> all = fileManageService.selectAssignableList(fileManage);
+            PageDomain page = TableSupport.buildPageRequest();
+            int pageNum = page.getPageNum() == null || page.getPageNum() < 1 ? 1 : page.getPageNum();
+            int pageSize = page.getPageSize() == null || page.getPageSize() < 1 ? 10 : page.getPageSize();
+            int from = (pageNum - 1) * pageSize;
+            List<FileManage> rows;
+            if (from >= all.size()) {
+                rows = new ArrayList<>();
+            } else {
+                rows = new ArrayList<>(all.subList(from, Math.min(from + pageSize, all.size())));
+            }
+            TableDataInfo table = new TableDataInfo();
+            table.setCode(HttpStatus.OK.value());
+            table.setMsg("查询成功");
+            table.setRows(rows);
+            table.setTotal(all.size());
+            return table;
+        }
+        startPage(REQ_SORT_COLUMNS);
         List<FileManage> list = fileManageService.selectAuditCenterList(fileManage);
         return getDataTable(list);
     }
@@ -200,7 +245,7 @@ public class FileReqController extends BaseController
     @PreAuthorize("@ss.hasPermi('system:file:req:mysubmit')")
     @GetMapping("/req/mySubmit/list")
     public TableDataInfo mySubmitList(FileManage fileManage) {
-        startPage();
+        startPage(REQ_SORT_COLUMNS);
         List<FileManage> list = fileManageService.selectMySubmitList(fileManage);
         return getDataTable(list);
     }
@@ -225,6 +270,8 @@ public class FileReqController extends BaseController
         // scope=public 时只下发公共可见的日志
         boolean publicScope = "public".equals(scope);
         Map<String, Object> data = new LinkedHashMap<>();
+        // 版本行：时间线的上传节点以它为准，后面还要复用
+        List<com.ruoyi.file.domain.FileVersion> fileVersions = null;
         try {
             data.put("checks", fileCheckService.listByFileId(fileId));
         } catch (Exception e) {
@@ -253,8 +300,11 @@ public class FileReqController extends BaseController
              * 非公共范围再加返工 / 完成等内部记录。
              */
             java.util.Set<String> allow = new java.util.HashSet<>();
+            // 真实的上传日志（部分入口会写）；没写的由下方用版本表合成一条
             allow.add("upload");
             allow.add(ReqActionEnum.ARCHIVE.getOperType());
+            // 并入他表的源文件：只写在这类文件自己的时间线上，不补就看不到「它被并走了」
+            allow.add("merge_out");
             if (!publicScope)
             {
                 // 派发不在白名单：sys_file_assign 的 assigns 才是权威来源
@@ -275,7 +325,9 @@ public class FileReqController extends BaseController
             }
 
             /*
-             * 没有真实 upload 日志时，用 sys_file 上的落库信息合成一条「上传」记录。
+             * 上传节点：以版本表第一条（V1）为准合成，保证任何入口都有「上传」。
+             * 日志表的 upload 只在部分入口写（提交需求 / 并入 / 替换归档件都不写），
+             * 靠它会出现缺节点；已有真实 upload 日志时不重复补。
              */
             boolean hasRealUpload = false;
             for (FileOperLog item : filtered)
@@ -286,22 +338,57 @@ public class FileReqController extends BaseController
                     break;
                 }
             }
+            try
+            {
+                fileVersions = fileVersionService.selectFileVersionByFileId(fileId);
+            }
+            catch (Exception e)
+            {
+                log.warn("查询版本失败：fileId={}", fileId, e);
+            }
             if (!hasRealUpload)
             {
                 try
                 {
-                    FileManage fm = fileManageService.selectFileManageById(fileId);
-                    if (fm != null && fm.getCreateTime() != null)
+                    FileOperLog up = new FileOperLog();
+                    up.setFileId(fileId);
+                    up.setOperType("upload");
+                    if (fileVersions != null && !fileVersions.isEmpty())
                     {
-                        FileOperLog up = new FileOperLog();
-                        up.setFileId(fileId);
-                        up.setOperType("upload");
-                        up.setOperTime(fm.getCreateTime());
-                        up.setOperUserName(fm.getCreateBy());
-                        up.setFileName(fm.getFileName());
-                        up.setProjectName(fm.getProjectName());
-                        // 提交时填的备注
-                        up.setRemark(fm.getRemark());
+                        // 首个版本就是首次上传。入参已按 create_time 升序，这里再取最小防御。
+                        com.ruoyi.file.domain.FileVersion first = fileVersions.get(0);
+                        for (com.ruoyi.file.domain.FileVersion v : fileVersions)
+                        {
+                            if (v.getCreateTime() != null && first.getCreateTime() != null
+                                    && v.getCreateTime().before(first.getCreateTime()))
+                            {
+                                first = v;
+                            }
+                        }
+                        up.setOperTime(first.getCreateTime());
+                        up.setOperUserName(first.getCreateBy());
+                        up.setFileName(first.getOriginalName());
+                    }
+                    else
+                    {
+                        // 版本表也为空（历史脏数据）：回退主表落库信息
+                        FileManage fm = fileManageService.selectFileManageById(fileId);
+                        if (fm == null || fm.getCreateTime() == null)
+                        {
+                            up = null;
+                        }
+                        else
+                        {
+                            up.setOperTime(fm.getCreateTime());
+                            up.setOperUserName(fm.getCreateBy());
+                            up.setFileName(fm.getFileName());
+                            up.setProjectName(fm.getProjectName());
+                            // 提交时填的备注
+                            up.setRemark(fm.getRemark());
+                        }
+                    }
+                    if (up != null)
+                    {
                         filtered.add(up);
                     }
                 }
@@ -315,6 +402,37 @@ public class FileReqController extends BaseController
         } catch (Exception e) {
             log.error("查询操作日志失败：fileId={}", fileId, e);
             data.put("logs", new ArrayList<>());
+        }
+        /*
+         * 版本节点：每版一条，前端渲染为「上传」/「新增版本」。
+         * 版本表是唯一可靠的事实来源：无论走哪个入口（提交需求 / 上传新版本 / 并入 / 替换归档件），
+         * 都会落一行。
+         */
+        try
+        {
+            List<Map<String, Object>> vlist = new ArrayList<>();
+            if (fileVersions != null)
+            {
+                for (com.ruoyi.file.domain.FileVersion v : fileVersions)
+                {
+                    Map<String, Object> m = new LinkedHashMap<>();
+                    m.put("versionId", v.getVersionId());
+                    m.put("versionNumber", v.getVersionNumber());
+                    m.put("versionName", v.getVersionName());
+                    m.put("originalName", v.getOriginalName());
+                    m.put("auditStatus", v.getAuditStatus());
+                    m.put("createBy", v.getCreateBy());
+                    m.put("createByName", nickOfUser(v.getCreateBy()));
+                    m.put("createTime", v.getCreateTime());
+                    vlist.add(m);
+                }
+            }
+            data.put("versions", vlist);
+        }
+        catch (Exception e)
+        {
+            log.error("下发版本节点失败：fileId={}", fileId, e);
+            data.put("versions", new ArrayList<>());
         }
         /*
          * 派发的第 1 层：审核 → 组（assign_level='group'）。
@@ -335,8 +453,53 @@ public class FileReqController extends BaseController
                 log.error("查询派发记录失败：fileId={}", fileId, e);
                 data.put("assigns", new ArrayList<>());
             }
+            /*
+             * 组合派发：有组合的表不写组级派发记录，工业化线由组合承载，
+             * 故需单独下发一份，否则时间线上看不到「表是怎么进的工业化组」。
+             */
+            try {
+                data.put("combos", fileAssignService.listCombosOfFile(fileId));
+            } catch (Exception e) {
+                log.error("查询组合派发记录失败：fileId={}", fileId, e);
+                data.put("combos", new ArrayList<>());
+            }
         }
         return AjaxResult.success(data);
+    }
+
+    /**
+     * 用户名 → 昵称；查不到或为空时返回原名。
+     */
+    private String nickOfUser(String userName)
+    {
+        if (StringUtils.isEmpty(userName))
+        {
+            return "";
+        }
+        try
+        {
+            com.ruoyi.common.core.domain.entity.SysUser u = sysUserMapper.selectUserByUserName(userName);
+            if (u != null && StringUtils.isNotEmpty(u.getNickName()))
+            {
+                return u.getNickName();
+            }
+        }
+        catch (Exception e)
+        {
+            log.warn("查昵称失败：userName={}", userName, e);
+        }
+        return userName;
+    }
+
+    /**
+     * 「已派发」页签的组合视图：本审核人派发出去的组合。
+     */
+    @PreAuthorize("@ss.hasPermi('system:file:check:audit')")
+    @GetMapping("/req/auditCenter/combos")
+    public TableDataInfo auditCenterCombos(String keyword) {
+        startPage(COMBO_SORT_COLUMNS);
+        List<com.ruoyi.file.domain.vo.ComboAssignVo> list = fileAssignService.listMyAssignedCombos(keyword);
+        return getDataTable(list);
     }
 
 

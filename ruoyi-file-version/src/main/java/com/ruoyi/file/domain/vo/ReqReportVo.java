@@ -45,10 +45,13 @@ public class ReqReportVo
     @Data
     public static class Line
     {
+        /** 任务ID：按任务展开的线（如组合任务）填，返工用它 */
+        private Long taskId;
+
         /** 派发记录ID */
         private String assignId;
 
-        /** 支线编码（system / data / industrial_dev / industrial_test） */
+        /** 支线编码（system / data / industrial_dev） */
         private String lineType;
 
         /** 所属组编码 */
@@ -115,5 +118,8 @@ public class ReqReportVo
 
         /** 提交时间 */
         private Date devFinishTime;
+
+        /** 组包名：组工业化包工序才有值 */
+        private String packageName;
     }
 }

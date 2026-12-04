@@ -20,17 +20,21 @@
       <right-toolbar :showSearch.sync="showSearch" @queryTable="getList"></right-toolbar>
     </el-row>
 
-    <el-table v-loading="loading" :data="fileList" border @expand-change="onExpand">
+    <el-table v-loading="loading" :data="fileList" border @expand-change="onExpand" @sort-change="onSortChange">
       <el-table-column type="expand">
         <template slot-scope="scope">
           <!-- 展开：本需求的组级派发记录（按需拉取） -->
           <el-table :data="linesOf(scope.row.fileId)" size="mini" border
+            :default-sort="{ prop: 'assignTime', order: 'ascending' }"
             style="margin:4px 20px 12px 48px; width:auto">
             <el-table-column label="组" prop="groupLabel" width="110" align="center">
               <template slot-scope="s">{{ s.row.groupLabel || '--' }}</template>
             </el-table-column>
-            <el-table-column label="派发支线" prop="lineLabel" min-width="180" show-overflow-tooltip>
-              <template slot-scope="s">{{ s.row.lineLabel || '未派人' }}</template>
+            <el-table-column label="派发支线" prop="lineLabel" min-width="180" show-overflow-tooltip sortable>
+              <template slot-scope="s">
+                <el-tag v-if="s.row.comboId" size="mini" type="warning" effect="plain" style="margin-right:4px">组合</el-tag>
+                {{ s.row.lineLabel || '未派人' }}
+              </template>
             </el-table-column>
             <el-table-column label="完成状态" width="110" align="center">
               <template slot-scope="s">
@@ -39,22 +43,22 @@
                 </el-tag>
               </template>
             </el-table-column>
-            <el-table-column label="派发时间" width="160" align="center">
+            <el-table-column label="派发时间" prop="assignTime" width="160" align="center" sortable>
               <template slot-scope="s">{{ parseTime(s.row.assignTime) || '--' }}</template>
             </el-table-column>
-            <el-table-column label="派发者" prop="assignByName" width="120" align="center">
+            <el-table-column label="派发者" prop="assignByName" width="120" align="center" sortable>
               <template slot-scope="s">{{ s.row.assignByName || '--' }}</template>
             </el-table-column>
-            <el-table-column label="开发人" prop="devUserNickName" width="120" align="center">
+            <el-table-column label="开发人" prop="devUserNickName" width="120" align="center" sortable>
               <template slot-scope="s">{{ s.row.devUserNickName || '--' }}</template>
             </el-table-column>
-            <el-table-column label="关闭时间" width="160" align="center">
+            <el-table-column label="关闭时间" prop="closeTime" width="160" align="center" sortable>
               <template slot-scope="s">{{ parseTime(s.row.closeTime) || '--' }}</template>
             </el-table-column>
           </el-table>
           <div v-if="scope.row.linesLoaded && !linesOf(scope.row.fileId).length"
             style="margin:4px 20px 12px 48px;color:#909399;font-size:12px">
-            该需求没有组级派发记录
+            该需求没有派发记录
           </div>
         </template>
       </el-table-column>
@@ -62,23 +66,23 @@
       <el-table-column label="需求名称" prop="fileName" min-width="300" show-overflow-tooltip>
         <template slot-scope="scope">{{ scope.row.fileName || '--' }}</template>
       </el-table-column>
-      <el-table-column label="需求编号" prop="reqCode" width="150" align="center">
+      <el-table-column label="需求编号" prop="reqCode" width="150" align="center" sortable="custom">
         <template slot-scope="scope">{{ scope.row.reqCode || '--' }}</template>
       </el-table-column>
-      <el-table-column label="项目名称" prop="projectName" min-width="160" show-overflow-tooltip>
+      <el-table-column label="项目名称" prop="projectName" min-width="160" show-overflow-tooltip sortable="custom">
         <template slot-scope="scope">{{ scope.row.projectName || '--' }}</template>
       </el-table-column>
       <el-table-column label="派发数量" prop="groupCount" width="100" align="center">
         <template slot-scope="scope">{{ scope.row.groupCount == null ? 0 : scope.row.groupCount }}</template>
       </el-table-column>
-      <el-table-column label="需求表状态" width="110" align="center">
+      <el-table-column label="需求表状态" prop="auditStatus" width="110" align="center" sortable="custom">
         <template slot-scope="scope">
           <el-tag size="mini" :type="reqStatusType(scope.row.auditStatus)">
             {{ reqStatusLabel(scope.row.auditStatus) }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="最新派发时间" width="160" align="center">
+      <el-table-column label="最新派发时间" prop="lastAssignTime" width="160" align="center">
         <template slot-scope="scope">{{ parseTime(scope.row.lastAssignTime) || '--' }}</template>
       </el-table-column>
     </el-table>
@@ -96,6 +100,18 @@
 <script>
 import { listDispatchOverview, listDispatchLines } from '@/api/fileversion/dispatchoverview'
 import { reqStatusLabel, reqStatusType } from '@/utils/fileversion/dict'
+import { applyTableSort } from '@/utils/fileversion/tableSort'
+
+/**
+ * 可排序列：只登记真实列。
+ * file_name / group_count / last_assign_time 是 select 里的表达式别名，
+ * 经 PageHelper 包装后外层查不到该列，不能交给后端排。
+ */
+const SORT_COLS = {
+  reqCode: 'sf.req_code',
+  projectName: 'sf.project_name',
+  auditStatus: 'sf.audit_status'
+}
 
 export default {
   name: 'DispatchOverview',
@@ -152,6 +168,11 @@ export default {
     },
     handleQuery() {
       this.queryParams.pageNum = 1
+      this.getList()
+    },
+    /** 表头排序：交给后端，取消时回落 last_assign_time desc */
+    onSortChange(sort) {
+      applyTableSort(this.queryParams, sort, SORT_COLS)
       this.getList()
     },
     resetQuery() {

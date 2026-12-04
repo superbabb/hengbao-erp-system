@@ -41,6 +41,35 @@ public interface SysDevTaskMapper
                                                 @Param("lineType") String lineType);
 
     /**
+     * 某组合 + 某支线的未结单任务。工业化组按组合派发时用它防重：
+     * 同一组合同一支线只能有一条未结单任务，不同组合可以并行。
+     */
+    List<SysDevTask> selectOpenTaskByCombo(@Param("comboId") String comboId,
+                                           @Param("lineType") String lineType);
+
+    /** 组合下全部未结单任务（不限支线），终止组合用 */
+    List<SysDevTask> selectOpenTasksOfCombo(@Param("comboId") String comboId);
+
+    /**
+     * 某派发记录下的未结单任务（不限支线）。
+     * <p>
+     * 工业化组同一张表可能有新旧版本两条任务并行，
+     * 任务靠 source_assign_id 挂着具体那条派发记录，用它能精确定位。
+     *
+     * @param fileId         需求表 ID
+     * @param sourceAssignId 组级派发记录 ID
+     * @return 未结单任务；无则空列表
+     */
+    List<SysDevTask> selectOpenTaskBySourceAssign(@Param("fileId") String fileId,
+                                                  @Param("sourceAssignId") String sourceAssignId);
+
+    /** 某组合的任务总数（不限状态） */
+    int countTaskByCombo(@Param("comboId") String comboId);
+
+    /** 某组合未结单的任务数 */
+    int countUnfinishedTaskByCombo(@Param("comboId") String comboId);
+
+    /**
      * 某需求 + 某支线最近的一条任务（不限状态）。
      * <p>
      * 用于判断「这条线历史上跑过没有」。返回非 null 但没有未结单任务时，
@@ -176,10 +205,17 @@ public interface SysDevTaskMapper
    */
   java.util.List<DevAssignVo> selectPendingDispatchFiles(@Param("groupCode") String groupCode);
 
+  /** 与 {@link #selectPendingDispatchFiles} 同口径的行数，供首页角标 */
+  int countPendingDispatchFiles(@Param("groupCode") String groupCode);
+
     /**
      * 临时派单的可选需求：已归档、未删除，关键词模糊匹配（不看是否派到本组）。
+     *
+     * @param keyword   关键词
+     * @param groupCode 当前派发组；非空时排除本组已在进行中的表
      */
-    java.util.List<DevAssignVo> searchDispatchableFiles(@Param("keyword") String keyword);
+    java.util.List<DevAssignVo> searchDispatchableFiles(@Param("keyword") String keyword,
+                                                        @Param("groupCode") String groupCode);
 
     /**
      * 同项目下的其他已归档需求表（临时派单多选的「一起派」候选）。
@@ -292,6 +328,11 @@ public interface SysDevTaskMapper
      * @param statusIn      任务状态，逗号多值；为空则不限
      */
     java.util.List<SysDevTask> selectMyTasksByProcess(@Param("userId") Long userId,
+            @Param("processStatus") String processStatus,
+            @Param("statusIn") String statusIn);
+
+    /** 与 {@link #selectMyTasksByProcess} 同口径的行数，供首页角标 */
+    int countMyTasksByProcess(@Param("userId") Long userId,
             @Param("processStatus") String processStatus,
             @Param("statusIn") String statusIn);
 

@@ -335,4 +335,63 @@ public interface FileDevProcessMapper
     int reassignUnstartedProcesses(@Param("assignId") String assignId,
                                    @Param("devUserId") Long devUserId,
                                    @Param("devUserName") String devUserName);
+
+    /**
+     * 版本升级：把某任务下某张表尚未完结的工序（'0' 未开始 / '1' 待验收）置为作废('9')。
+     * <p>
+     * 工业化线作废旧任务时用。已完成('2') 的不动。
+     *
+     * @param taskId    任务ID
+     * @param fileId    需求表ID
+     * @param devRemark 作废原因
+     * @return 影响行数
+     */
+    int voidUnfinishedByFileAndTask(@Param("taskId") Long taskId,
+                                    @Param("fileId") String fileId,
+                                    @Param("devRemark") String devRemark);
+
+    /**
+     * 版本升级：把某任务下某张表待验收的工序（'1'）置为已通过('2')。
+     * <p>
+     * 系统组收口用：这张表的活已经干完，只是任务被其他表拖着。
+     *
+     * @param taskId       任务ID
+     * @param fileId       需求表ID
+     * @param verifyBy     验收人账号
+     * @param verifyName   验收人显示名
+     * @param verifyRemark 验收备注
+     * @return 影响行数
+     */
+    int passPendingByFileAndTask(@Param("taskId") Long taskId,
+                                 @Param("fileId") String fileId,
+                                 @Param("verifyBy") String verifyBy,
+                                 @Param("verifyName") String verifyName,
+                                 @Param("verifyRemark") String verifyRemark);
+
+    /**
+     * 版本升级：把某任务下某张表未开始的工序（'0'）置为作废('9')。
+     * <p>
+     * 系统组收口用：这张表已升版，旧版本里还没开工的工序不再需要做。
+     *
+     * @param taskId    任务ID
+     * @param fileId    需求表ID
+     * @param devRemark 作废原因
+     * @return 影响行数
+     */
+    int voidUnstartedByFileAndTask(@Param("taskId") Long taskId,
+                                   @Param("fileId") String fileId,
+                                   @Param("devRemark") String devRemark);
+
+    /**
+     * 组包工序提交时写包名；圈定口径与提交一致（任务 + 支线 + 编码 + 本人）。
+     */
+    int updatePackageNameByScope(@Param("taskId") Long taskId,
+                                 @Param("lineType") String lineType,
+                                 @Param("processCode") String processCode,
+                                 @Param("devUserId") Long devUserId,
+                                 @Param("packageName") String packageName);
+
+    /** 无任务的工序按主键写包名 */
+    int updatePackageNameById(@Param("processId") String processId,
+                              @Param("packageName") String packageName);
 }
