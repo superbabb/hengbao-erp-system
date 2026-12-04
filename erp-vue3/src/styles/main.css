@@ -1,0 +1,236 @@
+@import "tailwindcss";
+@import "./theme.css";
+
+@layer base {
+  html,
+  body,
+  #app {
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    background-color: var(--canvas-bg);
+    color: var(--text-primary);
+    font-family:
+      'Inter', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', system-ui,
+      -apple-system, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    font-synthesis: none;
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+}
+
+/* macOS Floating Card Surface */
+.aura-card {
+  background: var(--card-bg);
+  border-radius: var(--card-radius);
+  border: var(--card-border);
+  box-shadow: var(--card-shadow);
+}
+
+.aura-card-interactive {
+  transition:
+    transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.2s ease,
+    border-color 0.2s ease;
+}
+
+.aura-card-interactive:hover {
+  transform: translateY(-2px);
+  border: var(--card-border-hover);
+  box-shadow: var(--card-shadow-hover);
+}
+
+/* Unified Button Hover-Lift & Return Micro-Interaction */
+.aura-btn,
+.n-button:not(.n-button--disabled):not(.no-lift),
+.n-pagination .n-pagination-item:not(.n-pagination-item--disabled) {
+  transform: translateY(0);
+  transition:
+    transform 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.16s ease,
+    border-color 0.16s ease,
+    box-shadow 0.18s ease,
+    color 0.16s ease;
+}
+
+.aura-btn:hover:not(:disabled),
+.n-button:not(.n-button--disabled):not(.no-lift):hover,
+.n-pagination .n-pagination-item:not(.n-pagination-item--disabled):hover {
+  transform: translateY(-2px);
+  box-shadow: var(--btn-lift-shadow);
+}
+
+.aura-btn:active:not(:disabled),
+.n-button:not(.n-button--disabled):not(.no-lift):active,
+.n-pagination .n-pagination-item:not(.n-pagination-item--disabled):active {
+  transform: translateY(0);
+}
+
+/* Strictly enforce arrow cursor inside sidebar */
+.app-sidebar,
+.app-sidebar * {
+  cursor: default !important;
+}
+
+/* Unified Table Zebra Stripes (covers n-data-table fallback & native tables) */
+.n-data-table
+  .n-data-table-tbody:not(:has(.n-data-table-tr--striped)):not(:has(.n-data-table-tr--expanded))
+  .n-data-table-tr:nth-child(even)
+  > .n-data-table-td {
+  background-color: var(--n-merged-td-color-striped, var(--table-row-striped-bg));
+}
+
+.n-data-table .n-data-table-tr:not(.n-data-table-tr--expanded):hover > .n-data-table-td {
+  background-color: var(--n-merged-td-color-hover, var(--table-row-hover-bg));
+}
+
+.aura-native-table thead tr {
+  background-color: var(--table-header-bg);
+}
+
+.aura-native-table tbody tr {
+  background-color: var(--table-row-bg);
+  transition: background-color 0.15s ease;
+}
+
+.aura-native-table tbody tr:nth-child(even) {
+  background-color: var(--table-row-striped-bg);
+}
+
+.aura-native-table tbody tr:hover {
+  background-color: var(--table-row-hover-bg);
+}
+
+/* Unified Semantic Action Pill Buttons inside Tables */
+.n-button.aura-tbl-btn {
+  --n-border-radius: 7px !important;
+  height: 25px;
+  padding: 0 9px;
+  font-size: 12px;
+  font-weight: 500;
+  border-radius: 7px !important;
+  border: 1px solid var(--tbl-btn-border, var(--tbl-neutral-border)) !important;
+  background-color: var(--tbl-btn-bg, var(--tbl-neutral-bg)) !important;
+  color: var(--tbl-btn-text, var(--tbl-neutral-text)) !important;
+  white-space: nowrap;
+}
+
+.n-button.aura-tbl-btn.aura-tbl-btn--icon {
+  padding: 0 7px;
+}
+
+.n-button.aura-tbl-btn .n-button__border,
+.n-button.aura-tbl-btn .n-button__state-border {
+  display: none !important;
+}
+
+.n-button.aura-tbl-btn:not(.n-button--disabled):hover {
+  background-color: var(--tbl-btn-bg-hover, var(--tbl-neutral-bg-hover)) !important;
+  border-color: var(--tbl-btn-border-hover, var(--tbl-neutral-border-hover)) !important;
+  box-shadow: var(--tbl-btn-shadow-hover, var(--tbl-neutral-shadow)) !important;
+}
+
+.n-button.aura-tbl-btn:not(.n-button--disabled):active {
+  background-color: var(--tbl-btn-bg-hover, var(--tbl-neutral-bg-hover)) !important;
+}
+
+.aura-tbl-btn--primary {
+  --tbl-btn-bg: var(--tbl-primary-bg);
+  --tbl-btn-bg-hover: var(--tbl-primary-bg-hover);
+  --tbl-btn-border: var(--tbl-primary-border);
+  --tbl-btn-border-hover: var(--tbl-primary-border-hover);
+  --tbl-btn-text: var(--tbl-primary-text);
+  --tbl-btn-shadow-hover: var(--tbl-primary-shadow);
+}
+
+.aura-tbl-btn--success {
+  --tbl-btn-bg: var(--tbl-success-bg);
+  --tbl-btn-bg-hover: var(--tbl-success-bg-hover);
+  --tbl-btn-border: var(--tbl-success-border);
+  --tbl-btn-border-hover: var(--tbl-success-border-hover);
+  --tbl-btn-text: var(--tbl-success-text);
+  --tbl-btn-shadow-hover: var(--tbl-success-shadow);
+}
+
+.aura-tbl-btn--warning {
+  --tbl-btn-bg: var(--tbl-warning-bg);
+  --tbl-btn-bg-hover: var(--tbl-warning-bg-hover);
+  --tbl-btn-border: var(--tbl-warning-border);
+  --tbl-btn-border-hover: var(--tbl-warning-border-hover);
+  --tbl-btn-text: var(--tbl-warning-text);
+  --tbl-btn-shadow-hover: var(--tbl-warning-shadow);
+}
+
+.aura-tbl-btn--danger {
+  --tbl-btn-bg: var(--tbl-danger-bg);
+  --tbl-btn-bg-hover: var(--tbl-danger-bg-hover);
+  --tbl-btn-border: var(--tbl-danger-border);
+  --tbl-btn-border-hover: var(--tbl-danger-border-hover);
+  --tbl-btn-text: var(--tbl-danger-text);
+  --tbl-btn-shadow-hover: var(--tbl-danger-shadow);
+}
+
+.aura-tbl-btn--neutral {
+  --tbl-btn-bg: var(--tbl-neutral-bg);
+  --tbl-btn-bg-hover: var(--tbl-neutral-bg-hover);
+  --tbl-btn-border: var(--tbl-neutral-border);
+  --tbl-btn-border-hover: var(--tbl-neutral-border-hover);
+  --tbl-btn-text: var(--tbl-neutral-text);
+  --tbl-btn-shadow-hover: var(--tbl-neutral-shadow);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .aura-card-interactive,
+  .aura-card-interactive:hover,
+  .aura-btn,
+  .aura-btn:hover:not(:disabled),
+  .aura-btn:active:not(:disabled),
+  .n-button,
+  .n-button:hover,
+  .n-button:active,
+  .n-pagination .n-pagination-item,
+  .n-pagination .n-pagination-item:hover {
+    transform: none !important;
+    transition: none !important;
+  }
+}
+
+/* Subtle refined scrollbars */
+.aura-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.aura-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.aura-scroll::-webkit-scrollbar-thumb {
+  background: rgba(86, 77, 114, 0.18);
+  border-radius: 999px;
+}
+
+.aura-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(109, 40, 217, 0.34);
+}
+
+.sidebar-scroll::-webkit-scrollbar {
+  width: 4px;
+}
+
+.sidebar-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.sidebar-scroll::-webkit-scrollbar-thumb {
+  background: rgba(226, 216, 255, 0.14);
+  border-radius: 999px;
+}
+
+.sidebar-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(226, 216, 255, 0.28);
+}
