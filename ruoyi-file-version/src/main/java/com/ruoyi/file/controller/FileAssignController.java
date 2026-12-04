@@ -932,28 +932,4 @@ public class FileAssignController extends BaseController
         logOut("/req/process/list", result);
         return result;
     }
-
-    /**
-     * 查询某需求的派发记录（按派发时间倒序）
-     */
-    @PreAuthorize("@ss.hasPermi('system:file:list')")
-    @GetMapping("/req/assign/list/{fileId}")
-    public AjaxResult assignList(@PathVariable("fileId") String fileId) {
-        log.info("[AssignAPI] >>> GET /req/assign/list/{}（某需求的派发记录）", fileId);
-        log.info("[AssignAPI]     当前用户：{}", curUser());
-        List<com.ruoyi.file.domain.FileAssign> rows = fileAssignService.listByFileId(fileId);
-        log.info("[AssignAPI]     派发记录={} 条", rows == null ? 0 : rows.size());
-        if (rows != null)
-        {
-            for (com.ruoyi.file.domain.FileAssign a : rows)
-            {
-                log.info("[AssignAPI]       assignId={} level={} group={} line={} devUser={} parent={}",
-                        a.getAssignId(), a.getAssignLevel(), a.getGroupCode(), a.getLineType(),
-                        a.getDevUserName(), a.getParentAssignId());
-            }
-        }
-        AjaxResult result = AjaxResult.success(rows);
-        logOut("/req/assign/list", result);
-        return result;
-    }
 }
