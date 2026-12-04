@@ -59,3 +59,10 @@ doc/*
 /ruoyi-ui/xuqiusystem/
 # build.bat 的发布输出目录（jar + 前端，体积大，每次重建）
 /release/
+
+# 本地 AI 协作交接板与启动脚本
+/.ai-handoff.md
+/start-agy.bat
+/start-codex.bat
+.workbuddy
+logs
