@@ -177,10 +177,8 @@ public class DevTaskDispatchHandler
         {
             return null;
         }
-        SysDevTask q = new SysDevTask();
-        q.setLineType(lineType);
-        q.setSourceAssignId(sourceAssignId);
-        java.util.List<SysDevTask> list = sysDevTaskMapper.selectSysDevTaskList(q);
+        java.util.List<SysDevTask> list =
+                sysDevTaskMapper.selectOpenTaskBySourceAssign(fileId, sourceAssignId);
         if (list == null || list.isEmpty())
         {
             return null;
