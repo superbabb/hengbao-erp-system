@@ -132,12 +132,12 @@ public class SysIndParamController extends BaseController
         return AjaxResult.success(sysIndParamService.selectUnbound(keyword));
     }
 
-    /** 已绑版本、未休眠的单：待派发页选单下拉 */
+    /** 已绑版本、未休眠的单：待派发页选单下拉。传 fileId 时只返回该需求表下的单 */
     @PreAuthorize("@ss.hasPermi('system:ind:param:list')")
     @GetMapping("/bound")
-    public AjaxResult bound(String keyword)
+    public AjaxResult bound(String keyword, String fileId)
     {
-        return AjaxResult.success(sysIndParamService.selectBound(keyword));
+        return AjaxResult.success(sysIndParamService.selectBound(keyword, fileId));
     }
 
     /** 该版本在工业化组的组级派发记录；无记录时 data 为空 */

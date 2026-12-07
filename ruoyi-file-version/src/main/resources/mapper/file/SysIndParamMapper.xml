@@ -182,19 +182,23 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
          order by create_time desc
     </select>
 
-    <!-- 已绑版本的可派单：选单下拉 -->
+    <!-- 已绑版本的可派单：选单下拉。传 fileId 时只返回该需求表下的单 -->
     <select id="selectBound" resultMap="SysIndParamResult">
-        select top 100 <include refid="cols"/>
-          from sys_ind_param
-         where del_flag = '0'
-           and status = '0'
-           and version_id is not null
-        <if test="keyword != null and keyword != ''">
-            and (industrial_code like concat('%', #{keyword}, '%')
-                 or chip_model like concat('%', #{keyword}, '%')
-                 or req_file_name like concat('%', #{keyword}, '%'))
+        select top 100 <include refid="colsWithNames"/>
+          from sys_ind_param p
+          <include refid="joinsWithNames"/>
+         where p.del_flag = '0'
+           and p.status = '0'
+           and p.version_id is not null
+        <if test="fileId != null and fileId != ''">
+           and p.file_id = #{fileId}
         </if>
-         order by create_time desc
+        <if test="keyword != null and keyword != ''">
+           and (p.industrial_code like concat('%', #{keyword}, '%')
+                or p.chip_model like concat('%', #{keyword}, '%')
+                or p.req_file_name like concat('%', #{keyword}, '%'))
+        </if>
+         order by p.create_time desc
     </select>
 
     <update id="updateSleepState">

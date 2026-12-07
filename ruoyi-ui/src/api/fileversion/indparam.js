@@ -100,10 +100,19 @@ export function getIndOrderByCombo(comboId) {
   })
 }
 
-// 已绑版本的单：待派发页选单下拉
-export function listBoundIndOrder(keyword) {
+// 已绑版本的单：待派发页选单下拉。传 fileId 时只返回该需求表下的单
+export function listBoundIndOrder(keyword, fileId) {
   return request({
     url: '/system/file/indparam/bound',
+    method: 'get',
+    params: { keyword, fileId }
+  })
+}
+
+// 未绑版本的历史单：为历史数据绑定需求表时用
+export function listUnboundIndOrder(keyword) {
+  return request({
+    url: '/system/file/indparam/unbound',
     method: 'get',
     params: { keyword }
   })
