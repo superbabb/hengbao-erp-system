@@ -43,6 +43,7 @@ const theme = computed<AppThemeMode>(() => layoutStore.theme)
 const isEntering = ref(false)
 const username = ref('')
 const password = ref('')
+const rememberCredential = ref(false)
 const submitState = ref<SubmitState>('idle')
 const feedbackText = ref('')
 const feedbackKind = ref<'error' | 'success' | 'info'>('info')
@@ -87,8 +88,8 @@ function rebuildTopology(): void {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
 
   cachedNodes = []
-  const layers = 7
-  const perLayer = 6
+  const layers = 4
+  const perLayer = 3
   for (let l = 0; l < layers; l += 1) {
     const u = (l + 0.35) / layers
     for (let i = 0; i < perLayer; i += 1) {
@@ -109,7 +110,7 @@ function rebuildTopology(): void {
   }
 
   cachedEdges = []
-  const maxDist = Math.min(stageW, stageH) * 0.29
+  const maxDist = Math.min(stageW, stageH) * 0.36
   for (let a = 0; a < cachedNodes.length; a += 1) {
     for (let b = a + 1; b < cachedNodes.length; b += 1) {
       const d = Math.hypot(
@@ -221,6 +222,12 @@ function tick(now: number): void {
   }
 }
 
+function handleRememberChange(): void {
+  if (!rememberCredential.value) {
+    authStore.clearRememberedCredential()
+  }
+}
+
 async function handleSubmit(): Promise<void> {
   if (submitState.value === 'verifying' || submitState.value === 'success') return
 
@@ -236,6 +243,11 @@ async function handleSubmit(): Promise<void> {
 
   try {
     await authStore.login({ username: trimmedUser, password: password.value })
+    if (rememberCredential.value) {
+      authStore.saveRememberedCredential(trimmedUser, password.value)
+    } else {
+      authStore.clearRememberedCredential()
+    }
   } catch (err) {
     submitState.value = 'error'
     feedbackKind.value = 'error'
@@ -272,8 +284,13 @@ onMounted(() => {
   reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
   document.documentElement.dataset.theme = theme.value
 
-  /* Silently prefill last successful username only when field is empty (never store password) */
-  if (!username.value) {
+  /* 记住密码优先于上次账号名，两者都不写密码以外的字段 */
+  const remembered = authStore.getRememberedCredential()
+  if (remembered) {
+    rememberCredential.value = true
+    username.value = remembered.username
+    password.value = remembered.password
+  } else if (!username.value) {
     username.value = authStore.getLastUsername()
   }
 
@@ -336,39 +353,22 @@ onBeforeUnmount(() => {
       <button
         type="button"
         class="theme-pill-btn"
+        aria-label="切换为亮色主题"
         :class="{ active: theme === 'light' }"
         @click="applyTheme('light')"
       >
         <Sun :size="13" />
-        <span>冰晶白银</span>
       </button>
       <button
         type="button"
         class="theme-pill-btn"
+        aria-label="切换为深色主题"
         :class="{ active: theme === 'dark' }"
         @click="applyTheme('dark')"
       >
         <Moon :size="13" />
-        <span>深空夜耀</span>
       </button>
     </div>
-
-    <!-- Three Distinct Floating AI Bubbles -->
-    <span ref="tagMultimodalRef" class="ai-bubble bubble-multimodal" aria-hidden="true">
-      <span class="dot-cyan" />
-      <span>多模态 AI</span>
-    </span>
-    <span ref="tagEdgeRef" class="ai-bubble bubble-edge" aria-hidden="true">
-      <span class="bar-violet" />
-      <span>边缘推理</span>
-    </span>
-    <span ref="tagMfgRef" class="ai-bubble bubble-mfg" aria-hidden="true">
-      <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8">
-        <circle cx="8" cy="8" r="5" />
-        <circle cx="8" cy="8" r="1.8" fill="currentColor" stroke="none" />
-      </svg>
-      <span>智能制造</span>
-    </span>
 
     <!-- Centered Sole Focus: Transparent Rounded Login Card with Unroll + Morning Sweep Entrance -->
     <main ref="cardRef" class="login-card-shell" :class="{ 'is-entering': isEntering }">
@@ -441,6 +441,18 @@ onBeforeUnmount(() => {
                   class="glass-input"
                   :disabled="submitState === 'verifying' || submitState === 'success'"
                 />
+              </div>
+              <div class="remember-row">
+                <label class="remember-label">
+                  <input
+                    v-model="rememberCredential"
+                    type="checkbox"
+                    class="remember-check"
+                    :disabled="submitState === 'verifying' || submitState === 'success'"
+                    @change="handleRememberChange"
+                  />
+                  <span>记住密码</span>
+                </label>
               </div>
             </div>
 
@@ -634,15 +646,13 @@ onBeforeUnmount(() => {
 .theme-pill-btn {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  justify-content: center;
   border: none;
   background: transparent;
   color: #475569;
-  padding: 5px 13px;
+  padding: 6px 9px;
   border-radius: 999px;
   cursor: pointer;
-  font-size: 12px;
-  font-weight: 500;
   transition:
     background 0.2s,
     color 0.2s,
@@ -669,27 +679,28 @@ onBeforeUnmount(() => {
   z-index: 8;
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  font-size: 11.5px;
+  gap: 6px;
+  font-size: 10.5px;
   font-weight: 500;
   letter-spacing: 0.03em;
   white-space: nowrap;
   pointer-events: none;
   user-select: none;
-  backdrop-filter: blur(10px) saturate(140%);
-  -webkit-backdrop-filter: blur(10px) saturate(140%);
+  opacity: 0.55;
+  backdrop-filter: blur(8px) saturate(120%);
+  -webkit-backdrop-filter: blur(8px) saturate(120%);
   transition: background 0.35s, color 0.35s, border-color 0.35s;
 }
 
 .bubble-multimodal {
-  padding: 6px 13px;
+  padding: 4px 10px;
   border-radius: 999px;
   color: #0c4a6e;
-  background: rgba(240, 249, 255, 0.78);
-  border: 1px solid rgba(56, 189, 248, 0.38);
+  background: rgba(240, 249, 255, 0.7);
+  border: 1px solid rgba(56, 189, 248, 0.26);
   box-shadow:
-    0 8px 20px -6px rgba(2, 132, 199, 0.2),
-    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+    0 6px 14px -6px rgba(2, 132, 199, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.8);
   animation: floatBobA 5.4s ease-in-out infinite;
 }
 
@@ -709,14 +720,14 @@ onBeforeUnmount(() => {
 }
 
 .bubble-edge {
-  padding: 6px 12px;
+  padding: 4px 9px;
   border-radius: 8px;
   color: #4c1d95;
-  background: rgba(245, 243, 255, 0.78);
-  border: 1px solid rgba(139, 92, 246, 0.34);
+  background: rgba(245, 243, 255, 0.7);
+  border: 1px solid rgba(139, 92, 246, 0.24);
   box-shadow:
-    0 8px 20px -6px rgba(109, 40, 217, 0.18),
-    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+    0 6px 14px -6px rgba(109, 40, 217, 0.13),
+    inset 0 1px 0 rgba(255, 255, 255, 0.8);
   animation: floatBobB 6.2s ease-in-out -1.8s infinite;
 }
 
@@ -735,14 +746,14 @@ onBeforeUnmount(() => {
 }
 
 .bubble-mfg {
-  padding: 6px 13px 6px 10px;
-  border-radius: 14px 4px 14px 14px;
+  padding: 4px 10px 4px 8px;
+  border-radius: 12px 4px 12px 12px;
   color: #1e293b;
-  background: rgba(255, 255, 255, 0.78);
-  border: 1px solid rgba(99, 102, 241, 0.3);
+  background: rgba(255, 255, 255, 0.7);
+  border: 1px solid rgba(99, 102, 241, 0.22);
   box-shadow:
-    0 8px 20px -6px rgba(15, 23, 42, 0.16),
-    inset 0 1px 0 rgba(255, 255, 255, 0.92);
+    0 6px 14px -6px rgba(15, 23, 42, 0.11),
+    inset 0 1px 0 rgba(255, 255, 255, 0.82);
   animation: floatBobC 5.8s ease-in-out -3.1s infinite;
 }
 
@@ -759,7 +770,7 @@ onBeforeUnmount(() => {
     transform: translateY(0);
   }
   50% {
-    transform: translateY(-7px);
+    transform: translateY(-4px);
   }
 }
 
@@ -769,7 +780,7 @@ onBeforeUnmount(() => {
     transform: translateY(0);
   }
   50% {
-    transform: translateY(-9px);
+    transform: translateY(-5px);
   }
 }
 
@@ -779,7 +790,7 @@ onBeforeUnmount(() => {
     transform: translateY(0);
   }
   50% {
-    transform: translateY(-6px);
+    transform: translateY(-3.5px);
   }
 }
 
@@ -1027,6 +1038,42 @@ onBeforeUnmount(() => {
   -webkit-text-fill-color: #f8fafc;
   -webkit-box-shadow: 0 0 0 1000px #162038 inset;
   box-shadow: 0 0 0 1000px #162038 inset;
+}
+
+/* Remember Credential Toggle */
+.remember-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  margin-top: 9px;
+}
+
+.remember-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  cursor: pointer;
+  user-select: none;
+  transition: color 0.2s ease;
+}
+
+.remember-label:hover {
+  color: var(--brand-primary);
+}
+
+.remember-check {
+  width: 13px;
+  height: 13px;
+  margin: 0;
+  accent-color: var(--brand-primary);
+  cursor: pointer;
+}
+
+.remember-check:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
 }
 
 /* Submit Button: Periodic Flash Sheen + ui-taste Hover Lift + Verifying Band */

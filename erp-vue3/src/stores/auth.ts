@@ -12,6 +12,25 @@ import {
 import { getToken, removeToken, setToken } from '@/utils/request'
 
 const LAST_USERNAME_KEY = 'erp-atlas-last-username'
+const REMEMBER_CREDENTIAL_KEY = 'erp-atlas-remember-credential'
+
+export interface RememberedCredential {
+  username: string
+  password: string
+}
+
+/* 凭据在 localStorage 以 Base64 存放，用于登录页「记住密码」自动填充 */
+function encodeCredential(value: string): string {
+  return btoa(encodeURIComponent(value))
+}
+
+function decodeCredential(value: string): string {
+  try {
+    return decodeURIComponent(atob(value))
+  } catch {
+    return ''
+  }
+}
 
 /** Allowed route paths in the streamlined Vue 3 frontend */
 const ALLOWED_COMPONENT_PREFIXES = [
@@ -59,6 +78,32 @@ export const useAuthStore = defineStore('auth', () => {
     if (trimmed) {
       localStorage.setItem(LAST_USERNAME_KEY, trimmed)
     }
+  }
+
+  function getRememberedCredential(): RememberedCredential | null {
+    const raw = localStorage.getItem(REMEMBER_CREDENTIAL_KEY)
+    if (!raw) return null
+    try {
+      const parsed = JSON.parse(raw) as { u?: string; p?: string }
+      const username = decodeCredential(parsed.u || '')
+      const password = decodeCredential(parsed.p || '')
+      return username ? { username, password } : null
+    } catch {
+      return null
+    }
+  }
+
+  function saveRememberedCredential(username: string, password: string): void {
+    const trimmed = username.trim()
+    if (!trimmed || !password) return
+    localStorage.setItem(
+      REMEMBER_CREDENTIAL_KEY,
+      JSON.stringify({ u: encodeCredential(trimmed), p: encodeCredential(password) }),
+    )
+  }
+
+  function clearRememberedCredential(): void {
+    localStorage.removeItem(REMEMBER_CREDENTIAL_KEY)
   }
 
   async function login(payload: LoginPayload): Promise<void> {
@@ -125,6 +170,9 @@ export const useAuthStore = defineStore('auth', () => {
     isAuthenticated,
     displayName,
     getLastUsername,
+    getRememberedCredential,
+    saveRememberedCredential,
+    clearRememberedCredential,
     login,
     initSession,
     clearSession,

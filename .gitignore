@@ -17,7 +17,7 @@ ${project.build.directory}/
 .classpath
 .factorypath
 .project
-.settings
+.settin
 .springBeans
 
 ### IntelliJ IDEA ###
@@ -56,9 +56,15 @@ nbdist/
 doc/*
 /run_redis.bat
 /run_front.bat
+/run_front_v3.bat
+/build_v3.bat
 /ruoyi-ui/xuqiusystem/
 # build.bat 的发布输出目录（jar + 前端，体积大，每次重建）
 /release/
+# build_v3.bat 的发布输出目录（新版 Vue3 前端）
+/release-v3/
 /ruoyi-ui/dev.err
 /ruoyi-ui/dev.out
 /sql/迁移-连接池监控菜单.sql
+/erp-vue3/AGENTS.md
+/erp-vue3/.env.production

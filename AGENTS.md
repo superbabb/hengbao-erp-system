@@ -4,6 +4,8 @@
 
 本项目是Springboot+vue2的需求表管理系统，使用sqlserver作为数据库。
 
+项目同时使用Vue3+TS作为前端，于erp-vue3文件夹中.
+
 本地数据库连接必须使用sqlcmd -E命令连接, 本地数据库为DB_Compliance
 
 服务器数据库连接信息必须通过环境变量引用，禁止直接写出地址或端口：

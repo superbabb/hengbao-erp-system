@@ -82,7 +82,7 @@ const roleDisplayText = computed(() => {
 })
 
 const themeDisplayText = computed(() =>
-  layoutStore.theme === 'dark' ? '深空夜耀' : '冰晶白银',
+  layoutStore.theme === 'dark' ? '' : '',
 )
 
 function toSafeCount(val: unknown): number {

@@ -150,7 +150,8 @@ function goToManage() {
       >
         <button
           type="button"
-          class="aura-btn inline-flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-[11.5px] font-medium transition-colors"
+          class="aura-btn inline-flex cursor-pointer items-center justify-center rounded-full px-2.5 py-1.5 transition-colors"
+          aria-label="切换为亮色主题"
           :class="
             layoutStore.theme === 'light'
               ? 'bg-[var(--brand-primary)] text-white shadow-xs'
@@ -158,12 +159,12 @@ function goToManage() {
           "
           @click="layoutStore.setTheme('light')"
         >
-          <Sun :size="12" />
-          <span>冰晶白银</span>
+          <Sun :size="13" />
         </button>
         <button
           type="button"
-          class="aura-btn inline-flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-[11.5px] font-medium transition-colors"
+          class="aura-btn inline-flex cursor-pointer items-center justify-center rounded-full px-2.5 py-1.5 transition-colors"
+          aria-label="切换为深色主题"
           :class="
             layoutStore.theme === 'dark'
               ? 'bg-[var(--brand-primary)] text-white shadow-xs'
@@ -171,8 +172,7 @@ function goToManage() {
           "
           @click="layoutStore.setTheme('dark')"
         >
-          <Moon :size="12" />
-          <span>深空夜耀</span>
+          <Moon :size="13" />
         </button>
       </div>
 
