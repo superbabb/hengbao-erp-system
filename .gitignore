@@ -17,7 +17,7 @@ ${project.build.directory}/
 .classpath
 .factorypath
 .project
-.settin
+.settings
 .springBeans
 
 ### IntelliJ IDEA ###
