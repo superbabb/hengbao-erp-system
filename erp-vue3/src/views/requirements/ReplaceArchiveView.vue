@@ -36,12 +36,12 @@ async function replace() {
   const id = fileId.value
   const file = upload.value
   if (!id || !file || !info.value) return message.warning('请选择归档件和新附件')
-  if (await run(() => workflow.replace(id, file), '替换成功')) await router.push('/requirements/manage')
+  if (await run(() => workflow.replace(id, file), '替换成功')) await router.push('/manage')
 }
 </script>
 
 <template>
-  <div class="p-5">
+  <div class="space-y-4">
     <n-card class="max-w-3xl">
       <div class="space-y-4">
         <div class="flex gap-2">

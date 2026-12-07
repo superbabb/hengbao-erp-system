@@ -8,6 +8,8 @@ export function canSeeDataOverview(auth: Auth): boolean {
 }
 
 export function canOpenRoute(meta: RouteMeta, auth: Auth): boolean {
+  const required = meta.requiredPermissions as string[] | undefined
+  if (required && !required.every(auth.hasPermission)) return false
   const permissions = meta.permissions as string[] | undefined
   return !permissions?.length || permissions.some(auth.hasPermission)
     || (meta.dataOverview === true && canSeeDataOverview(auth))

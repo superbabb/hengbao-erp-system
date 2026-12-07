@@ -10,6 +10,7 @@ import { formatDateTime } from '@/utils/dateTime'
 import { CATEGORY_OPTIONS, getTaskStatusMeta, type TaskDetailData, type TaskDetailFileItem } from './mytask.types'
 import { PROJECT_TYPES } from './dispatch.types'
 import WorkflowTable from './WorkflowTable.vue'
+import SvnResourceDrawer from './SvnResourceDrawer.vue'
 import { useWorkflowActions } from './workflowTable'
 
 const route = useRoute()
@@ -36,6 +37,16 @@ const candidateOptions = computed(() => candidates.value
   .filter((item) => !detail.value?.files.some((row) => row.fileId === item.fileId))
   .map((item) => ({ value: item.fileId, label: item.fileName })))
 const redispatchFile = computed(() => detail.value?.files.length === 1 ? detail.value.files[0]?.fileId : undefined)
+const canViewSvn = computed(() => auth.hasPermission('system:file:svn:view'))
+const svnOpen = ref(false)
+const svnRemark = ref('')
+const svnRemarkName = ref('')
+
+function openSvn(remark?: string | null, name?: string | null) {
+  svnRemark.value = remark || ''
+  svnRemarkName.value = name || ''
+  svnOpen.value = true
+}
 
 function edit() {
   if (!task.value || !canEdit.value) return
@@ -98,16 +109,16 @@ async function redispatch() {
   const lineType = task.value?.lineType
   if (!fileId || !lineType || !isIndustrial.value || task.value?.taskStatus === '40' || !auth.hasPermission('system:dev:task:assign')) return
   if (await run(() => workflow.redispatch(fileId, lineType), '已撤销，可重新派发')) {
-    await router.push({ path: '/requirements/mytask', query: { tab: 'pendingAssign' } })
+    await router.push({ path: '/mytask', query: { tab: 'pendingAssign' } })
   }
 }
 </script>
 
 <template>
-  <div class="space-y-4 p-5">
+  <div class="space-y-4">
     <n-spin :show="loading">
       <n-card :title="task?.taskNo || '任务详情'">
-        <template #header-extra><n-button @click="router.push('/requirements/mytask')">返回我的任务</n-button></template>
+        <template #header-extra><n-button @click="router.push('/mytask')">返回我的任务</n-button></template>
         <template v-if="task && detail">
           <p class="mb-3">{{ task.projectName || task.fileNames || '' }} · {{ getTaskStatusMeta(task.taskStatus).label }} · 期望完成 {{ formatDateTime(task.expectFinishTime) }}</p>
           <div class="flex flex-wrap gap-2">
@@ -167,8 +178,10 @@ async function redispatch() {
         {title:'处理人', text: row => row.devUserNickName || row.devUserName},
         {title:'完成时间', text: row => formatDateTime(row.devFinishTime)},
       ]">
-        <template v-if="auth.hasPermission('system:file:list')" #actions="{ row }">
-          <n-button v-if="row.hasAttach || row.attachName" size="small" :disabled="busy"
+        <template v-if="auth.hasPermission('system:file:list') || canViewSvn" #actions="{ row }">
+          <n-button v-if="canViewSvn" size="small" secondary type="primary" :disabled="busy"
+            @click="openSvn(row.devRemark || row.verifyRemark, row.processName || row.processCode)">看资源</n-button>
+          <n-button v-if="auth.hasPermission('system:file:list') && (row.hasAttach || row.attachName)" size="small" :disabled="busy"
             @click="run(() => downloadFileResponse('/req/report/attach/' + encodeURIComponent(row.processId), row.attachName || '工序附件'))">下载附件</n-button>
         </template>
       </WorkflowTable>
@@ -178,8 +191,10 @@ async function redispatch() {
         {title:'归档时间', text: row => formatDateTime(row.archivedTime)},
         {title:'备注', text: row => row.devRemark},
       ]">
-        <template v-if="auth.hasPermission('system:file:list')" #actions="{ row }">
-          <n-button v-if="row.attachName" size="small" :disabled="busy"
+        <template v-if="auth.hasPermission('system:file:list') || canViewSvn" #actions="{ row }">
+          <n-button v-if="canViewSvn" size="small" secondary type="primary" :disabled="busy"
+            @click="openSvn(row.devRemark, row.processName || row.processCode)">看资源</n-button>
+          <n-button v-if="auth.hasPermission('system:file:list') && row.attachName" size="small" :disabled="busy"
             @click="run(() => downloadFileResponse('/req/report/attach/' + encodeURIComponent(row.processId), row.attachName || '历史工序附件'))">下载附件</n-button>
         </template>
       </WorkflowTable>
@@ -189,5 +204,6 @@ async function redispatch() {
         {title:'操作时间', text: row => row.operTime},
       ]" />
     </template>
+    <SvnResourceDrawer v-model:show="svnOpen" :remark="svnRemark" :remark-name="svnRemarkName" />
   </div>
 </template>

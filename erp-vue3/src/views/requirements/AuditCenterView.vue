@@ -1,18 +1,20 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
-import { NButton, NCard, NCheckboxGroup, NCheckbox, NInput, NModal, NSelect, NTabs, NTabPane } from 'naive-ui'
-import { workflow, type ArchivePayload, type Assignment, type NamedFile } from '@/api/workflow'
+import { useRoute, useRouter } from 'vue-router'
+import { NAlert, NButton, NCard, NCheckboxGroup, NCheckbox, NInput, NModal, NSelect, NTabs, NTabPane } from 'naive-ui'
+import { workflow, type ArchivePayload, type NamedFile } from '@/api/workflow'
 import { createManageHandlers, downloadFileResponse } from '@/api/requirements'
 import { useAuthStore } from '@/stores/auth'
+import { formatDateTime } from '@/utils/dateTime'
 import { getRowDisplayName, type BusinessTagOption, type DirTreeNode, type RequirementFileRow } from './manage.types'
 import WorkflowTable from './WorkflowTable.vue'
 import FileAuditPanel from './FileAuditPanel.vue'
 import { useWorkflowActions, useWorkflowPage } from './workflowTable'
 
-type Mode = 'approve' | 'reject' | 'archive' | 'assign' | 'lines'
+type Mode = 'approve' | 'reject' | 'archive' | 'assign'
 const auth = useAuthStore()
 const route = useRoute()
+const router = useRouter()
 const { busy, message, run } = useWorkflowActions()
 const files = createManageHandlers(() => {})
 const canList = computed(() => auth.hasPermission('system:file:audit:center'))
@@ -32,16 +34,19 @@ watch(() => route.query.tab, (value) => {
 }, { immediate: true })
 watch(tab, (value) => { if (value !== 'invalid') void load(1) }, { immediate: true })
 
-const columns = [
-  { title: '需求表', text: getRowDisplayName },
-  { title: '项目', text: (row: RequirementFileRow) => row.projectName },
-  { title: '编号', text: (row: RequirementFileRow) => row.reqCode },
-  { title: '提交人', text: (row: RequirementFileRow) => row.createByNickName || row.createBy },
-]
+const columns = computed(() => [
+  { title: '需求表', text: getRowDisplayName, minWidth: '220px' },
+  { title: '项目', text: (row: RequirementFileRow) => row.projectName, minWidth: '140px' },
+  { title: '编号', text: (row: RequirementFileRow) => row.reqCode, nowrap: true, mono: true },
+  { title: '提交人', text: (row: RequirementFileRow) => row.createByNickName || row.createBy, nowrap: true },
+  ...(tab.value === 'assigned' ? [{
+    title: '派发时间', text: (row: RequirementFileRow) => formatDateTime(row.assignTime), nowrap: true, mono: true,
+  }] : []),
+])
 const mode = ref<Mode>('approve')
 const target = ref<RequirementFileRow>()
 const show = ref(false)
-const title = computed(() => ({ approve: '审核通过', reject: '审核驳回', archive: '归档需求', assign: '派到组', lines: '派发记录' })[mode.value])
+const title = computed(() => ({ approve: '审核通过', reject: '审核驳回', archive: '归档需求', assign: '派到组' })[mode.value])
 const dest = ref<string | null>(null)
 const project = ref('')
 const remark = ref('')
@@ -50,7 +55,6 @@ const merge = ref<string | null>(null)
 const tagOptions = ref<BusinessTagOption[]>([])
 const dirs = ref<DirTreeNode[]>([])
 const candidates = ref<NamedFile[]>([])
-const lines = ref<Assignment[]>([])
 const groups = ref<string[]>([])
 const requirementText = ref('')
 const folderOptions = computed(() => dirs.value.filter((row) => row.currentPath && row.currentPath !== '/')
@@ -76,11 +80,8 @@ async function begin(row: RequirementFileRow, action: Mode) {
   candidates.value = []
   groups.value = []
   requirementText.value = ''
-  lines.value = []
   show.value = true
-  if (action === 'lines') {
-    await run(async () => { lines.value = await workflow.assignments(row.fileId) ?? [] })
-  } else if (action === 'archive' || action === 'approve') {
+  if (action === 'archive' || action === 'approve') {
     await run(async () => {
       const [folders, labels, match] = await Promise.all([
         auth.hasPermission('system:file:list') ? files.fetchDirTree() : Promise.resolve([]),
@@ -106,7 +107,7 @@ async function begin(row: RequirementFileRow, action: Mode) {
 
 async function save() {
   const row = target.value
-  if (!row || !canReview.value || mode.value === 'lines') return
+  if (!row || !canReview.value) return
   const note = remark.value.trim()
   const action = mode.value
   const payload: ArchivePayload = { fileId: row.fileId, remark: note }
@@ -135,7 +136,8 @@ async function save() {
 </script>
 
 <template>
-  <div class="space-y-4 p-5">
+  <div class="space-y-4">
+    <n-alert v-if="!canList && canListInvalid" type="info">当前账号仅可查看作废审核。</n-alert>
     <n-tabs v-model:value="tab" type="line">
       <template v-if="canList"><n-tab-pane v-for="item in tabs" :key="item.name" :name="item.name" :tab="item.label" /></template>
       <n-tab-pane v-if="canListInvalid" name="invalid" tab="作废审核" />
@@ -155,7 +157,8 @@ async function save() {
         <n-button v-if="canReview && tab === 'checked' && (row.latestVersionAuditStatus || row.auditStatus) === '30'"
           size="small" :disabled="busy" @click="begin(row, 'archive')">归档</n-button>
         <n-button v-if="canReview && (tab === 'toAssign' || tab === 'assigned')" size="small" :disabled="busy" @click="begin(row, 'assign')">派到组</n-button>
-        <n-button v-if="auth.hasPermission('system:file:list') && tab === 'assigned'" size="small" :disabled="busy" @click="begin(row, 'lines')">派发记录</n-button>
+        <n-button v-if="canReview && (tab === 'toAssign' || tab === 'assigned')" size="small" secondary type="primary" :disabled="busy"
+          @click="router.push({ path: '/aux/assignpublish', query: { fileId: row.fileId, fileName: getRowDisplayName(row) } })">单派单页</n-button>
         <n-button v-if="auth.hasPermission('system:file:download')" size="small" :disabled="busy"
           @click="run(() => downloadFileResponse('/download/' + encodeURIComponent(row.fileId), getRowDisplayName(row)))">下载</n-button>
       </template>
@@ -180,13 +183,9 @@ async function save() {
             </n-checkbox-group>
             <n-input v-if="groups.includes('system')" v-model:value="requirementText" type="textarea" placeholder="开发需求，每行一条" aria-label="开发需求" />
           </template>
-          <template v-if="mode === 'lines'">
-            <p v-for="line in lines" :key="line.assignId">{{ line.groupLabel || line.groupCode }} · {{ line.devUserNickName || '—' }}</p>
-            <p v-if="!lines.length && !busy">暂无派发记录</p>
-          </template>
-          <n-input v-else v-model:value="remark" type="textarea" placeholder="备注" aria-label="备注" />
+          <n-input v-model:value="remark" type="textarea" placeholder="备注" aria-label="备注" />
         </div>
-        <template v-if="mode !== 'lines'" #footer><n-button type="primary" :loading="busy" @click="save">确认</n-button></template>
+        <template #footer><n-button type="primary" :loading="busy" @click="save">确认</n-button></template>
       </n-card>
     </n-modal>
   </div>

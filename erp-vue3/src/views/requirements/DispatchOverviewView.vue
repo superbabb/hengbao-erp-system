@@ -23,16 +23,18 @@ const columns = [
   { title: '派发组数', text: (row: DispatchRow) => row.groupCount },
   { title: '最近派发', text: (row: DispatchRow) => formatDateTime(row.lastAssignTime) },
 ]
-const dataColumns = [{ title: '需求表', text: (row: Assignment) => row.fileName },
-  { title: '项目', text: (row: Assignment) => row.projectName },
+const dataColumns = [{ title: '需求表', text: (row: Assignment) => row.fileName || '—' },
+  { title: '项目', text: (row: Assignment) => row.projectName || '—' },
   { title: '收取状态', text: (row: Assignment) => row.processStatus === '2' ? '已收取' : '待收取' },
-  { title: '完成时间', text: (row: Assignment) => formatDateTime(row.devFinishTime) }]
+  { title: '完成时间', text: (row: Assignment) => row.devFinishTime ? formatDateTime(row.devFinishTime) : '—' }]
 const tab = ref(canOverview.value ? 'overview' : 'data')
 const done = ref<'0' | '1'>('0')
 const dataRows = ref<Assignment[]>([])
 const selected = ref<DispatchRow>()
-const lines = ref<Assignment[]>([])
-const assignments = ref<Assignment[]>([])
+const details = ref<Assignment[]>([])
+const lines = computed(() => details.value.filter((line) => line.assignLevel !== 'staff'))
+const assignments = computed(() => details.value.filter((line) => actionFor(line)))
+const stateLabels: Record<string, string> = { idle: '待派人', running: '进行中', done: '已完成', closed: '已关闭' }
 const show = ref(false)
 const editLine = ref<Assignment>()
 const operation = ref<'close' | 'reassign'>('reassign')
@@ -47,19 +49,19 @@ async function loadData() {
 }
 async function inspect(row: DispatchRow) {
   await run(async () => {
-    const [state, records] = await Promise.all([
-      workflow.dispatchLines(row.fileId),
-      auth.hasPermission('system:file:list') ? workflow.assignments(row.fileId) : Promise.resolve([]),
-    ])
+    const includeStaff = auth.hasPermission('system:file:list') && auth.hasPermission('system:file:assign:staff')
+    details.value = await workflow.dispatchLines(row.fileId, includeStaff) ?? []
     selected.value = row
-    lines.value = state ?? []
-    assignments.value = records ?? []
     editLine.value = undefined
     show.value = true
   })
 }
-function manages(line: Assignment) {
-  return auth.roles.includes('admin') || auth.roles.includes(line.groupCode + '_leader')
+function actionFor(line: Assignment): 'close' | 'reassign' | undefined {
+  if (!auth.hasPermission('system:file:list') || line.closeFlag === '1') return
+  if (!auth.roles.includes('admin') && !auth.roles.includes(line.groupCode + '_leader')) return
+  const canAssignStaff = auth.hasPermission('system:file:assign:staff')
+  if (line.assignLevel === 'staff' && line.devUserId && canAssignStaff) return 'reassign'
+  if (line.assignLevel === 'group' && !line.taskTotal && (canAssignStaff || auth.hasPermission('system:file:assign:team'))) return 'close'
 }
 async function edit(line: Assignment, action: 'close' | 'reassign') {
   editLine.value = line
@@ -74,7 +76,7 @@ async function edit(line: Assignment, action: 'close' | 'reassign') {
 }
 async function save() {
   const line = editLine.value
-  if (!line || !manages(line)) return
+  if (!line || actionFor(line) !== operation.value) return
   const user = newUser.value
   if (operation.value === 'reassign' && !user) return message.warning('请选择承接人')
   const result = await run(() => operation.value === 'close'
@@ -85,7 +87,7 @@ async function save() {
 </script>
 
 <template>
-  <div class="space-y-4 p-5">
+  <div class="space-y-4">
     <n-tabs v-if="canOverview && canData" v-model:value="tab" @update:value="key => key === 'data' && loadData()">
       <n-tab-pane name="overview" tab="派发总览" />
       <n-tab-pane name="data" tab="数据组收取" />
@@ -104,26 +106,35 @@ async function save() {
       </template>
     </WorkflowTable>
     <n-modal v-model:show="show" :mask-closable="!busy">
-      <n-card class="!w-[min(780px,95vw)]" :title="selected?.fileName || '派发明细'" closable @close="!busy && (show = false)">
-        <WorkflowTable :rows="lines" :row-key="row => row.assignId" :columns="[
-          {title:'组别', text: row => row.groupLabel || row.groupCode},
-          {title:'支线', text: row => row.lineLabel},
-          {title:'进度', text: row => row.doneState},
-          {title:'派发时间', text: row => formatDateTime(row.assignTime)},
-        ]" />
-        <div v-for="line in assignments" :key="line.assignId" class="my-2 flex items-center gap-2">
-          <span>{{ line.groupLabel || line.groupCode }} · {{ line.devUserNickName || '组级派发' }}</span>
-          <n-button v-if="manages(line) && line.assignLevel === 'staff' && line.devUserId && line.closeFlag !== '1' && auth.hasPermission('system:file:assign:staff')"
-            size="small" :disabled="busy" @click="edit(line, 'reassign')">更换人员</n-button>
-          <n-button v-if="manages(line) && line.assignLevel === 'group' && line.closeFlag !== '1' && (auth.hasPermission('system:file:assign:staff') || auth.hasPermission('system:file:assign:team'))"
-            size="small" :disabled="busy" @click="edit(line, 'close')">关闭待派发</n-button>
-        </div>
-        <div v-if="editLine" class="mt-4 space-y-2">
-          <p>{{ operation === 'close' ? '确认关闭所选组级派发？' : '更换承接人' }}</p>
-          <n-select v-if="operation === 'reassign'" v-model:value="newUser" :options="users" filterable aria-label="新承接人" />
-          <n-input v-model:value="remark" type="textarea" aria-label="操作备注" placeholder="备注" />
-          <n-button :loading="busy" type="primary" @click="save">确认</n-button>
-          <n-button :disabled="busy" @click="editLine = undefined">取消</n-button>
+      <n-card class="!w-[min(820px,95vw)]" :title="selected?.fileName || '派发明细'" closable @close="!busy && (show = false)">
+        <div class="space-y-4">
+          <WorkflowTable :rows="lines" :row-key="row => row.assignId" :columns="[
+            {title:'组别', text: row => row.groupLabel || row.groupCode, nowrap: true},
+            {title:'支线', text: row => row.lineLabel, nowrap: true},
+            {title:'进度', text: row => stateLabels[row.doneState || ''] || row.doneState, nowrap: true},
+            {title:'派发时间', text: row => formatDateTime(row.assignTime), nowrap: true, mono: true},
+          ]" />
+          <div v-if="assignments.length" class="space-y-2 rounded-[10px] border border-[var(--border-hairline)] bg-[var(--card-subtle-bg)] p-3.5">
+            <div class="text-[12.5px] font-semibold text-[var(--text-secondary)]">可执行操作</div>
+            <div v-for="line in assignments" :key="line.assignId" class="flex flex-wrap items-center justify-between gap-2 rounded-[8px] border border-[var(--border-hairline)] bg-[var(--card-bg)] px-3 py-2 text-[13px]">
+              <span class="text-[var(--text-primary)]">{{ line.groupLabel || line.groupCode }} · {{ line.devUserNickName || '组级派发' }}</span>
+              <div class="flex items-center gap-2">
+                <n-button v-if="actionFor(line) === 'reassign'"
+                  size="small" secondary type="primary" :disabled="busy" @click="edit(line, 'reassign')">更换人员</n-button>
+                <n-button v-else-if="actionFor(line) === 'close'"
+                  size="small" secondary type="warning" :disabled="busy" @click="edit(line, 'close')">关闭待派发</n-button>
+              </div>
+            </div>
+          </div>
+          <div v-if="editLine" class="space-y-3 rounded-[10px] border border-[var(--border-hairline)] bg-[var(--card-subtle-bg)] p-4">
+            <p class="text-[13px] font-semibold text-[var(--text-primary)]">{{ operation === 'close' ? '确认关闭所选组级派发？' : '更换承接人' }}</p>
+            <n-select v-if="operation === 'reassign'" v-model:value="newUser" :options="users" filterable placeholder="选择新承接人" aria-label="新承接人" />
+            <n-input v-model:value="remark" type="textarea" aria-label="操作备注" placeholder="备注（可选）" />
+            <div class="flex items-center justify-end gap-2">
+              <n-button :disabled="busy" @click="editLine = undefined">取消</n-button>
+              <n-button :loading="busy" type="primary" @click="save">确认</n-button>
+            </div>
+          </div>
         </div>
       </n-card>
     </n-modal>

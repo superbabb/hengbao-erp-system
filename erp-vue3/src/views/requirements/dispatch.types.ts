@@ -225,7 +225,7 @@ export interface ProcessDispatchHandlers {
   terminateLine: (payload: TerminateDispatchLinePayload) => Promise<string>
   /** 下载当前需求表（GET /system/file/download/{fileId}） */
   downloadRequirementFile: (fileId: string, fileName?: string) => Promise<void>
-  /** 返回上一页（默认跳转至 /requirements/mytask?tab=pendingAssign） */
+  /** 返回上一页（默认跳转至 /mytask?tab=pendingAssign） */
   goBack: (query: ParsedDispatchQuery) => void
 }
 

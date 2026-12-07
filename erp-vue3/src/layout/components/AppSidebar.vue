@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, watch, type Component } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch, type Component } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { AnimatePresence, Motion } from 'motion-v'
 import {
@@ -12,7 +12,6 @@ import {
   Settings,
   ShieldCheck,
 } from 'lucide-vue-next'
-import sidebarBgUrl from '@/assets/sidebar-abstract-tech.jpg'
 import companyLogoUrl from '@/assets/logo.png'
 import { useLayoutStore } from '@/stores/layout'
 import { useAuthStore } from '@/stores/auth'
@@ -43,40 +42,46 @@ const NAV_ITEMS: NavItem[] = [
     key: 'manage',
     label: '需求管理',
     icon: FileSpreadsheet,
-    to: '/requirements/manage',
+    to: '/manage',
   },
   {
     key: 'mysubmit',
     label: '我的提交',
     icon: FileSpreadsheet,
-    to: '/requirements/mysubmit',
+    to: '/mysubmit',
   },
   {
     key: 'mytask',
     label: '我的任务',
     icon: ListTodo,
-    to: '/requirements/mytask',
+    to: '/mytask',
   },
   {
     key: 'dispatch',
     label: '派发管理',
     icon: Send,
     children: [
-      { key: 'dispatch-send', label: '需求派发', to: '/requirements/dispatch' },
-      { key: 'dispatch-overview', label: '所有派发', to: '/requirements/dispatch-overview' },
+      { key: 'dispatch-send', label: '需求派发', to: '/dispatch' },
+      { key: 'dispatch-overview', label: '所有派发', to: '/dispatch-overview' },
     ],
   },
   {
     key: 'audit',
     label: '审批中心',
     icon: ShieldCheck,
-    to: '/requirements/audit',
+    to: '/audit',
   },
   {
     key: 'project',
     label: '项目管理',
     icon: FolderKanban,
     to: '/project',
+  },
+  {
+    key: 'file-log',
+    label: '文件业务日志',
+    icon: ListTodo,
+    to: '/log',
   },
   {
     key: 'system',
@@ -86,12 +91,6 @@ const NAV_ITEMS: NavItem[] = [
       { key: 'system-user', label: '用户管理', to: '/system/user' },
       { key: 'system-role', label: '角色管理', to: '/system/role' },
     ],
-  },
-  {
-    key: 'file-log',
-    label: '文件业务日志',
-    icon: ListTodo,
-    to: '/requirements/log',
   },
 ]
 
@@ -110,18 +109,25 @@ const navItems = computed(() => NAV_ITEMS.flatMap((item) => {
   return allowed(item.to) ? [item] : []
 }))
 
-const isPathActive = (to?: string) => Boolean(to && route.path === to)
+const ACTIVE_PATH_ALIAS: Record<string, string> = {
+  '/aux/processdispatch': '/mytask',
+  '/aux/assignpublish': '/audit',
+}
+
+const activeNavPath = computed(() => ACTIVE_PATH_ALIAS[route.path] ?? route.path)
+
+const isPathActive = (to?: string) => Boolean(to && activeNavPath.value === to)
 
 const isGroupActive = (item: NavItem) =>
-  Boolean(item.children?.some((child) => route.path === child.to))
+  Boolean(item.children?.some((child) => activeNavPath.value === child.to))
 
 const isExpanded = (key: string) => layoutStore.expandedKeys.includes(key)
 
 watch(
-  () => route.path,
-  () => {
+  activeNavPath,
+  (path) => {
     for (const item of NAV_ITEMS) {
-      if (item.children?.some((child) => child.to === route.path)) {
+      if (item.children?.some((child) => child.to === path)) {
         layoutStore.ensureGroupExpanded(item.key)
       }
     }
@@ -144,22 +150,209 @@ function handleChildClick(to: string) {
     router.push(to)
   }
 }
+
+interface SidebarStarNode {
+  bx: number
+  by: number
+  x: number
+  y: number
+  ax: number
+  ay: number
+  dxPhase: number
+  dyPhase: number
+  dxSpeed: number
+  dySpeed: number
+  pulsePhase: number
+  pulseSpeed: number
+  isHub: boolean
+  isCyan: boolean
+}
+
+const sidebarRef = ref<HTMLElement | null>(null)
+const canvasRef = ref<HTMLCanvasElement | null>(null)
+
+let reducedMotion = false
+let rafId: number | null = null
+let resizeObserver: ResizeObserver | null = null
+let canvasCtx: CanvasRenderingContext2D | null = null
+let canvasW = 0
+let canvasH = 0
+let starNodes: SidebarStarNode[] = []
+
+function rebuildStars() {
+  const aside = sidebarRef.value
+  const canvas = canvasRef.value
+  if (!aside || !canvas) return
+
+  const w = aside.clientWidth
+  const h = aside.clientHeight
+  if (w <= 0 || h <= 0) return
+
+  canvasW = w
+  canvasH = h
+  const dpr = Math.min(window.devicePixelRatio || 1, 2)
+  canvas.width = Math.ceil(w * dpr)
+  canvas.height = Math.ceil(h * dpr)
+  canvasCtx = canvas.getContext('2d')
+  if (!canvasCtx) return
+  canvasCtx.setTransform(dpr, 0, 0, dpr, 0, 0)
+
+  const cols = 3
+  const rows = 8
+  const nodes: SidebarStarNode[] = []
+  for (let r = 0; r < rows; r += 1) {
+    for (let c = 0; c < cols; c += 1) {
+      const idx = r * cols + c
+      const u = (c + 0.5 + Math.sin(r * 2.3 + c * 1.9) * 0.28) / cols
+      const v = (r + 0.5 + Math.cos(c * 2.1 - r * 1.7) * 0.26) / rows
+      const bx = Math.max(14, Math.min(w - 14, w * u))
+      const by = Math.max(18, Math.min(h - 18, h * v))
+      nodes.push({
+        bx,
+        by,
+        x: bx,
+        y: by,
+        ax: 5 + (idx % 4) * 2,
+        ay: 6 + ((idx + 2) % 4) * 2.2,
+        dxPhase: (idx * 1.37) % (Math.PI * 2),
+        dyPhase: (idx * 2.19) % (Math.PI * 2),
+        dxSpeed: 0.00024 + (idx % 3) * 0.00008,
+        dySpeed: 0.0002 + ((idx + 1) % 3) * 0.00007,
+        pulsePhase: (idx * 1.73) % (Math.PI * 2),
+        pulseSpeed: 0.0012 + (idx % 4) * 0.00035,
+        isHub: idx % 5 === 0,
+        isCyan: idx % 3 === 0,
+      })
+    }
+  }
+  starNodes = nodes
+}
+
+function drawStars(now: number) {
+  if (!canvasCtx || canvasW <= 0 || canvasH <= 0) return
+  canvasCtx.clearRect(0, 0, canvasW, canvasH)
+
+  for (let i = 0; i < starNodes.length; i += 1) {
+    const n = starNodes[i]
+    if (reducedMotion) {
+      n.x = n.bx
+      n.y = n.by
+    } else {
+      n.x = n.bx + Math.sin(now * n.dxSpeed + n.dxPhase) * n.ax
+      n.y = n.by + Math.cos(now * n.dySpeed + n.dyPhase) * n.ay
+    }
+  }
+
+  const maxDist = Math.max(115, Math.min(165, canvasH * 0.19))
+  for (let a = 0; a < starNodes.length; a += 1) {
+    const na = starNodes[a]
+    for (let b = a + 1; b < starNodes.length; b += 1) {
+      const nb = starNodes[b]
+      const dist = Math.hypot(na.x - nb.x, na.y - nb.y)
+      if (dist >= maxDist) continue
+      const strength = 1 - dist / maxDist
+      const isAccent = (a + b) % 3 === 0
+      const alpha = (isAccent ? 0.2 : 0.14) * strength
+      canvasCtx.beginPath()
+      canvasCtx.moveTo(na.x, na.y)
+      canvasCtx.lineTo(nb.x, nb.y)
+      canvasCtx.strokeStyle = isAccent
+        ? `rgba(103, 232, 249, ${alpha})`
+        : `rgba(167, 139, 250, ${alpha})`
+      canvasCtx.lineWidth = isAccent ? 0.95 : 0.75
+      canvasCtx.stroke()
+    }
+  }
+
+  for (let i = 0; i < starNodes.length; i += 1) {
+    const n = starNodes[i]
+    const raw = reducedMotion ? 0.45 : (Math.sin(now * n.pulseSpeed + n.pulsePhase) + 1) * 0.5
+    const pulse = Math.pow(raw, 2)
+
+    const haloR = (n.isHub ? 7.5 : 4.2) + pulse * (n.isHub ? 6.5 : 4)
+    const haloAlpha = 0.08 + pulse * 0.24
+    canvasCtx.beginPath()
+    canvasCtx.arc(n.x, n.y, haloR, 0, Math.PI * 2)
+    canvasCtx.fillStyle = n.isCyan
+      ? `rgba(56, 189, 248, ${haloAlpha})`
+      : `rgba(167, 139, 250, ${haloAlpha})`
+    canvasCtx.fill()
+
+    const coreR = (n.isHub ? 2.1 : 1.4) + pulse * 0.7
+    canvasCtx.beginPath()
+    canvasCtx.arc(n.x, n.y, coreR, 0, Math.PI * 2)
+    canvasCtx.fillStyle = n.isCyan
+      ? `rgba(224, 242, 254, ${0.65 + pulse * 0.3})`
+      : `rgba(243, 238, 255, ${0.6 + pulse * 0.32})`
+    canvasCtx.fill()
+  }
+}
+
+function tickStars(now: number) {
+  rafId = null
+  if (layoutStore.sidebarHidden || reducedMotion) return
+  drawStars(now)
+  rafId = requestAnimationFrame(tickStars)
+}
+
+function startLoop() {
+  if (reducedMotion || layoutStore.sidebarHidden || rafId !== null) return
+  rafId = requestAnimationFrame(tickStars)
+}
+
+function stopLoop() {
+  if (rafId !== null) {
+    cancelAnimationFrame(rafId)
+    rafId = null
+  }
+}
+
+watch(
+  () => layoutStore.sidebarHidden,
+  (hidden) => {
+    if (hidden) {
+      stopLoop()
+    } else {
+      rebuildStars()
+      drawStars(performance.now())
+      startLoop()
+    }
+  },
+)
+
+onMounted(() => {
+  reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  if (sidebarRef.value) {
+    resizeObserver = new ResizeObserver(() => {
+      rebuildStars()
+      drawStars(reducedMotion ? 0 : performance.now())
+    })
+    resizeObserver.observe(sidebarRef.value)
+  }
+  rebuildStars()
+  drawStars(0)
+  startLoop()
+})
+
+onBeforeUnmount(() => {
+  stopLoop()
+  resizeObserver?.disconnect()
+})
 </script>
 
 <template>
   <aside
+    ref="sidebarRef"
     class="app-sidebar relative flex h-full w-[var(--sidebar-width)] shrink-0 flex-col select-none overflow-hidden"
     aria-label="主导航栏"
   >
-    <!-- 2K Violet Abstract Tech full-bleed backdrop -->
-    <img
-      :src="sidebarBgUrl"
-      alt=""
+    <!-- Twinkling Neural Constellation Canvas (aligned with LoginView) -->
+    <canvas
+      ref="canvasRef"
+      class="pointer-events-none absolute inset-0 h-full w-full"
       aria-hidden="true"
-      draggable="false"
-      class="pointer-events-none absolute inset-0 h-full w-full object-cover object-bottom"
     />
-    <!-- Gentle readability veil keeping rich violet hue intact -->
+    <!-- Gentle readability aura -->
     <div
       class="pointer-events-none absolute inset-0"
       style="background: var(--sidebar-overlay)"
@@ -271,11 +464,10 @@ function handleChildClick(to: string) {
     <!-- Divider 2: separates navigation tabs & version info -->
     <div class="sidebar-divider relative z-10 mx-4 h-px shrink-0" />
 
-    <!-- Section 3: Version info -->
-    <div class="relative z-10 shrink-0 px-5 py-3.5">
-      <div class="flex items-center justify-between text-[12px]">
-        <span class="tracking-wide text-[var(--sidebar-text-muted)]">Aura Light</span>
-        <span class="font-mono tracking-tight text-[#F3EEFF]/80">v.20261202</span>
+    <!-- Section 3: Brand footer -->
+    <div class="relative z-10 shrink-0 px-5 py-3.5 text-center">
+      <div class="font-mono text-[11px] font-semibold tracking-[0.16em] text-[var(--sidebar-text-muted)]">
+        HENGBAO · SMART CARD
       </div>
     </div>
   </aside>
@@ -283,9 +475,9 @@ function handleChildClick(to: string) {
 
 <style scoped>
 .app-sidebar {
-  background-color: var(--sidebar-bg);
+  background: var(--sidebar-bg);
   border-right: 1px solid var(--sidebar-border-right);
-  box-shadow: 4px 0 22px -10px rgba(32, 18, 66, 0.28);
+  box-shadow: var(--sidebar-shadow-right);
 }
 
 .sidebar-logo-badge {

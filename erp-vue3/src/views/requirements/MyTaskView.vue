@@ -62,7 +62,6 @@ import {
   type DevProcessItem,
   type DevTaskItem,
   type DevUserOption,
-  type DispatchRouteQuery,
   type MyTaskIdentityContext,
   type MyTaskTabKey,
   type PendingDispatchItem,
@@ -112,54 +111,27 @@ const reworkTarget = ref<ReworkableTaskItem | null>(null)
 const terminateOpen = ref(false)
 const terminateTarget = ref<PendingDispatchItem | null>(null)
 
-const detailOpen = ref(false)
-const detailTaskId = ref<string | null>(null)
-const detailEditHint = ref(false)
-
-const dispatchPreviewOpen = ref(false)
-const dispatchPreviewQuery = ref<DispatchRouteQuery | null>(null)
-
-function isRouteRegistered(path: string): boolean {
-  return router.resolve(path).matched.some((record) => record.path === path)
-}
-
-/**
- * 业务处理器集合：Codex 接入真实接口时直接替换此 handlers 实现即可。
- */
 const handlers = createMyTaskHandlers({
   openTaskDetail(row, edit) {
     if (!row.taskId) return
-    const targetPath = '/aux/taskdetail'
-    if (isRouteRegistered(targetPath)) {
-      void router.push({
-        path: targetPath,
-        query: edit ? { taskId: row.taskId, edit: '1' } : { taskId: row.taskId },
-      })
-      return
-    }
-    detailTaskId.value = row.taskId
-    detailEditHint.value = Boolean(edit)
-    detailOpen.value = true
+    void router.push({
+      path: '/aux/taskdetail',
+      query: edit ? { taskId: row.taskId, edit: '1' } : { taskId: row.taskId },
+    })
   },
   openDispatchPage(query) {
-    const targetPath = '/aux/processdispatch'
-    if (isRouteRegistered(targetPath)) {
-      const cleanQuery: Record<string, string> = { groupCode: query.groupCode }
-      if (query.fileId) cleanQuery.fileId = query.fileId
-      if (query.assignId) cleanQuery.assignId = query.assignId
-      if (query.taskId) cleanQuery.taskId = query.taskId
-      if (query.fileName) cleanQuery.fileName = query.fileName
-      if (query.reqCode) cleanQuery.reqCode = query.reqCode
-      if (query.projectId) cleanQuery.projectId = query.projectId
-      if (query.projectName) cleanQuery.projectName = query.projectName
-      if (query.temp) cleanQuery.temp = String(query.temp)
-      if (query.noReq) cleanQuery.noReq = '1'
-      if (query.fileIds) cleanQuery.fileIds = query.fileIds
-      void router.push({ path: targetPath, query: cleanQuery })
-      return
-    }
-    dispatchPreviewQuery.value = query
-    dispatchPreviewOpen.value = true
+    const cleanQuery: Record<string, string> = { groupCode: query.groupCode }
+    if (query.fileId) cleanQuery.fileId = query.fileId
+    if (query.assignId) cleanQuery.assignId = query.assignId
+    if (query.taskId) cleanQuery.taskId = query.taskId
+    if (query.fileName) cleanQuery.fileName = query.fileName
+    if (query.reqCode) cleanQuery.reqCode = query.reqCode
+    if (query.projectId) cleanQuery.projectId = query.projectId
+    if (query.projectName) cleanQuery.projectName = query.projectName
+    if (query.temp) cleanQuery.temp = String(query.temp)
+    if (query.noReq) cleanQuery.noReq = '1'
+    if (query.fileIds) cleanQuery.fileIds = query.fileIds
+    void router.push({ path: '/aux/processdispatch', query: cleanQuery })
   },
 })
 
@@ -2778,8 +2750,6 @@ const closingColumns = computed<DataTableColumns<DevTaskItem>>(() => [
       v-model:temp-dispatch-open="tempDispatchOpen"
       v-model:rework-open="reworkOpen"
       v-model:terminate-open="terminateOpen"
-      v-model:detail-open="detailOpen"
-      v-model:dispatch-preview-open="dispatchPreviewOpen"
       :handlers="handlers"
       :is-industrial-dispatcher="identityContext.isIndustrialDispatcher"
       :my-groups="myGroups"
@@ -2789,9 +2759,6 @@ const closingColumns = computed<DataTableColumns<DevTaskItem>>(() => [
       :report-target="reportTarget"
       :rework-target="reworkTarget"
       :terminate-target="terminateTarget"
-      :detail-task-id="detailTaskId"
-      :detail-edit-hint="detailEditHint"
-      :dispatch-preview-query="dispatchPreviewQuery"
       @mutated="handleModalMutated"
     />
   </div>

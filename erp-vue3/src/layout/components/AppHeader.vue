@@ -27,12 +27,14 @@ async function handleLogout() {
 }
 
 const notices = ref<Notice[]>([])
+const noticeTotal = ref(0)
 const noticeBusy = ref(false)
 const noticeVisible = ref(false)
 const noticeRoutes: Record<string, string> = {
-  '/mytask': '/requirements/mytask',
-  '/auditcenter': '/requirements/audit',
-  '/mysubmit': '/requirements/mysubmit',
+  '/mytask': '/mytask',
+  '/audit': '/audit',
+  '/auditcenter': '/audit',
+  '/mysubmit': '/mysubmit',
 }
 
 async function runNotice(action: () => Promise<void>, showError = true) {
@@ -47,7 +49,11 @@ async function runNotice(action: () => Promise<void>, showError = true) {
   }
 }
 function loadNotices(showError = true) {
-  return runNotice(async () => { notices.value = await workflow.unread() }, showError)
+  return runNotice(async () => {
+    const { total, items } = await workflow.unread()
+    notices.value = items
+    noticeTotal.value = total
+  }, showError)
 }
 onMounted(() => loadNotices(false))
 
@@ -55,8 +61,9 @@ async function openNotice(item: Notice) {
   await runNotice(async () => {
     await workflow.readNotices([String(item.noticeId)])
     notices.value = notices.value.filter((notice) => notice.noticeId !== item.noticeId)
+    noticeTotal.value = Math.max(0, noticeTotal.value - 1)
     const parsed = router.resolve(item.linkPath || '')
-    const path = noticeRoutes[parsed.path]
+    const path = noticeRoutes[parsed.path.replace(/^\/requirements\//, '/')]
     if (path) {
       noticeVisible.value = false
       await router.push({ path, query: parsed.query })
@@ -67,12 +74,13 @@ async function readAllNotices() {
   await runNotice(async () => {
     await workflow.readAllNotices()
     notices.value = []
+    noticeTotal.value = 0
   })
 }
 
 function goToManage() {
-  if (route.path !== '/requirements/manage') {
-    router.push('/requirements/manage')
+  if (route.path !== '/manage') {
+    router.push('/manage')
   } else {
     message.info('当前已在需求管理台账页面')
   }
@@ -81,7 +89,7 @@ function goToManage() {
 
 <template>
   <header
-    class="relative z-20 flex h-[56px] shrink-0 items-center justify-between gap-4 border-b border-[var(--border-hairline)] px-6 backdrop-blur-md"
+    class="relative z-20 flex h-[56px] shrink-0 items-center justify-between gap-4 border-b border-[var(--border-hairline)] px-5 backdrop-blur-md"
     style="background: var(--header-bg)"
   >
     <div class="flex min-w-0 items-center gap-3">
@@ -179,24 +187,27 @@ function goToManage() {
       <n-popover v-model:show="noticeVisible" trigger="click" placement="bottom-end"
         @update:show="show => { if (show) void loadNotices() }">
         <template #trigger>
-          <n-badge :value="notices.length" :show="notices.length > 0" :max="9" :offset="[-4, 4]">
+          <n-badge :value="noticeTotal" :show="noticeTotal > 0" :max="9" :offset="[-4, 4]">
             <n-button size="small" circle quaternary aria-label="查看提醒">
               <template #icon><Bell :size="15" /></template>
             </n-button>
           </n-badge>
         </template>
-        <div class="max-h-80 w-72 overflow-auto">
-          <div class="mb-2 flex items-center justify-between">
+        <div class="max-h-80 w-80 overflow-auto">
+          <div class="mb-2 flex items-center justify-between border-b border-[var(--border-hairline)] pb-2 text-[13px] font-semibold text-[var(--text-primary)]">
             <span>站内通知</span>
-            <n-button v-if="notices.length" size="tiny" text :disabled="noticeBusy" @click="readAllNotices">全部已读</n-button>
+            <n-button v-if="noticeTotal > 0" size="tiny" text type="primary" :disabled="noticeBusy" @click="readAllNotices">全部已读</n-button>
           </div>
-          <button v-for="notice in notices" :key="notice.noticeId" type="button"
-            class="block w-full border-t border-[var(--border-hairline)] py-2 text-left" :disabled="noticeBusy" @click="openNotice(notice)">
-            <span class="block font-medium">{{ notice.title }}</span>
-            <span class="block">{{ notice.content }}</span>
-            <span class="block text-[var(--text-muted)]">{{ formatDateTime(notice.createTime) }}</span>
-          </button>
-          <p v-if="!notices.length">{{ noticeBusy ? '加载中' : '暂无未读通知' }}</p>
+          <div v-if="notices.length" class="space-y-1">
+            <button v-for="notice in notices" :key="notice.noticeId" type="button"
+              class="block w-full rounded-[8px] px-2.5 py-2 text-left transition-colors hover:bg-[var(--card-subtle-bg)]"
+              :disabled="noticeBusy" @click="openNotice(notice)">
+              <span class="block text-[13px] font-medium text-[var(--text-primary)]">{{ notice.title }}</span>
+              <span class="mt-0.5 block text-[12px] leading-snug text-[var(--text-secondary)]">{{ notice.content }}</span>
+              <span class="mt-1 block text-[11px] tabular-nums text-[var(--text-muted)]">{{ formatDateTime(notice.createTime) }}</span>
+            </button>
+          </div>
+          <p v-else class="py-6 text-center text-[12.5px] text-[var(--text-muted)]">{{ noticeBusy ? '加载中…' : '暂无未读通知' }}</p>
         </div>
       </n-popover>
 
@@ -204,7 +215,7 @@ function goToManage() {
         class="flex items-center gap-2 rounded-full border border-[var(--border-hairline)] bg-[var(--card-bg)]/85 py-1 pr-2.5 pl-1.5 shadow-[0_2px_8px_-3px_rgba(15,23,42,0.12)]"
       >
         <div
-          class="flex h-6 w-6 items-center justify-center rounded-full bg-gradient-to-br from-[#6D28D9] to-[#8B5CF6] text-[11px] font-semibold text-white"
+          class="flex h-6 w-6 items-center justify-center rounded-full bg-gradient-to-br from-[var(--brand-primary)] to-[var(--brand-primary-active)] text-[11px] font-semibold text-white"
         >
           {{ userInitial }}
         </div>

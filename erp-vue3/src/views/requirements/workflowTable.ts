@@ -10,6 +10,19 @@ export interface ServerPagination {
   setPageSize: (size: number) => void
 }
 
+export type WorkflowBadgeTone = 'violet' | 'amber' | 'emerald' | 'sky' | 'rose' | 'neutral'
+
+export interface WorkflowColumn<T = any> {
+  title: string
+  text: (row: T) => string | number | null | undefined
+  badgeTone?: (row: T) => WorkflowBadgeTone | undefined
+  width?: string
+  minWidth?: string
+  align?: 'left' | 'center' | 'right'
+  nowrap?: boolean
+  mono?: boolean
+}
+
 export function useWorkflowActions() {
   const message = useMessage()
   const busy = ref(false)
