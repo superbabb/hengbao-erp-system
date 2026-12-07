@@ -78,18 +78,17 @@
       <div class="ind-pick-sep"></div>
 
       <el-form label-width="110px" size="small" class="ind-pick-form">
-        <el-form-item label="已有单">
+        <el-form-item label="已经建立的工业化单">
           <el-select v-model="pickedOrderId" filterable remote clearable
             :remote-method="searchBoundOrders" :loading="boundLoading"
-            placeholder="编号 / 模块 / 需求表" style="width: 100%">
+            placeholder="需求表 / 模块 / 数据类型 / 编号" style="width: 100%">
             <el-option v-for="o in boundOrders" :key="o.paramId"
-              :label="o.industrialCode + ' · ' + o.chipModel + ' · ' + o.dataType"
-              :value="o.paramId" />
+              :label="boundOrderLabel(o)" :value="o.paramId" />
           </el-select>
         </el-form-item>
         <el-form-item>
-          <el-button :disabled="!pickedOrderId" @click="usePickedOrder">用这张单派发</el-button>
-          <el-button @click="openBindDialog">历史任务挂单</el-button>
+          <el-button type="primary" :disabled="!pickedOrderId" @click="usePickedOrder">派发选中的工业化单</el-button>
+          <el-button @click="openBindDialog">为工业化单历史数据绑定需求表</el-button>
         </el-form-item>
       </el-form>
     </div>
@@ -354,8 +353,8 @@
     </div>
 
 
-    <!-- 历史任务挂单：把未绑版本的历史单绑到某版本，并自动收拢该版本的任务 -->
-    <el-dialog custom-class="app-dialog" title="历史任务挂单" :visible.sync="bindVisible"
+    <!-- 为工业化单历史数据绑定需求表：把未绑版本的历史单绑到某版本，并自动收拢该版本的任务 -->
+    <el-dialog custom-class="app-dialog" title="为工业化单历史数据绑定需求表" :visible.sync="bindVisible"
       append-to-body :close-on-click-modal="false" width="520px">
       <el-form label-width="110px" size="small">
         <el-form-item label="未挂单的历史单" required>
@@ -1372,10 +1371,19 @@ export default {
       })
     },
     /* ---------- 态一：选单 / 选表选版本 ---------- */
-    /** 选单下拉：远端搜已绑版本的单 */
+    /** 选单下拉选项文本：需求表（版本）· 模块 · 数据类型 */
+    boundOrderLabel(o) {
+      if (!o) {
+        return ''
+      }
+      const name = o.fileName || o.reqFileName || '（未命名）'
+      const ver = o.versionName ? '（' + o.versionName + '）' : ''
+      return name + ver + ' · ' + (o.chipModel || '--') + ' · ' + (o.dataType || '--')
+    },
+    /** 选单下拉：只列当前需求表下已绑版本的单 */
     searchBoundOrders(kw) {
       this.boundLoading = true
-      listBoundIndOrder(kw || undefined).then(res => {
+      listBoundIndOrder(kw || undefined, this.fileId || undefined).then(res => {
         this.boundOrders = res.data || []
         this.boundLoading = false
       }).catch(() => {

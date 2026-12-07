@@ -463,9 +463,9 @@ public class SysIndParamServiceImpl implements ISysIndParamService
     }
 
     @Override
-    public List<SysIndParam> selectBound(String keyword)
+    public List<SysIndParam> selectBound(String keyword, String fileId)
     {
-        return sysIndParamMapper.selectBound(keyword);
+        return sysIndParamMapper.selectBound(keyword, fileId);
     }
 
     @Override

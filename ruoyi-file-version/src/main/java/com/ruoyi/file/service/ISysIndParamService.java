@@ -62,8 +62,14 @@ public interface ISysIndParamService
     /** 历史遗留：未绑版本的单，供手动挂单下拉 */
     List<SysIndParam> selectUnbound(String keyword);
 
-    /** 已绑版本、未休眠的单：待派发页选单下拉 */
-    List<SysIndParam> selectBound(String keyword);
+    /**
+     * 已绑版本、未休眠的单：待派发页选单下拉。
+     *
+     * @param keyword 编号 / 模块 / 需求表名 模糊匹配
+     * @param fileId  需求表 ID；非空时只返回该表下已挂的单
+     * @return 可派单列表
+     */
+    List<SysIndParam> selectBound(String keyword, String fileId);
 
     /** 该版本在工业化组的组级派发记录；无记录时返回 null */
     java.util.Map<String, Object> findGroupAssign(String fileId, String versionId);

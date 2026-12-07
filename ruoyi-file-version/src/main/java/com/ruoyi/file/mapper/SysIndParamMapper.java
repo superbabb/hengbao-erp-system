@@ -69,8 +69,15 @@ public interface SysIndParamMapper
     /** 未绑定版本的可挂单（历史导入单），用于手动挂单下拉 */
     List<SysIndParam> selectUnbound(@Param("keyword") String keyword);
 
-    /** 已绑版本的可派单，供待派发页选单下拉 */
-    List<SysIndParam> selectBound(@Param("keyword") String keyword);
+    /**
+     * 已绑版本的可派单，供待派发页选单下拉。
+     *
+     * @param keyword 编号 / 模块 / 需求表名 模糊匹配
+     * @param fileId  需求表 ID；非空时只返回该表下已挂的单
+     * @return 可派单列表
+     */
+    List<SysIndParam> selectBound(@Param("keyword") String keyword,
+                                  @Param("fileId") String fileId);
 
     /** 写入变更日志 */
     int insertLog(SysIndParamLog log);
