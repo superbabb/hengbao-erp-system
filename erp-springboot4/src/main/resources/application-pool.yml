@@ -1,0 +1,16 @@
+spring:
+  datasource:
+    # 连接串：主机 / 端口 / 库名全部取自环境变量；
+    # loginTimeout=30 为建立连接超时（秒），socketTimeout=60 为读写超时（秒）；
+    # mssql-jdbc 12 起默认 encrypt=true，SQL Server 用自签证书会导致 PKIX 校验失败，
+    # 故显式 trustServerCertificate=true：保留 TLS 但不校验证书链
+    url: jdbc:sqlserver://${DB_HOST}:${DB_PORT};databaseName=${DB_NAME};encrypt=true;trustServerCertificate=true;loginTimeout=30;socketTimeout=60000
+    # 数据库账号，变量名沿用 AGENTS.md 已定义的一组
+    username: ${DB_UserName}
+    # 数据库口令，含空格时必须由环境变量注入，不写明文
+    password: ${DB_Pass}
+    hikari:
+      # 连接池名称：日志与监控指标中的标识
+      pool-name: HengbaoErp
+      maximum-pool-size: 30
+      connection-timeout: 3000
