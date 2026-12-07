@@ -59,8 +59,8 @@ function handleAfterLeave() {
     <div class="relative z-10 flex min-w-0 flex-1 flex-col overflow-hidden">
       <AppHeader />
 
-      <main ref="mainScrollRef" class="aura-scroll flex-1 overflow-y-auto px-6 py-5">
-        <div class="mx-auto max-w-[1440px]">
+      <main ref="mainScrollRef" class="aura-scroll flex-1 overflow-y-auto px-4 py-4">
+        <div class="mx-auto w-full max-w-[1840px]">
           <RouterView v-slot="{ Component }">
             <Transition name="page-fade-rise" mode="out-in" @after-leave="handleAfterLeave">
               <div :key="route.path" class="page-stage">

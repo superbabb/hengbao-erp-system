@@ -38,7 +38,7 @@ async function inspect(row: ProjectRow) {
 </script>
 
 <template>
-  <div class="p-5">
+  <div class="space-y-4">
     <WorkflowTable :rows="rows" :columns="columns" :row-key="row => row.projectId" :pagination="pagination" :loading="loading">
       <template #toolbar>
         <n-input v-model:value="name" class="!w-56" placeholder="项目名称" aria-label="项目名称" @keyup.enter="load(1)" />

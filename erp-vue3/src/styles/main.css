@@ -88,20 +88,69 @@
   background-color: var(--n-merged-td-color-hover, var(--table-row-hover-bg));
 }
 
-.aura-native-table thead tr {
+.n-table.aura-native-table {
+  --n-th-padding: 12px 16px;
+  --n-td-padding: 13px 16px;
+  --n-font-size: 13.5px;
+  --n-th-color: var(--table-header-bg);
+  --n-td-color: var(--table-row-bg);
+  --n-td-color-striped: var(--table-row-striped-bg);
+  --n-border-color: var(--border-hairline);
+  --n-th-text-color: var(--text-secondary);
+  --n-td-text-color: var(--text-primary);
+}
+
+.aura-native-table thead tr,
+.aura-native-table thead th {
   background-color: var(--table-header-bg);
 }
 
-.aura-native-table tbody tr {
+.n-table.aura-native-table thead th {
+  padding: 12px 16px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.45;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.aura-native-table tbody tr,
+.aura-native-table tbody td {
   background-color: var(--table-row-bg);
   transition: background-color 0.15s ease;
 }
 
-.aura-native-table tbody tr:nth-child(even) {
+.n-table.aura-native-table tbody td {
+  padding: 13px 16px;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--text-primary);
+  vertical-align: middle;
+}
+
+.n-table.aura-native-table th.aura-col-index,
+.n-table.aura-native-table td.aura-col-index {
+  width: 64px;
+  min-width: 64px;
+  text-align: center;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+
+.n-table.aura-native-table th.aura-col-actions,
+.n-table.aura-native-table td.aura-col-actions {
+  width: 1%;
+  white-space: nowrap;
+}
+
+.aura-native-table tbody tr:nth-child(even),
+.aura-native-table tbody tr:nth-child(even) > td {
   background-color: var(--table-row-striped-bg);
 }
 
-.aura-native-table tbody tr:hover {
+.aura-native-table tbody tr:hover,
+.aura-native-table tbody tr:hover > td {
   background-color: var(--table-row-hover-bg);
 }
 
@@ -210,12 +259,12 @@
 }
 
 .aura-scroll::-webkit-scrollbar-thumb {
-  background: rgba(86, 77, 114, 0.18);
+  background: rgba(30, 41, 72, 0.16);
   border-radius: 999px;
 }
 
 .aura-scroll::-webkit-scrollbar-thumb:hover {
-  background: rgba(109, 40, 217, 0.34);
+  background: color-mix(in srgb, var(--brand-primary) 38%, transparent);
 }
 
 .sidebar-scroll::-webkit-scrollbar {

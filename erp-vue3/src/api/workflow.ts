@@ -59,6 +59,7 @@ export interface Assignment extends NamedFile {
   assignTime?: string
   assignLevel?: string
   devUserId?: string
+  taskTotal?: number
   processStatus?: string
   devFinishTime?: string
 }
@@ -92,6 +93,27 @@ export interface Notice {
   content?: string
   createTime?: string
   linkPath?: string
+}
+interface UnreadNotices {
+  total: number
+  items: Notice[]
+}
+export interface ComboMemberItem {
+  fileId: string
+  fileName?: string
+  originalName?: string
+}
+export interface ComboSummary {
+  comboId: string
+  comboLabel?: string
+  comboKey?: string
+  elemCount?: number
+  industrialCode?: string
+  status?: string
+  items?: ComboMemberItem[]
+}
+export interface ComboDetail extends ComboSummary {
+  items: ComboMemberItem[]
 }
 
 const prefix = '/system/file'
@@ -138,13 +160,14 @@ export const workflow = {
     service.post<unknown, ApiResponse>(prefix + '/req/assign/reassign', { assignId, newDevUserId, remark }),
   closeAssignment: (assignId: string, remark: string) =>
     service.post<unknown, ApiResponse>(prefix + '/req/assign/close', { assignId, remark }),
-  assignments: (fileId: string) => read<Assignment[]>(`/req/assign/list/${id(fileId)}`),
   dataLines: (done: '0' | '1') => read<Assignment[]>('/req/data/list', { done }),
   softwareTask: (taskId: string, kind: 'instruction' | 'requirements') =>
     downloadFileResponse(`/req/softwareTask/download/${id(taskId)}/${kind}`, kind === 'instruction' ? '软件开发任务指示书.docx' : '软件开发任务需求列表.docx'),
   allAttachments: (taskId: string) => downloadFileResponse(`/req/task/allAttachZip/${id(taskId)}`, '任务附件.zip'),
   dispatchOverview: (params: Query) => page<DispatchRow>('/dispatch-overview/list', params),
-  dispatchLines: (fileId: string) => read<Assignment[]>('/dispatch-overview/lines', { fileId }),
+  dispatchLines: (fileId: string, includeStaff: boolean) => read<Assignment[]>('/dispatch-overview/lines', {
+    fileId, includeStaff: includeStaff ? 'true' : undefined,
+  }),
   processHistory: (taskId: string) => read<Array<{ histId: string; processId: string; processName?: string; processCode?: string; devFinishTime?: string; archivedTime?: string; devRemark?: string; attachName?: string }>>(`/devtask/processHistory/${id(taskId)}`),
   taskAttachment: (taskId: string) => downloadFileResponse(`/devtask/attach/${id(taskId)}`, '任务附件'),
   attachable: (taskId: string, keyword: string) => read<TaskDetailFileItem[]>(`/devtask/searchAttachable/${id(taskId)}`, { keyword }),
@@ -168,7 +191,19 @@ export const workflow = {
   projectFiles: (projectId: string, groupCode?: string) => read<NamedFile[]>('/project/files', { projectId, groupCode }),
   projectStatus: (projectId: string) => read<ProjectRow>('/project/status', { projectId }),
   fileUsers: () => read<Array<{ userId: string; userName: string; nickName?: string }>>('/users'),
-  unread: () => service.get<unknown, ApiResponse<Notice[]>>('/system/notice/unread').then((response) => response.data ?? []),
+  unread: () => service.get<unknown, ApiResponse<UnreadNotices>>('/system/notice/unread').then((response) => ({
+    total: response.data?.total ?? 0,
+    items: response.data?.items ?? [],
+  })),
   readNotices: (ids: string[]) => service.put<unknown, ApiResponse>('/system/notice/read', { ids }),
   readAllNotices: () => service.put<unknown, ApiResponse>('/system/notice/readAll'),
+  combosByFile: (fileId: string) => read<ComboSummary[]>(`/combo/byFile/${id(fileId)}`),
+  comboDetail: (comboId: string) => read<ComboDetail>(`/combo/detail/${id(comboId)}`),
+  assignComboWithGroups: (comboId: string, groupCodes: string[], remark: string) =>
+    service.post<unknown, ApiResponse>(prefix + '/combo/assignWithGroups', { comboId, groupCodes, remark }),
+  assignComboBatch: (comboIds: string[], remark: string) =>
+    service.post<unknown, ApiResponse<{ results?: Array<{ comboId?: string; ok?: boolean; msg?: string }> }>>(
+      prefix + '/combo/assignBatch',
+      { comboIds, remark },
+    ),
 }

@@ -8,7 +8,7 @@ import { useAuthStore } from '@/stores/auth'
 import { formatDateTime } from '@/utils/dateTime'
 import { getRowDisplayName, type RequirementFileRow } from './manage.types'
 import WorkflowTable from './WorkflowTable.vue'
-import { useWorkflowActions, useWorkflowPage } from './workflowTable'
+import { useWorkflowActions, useWorkflowPage, type WorkflowBadgeTone } from './workflowTable'
 
 const auth = useAuthStore()
 const route = useRoute()
@@ -25,11 +25,26 @@ const { rows, pagination, loading, load } = useWorkflowPage((pageNum, pageSize) 
   auth.hasPermission('system:file:req:mysubmit')
     ? workflow.submissions({ pageNum, pageSize, auditStatus: status.value || undefined, fileName: name.value.trim(), projectName: project.value.trim() })
     : Promise.resolve({ rows: [], total: 0 }))
+function statusTone(row: RequirementFileRow): WorkflowBadgeTone | undefined {
+  const code = row.latestVersionAuditStatus || row.auditStatus
+  if (code === '10') return 'sky'
+  if (code === '20') return 'rose'
+  if (code === '30' || code === '40' || code === '60') return 'emerald'
+  if (code === '50') return 'violet'
+  return undefined
+}
+
 const columns = [
-  { title: '需求表', text: getRowDisplayName },
-  { title: '项目', text: (row: RequirementFileRow) => row.projectName || '—' },
-  { title: '状态', text: (row: RequirementFileRow) => statuses.find((option) => option.value === (row.latestVersionAuditStatus || row.auditStatus))?.label || '—' },
-  { title: '提交时间', text: (row: RequirementFileRow) => formatDateTime(row.createTime) },
+  { title: '需求表', text: getRowDisplayName, minWidth: '240px' },
+  { title: '项目', text: (row: RequirementFileRow) => row.projectName || '—', minWidth: '150px' },
+  {
+    title: '状态',
+    text: (row: RequirementFileRow) => statuses.find((option) => option.value === (row.latestVersionAuditStatus || row.auditStatus))?.label || '—',
+    badgeTone: statusTone,
+    width: '140px',
+    nowrap: true,
+  },
+  { title: '提交时间', text: (row: RequirementFileRow) => formatDateTime(row.createTime), width: '185px', nowrap: true, mono: true },
 ]
 const open = ref(false)
 const target = ref<RequirementFileRow>()
@@ -108,7 +123,7 @@ async function trace(row: RequirementFileRow) {
 </script>
 
 <template>
-  <div class="space-y-4 p-5">
+  <div class="space-y-4">
     <WorkflowTable :rows="rows" :columns="columns" :row-key="row => row.fileId" :pagination="pagination" :loading="loading">
       <template #toolbar>
         <n-button v-if="auth.hasPermission('system:file:req:submit')" type="primary" @click="edit()">提交需求</n-button>
@@ -120,9 +135,9 @@ async function trace(row: RequirementFileRow) {
         </template>
       </template>
       <template #actions="{ row }">
-        <n-button v-if="isEditable(row)" size="small" @click="edit(row)">修改</n-button>
-        <n-button v-if="auth.hasPermission('system:file:list')" size="small" :disabled="busy" @click="trace(row)">审核记录</n-button>
-        <n-button v-if="auth.hasPermission('system:file:download') && row.auditStatus >= '40'" size="small" :disabled="busy"
+        <n-button v-if="isEditable(row)" size="small" class="aura-tbl-btn aura-tbl-btn--warning" @click="edit(row)">修改</n-button>
+        <n-button v-if="auth.hasPermission('system:file:list')" size="small" class="aura-tbl-btn aura-tbl-btn--neutral" :disabled="busy" @click="trace(row)">审核记录</n-button>
+        <n-button v-if="auth.hasPermission('system:file:download') && row.auditStatus >= '40'" size="small" class="aura-tbl-btn aura-tbl-btn--primary" :disabled="busy"
           @click="run(() => downloadFileResponse('/download/' + encodeURIComponent(row.fileId), getRowDisplayName(row)))">下载</n-button>
       </template>
     </WorkflowTable>

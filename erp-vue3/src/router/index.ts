@@ -10,8 +10,19 @@ export interface AppRouteMeta {
   moduleKey?: string
   public?: boolean
   permissions?: string[]
+  requiredPermissions?: string[]
   dataOverview?: boolean
 }
+
+const legacyPaths = [
+  'manage',
+  'mysubmit',
+  'mytask',
+  'dispatch',
+  'dispatch-overview',
+  'audit',
+  'log',
+]
 
 const routes: RouteRecordRaw[] = [
   {
@@ -38,7 +49,7 @@ const routes: RouteRecordRaw[] = [
         } satisfies AppRouteMeta,
       },
       {
-        path: 'requirements/manage',
+        path: 'manage',
         name: 'RequirementsManage',
         component: () => import('@/views/requirements/ManageView.vue'),
         meta: {
@@ -47,7 +58,7 @@ const routes: RouteRecordRaw[] = [
         } satisfies AppRouteMeta,
       },
       {
-        path: 'requirements/mytask',
+        path: 'mytask',
         name: 'MyTasks',
         component: () => import('@/views/requirements/MyTaskView.vue'),
         meta: {
@@ -57,7 +68,7 @@ const routes: RouteRecordRaw[] = [
         } satisfies AppRouteMeta,
       },
       {
-        path: 'requirements/mysubmit',
+        path: 'mysubmit',
         name: 'MySubmissions',
         component: () => import('@/views/requirements/SubmissionView.vue'),
         meta: { title: '我的提交', permissions: ['system:file:req:mysubmit', 'system:file:req:submit'] } satisfies AppRouteMeta,
@@ -72,10 +83,10 @@ const routes: RouteRecordRaw[] = [
         path: 'aux/replacereq',
         name: 'ReplaceArchive',
         component: () => import('@/views/requirements/ReplaceArchiveView.vue'),
-        meta: { title: '替换归档件', permissions: ['system:file:check:audit'] } satisfies AppRouteMeta,
+        meta: { title: '替换归档件', requiredPermissions: ['system:file:check:audit', 'system:file:list'] } satisfies AppRouteMeta,
       },
       {
-        path: 'requirements/log',
+        path: 'log',
         name: 'FileBusinessLog',
         component: () => import('@/views/requirements/FileLogView.vue'),
         meta: { title: '文件业务日志', permissions: ['system:file:operlog:list'] } satisfies AppRouteMeta,
@@ -92,7 +103,7 @@ const routes: RouteRecordRaw[] = [
         } satisfies AppRouteMeta,
       },
       {
-        path: 'requirements/dispatch',
+        path: 'dispatch',
         name: 'RequirementsDispatch',
         component: () => import('@/views/requirements/ProcessDispatchView.vue'),
         meta: {
@@ -103,7 +114,7 @@ const routes: RouteRecordRaw[] = [
         } satisfies AppRouteMeta,
       },
       {
-        path: 'requirements/dispatch-overview',
+        path: 'dispatch-overview',
         name: 'DispatchOverview',
         component: () => import('@/views/requirements/DispatchOverviewView.vue'),
         meta: {
@@ -116,7 +127,7 @@ const routes: RouteRecordRaw[] = [
         } satisfies AppRouteMeta,
       },
       {
-        path: 'requirements/audit',
+        path: 'audit',
         name: 'AuditCenter',
         component: () => import('@/views/requirements/AuditCenterView.vue'),
         meta: {
@@ -138,32 +149,67 @@ const routes: RouteRecordRaw[] = [
         } satisfies AppRouteMeta,
       },
       {
+        path: 'aux/assignpublish',
+        name: 'AssignPublish',
+        component: () => import('@/views/requirements/AssignPublishView.vue'),
+        meta: {
+          title: '单派单与组合派发',
+          group: '审批中心',
+          subtitle: '按数据组、系统组与工业化组合统一下发',
+          permissions: ['system:file:check:audit'],
+        } satisfies AppRouteMeta,
+      },
+      {
         path: 'system/user',
         name: 'SystemUser',
-        component: () => import('@/views/common/ModulePlaceholder.vue'),
+        component: () => import('@/views/system/UserManageView.vue'),
         meta: {
           title: '用户管理',
           group: '系统管理',
-          subtitle: '组织成员、部门归属与账号启用状态维护',
+          subtitle: '系统账号维护、状态控制与角色分配',
           moduleKey: 'system-user',
+          permissions: ['system:user:list'],
         } satisfies AppRouteMeta,
       },
       {
         path: 'system/role',
         name: 'SystemRole',
-        component: () => import('@/views/common/ModulePlaceholder.vue'),
+        component: () => import('@/views/system/RoleManageView.vue'),
         meta: {
           title: '角色管理',
           group: '系统管理',
-          subtitle: '菜单功能权限与生产组数据范围配置',
+          subtitle: '角色权限字符维护、权限码核对与成员管理',
           moduleKey: 'system-role',
+          permissions: ['system:role:list'],
         } satisfies AppRouteMeta,
       },
     ],
   },
+  ...legacyPaths.map((path) => ({
+    path: `/requirements/${path}`,
+    redirect: `/${path}`,
+  })),
+  {
+    path: '/assignpublish',
+    redirect: '/aux/assignpublish',
+  },
+  {
+    path: '/403',
+    name: 'Forbidden',
+    component: () => import('@/views/common/RouteResultView.vue'),
+    props: { status: '403' },
+    meta: { title: '无权访问', public: true } satisfies AppRouteMeta,
+  },
+  {
+    path: '/404',
+    name: 'NotFound',
+    component: () => import('@/views/common/RouteResultView.vue'),
+    props: { status: '404' },
+    meta: { title: '页面不存在', public: true } satisfies AppRouteMeta,
+  },
   {
     path: '/:pathMatch(.*)*',
-    redirect: '/dashboard',
+    redirect: '/404',
   },
 ]
 
@@ -176,17 +222,13 @@ const router = createRouter({
 router.beforeEach(async (to) => {
   const authStore = useAuthStore()
   const isPublic = Boolean(to.meta?.public)
+  if (isPublic) return to.path === '/login' && authStore.isAuthenticated ? '/dashboard' : true
 
   if (!authStore.isAuthenticated) {
-    if (isPublic) return true
     return {
       path: '/login',
       query: to.fullPath && to.fullPath !== '/dashboard' ? { redirect: to.fullPath } : undefined,
     }
-  }
-
-  if (to.path === '/login') {
-    return '/dashboard'
   }
 
   if (!authStore.sessionLoaded) {
@@ -201,7 +243,7 @@ router.beforeEach(async (to) => {
     }
   }
 
-  if (!canOpenRoute(to.meta, authStore)) return '/dashboard'
+  if (!canOpenRoute(to.meta, authStore)) return '/403'
   return true
 })
 

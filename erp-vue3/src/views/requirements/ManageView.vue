@@ -86,7 +86,7 @@ const permissions = computed<ManagePermissions>(() => ({
   canInvalid: can('invalid'),
   canVersionList: can('version:list'),
   canUploadVersion: can('version'),
-  canReplace: can('check:audit') && router.resolve(replacePath).matched.some((route) => route.path === replacePath),
+  canReplace: can('check:audit') && can('list') && router.resolve(replacePath).matched.some((route) => route.path === replacePath),
   canToggleInvalid: isAdmin.value,
   isAdmin: isAdmin.value,
 }))
@@ -559,21 +559,21 @@ function getFileVisualMeta(row: RequirementFileRow) {
   if (row.isFolder === '1') {
     return {
       icon: Folder,
-      boxClass: 'bg-amber-500/12 text-amber-500',
+      boxClass: 'bg-[var(--status-warning-bg)] text-[var(--status-warning-text)]',
     }
   }
   const ext = (row.fileType || '').toLowerCase()
   if (ext === 'pdf') {
-    return { icon: FileText, boxClass: 'bg-rose-500/12 text-rose-500' }
+    return { icon: FileText, boxClass: 'bg-[var(--status-danger-bg)] text-[var(--status-danger-text)]' }
   }
   if (ext === 'doc' || ext === 'docx') {
-    return { icon: FileText, boxClass: 'bg-sky-500/12 text-sky-500' }
+    return { icon: FileText, boxClass: 'bg-[var(--status-info-bg)] text-[var(--status-info-text)]' }
   }
   if (ext === 'xls' || ext === 'xlsx') {
-    return { icon: FileSpreadsheet, boxClass: 'bg-emerald-500/12 text-emerald-500' }
+    return { icon: FileSpreadsheet, boxClass: 'bg-[var(--status-success-bg)] text-[var(--status-success-text)]' }
   }
   if (ext === 'zip' || ext === 'rar' || ext === '7z') {
-    return { icon: FileArchive, boxClass: 'bg-amber-500/12 text-amber-500' }
+    return { icon: FileArchive, boxClass: 'bg-[var(--status-warning-bg)] text-[var(--status-warning-text)]' }
   }
   return {
     icon: File,
@@ -706,7 +706,7 @@ const columns = computed<DataTableColumns<RequirementFileRow>>(() => [
             row.isFolder !== '1' && row.currentVersionNumber
               ? h(
                   NTag,
-                  { size: 'tiny', bordered: false, type: 'info' },
+                  { size: 'tiny', bordered: false },
                   { default: () => `v${row.currentVersionNumber}` },
                 )
               : null,
@@ -717,7 +717,7 @@ const columns = computed<DataTableColumns<RequirementFileRow>>(() => [
                   'span',
                   {
                     class:
-                      'rounded-[5px] bg-[var(--brand-tint-bg)] px-1.5 py-0.2 font-mono text-[11px] font-medium text-[var(--brand-primary)]',
+                      'rounded-[5px] border border-[var(--border-hairline)] bg-[var(--card-subtle-bg)] px-1.5 py-0.2 font-mono text-[11px] font-medium text-[var(--text-secondary)]',
                   },
                   row.reqCode,
                 )
@@ -770,7 +770,7 @@ const columns = computed<DataTableColumns<RequirementFileRow>>(() => [
         restCount > 0
           ? h(
               NTag,
-              { size: 'tiny', bordered: false, type: 'primary' },
+              { size: 'tiny', bordered: false },
               { default: () => `+${restCount}` },
             )
           : null,
@@ -890,8 +890,7 @@ const columns = computed<DataTableColumns<RequirementFileRow>>(() => [
                   {
                     size: 'tiny',
                     secondary: true,
-                    type: 'primary',
-                    class: 'aura-tbl-btn aura-tbl-btn--primary',
+                    class: 'aura-tbl-btn aura-tbl-btn--neutral',
                     onClick: () => void handleDownloadFile(row),
                   },
                   {
@@ -961,8 +960,7 @@ const columns = computed<DataTableColumns<RequirementFileRow>>(() => [
                 {
                   size: 'tiny',
                   secondary: true,
-                  type: 'primary',
-                  class: 'aura-tbl-btn aura-tbl-btn--primary',
+                  class: 'aura-tbl-btn aura-tbl-btn--neutral',
                   disabled: row.deleteFlag === '1' || row.currentVersionDeleteFlag === '1',
                   onClick: () => void handleDownloadFile(row),
                 },
@@ -1115,7 +1113,6 @@ function rowProps(row: RequirementFileRow) {
               :key="lbl"
               size="tiny"
               :bordered="false"
-              type="primary"
             >
               {{ lbl }}
             </n-tag>
@@ -1172,7 +1169,7 @@ function rowProps(row: RequirementFileRow) {
             </template>
           </n-input>
 
-          <n-button size="small" type="primary" secondary @click="handleSearch">
+          <n-button size="small" secondary @click="handleSearch">
             搜索
           </n-button>
 
@@ -1338,13 +1335,13 @@ function rowProps(row: RequirementFileRow) {
         <div class="hidden items-center gap-2 text-[11.5px] text-[var(--text-muted)] sm:flex">
           <span>状态说明：</span>
           <span class="inline-flex items-center gap-1">
-            <span class="h-1.5 w-1.5 rounded-full bg-amber-500" />待审 / 作废申请
+            <span class="h-1.5 w-1.5 rounded-full bg-[var(--status-warning-text)]" />待审 / 作废申请
           </span>
           <span class="inline-flex items-center gap-1">
-            <span class="h-1.5 w-1.5 rounded-full bg-emerald-500" />已完成
+            <span class="h-1.5 w-1.5 rounded-full bg-[var(--status-success-text)]" />已完成
           </span>
           <span class="inline-flex items-center gap-1">
-            <span class="h-1.5 w-1.5 rounded-full bg-rose-500" />已作废 / 驳回
+            <span class="h-1.5 w-1.5 rounded-full bg-[var(--status-danger-text)]" />已作废 / 驳回
           </span>
         </div>
       </div>

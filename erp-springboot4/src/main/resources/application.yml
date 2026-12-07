@@ -1,0 +1,65 @@
+spring:
+  application:
+    # 服务名：日志、监控指标中的应用标识
+    name: hengbao-erp
+
+  config:
+    import: "classpath:application-pool.yml"
+
+  threads:
+    virtual:
+      enabled: true
+
+  servlet:
+    multipart:
+      max-file-size: 512MB
+      max-request-size: 1024MB
+
+  data:
+    # Redis（Boot 4 前缀为 spring.data.redis），用于登录会话与令牌
+    redis:
+      # 主机，缺省 localhost
+      host: ${REDIS_HOST:localhost}
+      # 端口，缺省 6379
+      port: ${REDIS_PORT:6379}
+      # 口令，缺省空（本地无密码时使用）
+      password: ${REDIS_PASSWORD:}
+
+  jackson:
+    # 序列化时区，接口时间按东八区输出
+    time-zone: Asia/Shanghai
+
+server:
+  # 服务端口，缺省 8081；与旧后端 8080 区分，便于双跑比对
+  port: ${ERP_PORT:8081}
+
+erp:
+  files:
+    root: ${ERP_FILE_ROOT:}
+    task-template-dir: ${ERP_TASK_TEMPLATE_DIR:}
+  session:
+    # JWT 签名密钥，必须由环境变量注入，不设缺省值
+    secret: ${JWT_SECRET}
+    # 令牌有效期，同时作为 Redis 会话的过期时间
+    timeout: ${ERP_SESSION_TIMEOUT:720m}
+  login:
+    max-retries: ${ERP_PASSWORD_MAX_RETRIES:5}
+    lock-time: ${ERP_PASSWORD_LOCK_TIME:10m}
+
+svn:
+  enabled: ${SVN_ENABLED:false}
+  base-url: ${SVN_BASE_URL:}
+  username: ${SVN_USERNAME:}
+  password: ${SVN_PASSWORD:}
+  allowed-prefixes: ${SVN_ALLOWED_PREFIXES:}
+
+mybatis-plus:
+  configuration:
+    # 库字段下划线命名自动映射到实体驼峰属性（如 file_id → fileId）
+    map-underscore-to-camel-case: true
+
+pagehelper:
+  # 分页方言：SQL Server
+  helperDialect: sqlserver
+  # 页码超出范围时取最近的有效页（首页或末页），不返回空列表
+  reasonable: true

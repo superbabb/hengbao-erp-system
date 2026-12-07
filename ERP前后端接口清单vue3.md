@@ -1,8 +1,8 @@
 # ERP 前后端接口清单（Vue 3）
 
-版本：v1.1（2026-12-04）
+版本：v1.7（2026-12-05）
 联调环境：`http://196.97.97.217:8080`，账号 `admin`
-联调状态：五个页面的**只读**接口已于 2026-12-04 08:35 起实测通过（HTTP 200 / code 200），响应示例均为真实返回；写操作未执行
+历史联调状态：2026-12-04 五个页面的只读接口实测通过（HTTP 200 / code 200）。JDK 25 新后端本轮接口已实现，待构建和联调。
 
 正文记录已接入真实后端的 Vue 3 页面、接口契约和联调结果。未迁移业务的全量映射见 [ERP 前后端接口清单（Vue 2）](./ERP前后端接口清单vue2.md)。
 
@@ -12,9 +12,9 @@
 | --- | --- | --- | --- | --- |
 | 登录 | `/login` | `views/login/LoginView.vue` | `api/auth.ts` | 已迁移，已联调 |
 | 首页总览 | `/dashboard` | `views/dashboard/index.vue` | `api/home.ts` | 已迁移，已联调 |
-| 需求库 | `/requirements/manage` | `views/requirements/ManageView.vue` | `api/requirements.ts` | 已迁移，已联调 |
-| 我的任务 | `/requirements/mytask` | `views/requirements/MyTaskView.vue` | `api/mytask.ts` | 已迁移，已联调 |
-| 工序派发 | `/requirements/dispatch`、`/aux/processdispatch` | `views/requirements/ProcessDispatchView.vue` | `api/processDispatch.ts` | 已迁移，已联调 |
+| 需求库 | `/manage` | `views/requirements/ManageView.vue` | `api/requirements.ts` | 已迁移，已联调 |
+| 我的任务 | `/mytask` | `views/requirements/MyTaskView.vue` | `api/mytask.ts` | 已迁移，已联调 |
+| 工序派发 | `/dispatch`、`/aux/processdispatch` | `views/requirements/ProcessDispatchView.vue` | `api/processDispatch.ts` | 已迁移，已联调 |
 
 本轮新增的页面及接口见「本轮迁移结果」。用户管理、角色管理属于若依系统管理模块。
 
@@ -30,6 +30,12 @@
 | 生产 | 部署侧反向代理 | — |
 
 开发端口为 `5174`。本机联调可通过 `erp-vue3/.env.development.local` 覆盖 `VITE_API_TARGET=http://127.0.0.1:8080`。Vite 转发时去掉 API 前缀，生产环境由反向代理转发，并配置 Vue Router history 模式的页面回退。
+
+### 页面路由
+
+侧栏业务页使用 `/manage`、`/mysubmit`、`/mytask`、`/dispatch`、`/dispatch-overview`、`/audit`、`/log`。对应旧 `/requirements/*` 地址会跳转并保留查询参数和锚点。任务详情、替换归档件和工序派发的 `/aux/*` 深链继续可用。权限不足进入 `/403`，未知地址进入 `/404`。
+
+使用 Nginx 部署静态页面时，页面路由配置 `try_files $uri $uri/ /index.html;`，API 路径继续交给现有代理。
 
 ### 0.2 认证
 
@@ -649,17 +655,17 @@ assignedGroups, taskId, taskNo, taskFileCount, devUser...
 
 ---
 
-## 附：本轮迁移结果（42 条）
+## 附：本轮迁移结果
 
-本轮核对原待迁移的 46 条接口。42 条已接入 Vue 3 的页面和操作入口，按现行流程保留 4 条旧操作未启用。本节各组除 I 组及 L 组中标为「保留」的条目外，均已完成代码接线。验证为本地模拟和构建，沿用前文已实测记录的范围。
+原 46 条待迁移接口中有 42 条完成接线，另 4 条沿用现行流程。后端更新后，旧派发记录接口已下线，Vue 3 复用现有派发明细接口。下表保留原迁移入口和本轮契约调整。
 
 | 入口 | 路由或位置 | 接入内容 |
 | --- | --- | --- |
-| 我的提交 | `/requirements/mysubmit` | 提交、修改、系列预检和提交列表 |
-| 审批中心 | `/requirements/audit` | 需求审核归档、派到组、文件作废审核 |
-| 所有派发 | `/requirements/dispatch-overview` | 派发详情、组级关闭、人员换派和数据组收取台账 |
+| 我的提交 | `/mysubmit` | 提交、修改、系列预检和提交列表 |
+| 审批中心 | `/audit` | 需求审核归档、派到组、文件作废审核 |
+| 所有派发 | `/dispatch-overview` | 派发详情、组级关闭、人员换派和数据组收取台账 |
 | 任务详情 | `/aux/taskdetail?taskId=…` | 当前及历史工序、文件和附件、任务编辑、工业化撤销重派 |
-| 文件业务日志 | `/requirements/log` | 人员筛选、详情、统计、导出、删除和清空 |
+| 文件业务日志 | `/log` | 人员筛选、详情、统计、导出、删除和清空 |
 | 替换归档件 | `/aux/replacereq` | 候选查找、归档信息和替换上传 |
 | 项目管理 | `/project` | 项目列表、关联需求和进度 |
 | 站内通知 | 顶栏铃铛 | 未读列表、单条已读及全部已读 |
@@ -679,7 +685,7 @@ assignedGroups, taskId, taskNo, taskFileCount, devUser...
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/system/file/req/auditCenter/list` | 列表，`auditTab` 取 `pending` / `checked` / `toAssign` / `assigned` |
+| GET | `/system/file/req/auditCenter/list` | 列表，`auditTab` 取 `pending` / `checked` / `toAssign` / `assigned`。`assigned` 返回当前审核人最近一次组级派发的 `assignTime` |
 | POST | `/system/file/check` | 审核，`checkResult` 用 `"1"` 通过、`"2"` 驳回 |
 | POST | `/system/file/req/archive` | 归档：`targetPath`、`projectName`、`tags`，并入已有需求传 `mergeIntoFileId` |
 | GET | `/system/file/req/mergeTargets/{parentId}` | 取可并入的目标需求 |
@@ -696,14 +702,14 @@ assignedGroups, taskId, taskNo, taskFileCount, devUser...
 | GET | `/system/file/audit/file/{fileId}` |
 | PUT | `/system/file/audit/audit/{auditId}` |
 
-### D. 派到组与组内分派（7 条）· vue2 `fileversion/dispatch/`
+### D. 派到组与组内分派 · vue2 `fileversion/dispatch/`
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | POST | `/system/file/req/assignGroup` | 审核通过后派到组：`fileId`、`groupCodes`、`requirementList` |
 | POST | `/system/file/req/assign/reassign` | 组内换人 |
 | POST | `/system/file/req/assign/close` | 关闭某条线 |
-| GET | `/system/file/req/assign/list/{fileId}` | 某需求的派发记录 |
+| GET | `/system/file/req/assign/list/{fileId}` | 已下线。「所有派发」改用 `/system/file/dispatch-overview/lines`，审批中心从列表读取派发时间 |
 | GET | `/system/file/req/data/list` | 数据组任务列表 |
 | GET | `/system/file/req/softwareTask/download/{taskId}/{kind}` | 软件任务附件下载 |
 | GET | `/system/file/req/task/allAttachZip/{taskId}` | 任务全部附件打包（与已接入的单工序 `attachZip` 不是同一个） |
@@ -714,6 +720,8 @@ assignedGroups, taskId, taskNo, taskFileCount, devUser...
 | --- | --- |
 | GET | `/system/file/dispatch-overview/list` |
 | GET | `/system/file/dispatch-overview/lines` |
+
+明细按 `fileId` 查询，默认返回组级和组合行。`includeStaff=true` 且账号具有 `system:file:list` 和 `system:file:assign:staff` 时，额外返回可供换人判断的人员级记录，含 `assignLevel`、`devUserId` 和 `devUserNickName`。组合行不参与组级关闭或人员换派。
 
 ### F. 任务详情补充（5 条）· vue2 `fileversion/taskdetail/`
 
@@ -738,6 +746,8 @@ assignedGroups, taskId, taskNo, taskFileCount, devUser...
 `GET /system/file/operlog/list` 已被派发页使用，文件业务日志页复用该接口。
 
 ### H. 替换归档件（3 条）
+
+Vue 3 页面同时要求 `system:file:list` 和 `system:file:check:audit`。
 
 | 方法 | 路径 |
 | --- | --- |
@@ -764,7 +774,7 @@ assignedGroups, taskId, taskNo, taskFileCount, devUser...
 
 ### K. 站内通知（3 条）
 
-顶栏铃铛读取未读通知。旧版任务、审批和提交链接映射到对应的 Vue 3 路由。
+未读接口返回 `data: { total, items }`。顶栏角标取总数，列表取 `items`（最多 50 条）。旧版任务、审批和提交链接映射到对应的 Vue 3 路由。
 
 | 方法 | 路径 |
 | --- | --- |
@@ -795,6 +805,26 @@ assignedGroups, taskId, taskNo, taskFileCount, devUser...
 
 ---
 
+## JDK 25 新后端接口迁移状态（2026-12-05）
+
+以下接口已在 `erp-springboot4` 落到源码，待联调。表中业务路径默认前缀为 `/system/file`，系统管理和通知使用各自的绝对路径。
+
+| 功能 | 接口及契约 |
+| --- | --- |
+| 用户与角色 | `/system/user`、`/system/role` 及其分页、资料、状态和授权入口。分页输出 `rows/total`。 |
+| 站内通知 | `GET /system/notice/unread` 返回 `data.total/items`，`PUT /system/notice/read` 接收 `ids`，`PUT /system/notice/readAll` 全部已读。 |
+| 提交与归档 | `/req/seriesCheck`、`/req/submitNew`、`/req/submitChange`、`/check`、`/req/archive`、`/archiveInfo`、`/req/mergeTargets/{id}`、`/req/matchByName/{id}`、`/replaceCandidates`、`/{id}/replace`。 |
+| 作废审核 | `POST /audit` 发起，`PUT /audit/audit/{id}` 审批，`GET /audit/list`、`/audit/{id}`、`/audit/file/{id}`、`/audit/users` 查询。 |
+| 目录、版本和日志 | `/dirTree`、`/folder`、`/upload/*`、`/version/*`、`/tag/*`、`/download/*`、`/operlog/*`。日志导出使用 `POST /operlog/export` 与表单筛选参数。 |
+| 派发和任务 | `/req/assignGroup`、`/combo/assignWithGroups`、`/combo/assignBatch`、`/project/search`、`/devtask/pendingDispatch`、`/devtask/processDefs`、`POST /devtask/dispatch`。派发返回顶层 `taskNo`、`taskId`。 |
+| 工序动作 | `POST /req/process/complete` 使用 multipart，字段为 `processId`、可选 `remark`、`file` 和 `packageName`。`POST /req/process/verify` 使用 JSON，含 `processId`、`pass` 和可选 `remark`。 |
+| 改派、编辑与返工 | `POST /devtask/reassignProcess`、`/devtask/updateInfo`、`/devtask/deleteAndRedispatch`、`/req/assign/reassign`、`/req/assign/close`、`/req/assign/terminate`、`/req/assign/rework`、`/req/assign/reworkTask`、`/req/assign/reworkProcess`。 |
+| 报告和附件 | `GET /req/report/{id}` 可传 `taskId`，`/req/report/attach/{id}` 下载当前或历史工序附件，`/req/report/download/{id}`、`/req/task/attachZip/{id}`、`/req/task/allAttachZip/{id}`、`/devtask/attach/{id}` 下载附件。 |
+| 软件开发任务书 | `GET /req/softwareTask/download/{taskId}/{kind}`。类别为 `instruction` 或 `requirements`，响应为 DOCX。 |
+
+启动前将 `ERP_FILE_ROOT` 指向现有附件根目录。开发机可以使用仓库里的 `template/`，部署时可以用 `ERP_TASK_TEMPLATE_DIR` 指定现有 Word 模板。切换到新后端后重新登录。写入回归使用本地或测试数据库。
+
+
 ## 变更记录
 
 | 日期 | 版本 | 内容 |
@@ -806,3 +836,6 @@ assignedGroups, taskId, taskNo, taskFileCount, devUser...
 | 2026-12-04 | v1.2 | 纠正 `/system/file/list` 的性能结论：08:35 测法漏传 `parentId` 导致全表返回；按真实调用复测为 104 ms / 6.8 KB，**不分页**，`total=rows.length`。第二次复测确认部署仍为旧构建 |
 | 2026-12-04 | v1.3 | 按源码重算覆盖率：101 条已接 55、未接 46；待迁移章节细化为 12 组逐条清单（含 vue2 参考页面、迁移顺序、3 条待确认接口） |
 | 2026-12-04 | v1.4 | 接入 42 条剩余接口。保留 4 条由现行流程覆盖或暂不开放的旧操作。 |
+| 2026-12-04 | v1.5 | 适配派发记录接口下线，补齐已派发时间、未读通知和替换归档权限。 |
+| 2026-12-04 | v1.6 | 侧栏路由扁平化，增加旧路由重定向、403 与 404，标明系统管理占位入口。 |
+| 2026-12-05 | v1.7 | 补记 JDK 25 新后端的 P0–P4 接口和联调状态。 |

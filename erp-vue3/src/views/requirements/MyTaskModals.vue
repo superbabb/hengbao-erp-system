@@ -6,8 +6,6 @@ import {
   Download,
   FileText,
   FolderKanban,
-  GitBranch,
-  History,
   Paperclip,
   RotateCcw,
   Search,
@@ -21,8 +19,6 @@ import {
   NAlert,
   NButton,
   NDataTable,
-  NDrawer,
-  NDrawerContent,
   NEmpty,
   NForm,
   NFormItem,
@@ -31,10 +27,7 @@ import {
   NRadioButton,
   NRadioGroup,
   NSelect,
-  NSkeleton,
   NTag,
-  NTimeline,
-  NTimelineItem,
   useDialog,
   useMessage,
   type DataTableColumns,
@@ -45,24 +38,17 @@ import TablePagination from '@/components/TablePagination.vue'
 import { createIndexColumn, usePagination } from '@/composables/usePagination'
 import {
   formatDateTime,
-  formatDevLabel,
-  getCategoryLabel,
   getGroupLabel,
-  getLatestDevText,
   getLineLabel,
   getProcessStatusMeta,
-  getTaskLineLabel,
-  getTaskStatusMeta,
   type DevProcessItem,
   type DevUserOption,
-  type DispatchRouteQuery,
   type MyTaskDataHandlers,
   type PendingDispatchItem,
   type ReassignableItem,
   type ReqReportData,
   type ReworkPointOption,
   type ReworkableTaskItem,
-  type TaskDetailData,
   type TempSearchFileItem,
   type UserGroupOption,
 } from './mytask.types'
@@ -105,13 +91,6 @@ const props = defineProps<{
 
   terminateOpen: boolean
   terminateTarget: PendingDispatchItem | null
-
-  detailOpen: boolean
-  detailTaskId: string | null
-  detailEditHint: boolean
-
-  dispatchPreviewOpen: boolean
-  dispatchPreviewQuery: DispatchRouteQuery | null
 }>()
 
 const emit = defineEmits<{
@@ -122,8 +101,6 @@ const emit = defineEmits<{
   'update:tempDispatchOpen': [val: boolean]
   'update:reworkOpen': [val: boolean]
   'update:terminateOpen': [val: boolean]
-  'update:detailOpen': [val: boolean]
-  'update:dispatchPreviewOpen': [val: boolean]
   'mutated': [scope: 'process' | 'dispatcher' | 'all']
 }>()
 
@@ -664,34 +641,6 @@ async function handleSubmitTerminate() {
     message.error(err instanceof Error ? err.message : '终止本线失败')
   } finally {
     terminateSubmitting.value = false
-  }
-}
-
-// ==================== 8. 任务详情抽屉（兜底内置视图） ====================
-const detailLoading = ref(false)
-const detailData = ref<TaskDetailData | null>(null)
-
-watch(
-  () => [props.detailOpen, props.detailTaskId] as const,
-  async ([open, taskId]) => {
-    if (!open || !taskId) return
-    detailLoading.value = true
-    detailData.value = null
-    try {
-      detailData.value = await props.handlers.fetchTaskDetail(taskId)
-    } catch {
-      detailData.value = null
-    } finally {
-      detailLoading.value = false
-    }
-  },
-)
-
-async function handleDownloadDetailFile(fileId: string, fileName: string) {
-  try {
-    await props.handlers.downloadRequirementFile(fileId, fileName)
-  } catch (err) {
-    message.error(err instanceof Error ? err.message : '需求表下载失败')
   }
 }
 </script>
@@ -1401,237 +1350,6 @@ async function handleDownloadDetailFile(fileId: string, fileName: string) {
         <n-button type="error" :loading="terminateSubmitting" @click="handleSubmitTerminate">
           确认终止
         </n-button>
-      </div>
-    </template>
-  </n-modal>
-
-  <!-- 8. 任务详情抽屉（当 /aux/taskdetail 路由尚未迁移时提供完整查看视图） -->
-  <n-drawer
-    :show="detailOpen"
-    :width="680"
-    style="max-width: 94vw"
-    placement="right"
-    @update:show="(v) => emit('update:detailOpen', v)"
-  >
-    <n-drawer-content closable>
-      <template #header>
-        <div class="flex flex-wrap items-center gap-2 pr-5">
-          <GitBranch :size="16" class="text-[var(--brand-primary)]" />
-          <span class="text-[15.5px] font-semibold text-[var(--text-primary)]">
-            任务详情与工序进度
-          </span>
-          <span
-            v-if="detailData?.task.taskNo"
-            class="rounded-[6px] bg-[var(--brand-tint-bg)] px-2 py-0.5 font-mono text-[12px] font-semibold text-[var(--brand-primary)]"
-          >
-            {{ detailData.task.taskNo }}
-          </span>
-        </div>
-      </template>
-
-      <div v-if="detailLoading" class="space-y-3">
-        <n-skeleton text :repeat="6" />
-      </div>
-
-      <div v-else-if="!detailData" class="py-12">
-        <n-empty description="未找到该任务的详情数据" />
-      </div>
-
-      <div v-else class="space-y-5">
-        <n-alert v-if="detailEditHint" type="info" :bordered="false">
-          独立任务详情页（/aux/taskdetail）将由 Codex 迁移接入完整行内编辑；当前抽屉展示任务主记录、关联需求表及工序流水预览。
-        </n-alert>
-
-        <!-- 基本信息 -->
-        <section
-          class="space-y-3 rounded-[12px] border border-[var(--border-hairline)] bg-[var(--card-subtle-bg)] p-4"
-        >
-          <div class="flex flex-wrap items-start justify-between gap-2">
-            <div>
-              <h4 class="text-[14.5px] font-semibold text-[var(--text-primary)]">
-                {{ detailData.task.projectName || detailData.task.fileNames || detailData.task.taskNo }}
-              </h4>
-              <div class="mt-1 flex flex-wrap items-center gap-2 text-[12px] text-[var(--text-muted)]">
-                <span>支线：{{ getTaskLineLabel(detailData.task.lineType) }}</span>
-                <span v-if="detailData.task.projectType">· {{ detailData.task.projectType }} 类项目</span>
-                <span v-if="detailData.task.category">· {{ getCategoryLabel(detailData.task.category) }}</span>
-              </div>
-            </div>
-            <n-tag
-              size="small"
-              :bordered="false"
-              :type="getTaskStatusMeta(detailData.task.taskStatus).type"
-            >
-              {{ getTaskStatusMeta(detailData.task.taskStatus).label }}
-            </n-tag>
-          </div>
-
-          <div class="grid grid-cols-1 gap-2 border-t border-[var(--border-hairline)] pt-3 text-[12.5px] sm:grid-cols-2">
-            <div>
-              <span class="text-[var(--text-muted)]">施工单号：</span>
-              <span class="font-mono text-[var(--text-primary)]">{{ detailData.task.orderNo || '--' }}</span>
-            </div>
-            <div>
-              <span class="text-[var(--text-muted)]">当前开发：</span>
-              <span class="font-medium text-[var(--text-primary)]">{{ getLatestDevText(detailData.task) }}</span>
-            </div>
-            <div>
-              <span class="text-[var(--text-muted)]">期望完成：</span>
-              <span class="tabular-nums text-[var(--text-primary)]">
-                {{ formatDateTime(detailData.task.expectFinishTime) }}
-              </span>
-            </div>
-            <div>
-              <span class="text-[var(--text-muted)]">实际完成：</span>
-              <span class="tabular-nums text-[var(--text-primary)]">
-                {{ formatDateTime(detailData.task.realFinishTime) }}
-              </span>
-            </div>
-          </div>
-
-          <div
-            v-if="detailData.task.workerRemark || detailData.task.remark"
-            class="rounded-[8px] border border-[var(--border-hairline)] bg-[var(--card-bg)] px-3 py-2 text-[12.5px] leading-relaxed text-[var(--text-secondary)]"
-          >
-            {{ detailData.task.workerRemark || detailData.task.remark }}
-          </div>
-        </section>
-
-        <!-- 关联需求表 -->
-        <section class="space-y-2.5">
-          <div class="flex items-center justify-between">
-            <h5 class="text-[13.5px] font-semibold text-[var(--text-primary)]">
-              关联需求表（{{ detailData.files.length }}）
-            </h5>
-          </div>
-          <div class="space-y-2">
-            <div
-              v-for="f in detailData.files"
-              :key="f.fileId"
-              class="flex items-center justify-between gap-3 rounded-[10px] border border-[var(--border-hairline)] bg-[var(--card-subtle-bg)] px-3.5 py-2.5"
-            >
-              <div class="min-w-0 space-y-0.5">
-                <div class="truncate text-[13px] font-medium text-[var(--text-primary)]">
-                  {{ f.fileName }}
-                </div>
-                <div class="flex items-center gap-2 text-[11.5px] text-[var(--text-muted)]">
-                  <span v-if="f.reqCode" class="font-mono text-[var(--brand-primary)]">{{ f.reqCode }}</span>
-                  <span v-if="f.currentPath" class="font-mono">{{ f.currentPath }}</span>
-                </div>
-              </div>
-              <n-button
-                size="tiny"
-                secondary
-                type="primary"
-                @click="handleDownloadDetailFile(f.fileId, f.fileName)"
-              >
-                <template #icon>
-                  <Download :size="12" />
-                </template>
-                下载
-              </n-button>
-            </div>
-          </div>
-        </section>
-
-        <!-- 工序进度 -->
-        <section class="space-y-2.5">
-          <h5 class="text-[13.5px] font-semibold text-[var(--text-primary)]">
-            工序清单（{{ detailData.processes.length }}）
-          </h5>
-          <div v-if="!detailData.processes.length" class="rounded-[10px] border border-[var(--border-hairline)] bg-[var(--card-subtle-bg)] py-6">
-            <n-empty description="暂无工序明细" />
-          </div>
-          <div v-else class="space-y-2">
-            <div
-              v-for="proc in detailData.processes"
-              :key="proc.processId"
-              class="space-y-1.5 rounded-[10px] border border-[var(--border-hairline)] bg-[var(--card-subtle-bg)] p-3"
-            >
-              <div class="flex flex-wrap items-center justify-between gap-2">
-                <div class="flex items-center gap-2">
-                  <span class="text-[13px] font-semibold text-[var(--text-primary)]">
-                    {{ proc.seqNo }}. {{ proc.processName }}
-                  </span>
-                  <n-tag size="tiny" :bordered="false" :type="getProcessStatusMeta(proc.status, proc).type">
-                    {{ getProcessStatusMeta(proc.status, proc).label }}
-                  </n-tag>
-                </div>
-                <span class="text-[12px] text-[var(--text-muted)]">
-                  {{ formatDevLabel(proc.devUserName, proc.devUserNickName) }}
-                </span>
-              </div>
-              <p v-if="proc.devRemark || proc.verifyRemark" class="text-[12px] text-[var(--text-secondary)]">
-                {{ proc.verifyRemark || proc.devRemark }}
-              </p>
-              <div class="flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-[var(--text-muted)]">
-                <span>完成时间：{{ formatDateTime(proc.devFinishTime) }}</span>
-                <n-button
-                  v-if="proc.hasAttach"
-                  size="tiny"
-                  quaternary
-                  type="primary"
-                  @click="handleDownloadVerifyAttach(proc)"
-                >
-                  <template #icon>
-                    <Download :size="12" />
-                  </template>
-                  {{ proc.attachName || '下载附件' }}
-                </n-button>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <!-- 变更时间轴 -->
-        <section v-if="detailData.changeLogs.length" class="space-y-2.5">
-          <div class="flex items-center gap-1.5 text-[13.5px] font-semibold text-[var(--text-primary)]">
-            <History :size="14" class="text-[var(--brand-primary)]" />
-            <span>流转记录</span>
-          </div>
-          <n-timeline>
-            <n-timeline-item
-              v-for="log in detailData.changeLogs"
-              :key="log.id"
-              type="info"
-              :title="log.summary"
-              :time="`${log.operTime} · ${log.operBy}`"
-            />
-          </n-timeline>
-        </section>
-      </div>
-    </n-drawer-content>
-  </n-drawer>
-
-  <!-- 9. Mock 派发路由预览弹窗（当 /aux/processdispatch 未注册时提示契约参数） -->
-  <n-modal
-    :show="dispatchPreviewOpen"
-    preset="card"
-    title="逐工序派发 · 路由契约预览"
-    style="width: 520px; max-width: 92vw"
-    @update:show="(v) => emit('update:dispatchPreviewOpen', v)"
-  >
-    <div v-if="dispatchPreviewQuery" class="space-y-3">
-      <n-alert type="info" :bordered="false">
-        目标路由 <span class="font-mono font-semibold">/aux/processdispatch</span> 尚未在当前 Vue 3 路由中迁移；以下为已完整对齐旧版的参数载荷，待 Codex 接入页面后自动直达：
-      </n-alert>
-
-      <div
-        class="space-y-1.5 rounded-[10px] border border-[var(--border-hairline)] bg-[var(--card-subtle-bg)] p-3.5 font-mono text-[12px] text-[var(--text-secondary)]"
-      >
-        <div>groupCode: {{ dispatchPreviewQuery.groupCode }}</div>
-        <div v-if="dispatchPreviewQuery.fileName">fileName: {{ dispatchPreviewQuery.fileName }}</div>
-        <div v-if="dispatchPreviewQuery.fileId">fileId: {{ dispatchPreviewQuery.fileId }}</div>
-        <div v-if="dispatchPreviewQuery.assignId">assignId: {{ dispatchPreviewQuery.assignId }}</div>
-        <div v-if="dispatchPreviewQuery.projectId">projectId: {{ dispatchPreviewQuery.projectId }}</div>
-        <div v-if="dispatchPreviewQuery.fileIds">fileIds: {{ dispatchPreviewQuery.fileIds }}</div>
-        <div v-if="dispatchPreviewQuery.temp">temp: {{ dispatchPreviewQuery.temp }}</div>
-      </div>
-    </div>
-
-    <template #footer>
-      <div class="flex justify-end">
-        <n-button type="primary" @click="emit('update:dispatchPreviewOpen', false)">知道了</n-button>
       </div>
     </template>
   </n-modal>

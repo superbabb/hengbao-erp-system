@@ -23,6 +23,7 @@ export interface RequirementFileRow {
   createByNickName: string
   createTime: string
   auditStatus: AuditStatusCode | ''
+  assignTime?: string | null
   deleteFlag: BinaryFlag
   currentVersionOriginalName: string
   currentVersionNumber: string

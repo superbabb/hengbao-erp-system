@@ -49,7 +49,7 @@ async function remove(id?: string) {
 </script>
 
 <template>
-  <div class="p-5">
+  <div class="space-y-4">
     <WorkflowTable :rows="rows" :columns="columns" :row-key="row => row.operId" :pagination="pagination" :loading="loading">
       <template #toolbar>
         <n-input v-model:value="name" class="!w-44" placeholder="需求名称" aria-label="需求名称" @keyup.enter="load(1)" />

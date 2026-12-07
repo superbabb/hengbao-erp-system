@@ -82,7 +82,7 @@ const defaultHandlers = createProcessDispatchHandlers((query) => {
   const tab = query.from === 'rework' || (query.isTempDispatch && !query.assignId)
     ? 'rework'
     : 'pendingAssign'
-  void router.push({ path: '/requirements/mytask', query: { tab } })
+  void router.push({ path: '/mytask', query: { tab } })
 })
 
 const handlers: ProcessDispatchHandlers = props.handlers ?? defaultHandlers
@@ -568,7 +568,7 @@ function syncFromRoute() {
   const noReq = route.query.noReq === '1' || route.query.noReq === 'true'
   if (!canDispatch.value || (!parsed.fileId && !parsed.taskId && !noReq)) {
     if (!canDispatch.value) message.warning('暂无工序派发权限')
-    void router.replace({ path: '/requirements/mytask', query: { tab: 'pendingAssign' } })
+    void router.replace({ path: '/mytask', query: { tab: 'pendingAssign' } })
     return
   }
   void applyQuery(parsed)
