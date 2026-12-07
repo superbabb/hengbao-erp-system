@@ -2482,13 +2482,14 @@ const closingColumns = computed<DataTableColumns<DevTaskItem>>(() => [
     <!-- ==================== TAB VIEW 5: 本组任务 (adminAll) ==================== -->
     <template v-else-if="activeTab === 'adminAll'">
       <!-- 多维搜索与组合筛选栏 -->
-      <section class="aura-card space-y-3 p-4">
+      <section class="aura-card p-4">
         <div class="flex flex-wrap items-center gap-2.5">
           <n-input
             v-model:value="adminFilter.keyword"
             clearable
+            size="small"
             placeholder="搜索任务编号 / 需求名称 / 施工单号"
-            class="w-full sm:w-[320px]"
+            class="w-full sm:w-auto sm:min-w-[200px] sm:flex-1"
             @keyup.enter="loadAdminAll"
             @clear="loadAdminAll"
           >
@@ -2496,60 +2497,63 @@ const closingColumns = computed<DataTableColumns<DevTaskItem>>(() => [
               <Search :size="14" class="text-[var(--text-muted)]" />
             </template>
           </n-input>
-          <n-button size="small" type="primary" @click="loadAdminAll">搜索</n-button>
-          <n-button size="small" quaternary @click="resetAdminFilter">
+
+          <div class="w-full shrink-0 sm:w-[170px]">
+            <n-select
+              v-model:value="adminFilter.categories"
+              multiple
+              clearable
+              max-tag-count="responsive"
+              size="small"
+              :options="categorySelectOptions"
+              placeholder="分类（多选）"
+              @update:value="loadAdminAll"
+            />
+          </div>
+
+          <div class="w-full shrink-0 sm:w-[150px]">
+            <n-select
+              v-model:value="adminFilter.developUserId"
+              filterable
+              clearable
+              size="small"
+              :options="adminDevSelectOptions"
+              placeholder="开发人员"
+              @update:value="loadAdminAll"
+            />
+          </div>
+
+          <div class="w-full shrink-0 sm:w-[240px]">
+            <n-date-picker
+              v-model:formatted-value="adminFilter.finishRange"
+              type="daterange"
+              size="small"
+              clearable
+              value-format="yyyy-MM-dd"
+              start-placeholder="完成时间 起"
+              end-placeholder="止"
+              @update:formatted-value="loadAdminAll"
+            />
+          </div>
+
+          <div class="w-full shrink-0 sm:w-[190px]">
+            <n-select
+              v-model:value="adminFilter.sortBy"
+              clearable
+              size="small"
+              :options="sortSelectOptions"
+              placeholder="排序方式"
+              @update:value="loadAdminAll"
+            />
+          </div>
+
+          <n-button size="small" type="primary" class="shrink-0" @click="loadAdminAll">搜索</n-button>
+          <n-button size="small" quaternary class="shrink-0" @click="resetAdminFilter">
             <template #icon>
               <RotateCcw :size="13" />
             </template>
             重置
           </n-button>
-        </div>
-
-        <div class="flex flex-wrap items-center gap-2.5">
-          <n-select
-            v-model:value="adminFilter.categories"
-            multiple
-            clearable
-            max-tag-count="responsive"
-            size="small"
-            :options="categorySelectOptions"
-            placeholder="分类（多选）"
-            class="w-full sm:w-[190px]"
-            @update:value="loadAdminAll"
-          />
-
-          <n-select
-            v-model:value="adminFilter.developUserId"
-            filterable
-            clearable
-            size="small"
-            :options="adminDevSelectOptions"
-            placeholder="开发人员"
-            class="w-full sm:w-[175px]"
-            @update:value="loadAdminAll"
-          />
-
-          <n-date-picker
-            v-model:formatted-value="adminFilter.finishRange"
-            type="daterange"
-            size="small"
-            clearable
-            value-format="yyyy-MM-dd"
-            start-placeholder="完成时间 起"
-            end-placeholder="止"
-            class="w-full sm:w-[250px]"
-            @update:formatted-value="loadAdminAll"
-          />
-
-          <n-select
-            v-model:value="adminFilter.sortBy"
-            clearable
-            size="small"
-            :options="sortSelectOptions"
-            placeholder="排序方式"
-            class="w-full sm:w-[180px]"
-            @update:value="loadAdminAll"
-          />
         </div>
       </section>
 
@@ -2559,11 +2563,7 @@ const closingColumns = computed<DataTableColumns<DevTaskItem>>(() => [
           <div class="flex items-center gap-2 text-[13.5px] font-semibold text-[var(--text-primary)]">
             <LayoutGrid :size="15" class="text-[var(--brand-primary)]" />
             <span>任务与工序 · 系统组</span>
-            <n-tag size="tiny" :bordered="false" type="primary">
-              {{ adminView.system.tasks.length }} 条
-            </n-tag>
           </div>
-          <span class="text-[12px] text-[var(--text-muted)]">滚动到底自动加载更多</span>
         </div>
 
         <div
@@ -2610,11 +2610,7 @@ const closingColumns = computed<DataTableColumns<DevTaskItem>>(() => [
           <div class="flex items-center gap-2 text-[13.5px] font-semibold text-[var(--text-primary)]">
             <LayoutGrid :size="15" class="text-[var(--brand-primary)]" />
             <span>任务与工序 · 工业化组</span>
-            <n-tag size="tiny" :bordered="false" type="primary">
-              {{ adminView.industrial.tasks.length }} 条
-            </n-tag>
           </div>
-          <span class="text-[12px] text-[var(--text-muted)]">支持详情查看与未结单任务编辑</span>
         </div>
 
         <div
@@ -2664,11 +2660,7 @@ const closingColumns = computed<DataTableColumns<DevTaskItem>>(() => [
           <div class="flex items-center gap-2 text-[13.5px] font-semibold text-[var(--text-primary)]">
             <Inbox :size="15" class="text-[var(--brand-primary)]" />
             <span>数据组工序</span>
-            <n-tag size="tiny" :bordered="false" type="warning">
-              {{ adminDataProcesses.length }} 道
-            </n-tag>
           </div>
-          <span class="text-[12px] text-[var(--text-muted)]">数据组工序进度明细</span>
         </div>
 
         <n-data-table

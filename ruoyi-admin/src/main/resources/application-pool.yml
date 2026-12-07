@@ -7,7 +7,7 @@ spring:
             jdbc-url: jdbc:sqlserver://196.98.99.239:1433;DatabaseName=DB_Compliance_Test;loginTimeout=30;socketTimeout=60000;disableStatementPooling=false;statementPoolingCacheSize=50
             username: sdpemc
             password: master /00+master /00+
-            # 最小空闲连接数。Hikari 默认等于 maximum-pool-size，必须显式指定
+            # 最小空闲连接数。默认等于 maximum-pool-size
             minimum-idle: 20
             # 最大连接数
             maximum-pool-size: 200

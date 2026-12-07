@@ -270,6 +270,7 @@ const stage3State = ref<Stage3State>('idle')
 const username = ref('')
 const password = ref('')
 const showPassword = ref(false)
+const rememberCredential = ref(false)
 const submitState = ref<SubmitState>('idle')
 const feedbackText = ref('')
 const feedbackKind = ref<'error' | 'success' | 'info'>('info')
@@ -455,6 +456,12 @@ function tick(now: number): void {
   }
 }
 
+function handleRememberChange(): void {
+  if (!rememberCredential.value) {
+    authStore.clearRememberedCredential()
+  }
+}
+
 async function handleSubmit(): Promise<void> {
   if (submitState.value === 'verifying' || submitState.value === 'success') return
 
@@ -475,6 +482,11 @@ async function handleSubmit(): Promise<void> {
 
   try {
     await authStore.login({ username: trimmedUser, password: password.value })
+    if (rememberCredential.value) {
+      authStore.saveRememberedCredential(trimmedUser, password.value)
+    } else {
+      authStore.clearRememberedCredential()
+    }
   } catch (err) {
     if (isUnmounted) return
     submitState.value = 'error'
@@ -518,7 +530,13 @@ async function handleSubmit(): Promise<void> {
 onMounted(() => {
   reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
-  if (!username.value) {
+  /* 记住密码优先于上次账号名，localStorage 里只存账号与密码两项 */
+  const remembered = authStore.getRememberedCredential()
+  if (remembered) {
+    rememberCredential.value = true
+    username.value = remembered.username
+    password.value = remembered.password
+  } else if (!username.value) {
     username.value = authStore.getLastUsername()
   }
 
@@ -815,6 +833,19 @@ onBeforeUnmount(() => {
                     <Eye v-else :size="15" />
                   </button>
                 </div>
+              </div>
+
+              <div class="remember-row">
+                <label class="remember-label">
+                  <input
+                    v-model="rememberCredential"
+                    type="checkbox"
+                    class="remember-check"
+                    :disabled="isSubmitting"
+                    @change="handleRememberChange"
+                  />
+                  <span>记住密码</span>
+                </label>
               </div>
 
               <div class="submit-wrap">
@@ -1587,6 +1618,42 @@ onBeforeUnmount(() => {
 .pwd-eye-btn:disabled {
   cursor: default;
   opacity: 0.5;
+}
+
+/* 记住密码勾选行 */
+.remember-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  margin-top: 9px;
+}
+
+.remember-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  cursor: pointer;
+  user-select: none;
+  transition: color 0.2s ease;
+}
+
+.remember-label:hover {
+  color: var(--brand-primary);
+}
+
+.remember-check {
+  width: 13px;
+  height: 13px;
+  margin: 0;
+  accent-color: var(--brand-primary);
+  cursor: pointer;
+}
+
+.remember-check:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
 }
 
 .submit-wrap {
