@@ -44,6 +44,9 @@ public class SvnClient
 
     private volatile OkHttpClient client;
 
+    /** 未配置密码的告警只打一次，避免每次请求刷日志 */
+    private volatile boolean warnedNoPassword;
+
     private OkHttpClient client()
     {
         OkHttpClient c = client;
@@ -76,25 +79,75 @@ public class SvnClient
     public List<SvnEntryVo> list(String absUrl) throws IOException
     {
         String base = absUrl.endsWith("/") ? absUrl : absUrl + "/";
-        List<SvnEntryVo> rows = propfind(base);
+        int[] status = { -1 };
+        List<SvnEntryVo> rows = propfindOrNull(base, status);
         if (rows == null)
         {
             // 备注里常写成「地址(说明)」，尾括号是注释而非路径；404 时去掉再试
             String alt = stripTrailingNote(base);
             if (alt != null)
             {
-                rows = propfind(alt.endsWith("/") ? alt : alt + "/");
+                rows = propfindOrNull(alt.endsWith("/") ? alt : alt + "/", status);
             }
         }
         if (rows == null)
         {
-            throw new IOException("SVN 目录不存在或不可访问");
+            throw new IOException(describeFailure(status[0], base));
         }
         return rows;
     }
 
+    /**
+     * 一次 PROPFIND；网络层异常翻译成可读消息后抛出，HTTP 非 2xx 记下状态码返回 null。
+     */
+    private List<SvnEntryVo> propfindOrNull(String depthUrl, int[] status) throws IOException
+    {
+        try
+        {
+            return propfind(depthUrl, status);
+        }
+        catch (java.net.SocketTimeoutException e)
+        {
+            throw new SvnUnavailableException("连接 SVN 服务器超时（" + hostOf(depthUrl)
+                    + "），该地址从服务器侧不可达", e);
+        }
+        catch (java.net.ConnectException e)
+        {
+            throw new SvnUnavailableException("无法连接 SVN 服务器（" + hostOf(depthUrl) + "）", e);
+        }
+        catch (java.net.UnknownHostException e)
+        {
+            throw new SvnUnavailableException("无法解析 SVN 服务器地址（" + hostOf(depthUrl) + "）", e);
+        }
+    }
+
+    /** 按 HTTP 状态码给出失败原因；未拿到状态码时是网络层问题 */
+    private static String describeFailure(int status, String url)
+    {
+        if (status == 404)
+        {
+            return "SVN 目录不存在：地址可能已移动或删除";
+        }
+        if (status == 401 || status == 403)
+        {
+            return "SVN 认证失败或该账号无访问权限";
+        }
+        if (status > 0)
+        {
+            return "SVN 返回 HTTP " + status;
+        }
+        return "SVN 目录不存在或不可访问（" + hostOf(url) + "）";
+    }
+
+    /** 地址的 host:port，用于错误提示 */
+    private static String hostOf(String url)
+    {
+        HttpUrl u = HttpUrl.parse(url);
+        return u == null ? url : u.host() + ":" + u.port();
+    }
+
     /** 一次 PROPFIND；失败返回 null，便于调用方回退 */
-    private List<SvnEntryVo> propfind(String depthUrl) throws IOException
+    private List<SvnEntryVo> propfind(String depthUrl, int[] status) throws IOException
     {
         Request req = authed(new Request.Builder().url(depthUrl))
                 .method("PROPFIND", RequestBody.create(new byte[0], null))
@@ -105,6 +158,7 @@ public class SvnClient
         {
             if (!resp.isSuccessful())
             {
+                status[0] = resp.code();
                 log.debug("[SVN] PROPFIND {} → HTTP {}", depthUrl, resp.code());
                 return null;
             }
@@ -116,14 +170,14 @@ public class SvnClient
     /** 取文件流；调用方负责关闭 */
     public Response openStream(String absUrl) throws IOException
     {
-        Response resp = client().newCall(authed(new Request.Builder().url(absUrl)).get().build()).execute();
+        Response resp = executeGet(absUrl);
         if (resp.code() == 404)
         {
             String alt = stripTrailingNote(absUrl);
             if (alt != null)
             {
                 resp.close();
-                resp = client().newCall(authed(new Request.Builder().url(alt)).get().build()).execute();
+                resp = executeGet(alt);
             }
         }
         if (!resp.isSuccessful())
@@ -134,6 +188,28 @@ public class SvnClient
                     : "SVN 文件访问失败：HTTP " + code);
         }
         return resp;
+    }
+
+    /** GET 一次；网络层异常翻译成 SvnUnavailableException，与「资源不存在」区分 */
+    private Response executeGet(String url) throws IOException
+    {
+        try
+        {
+            return client().newCall(authed(new Request.Builder().url(url)).get().build()).execute();
+        }
+        catch (java.net.SocketTimeoutException e)
+        {
+            throw new SvnUnavailableException("连接 SVN 服务器超时（" + hostOf(url)
+                    + "），该地址从服务器侧不可达", e);
+        }
+        catch (java.net.ConnectException e)
+        {
+            throw new SvnUnavailableException("无法连接 SVN 服务器（" + hostOf(url) + "）", e);
+        }
+        catch (java.net.UnknownHostException e)
+        {
+            throw new SvnUnavailableException("无法解析 SVN 服务器地址（" + hostOf(url) + "）", e);
+        }
     }
 
     /**
@@ -250,28 +326,43 @@ public class SvnClient
     /** 探活：HEAD 仓库根，能通即返回 true */
     public boolean ping()
     {
+        return pingStatus() == 0;
+    }
+
+    /**
+     * 连通性探测。
+     *
+     * @return 0=可访问；-1=网络异常；>0=SVN 返回的 HTTP 状态码（401/403 即认证失败）
+     */
+    public int pingStatus()
+    {
         try
         {
             Request req = authed(new Request.Builder().url(props.getBaseUrl())).head().build();
             try (Response resp = client().newCall(req).execute())
             {
-                return resp.isSuccessful();
+                return resp.isSuccessful() ? 0 : resp.code();
             }
         }
         catch (Exception e)
         {
             log.warn("[SVN] 连通性检查失败：{}", e.getMessage());
-            return false;
+            return -1;
         }
     }
 
     private Request.Builder authed(Request.Builder b)
     {
-        if (props.getUsername() != null && props.getPassword() != null
-                && !props.getPassword().isEmpty())
+        String user = props.getUsername();
+        String pass = props.getPassword();
+        if (user != null && pass != null && !pass.isEmpty())
         {
-            b.header("Authorization",
-                    Credentials.basic(props.getUsername(), props.getPassword(), StandardCharsets.UTF_8));
+            b.header("Authorization", Credentials.basic(user, pass, StandardCharsets.UTF_8));
+        }
+        else if (!warnedNoPassword)
+        {
+            warnedNoPassword = true;
+            log.warn("[SVN] 未配置 SVN 密码（环境变量 SVN_PASS），请求不带认证，SVN 将返回 401");
         }
         return b;
     }

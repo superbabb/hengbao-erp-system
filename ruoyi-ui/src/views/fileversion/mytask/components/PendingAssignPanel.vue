@@ -36,9 +36,6 @@
         <el-table-column label="需求编号" prop="reqCode" width="150" align="center" sortable>
           <template slot-scope="scope">{{ scope.row.reqCode || '---' }}</template>
         </el-table-column>
-        <el-table-column label="存放路径" prop="currentPath" min-width="170" show-overflow-tooltip sortable>
-          <template slot-scope="scope">{{ scope.row.currentPath || '--' }}</template>
-        </el-table-column>
         <el-table-column label="审核派发人" prop="assignByName" width="110" align="center" sortable>
           <template slot-scope="scope">{{ scope.row.assignByName || '--' }}</template>
         </el-table-column>
@@ -57,102 +54,53 @@
     <div v-if="industrialVisible" class="verify-group-block">
       <div class="verify-group-title">
         工业化组
+        <el-tag v-if="unfinishedFiltered.length" size="mini" type="success" effect="plain">
+          {{ unfinishedFiltered.length }} 条
+        </el-tag>
       </div>
 
       <div class="ind-pick-bar">
-        <el-select v-model="pickedOrder" filterable remote clearable
-          :remote-method="searchOrders" :loading="ordersLoading"
-          placeholder="选工业化单（编号 / 模块 / 需求表）" style="width: 360px">
-          <el-option v-for="o in orderOptions" :key="o.paramId"
-            :label="o.industrialCode + ' · ' + o.chipModel + ' · ' + o.dataType"
-            :value="o.paramId" />
-        </el-select>
-        <el-button size="small" type="primary" :disabled="!pickedOrder"
-          @click="goDispatch">派发</el-button>
         <el-button size="small" type="success" @click="$emit('create-order')">新建工业化单</el-button>
       </div>
 
-      <!-- 已派到本组但还没派完工序的任务：历史无单任务也靠这里继续派 -->
-      <template v-if="industrialFiltered.length">
-        <div class="ind-hist-title">待派发任务</div>
-        <el-table v-loading="dispatchLoading" :data="industrialFiltered" size="small" border>
-          <el-table-column label="需求名称" prop="fileName" min-width="240" sortable>
+      <!-- 未结束的工业化单：还有工序没有派完 / 任务未全部结单 -->
+      <template v-if="unfinishedFiltered.length">
+        <div class="ind-hist-title">未结束的工业化单</div>
+        <el-table v-loading="unfinishedLoading" :data="unfinishedFiltered" size="small" border>
+          <el-table-column label="工业化编号" prop="industrialCode" width="150" align="center">
+            <template slot-scope="scope">{{ scope.row.industrialCode || '--' }}</template>
+          </el-table-column>
+          <el-table-column label="需求表" prop="fileName" min-width="240" show-overflow-tooltip>
             <template slot-scope="scope">
-              <div v-if="scope.row.comboId" class="combo-cell">
-                <el-tag size="mini" type="warning" effect="plain">
-                  组合 {{ scope.row.comboFileCount }} 张
-                </el-tag>
-                <div v-for="(n, i) in comboMemberNames(scope.row)" :key="i" class="combo-member">
-                  {{ i + 1 }}. {{ n }}
-                </div>
-              </div>
-              <span v-else>{{ scope.row.fileName || '--' }}</span>
+              <span>{{ scope.row.fileName || scope.row.reqFileName || '--' }}</span>
+              <el-tag v-if="scope.row.versionName" size="mini" type="info" effect="plain">
+                {{ scope.row.versionName }}
+              </el-tag>
             </template>
           </el-table-column>
-          <el-table-column label="需求编号" prop="reqCode" width="150" align="center" sortable>
-            <template slot-scope="scope">{{ scope.row.reqCode || '---' }}</template>
+          <el-table-column label="芯片类型" prop="chipModel" min-width="180" show-overflow-tooltip>
+            <template slot-scope="scope">{{ scope.row.chipModel || '--' }}</template>
           </el-table-column>
-          <el-table-column label="审核派发人" prop="assignByName" width="110" align="center" sortable>
-            <template slot-scope="scope">{{ scope.row.assignByName || '--' }}</template>
+          <el-table-column label="数据类型" prop="dataType" width="100" align="center">
+            <template slot-scope="scope">
+              <el-tag size="mini" effect="plain">{{ scope.row.dataType || '--' }}</el-tag>
+            </template>
           </el-table-column>
-          <el-table-column label="操作" width="140" align="center" fixed="right">
+          <el-table-column label="操作" width="180" align="center" fixed="right">
             <template slot-scope="scope">
               <el-button size="mini" type="primary"
-                @click="$emit('open-dispatch', scope.row)">继续派发</el-button>
+                @click="$emit('dispatch-order', scope.row)">继续派发</el-button>
+              <el-button size="mini" type="danger" plain
+                @click="$emit('terminate-order', scope.row)">终止</el-button>
             </template>
           </el-table-column>
         </el-table>
       </template>
-    </div>
-
-    <!-- 数据组：逐表显示 -->
-    <div v-for="blk in blocks" :key="blk.key" class="verify-group-block">
-      <div class="verify-group-title">
-        {{ blk.title }}
-        <el-tag size="mini" type="success" effect="plain">{{ blk.rows.length }} 条</el-tag>
-      </div>
-      <el-table v-loading="dispatchLoading" :data="blk.rows" size="small" border>
-        <el-table-column label="需求名称" prop="fileName" min-width="240" sortable>
-          <template slot-scope="scope">
-            <!-- 组合行：整体一行，列出全部成员，按组合派人 -->
-            <div v-if="scope.row.comboId" class="combo-cell">
-              <el-tag size="mini" type="warning" effect="plain">
-                组合 {{ scope.row.comboFileCount }} 张
-              </el-tag>
-              <div v-for="(n, i) in comboMemberNames(scope.row)" :key="i" class="combo-member">
-                {{ i + 1 }}. {{ n }}
-              </div>
-            </div>
-            <template v-else>
-              <el-link v-if="hasRealFile(scope.row)" type="primary" :underline="false"
-                @click.stop="$emit('download-file', scope.row)">{{ scope.row.fileName || '--' }}</el-link>
-              <span v-else>{{ scope.row.fileName || '--' }}</span>
-            </template>
-          </template>
-        </el-table-column>
-        <el-table-column label="需求编号" prop="reqCode" width="150" align="center" sortable>
-          <template slot-scope="scope">{{ scope.row.reqCode || '---' }}</template>
-        </el-table-column>
-        <el-table-column label="存放路径" prop="currentPath" min-width="170" show-overflow-tooltip sortable>
-          <template slot-scope="scope">{{ scope.row.currentPath || '--' }}</template>
-        </el-table-column>
-        <el-table-column label="审核派发人" prop="assignByName" width="110" align="center" sortable>
-          <template slot-scope="scope">{{ scope.row.assignByName || '--' }}</template>
-        </el-table-column>
-        <el-table-column v-if="blk.showAction" label="操作" width="210" align="center" fixed="right">
-          <template slot-scope="scope">
-            <!-- 整列按 blk.showAction 显隐：数据组不派人，无操作列 -->
-            <el-button size="mini" type="primary"
-              @click="$emit('open-dispatch', scope.row)">逐工序派人</el-button>
-            <el-button size="mini" type="danger" plain
-              @click="$emit('terminate', scope.row)">终止</el-button>
-          </template>
-        </el-table-column>
-      </el-table>
+      <div v-else-if="!unfinishedLoading" class="empty-tip">当前没有未结束的工业化单</div>
     </div>
 
     <!-- 三块都空时的提示 -->
-    <div v-if="!dispatchLoading && !systemRows.length && !blocks.length && !industrialFiltered.length"
+    <div v-if="!dispatchLoading && !systemRows.length && !unfinishedFiltered.length"
       class="empty-tip">
       当前没有待派发的需求
     </div>
@@ -234,10 +182,10 @@
 
 <script>
 import { lineLabel } from '@/utils/fileversion/dict'
-import { listBoundIndOrder } from '@/api/fileversion/indparam'
+import { listUnfinishedIndOrder } from '@/api/fileversion/indparam'
 
 /**
- * 待分派面板：待派发（系统组按项目、工业化组按单、数据组逐表）+ 已派人可更换。
+ * 待分派面板：待派发（系统组按项目、工业化组按工单、数据组逐表）+ 已派人可更换。
  */
 export default {
   name: 'PendingAssignPanel',
@@ -277,46 +225,27 @@ export default {
   },
   data() {
     return {
-      // 工业化组：选单下拉
-      pickedOrder: null,
-      orderOptions: [],
-      ordersLoading: false
+      // 工业化组：未结束的工单列表
+      unfinishedOrders: [],
+      unfinishedLoading: false
     }
   },
   mounted() {
     if (this.showIndustrial) {
-      this.searchOrders('')
+      this.loadUnfinished()
     }
   },
   computed: {
     industrialVisible() {
       return this.showIndustrial
     },
-    /** 工业化组待派发行：按关键词过滤 */
-    industrialFiltered() {
-      return this.flt(this.industrialRows)
+    /** 未结束工单：按关键词过滤，不看 pendingType */
+    unfinishedFiltered() {
+      return this.flt(this.unfinishedOrders)
     },
     systemRows() {
       return this.flt(this.byPendingType(
         this.dispatchList.filter(r => (r.groupCode || '') === 'system')))
-    },
-    industrialRows() {
-      return this.byPendingType(
-        this.dispatchList.filter(r => (r.groupCode || '') === 'industrial'))
-    },
-    dataRows() {
-      return this.byPendingType(
-        this.dispatchList.filter(r => (r.groupCode || '') === 'data'))
-    },
-    /**
-     * 数据组块（列结构与原来的工业化组行相同，模板一个 v-for）。
-     * 工业化组已改成按单派发，不再走这里。
-     */
-    blocks() {
-      return [
-        // 数据组只监看、不派人，故不给「逐工序派人」按钮
-        { key: 'data', title: '数据组', rows: this.flt(this.dataRows), showAction: false }
-      ].filter(b => b.rows.length)
     },
     reassignSystemRows() {
       return this.flt((this.reassignable || [])
@@ -333,23 +262,15 @@ export default {
   },
   methods: {
     lineLabel,
-    /** 选单下拉：远端搜索已绑版本的单 */
-    searchOrders(kw) {
-      this.ordersLoading = true
-      listBoundIndOrder(kw || undefined).then(res => {
-        this.orderOptions = res.data || []
-        this.ordersLoading = false
+    /** 拉取未结束的工业化单 */
+    loadUnfinished() {
+      this.unfinishedLoading = true
+      listUnfinishedIndOrder().then(res => {
+        this.unfinishedOrders = res.data || []
+        this.unfinishedLoading = false
       }).catch(() => {
-        this.ordersLoading = false
+        this.unfinishedLoading = false
       })
-    },
-    /** 选完单点派发：把单作为一行交给上层跳派发页 */
-    goDispatch() {
-      const o = this.orderOptions.find(x => x.paramId === this.pickedOrder)
-      if (!o) {
-        return
-      }
-      this.$emit('dispatch-order', o)
     },
     /** 按需求名称关键词过滤，空关键词不过滤 */
     flt(rows) {
@@ -358,7 +279,7 @@ export default {
         return rows || []
       }
       return rows.filter(r => {
-        const name = r.fileName || r.projectName || ''
+        const name = r.fileName || r.reqFileName || r.projectName || ''
         return String(name).toLowerCase().indexOf(k) >= 0
       })
     },
@@ -369,15 +290,6 @@ export default {
       }
       const wantCombo = this.pendingType === 'combo'
       return (rows || []).filter(r => !!r.comboId === wantCombo)
-    },
-    /** 行里是否指向真实需求表（无表任务的 file_id 是 NOFILE: 占位，不能下载） */
-    hasRealFile(row) {
-      const id = row && row.fileId
-      return !!id && id.indexOf('NOFILE:') !== 0
-    },
-    /** 组合成员名：后端用 $ 拼接，拆开展示 */
-    comboMemberNames(row) {
-      return String((row && row.comboLabel) || '').split('$').filter(Boolean)
     }
   }
 }

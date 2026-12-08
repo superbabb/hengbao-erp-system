@@ -379,22 +379,15 @@ public class SysIndParamServiceImpl implements ISysIndParamService
         {
             return AjaxResult.error("工业化编号「" + code + "」已存在");
         }
-        // 同一版本（或同一组合）只挂一张单：两张单争同一张表会各自派任务，工序重复
-        if (comboId != null)
+        // 三要素查重：需求表版本（或组合）+ 模块 + 数据类型，三者全部重合才算重复
+        SysIndParam dupTriple = sysIndParamMapper.selectByTriple(
+                comboId == null ? fileId : null,
+                comboId == null ? versionId : null,
+                comboId, chipModel, dataType, null);
+        if (dupTriple != null)
         {
-            SysIndParam onCombo = sysIndParamMapper.selectByCombo(comboId, null);
-            if (onCombo != null)
-            {
-                return AjaxResult.error("该组合已挂单「" + onCombo.getIndustrialCode() + "」");
-            }
-        }
-        else
-        {
-            SysIndParam onVersion = sysIndParamMapper.selectByVersion(fileId, versionId, null);
-            if (onVersion != null)
-            {
-                return AjaxResult.error("该版本已挂单「" + onVersion.getIndustrialCode() + "」");
-            }
+            return AjaxResult.error("该需求表 / 模块 / 数据类型 已建单「"
+                    + dupTriple.getIndustrialCode() + "」");
         }
 
         param.setParamId(newId());
@@ -463,6 +456,12 @@ public class SysIndParamServiceImpl implements ISysIndParamService
     }
 
     @Override
+    public List<SysIndParam> selectUnfinishedOrders()
+    {
+        return sysIndParamMapper.selectUnfinishedOrders();
+    }
+
+    @Override
     public List<SysIndParam> selectBound(String keyword, String fileId)
     {
         return sysIndParamMapper.selectBound(keyword, fileId);
@@ -504,11 +503,13 @@ public class SysIndParamServiceImpl implements ISysIndParamService
         {
             return AjaxResult.error("请选择需求表版本");
         }
-        // 同一版本只挂一张单
-        SysIndParam onVersion = sysIndParamMapper.selectByVersion(fileId, versionId, paramId);
-        if (onVersion != null)
+        // 三要素查重：该版本下已有同模块、同数据类型的单才拦
+        SysIndParam onTriple = sysIndParamMapper.selectByTriple(
+                fileId, versionId, null, order.getChipModel(), order.getDataType(), paramId);
+        if (onTriple != null)
         {
-            return AjaxResult.error("该版本已挂单「" + onVersion.getIndustrialCode() + "」");
+            return AjaxResult.error("该需求表 / 模块 / 数据类型 已挂单「"
+                    + onTriple.getIndustrialCode() + "」");
         }
         String user = SecurityUtils.getUsername();
         sysIndParamMapper.updateBind(paramId, fileId, versionId, user);

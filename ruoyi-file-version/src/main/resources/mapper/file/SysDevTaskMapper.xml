@@ -47,6 +47,8 @@
         <result property="fileCount"           column="file_count"              />
         <result property="latestDevNickName"  column="latest_dev_nick_name"   />
         <result property="latestDevUserName"  column="latest_dev_user_name"   />
+        <result property="chipModel"           column="chip_model"             />
+        <result property="indDataType"         column="ind_data_type"          />
     </resultMap>
 
     <sql id="selectSysDevTaskVo">
@@ -268,7 +270,8 @@
           而 selectSysDevTaskVo 是 7 个 select 共用的片段，不能直接给它加别名
           （selectOpenTaskByFileAndLine 里显式写了 sys_dev_task.task_id）。
         -->
-        select t.*, ld.latest_dev_nick_name, ld.latest_dev_user_name
+        select t.*, ld.latest_dev_nick_name, ld.latest_dev_user_name,
+               ind.chip_model, ind.ind_data_type
           from (
             <include refid="selectSysDevTaskVo"/>
           ) t
@@ -288,6 +291,14 @@
                  and isnull(p.status, '') &lt;&gt; '9'
                order by p.seq_no desc
           ) ld
+          <!-- 工业化单的模块与数据类型：任务经 sys_ind_prod_task 关联，一任务一单 -->
+          outer apply (
+              select top 1 ip.chip_model, ip.data_type as ind_data_type
+                from sys_ind_prod_task b
+                join sys_ind_param ip on ip.param_id = b.param_id
+               where b.task_id = t.task_id
+                 and ip.del_flag = '0'
+          ) ind
         <where>
             <include refid="adminTaskFilter"/>
         </where>
@@ -574,6 +585,15 @@
             <!-- 已关闭的派发不再出现在待分派清单 -->
             and (a.close_flag is null or a.close_flag = '0')
             <!--
+              工业化组：该需求表版本已建立工业化单的不再出现，
+              后续工序从「已经建立的工业化单」选单继续派。
+            -->
+            and (a.group_code &lt;&gt; 'industrial'
+                 or not exists (select 1 from sys_ind_param ip
+                                 where ip.del_flag = '0'
+                                   and ip.file_id = a.file_id
+                                   and isnull(ip.version_id, '') = isnull(a.version_id, '')))
+            <!--
               出现条件（满足其一）：
                 ① 本组没接过该需求；
                 ①' 本组对该需求的任务已全部结单，且都不是本次派发的版本
@@ -704,6 +724,9 @@
             and isnull(c.close_flag, '0') = '0'
             and c.group_code = 'industrial'
             and c.group_code = #{groupCode}
+            <!-- 该组合已建立工业化单的不再出现，后续从「已经建立的工业化单」选单继续派 -->
+            and not exists (select 1 from sys_ind_param ip
+                             where ip.del_flag = '0' and ip.combo_id = c.combo_id)
              <!--
               出现条件（与无组合表同口径）：
                 ① 该组合还没建过本支线任务 → 首次派；

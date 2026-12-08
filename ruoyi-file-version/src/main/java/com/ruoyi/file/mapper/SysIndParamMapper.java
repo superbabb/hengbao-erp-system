@@ -57,17 +57,41 @@ public interface SysIndParamMapper
                    @Param("versionId") String versionId,
                    @Param("updateBy") String updateBy);
 
-    /** 某个版本上已挂的单（同一版本不应挂两张），建单前查重 */
+    /** 该版本下的单；一个版本可有多个单（不同模块 / 数据类型），取最新一张 */
     SysIndParam selectByVersion(@Param("fileId") String fileId,
                                 @Param("versionId") String versionId,
                                 @Param("excludeId") String excludeId);
 
-    /** 某个组合上已挂的单（同一组合不应挂两张），建单前查重 */
+    /**
+     * 按三要素查重：需求表（含版本）/ 组合 + 模块 + 数据类型。
+     * <p>
+     * 三者全部重合才视为重复；同表不同模块或不同数据类型可以各建一张单。
+     * 组合单按 comboId 判定，其余按 fileId + versionId。
+     *
+     * @param fileId    需求表 ID；组合单传 null
+     * @param versionId 需求表版本 ID；组合单传 null
+     * @param comboId   需求组合 ID；单表传 null
+     * @param chipModel 模块型号
+     * @param dataType  数据类型
+     * @param excludeId 需排除的 paramId（编辑时排除自身）；新建传 null
+     * @return 命中的单；无重复返回 null
+     */
+    SysIndParam selectByTriple(@Param("fileId") String fileId,
+                               @Param("versionId") String versionId,
+                               @Param("comboId") String comboId,
+                               @Param("chipModel") String chipModel,
+                               @Param("dataType") String dataType,
+                               @Param("excludeId") String excludeId);
+
+    /** 某个组合上已挂的单，取最新一张（建单查重走 selectByTriple） */
     SysIndParam selectByCombo(@Param("comboId") String comboId,
                               @Param("excludeId") String excludeId);
 
     /** 未绑定版本的可挂单（历史导入单），用于手动挂单下拉 */
     List<SysIndParam> selectUnbound(@Param("keyword") String keyword);
+
+    /** 未结束的工业化单：待分派页工业化组列表用 */
+    List<SysIndParam> selectUnfinishedOrders();
 
     /**
      * 已绑版本的可派单，供待派发页选单下拉。

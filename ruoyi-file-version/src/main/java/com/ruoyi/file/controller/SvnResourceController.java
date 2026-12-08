@@ -19,6 +19,7 @@ import com.ruoyi.file.service.svn.SvnClient;
 import com.ruoyi.file.service.svn.SvnPathGuard;
 import com.ruoyi.file.service.svn.SvnRemarkParser;
 import com.ruoyi.file.service.svn.SvnResourceService;
+import com.ruoyi.file.service.svn.SvnUnavailableException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -57,9 +58,12 @@ public class SvnResourceController extends BaseController
     public AjaxResult ping()
     {
         Map<String, Object> m = new HashMap<>();
+        int status = props.isEnabled() ? svnClient.pingStatus() : -1;
         m.put("enabled", props.isEnabled());
         m.put("baseUrl", props.getBaseUrl());
-        m.put("reachable", props.isEnabled() && svnClient.ping());
+        m.put("reachable", props.isEnabled() && status == 0);
+        m.put("authFailed", status == 401 || status == 403);
+        m.put("reason", status == 0 ? "ok" : (status == -1 ? "network" : "http " + status));
         m.put("dirCache", resourceService.dirCacheSize());
         m.put("archiveCache", resourceService.archiveCacheSize());
         return AjaxResult.success(m);
@@ -107,6 +111,10 @@ public class SvnResourceController extends BaseController
             m.put("entries", rows);
             return AjaxResult.success(m);
         }
+        catch (SvnUnavailableException e)
+        {
+            return unavailable(abs, e);
+        }
         catch (Exception e)
         {
             return AjaxResult.error("列目录失败：" + e.getMessage());
@@ -138,6 +146,10 @@ public class SvnResourceController extends BaseController
             m.put("entries", rows);
             return AjaxResult.success(m);
         }
+        catch (SvnUnavailableException e)
+        {
+            return unavailable(abs, e);
+        }
         catch (Exception e)
         {
             return AjaxResult.error("读取压缩包失败：" + e.getMessage());
@@ -167,10 +179,31 @@ public class SvnResourceController extends BaseController
             m.put("limit", SvnResourceService.TEXT_PREVIEW_MAX_BYTES);
             return AjaxResult.success(m);
         }
+        catch (SvnUnavailableException e)
+        {
+            return unavailable(abs, e);
+        }
         catch (Exception e)
         {
             return AjaxResult.error("读取失败：" + e.getMessage());
         }
+    }
+
+    /**
+     * 服务器侧不可达。
+     * <p>
+     * 不返回错误码，否则前端会弹一条红字；改为正常返回并带 unavailable 标记，
+     * 由抽屉提示改用浏览器直连。
+     */
+    private AjaxResult unavailable(String abs, SvnUnavailableException e)
+    {
+        Map<String, Object> m = new HashMap<>();
+        m.put("url", abs);
+        m.put("path", guard.toRepoPath(abs));
+        m.put("entries", new java.util.ArrayList<>());
+        m.put("unavailable", true);
+        m.put("message", e.getMessage());
+        return AjaxResult.success(m);
     }
 
     /**
@@ -208,10 +241,42 @@ public class SvnResourceController extends BaseController
             }
             out.flush();
         }
+        catch (SvnUnavailableException e)
+        {
+            log.warn("[SVN] 下载不可达 {}：{}", abs, e.getMessage());
+            writeJsonError(response, e.getMessage());
+        }
         catch (IOException e)
         {
             log.warn("[SVN] 下载失败 {}：{}", abs, e.getMessage());
-            response.setStatus(HttpServletResponse.SC_BAD_GATEWAY);
+            writeJsonError(response, "SVN 读取失败：" + e.getMessage());
+        }
+    }
+
+    /**
+     * 下载失败时回写 JSON。
+     * <p>
+     * 前端对 blob 响应会先看 Content-Type，识别为 JSON 就当成错误文案处理，
+     * 不会把错误内容存成损坏的文件。
+     */
+    private void writeJsonError(HttpServletResponse response, String msg)
+    {
+        if (response.isCommitted())
+        {
+            return;
+        }
+        try
+        {
+            response.reset();
+            response.setStatus(HttpServletResponse.SC_OK);
+            response.setContentType("application/json;charset=utf-8");
+            String safe = msg == null ? "" : msg.replace("\\", "\\\\").replace("\"", "\\\"");
+            response.getWriter().write("{\"code\":500,\"msg\":\"" + safe + "\"}");
+            response.getWriter().flush();
+        }
+        catch (IOException ignore)
+        {
+            // 响应已不可写，无能为力
         }
     }
 

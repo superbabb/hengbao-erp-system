@@ -543,14 +543,14 @@ onMounted(() => {
   if (rightCanvasRef.value) {
     rightLayer = createNeuralLayer(
       rightCanvasRef.value,
-      { layers: 7, perLayer: 6, maxDistRatio: 0.29, opacityMul: 1 },
+      { layers: 4, perLayer: 3, maxDistRatio: 0.36, opacityMul: 0.85 },
       () => reducedMotion,
     )
   }
   if (leftCanvasRef.value) {
     leftLayer = createNeuralLayer(
       leftCanvasRef.value,
-      { layers: 6, perLayer: 6, maxDistRatio: 0.27, opacityMul: 0.8 },
+      { layers: 4, perLayer: 3, maxDistRatio: 0.34, opacityMul: 0.6 },
       () => reducedMotion,
     )
   }

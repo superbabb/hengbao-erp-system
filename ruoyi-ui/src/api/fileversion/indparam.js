@@ -118,6 +118,14 @@ export function listUnboundIndOrder(keyword) {
   })
 }
 
+// 未结束的工业化单：待分派页工业化组列表
+export function listUnfinishedIndOrder() {
+  return request({
+    url: '/system/file/indparam/unfinished',
+    method: 'get'
+  })
+}
+
 // 该版本在工业化组的组级派发记录
 export function getIndOrderGroupAssign(fileId, versionId) {
   return request({

@@ -8,6 +8,12 @@
         <el-button class="svn-close" size="mini" icon="el-icon-close" circle @click="innerVisible = false" />
       </div>
 
+      <!-- 组工业化包工序填写的包名；与 SVN 地址无关，仅展示 -->
+      <div v-if="packageName" class="svn-pkg-bar">
+        <span class="svn-pkg-label">包名</span>
+        <span class="svn-pkg-val">{{ packageName }}</span>
+      </div>
+
       <!-- 左：地址清单；右：目录 / 预览 -->
       <div class="svn-body">
         <aside class="svn-side">
@@ -20,11 +26,17 @@
               <span class="svn-list-ext">{{ r.ext || 'DIR' }}</span>
             </li>
           </ul>
-          <div v-else class="svn-empty">这条备注里没有 SVN 地址</div>
+          <div v-else class="svn-empty">
+            {{ packageName ? '这条工序只有包名，没有 SVN 地址' : '这条备注里没有 SVN 地址' }}
+          </div>
         </aside>
 
         <section class="svn-main">
-          <div v-if="!current" class="svn-empty big">从左侧选一个地址</div>
+          <div v-if="!current && !packageName" class="svn-empty big">从左侧选一个地址</div>
+          <div v-else-if="!current" class="svn-empty big">
+            这条工序没有可浏览的 SVN 地址
+            <div v-if="packageName" class="svn-hint">包名：{{ packageName }}</div>
+          </div>
           <template v-else>
             <!-- 面包屑 -->
             <div class="svn-crumb">
@@ -83,6 +95,22 @@
                 该类型不支持预览，请下载后查看
                 <div class="svn-hint">{{ current.name }}</div>
               </div>
+
+              <!-- 读取失败：网络不可达 / 目录不存在 / 无权限 -->
+              <div v-else-if="mode === 'error'" class="svn-error">
+                <i class="el-icon-warning-outline svn-error-icon"></i>
+                <div class="svn-error-msg">{{ errorMessage }}</div>
+                <div class="svn-error-tip">
+                  服务器侧访问不到该地址时，可用浏览器直接打开（需输入 SVN 账号）。
+                </div>
+                <div class="svn-error-actions">
+                  <el-button size="mini" type="primary" icon="el-icon-link"
+                    @click="openExternal">用浏览器打开</el-button>
+                  <el-button size="mini" icon="el-icon-document-copy" @click="copyUrl">复制地址</el-button>
+                  <el-button size="mini" icon="el-icon-refresh" @click="reload">重试</el-button>
+                </div>
+                <div class="svn-hint svn-error-url">{{ current && current.url }}</div>
+              </div>
             </div>
           </template>
         </section>
@@ -111,6 +139,8 @@ export default {
   props: {
     visible: { type: Boolean, default: false },
     remark: { type: String, default: '' },
+    /** 组工业化包工序的包名；仅展示，不参与 SVN 地址解析 */
+    packageName: { type: String, default: '' },
     /** 备注所属工序名，仅用于标题旁提示 */
     remarkName: { type: String, default: '' },
     size: { type: String, default: '75%' }
@@ -124,13 +154,15 @@ export default {
       loading: false,
       /** 当前查看的地址 */
       current: null,
-      /** 'dir' | 'archive' | 'text' | 'binary' | 'unsupported' */
+      /** 'dir' | 'archive' | 'text' | 'binary' | 'unsupported' | 'error' */
       mode: 'dir',
       entries: [],
       archiveName: '',
       archiveEntries: [],
       textContent: '',
-      objectUrl: ''
+      objectUrl: '',
+      /** mode=error 时的提示文案 */
+      errorMessage: ''
     }
   },
   computed: {
@@ -222,48 +254,79 @@ export default {
     },
     loadDir(r) {
       this.loading = true
+      this.errorMessage = ''
       svnList(r.url).then(res => {
         const d = res.data || {}
+        if (d.unavailable) {
+          this.entries = []
+          this.loading = false
+          this.failWith({ message: d.message }, '服务器无法访问该地址')
+          return
+        }
         this.entries = d.entries || []
         this.current = Object.assign({}, r, { url: d.url || r.url, path: d.path || r.path })
         this.loading = false
-      }).catch(() => {
+      }).catch(err => {
         this.entries = []
         this.loading = false
-        // 当目录打不开时退回不支持预览，避免空表误导
-        this.mode = 'unsupported'
+        this.failWith(err, '目录读取失败')
       })
+    },
+    /** 请求失败：保留后端给出的原因，切到错误态而不是伪装成不支持预览 */
+    failWith(err, fallback) {
+      const msg = (err && err.message) || fallback
+      this.errorMessage = msg
+      this.mode = 'error'
     },
     loadArchive(r) {
       this.loading = true
+      this.errorMessage = ''
       svnArchive(r.url).then(res => {
         const d = res.data || {}
+        if (d.unavailable) {
+          this.archiveEntries = []
+          this.loading = false
+          this.failWith({ message: d.message }, '服务器无法访问该地址')
+          return
+        }
         this.archiveName = d.name || r.name
         this.archiveEntries = d.entries || []
         this.loading = false
-      }).catch(() => {
+      }).catch(err => {
         this.archiveEntries = []
         this.loading = false
+        this.failWith(err, '压缩包读取失败')
       })
     },
     loadText(r) {
       this.loading = true
+      this.errorMessage = ''
       svnText(r.url).then(res => {
-        this.textContent = (res.data && res.data.content) || ''
+        const d = res.data || {}
+        if (d.unavailable) {
+          this.textContent = ''
+          this.loading = false
+          this.failWith({ message: d.message }, '服务器无法访问该地址')
+          return
+        }
+        this.textContent = d.content || ''
         this.loading = false
-      }).catch(() => {
+      }).catch(err => {
         this.textContent = ''
         this.loading = false
+        this.failWith(err, '文本读取失败')
       })
     },
     loadBinary(r) {
       this.loading = true
+      this.errorMessage = ''
       this.revokeObjectUrl()
       svnDownloadBlob(r.url, true).then(blob => {
         this.objectUrl = URL.createObjectURL(blob)
         this.loading = false
-      }).catch(() => {
+      }).catch(err => {
         this.loading = false
+        this.failWith(err, '文件读取失败')
       })
     },
     enter(row) {
@@ -307,7 +370,42 @@ export default {
         a.click()
         document.body.removeChild(a)
         setTimeout(() => URL.revokeObjectURL(a.href), 1000)
-      }).catch(() => {})
+      }).catch(err => {
+        this.failWith(err, '下载失败')
+      })
+    },
+    /** 复制当前地址；内网 http 环境下 navigator.clipboard 不可用，走 execCommand */
+    copyUrl() {
+      const url = (this.current && this.current.url) || ''
+      if (!url) {
+        return
+      }
+      const ta = document.createElement('textarea')
+      ta.value = url
+      ta.setAttribute('readonly', '')
+      ta.style.position = 'fixed'
+      ta.style.top = '-1000px'
+      document.body.appendChild(ta)
+      ta.select()
+      let ok = false
+      try {
+        ok = document.execCommand('copy')
+      } catch (e) {
+        ok = false
+      }
+      document.body.removeChild(ta)
+      if (ok) {
+        this.$modal ? this.$modal.msgSuccess('地址已复制') : this.$message.success('地址已复制')
+      } else {
+        this.$message.warning('复制失败，请手动选中地址复制')
+      }
+    },
+    /** 用浏览器直接打开：绕过后端代理，适合客户端本身能访问内网的场景 */
+    openExternal() {
+      const url = (this.current && this.current.url) || ''
+      if (url) {
+        window.open(url, '_blank', 'noopener')
+      }
     },
     revokeObjectUrl() {
       if (this.objectUrl) {
@@ -400,4 +498,20 @@ export default {
 .svn-empty { padding: 20px 14px; color: #909399; font-size: 13px; }
 .svn-empty.big { padding: 60px 0; text-align: center; }
 .svn-hint { margin-top: 8px; color: #c0c4cc; font-size: 12px; }
+
+/* 包名条：组工业化包工序的产出标识 */
+.svn-pkg-bar {
+  display: flex; align-items: center; gap: 10px;
+  padding: 10px 20px; background: #f4f8ff; border-bottom: 1px solid #e4edff;
+}
+.svn-pkg-label { color: #909399; font-size: 12px; }
+.svn-pkg-val { color: #303133; font-size: 13px; font-family: Menlo, Consolas, monospace; }
+
+/* 读取失败提示 */
+.svn-error { padding: 50px 24px; text-align: center; }
+.svn-error-icon { font-size: 40px; color: #e6a23c; }
+.svn-error-msg { margin-top: 12px; color: #606266; font-size: 14px; }
+.svn-error-tip { margin-top: 8px; color: #909399; font-size: 12px; }
+.svn-error-actions { margin-top: 16px; }
+.svn-error-url { margin-top: 14px; word-break: break-all; }
 </style>

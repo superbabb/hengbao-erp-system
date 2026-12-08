@@ -168,4 +168,14 @@ public class SysDevTask extends BaseEntity
 
     /** 最新一道工序的承接人账号，昵称取不到时兜底 —— 非表字段 */
     private String latestDevUserName;
+
+    /**
+     * 工业化单的模块（芯片）型号 —— 非表字段。
+     * <p>
+     * 经 sys_ind_prod_task 关联 sys_ind_param 取回，仅工业化组任务有值。
+     */
+    private String chipModel;
+
+    /** 工业化单的数据类型（正式数据 / 测试数据 / 无数据） —— 非表字段 */
+    private String indDataType;
 }

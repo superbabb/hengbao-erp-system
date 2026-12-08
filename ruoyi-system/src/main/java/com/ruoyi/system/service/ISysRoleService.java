@@ -83,13 +83,6 @@ public interface ISysRoleService
     void checkRoleAllowed(SysRole role);
 
     /**
-     * 校验角色是否有数据权限
-     * 
-     * @param roleIds 角色id
-     */
-    void checkRoleDataScope(Long... roleIds);
-
-    /**
      * 通过角色ID查询角色使用数量
      * 
      * @param roleId 角色ID
@@ -120,14 +113,6 @@ public interface ISysRoleService
      * @return 结果
      */
     int updateRoleStatus(SysRole role);
-
-    /**
-     * 修改数据权限信息
-     * 
-     * @param role 角色信息
-     * @return 结果
-     */
-    int authDataScope(SysRole role);
 
     /**
      * 通过角色ID删除角色

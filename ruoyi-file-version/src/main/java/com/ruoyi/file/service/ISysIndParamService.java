@@ -53,14 +53,17 @@ public interface ISysIndParamService
     /** 派发页查当前单：按派发记录 + 需求表定位；未建任务时返回 null */
     SysIndParam selectByAssign(String assignId, String fileId);
 
-    /** 某需求表某版本上挂的单；无单返回 null。派发页据此找派发记录 */
+    /** 某需求表某版本上挂的单（多单时取最新一张）；无单返回 null */
     SysIndParam selectByVersion(String fileId, String versionId);
 
-    /** 某需求组合上挂的单；无单返回 null */
+    /** 某需求组合上挂的单（多单时取最新一张）；无单返回 null */
     SysIndParam selectByCombo(String comboId);
 
     /** 历史遗留：未绑版本的单，供手动挂单下拉 */
     List<SysIndParam> selectUnbound(String keyword);
+
+    /** 未结束的工业化单：待分派页工业化组列表用 */
+    List<SysIndParam> selectUnfinishedOrders();
 
     /**
      * 已绑版本、未休眠的单：待派发页选单下拉。

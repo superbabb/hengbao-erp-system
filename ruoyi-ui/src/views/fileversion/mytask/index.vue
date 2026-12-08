@@ -22,12 +22,14 @@
       :is-data-tab="isDataTab" :keyword.sync="curKeyword"
       @complete="handleComplete" @open-detail="handleOpenTaskDetail" />
     <pending-assign-panel v-else-if="activeTab === 'pendingAssign'" key="tab-pending-assign"
+      ref="pendingPanel"
       :dispatch-loading="dispatchLoading" :dispatcher-loading="dispatcherLoading"
       :dispatch-list="dispatchList" :reassignable="reassignable"
       :show-industrial="isIndustrialDispatcher || isAdmin"
       :keyword.sync="curKeyword" :pending-type.sync="pendingAssignType"
       @download-file="handleDownloadFile" @open-dispatch="handleOpenDispatch"
       @create-order="handleCreateIndOrder" @dispatch-order="handleDispatchByOrder"
+      @terminate-order="handleTerminateOrder"
       @terminate="handleTerminateLine" @open-reassign="handleOpenReassign" />
 
     <!-- ⑤ 返工（临时派单） -->
@@ -138,7 +140,8 @@
           <div class="admin-head admin-head-industrial">
             <div>任务编号</div>
             <div>需求</div>
-            <div>支线</div>
+            <div>数据类型</div>
+            <div>模块（芯片）型号</div>
             <div>开发人员</div>
             <div>任务状态</div>
             <div>期望完成时间</div>
@@ -155,9 +158,10 @@
                     <span class="ac-ellipsis" :title="row.projectName || ''">{{ row.projectName || '--' }}</span>
                   </div>
                   <div>
-                    <el-tag v-if="row.lineType" size="mini" effect="plain">{{ lineLabel(row.lineType) }}</el-tag>
+                    <el-tag v-if="row.indDataType" size="mini" effect="plain">{{ row.indDataType }}</el-tag>
                     <span v-else>--</span>
                   </div>
+                  <div class="ac-ellipsis" :title="row.chipModel || ''">{{ row.chipModel || '--' }}</div>
                   <div class="ac-ellipsis"
                     :title="latestDevText(row)">{{ latestDevText(row) }}</div>
                   <div>
@@ -766,10 +770,11 @@ export default {
       }
       // S10：数据组走**工序版**（他们只有工序、没有任务），单独两个页签。
       // 与上面四个不共存：权限脚本会把 dev:finish 从数据组收回，所以他们只看到这两个。
-      if (this.canDataTodo) {
+      // 管理员不显示：管理员持有 *:*:* 通配，checkPermi 恒真，否则会多出这两个页签。
+      if (!this.isAdmin && this.canDataTodo) {
         tabs.push({ name: 'dataTodo', label: '待完成' })
       }
-      if (this.canDataDone) {
+      if (!this.isAdmin && this.canDataDone) {
         tabs.push({ name: 'dataDone', label: '已完成' })
       }
       if (this.canVerify) {
@@ -1249,14 +1254,10 @@ export default {
     /** 待派发清单：已派到本组、还没建过任务的需求；按我管的组逐组查再合并 */
     getPendingDispatch() {
       const groups = (this.myGroups || []).map(g => g.groupCode).filter(c => c)
-      // 不在任何组且非管理员 → 不查；须放在补 data 之前
+      // 不在任何组且非管理员 → 不查
       if (!groups.length && !this.isAdmin) {
         this.dispatchList = []
         return
-      }
-      // 数据组不在 myGroups 里（自助式），待分派页要单列一块监看，故补一次查询
-      if (groups.indexOf('data') < 0) {
-        groups.push('data')
       }
       this.dispatchLoading = true
       Promise.all(groups.map(code => pendingDispatch(code).then(res => {
@@ -1285,13 +1286,16 @@ export default {
       if (!order || !order.paramId) {
         return
       }
-      const q = {
-        groupCode: 'industrial',
-        paramId: order.paramId,
-        fileId: order.fileId,
-        versionId: order.versionId,
-        fileName: order.fileName || order.reqFileName
-      }
+      // 只放非空值：vue-router 会把 null 变成字符串 "null"
+      const q = { groupCode: 'industrial', paramId: order.paramId }
+      if (order.fileId) q.fileId = order.fileId
+      if (order.versionId) q.versionId = order.versionId
+      // 组合单没有单一需求表，按 comboId 定位
+      if (order.comboId) q.comboId = order.comboId
+      // 组级派发记录：工作台据此直接定位在跑的这条线
+      if (order.assignId) q.assignId = order.assignId
+      const name = order.fileName || order.reqFileName || order.comboLabel
+      if (name) q.fileName = name
       this.$router.push({ path: '/aux/processdispatch', query: q })
     },
     /**
@@ -1354,6 +1358,41 @@ export default {
         this.getDispatcherTasks()
       }).catch(err => {
         // 点「取消」时 err 是 'cancel'；服务端错误已由响应拦截器提示
+        if (err === 'cancel' || err === 'close') {
+          return
+        }
+      })
+    },
+    /**
+     * 终止未结束的工业化单：终止它在本组的组级派发线，
+     * 派发线关闭后该单不再出现在待分派。
+     */
+    handleTerminateOrder(order) {
+      if (!order || !order.assignId) {
+        this.$message.warning('该工业化单没有可终止的派发记录')
+        return
+      }
+      this.$prompt(
+        '终止后本组不再继续这张工业化单',
+        '终止工业化单',
+        {
+          confirmButtonText: '确认终止',
+          cancelButtonText: '取消',
+          inputPlaceholder: '终止原因（可选）',
+          inputType: 'textarea',
+          inputValidator: () => true,
+          type: 'warning'
+        }
+      ).then(({ value }) => {
+        return terminateLine(order.assignId, null, (value || '').trim() || null)
+      }).then(res => {
+        this.$modal.msgSuccess((res && res.msg) || '已终止')
+        this.getPendingDispatch()
+        this.getDispatcherTasks()
+        if (this.$refs.pendingPanel) {
+          this.$refs.pendingPanel.loadUnfinished()
+        }
+      }).catch(err => {
         if (err === 'cancel' || err === 'close') {
           return
         }
@@ -2018,11 +2057,11 @@ export default {
   grid-template-columns: 130px minmax(150px, 1fr) 96px 88px 96px 110px 88px 138px 64px;
 }
 
-/* 工业化组表：无项目类型 / 分类两列，列宽相应减少 */
+/* 工业化组表：无项目类型 / 分类两列，以数据类型与模块型号替代支线 */
 .my-task .admin-head-industrial,
 .my-task .admin-row-industrial {
   display: grid;
-  grid-template-columns: 130px minmax(150px, 1fr) 96px 110px 88px 138px 64px;
+  grid-template-columns: 130px minmax(150px, 1fr) 96px 160px 110px 88px 138px 64px;
   align-items: center;
   gap: 8px;
   padding: 0 12px;

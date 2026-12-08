@@ -67,4 +67,10 @@ public class SysIndParam extends BaseEntity
     private String importWarn;
 
     private String delFlag;
+
+    /** 该单对应的组级派发记录 ID —— 非表字段，未结束工单列表下发给前端做终止用 */
+    private String assignId;
+
+    /** 关联任务数 —— 非表字段，未结束工单列表用于区分「已开工」与「新建未派」 */
+    private Integer taskCount;
 }

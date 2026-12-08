@@ -132,6 +132,14 @@ public class SysIndParamController extends BaseController
         return AjaxResult.success(sysIndParamService.selectUnbound(keyword));
     }
 
+    /** 未结束的工业化单：待分派页工业化组列表 */
+    @PreAuthorize("@ss.hasPermi('system:ind:param:list')")
+    @GetMapping("/unfinished")
+    public AjaxResult unfinished()
+    {
+        return AjaxResult.success(sysIndParamService.selectUnfinishedOrders());
+    }
+
     /** 已绑版本、未休眠的单：待派发页选单下拉。传 fileId 时只返回该需求表下的单 */
     @PreAuthorize("@ss.hasPermi('system:ind:param:list')")
     @GetMapping("/bound")

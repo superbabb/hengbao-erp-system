@@ -65,7 +65,6 @@ export interface SaveRolePayload {
   status: '0' | '1'
   remark?: string
   menuIds?: number[]
-  deptIds?: number[]
 }
 
 const enc = encodeURIComponent

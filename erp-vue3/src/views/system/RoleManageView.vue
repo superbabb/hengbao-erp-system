@@ -151,7 +151,6 @@ async function submitForm() {
       status: form.status,
       remark: form.remark.trim(),
       menuIds: [],
-      deptIds: [],
     }
     if (editingId.value === null) {
       await systemApi.addRole(payload)

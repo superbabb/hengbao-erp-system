@@ -27,6 +27,8 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <result property="createTime"     column="create_time"     />
         <result property="updateBy"       column="update_by"       />
         <result property="updateTime"     column="update_time"     />
+        <result property="assignId"       column="assign_id"       />
+        <result property="taskCount"      column="task_count"      />
     </resultMap>
 
     <sql id="cols">
@@ -144,7 +146,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
          where param_id = #{paramId}
     </update>
 
-    <!-- 同一版本只应挂一张单；excludeId 用于编辑时排除自身 -->
+    <!-- 该版本下的单；一个版本可有多个单（不同模块 / 数据类型），取最新一张 -->
     <select id="selectByVersion" resultMap="SysIndParamResult">
         select top 1 <include refid="cols"/>
           from sys_ind_param
@@ -154,6 +156,70 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <if test="excludeId != null and excludeId != ''">
             and param_id &lt;&gt; #{excludeId}
         </if>
+         order by create_time desc
+    </select>
+
+    <!--
+      三要素查重：需求表（含版本）/ 组合 + 模块 + 数据类型。
+      三者全重合才算重复；同表换模块或换数据类型可以再建一张单。
+    -->
+    <select id="selectByTriple" resultMap="SysIndParamResult">
+        select top 1 <include refid="cols"/>
+          from sys_ind_param
+         where del_flag = '0'
+           and chip_model = #{chipModel}
+           and data_type = #{dataType}
+        <choose>
+            <when test="comboId != null and comboId != ''">
+           and combo_id = #{comboId}
+            </when>
+            <otherwise>
+           and file_id = #{fileId}
+           and isnull(version_id, '') = isnull(#{versionId}, '')
+            </otherwise>
+        </choose>
+        <if test="excludeId != null and excludeId != ''">
+            and param_id &lt;&gt; #{excludeId}
+        </if>
+    </select>
+
+    <!--
+      未结束的工业化单：待分派页工业化组列表用。
+      未结束 = 还没建过任务，或关联任务里还有未结单（task_status 不等于 40）的。
+      只列已绑需求表版本或组合的单：历史导入未绑版本的孤立数据不属于流程。
+      休眠中的单也不在，走待重启页管理。
+    -->
+    <select id="selectUnfinishedOrders" resultMap="SysIndParamResult">
+        select <include refid="colsWithNames"/>
+               , (
+                   select count(1) from sys_ind_prod_task b
+                    where b.param_id = p.param_id
+                 ) as task_count
+               , (
+                   select top 1 a.assign_id
+                     from sys_file_assign a
+                    where a.group_code = 'industrial'
+                      and a.assign_level = 'group'
+                      and (a.close_flag is null or a.close_flag = '0')
+                      and a.file_id = p.file_id
+                      and isnull(a.version_id, '') = isnull(p.version_id, '')
+                   order by a.assign_time desc
+                 ) as assign_id
+          from sys_ind_param p
+          <include refid="joinsWithNames"/>
+         where p.del_flag = '0'
+           and p.status = '0'
+           and (p.version_id is not null or p.combo_id is not null)
+           and (
+                 not exists (select 1 from sys_ind_prod_task b2
+                              where b2.param_id = p.param_id)
+                 or exists (select 1 from sys_ind_prod_task b3
+                              join sys_dev_task t on t.task_id = b3.task_id
+                             where b3.param_id = p.param_id
+                               and t.task_status &lt;&gt; '40'
+                               and (t.del_flag is null or t.del_flag = '0'))
+               )
+         order by p.create_time desc
     </select>
 
     <!-- 同一组合只应挂一张单；excludeId 用于编辑时排除自身 -->

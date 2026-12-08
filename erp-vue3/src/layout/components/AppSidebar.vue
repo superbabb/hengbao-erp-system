@@ -197,8 +197,8 @@ function rebuildStars() {
   if (!canvasCtx) return
   canvasCtx.setTransform(dpr, 0, 0, dpr, 0, 0)
 
-  const cols = 3
-  const rows = 8
+  const cols = 2
+  const rows = 4
   const nodes: SidebarStarNode[] = []
   for (let r = 0; r < rows; r += 1) {
     for (let c = 0; c < cols; c += 1) {
@@ -243,7 +243,7 @@ function drawStars(now: number) {
     }
   }
 
-  const maxDist = Math.max(115, Math.min(165, canvasH * 0.19))
+  const maxDist = Math.max(100, Math.min(145, canvasH * 0.17))
   for (let a = 0; a < starNodes.length; a += 1) {
     const na = starNodes[a]
     for (let b = a + 1; b < starNodes.length; b += 1) {
@@ -252,7 +252,7 @@ function drawStars(now: number) {
       if (dist >= maxDist) continue
       const strength = 1 - dist / maxDist
       const isAccent = (a + b) % 3 === 0
-      const alpha = (isAccent ? 0.2 : 0.14) * strength
+      const alpha = (isAccent ? 0.13 : 0.09) * strength
       canvasCtx.beginPath()
       canvasCtx.moveTo(na.x, na.y)
       canvasCtx.lineTo(nb.x, nb.y)
@@ -270,7 +270,7 @@ function drawStars(now: number) {
     const pulse = Math.pow(raw, 2)
 
     const haloR = (n.isHub ? 7.5 : 4.2) + pulse * (n.isHub ? 6.5 : 4)
-    const haloAlpha = 0.08 + pulse * 0.24
+    const haloAlpha = 0.05 + pulse * 0.15
     canvasCtx.beginPath()
     canvasCtx.arc(n.x, n.y, haloR, 0, Math.PI * 2)
     canvasCtx.fillStyle = n.isCyan
@@ -282,8 +282,8 @@ function drawStars(now: number) {
     canvasCtx.beginPath()
     canvasCtx.arc(n.x, n.y, coreR, 0, Math.PI * 2)
     canvasCtx.fillStyle = n.isCyan
-      ? `rgba(224, 242, 254, ${0.65 + pulse * 0.3})`
-      : `rgba(243, 238, 255, ${0.6 + pulse * 0.32})`
+      ? `rgba(224, 242, 254, ${0.45 + pulse * 0.22})`
+      : `rgba(243, 238, 255, ${0.42 + pulse * 0.24})`
     canvasCtx.fill()
   }
 }

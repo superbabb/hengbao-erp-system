@@ -139,13 +139,17 @@
                     {{ parseTime(s.row.devFinishTime, '{y}-{m}-{d} {h}:{i}') || '--' }}
                   </template>
                 </el-table-column>
-                <el-table-column label="开发说明" min-width="420" class-name="cell-remark">
+                <el-table-column label="开发说明" min-width="360" class-name="cell-remark">
                   <template slot-scope="s">{{ s.row.devRemark || '--' }}</template>
                 </el-table-column>
-                <!-- 备注里带 SVN 地址时给一个入口 -->
+                <!-- 组工业化包工序提交时填写的包名 -->
+                <el-table-column label="包名" min-width="180" show-overflow-tooltip>
+                  <template slot-scope="s">{{ s.row.packageName || '--' }}</template>
+                </el-table-column>
+                <!-- 备注或包名里有可访问地址时给一个入口 -->
                 <el-table-column label="资源" width="90" align="center">
                   <template slot-scope="s">
-                    <el-button v-if="hasSvn(s.row)" size="mini" type="text"
+                    <el-button v-if="hasResource(s.row)" size="mini" type="text"
                       @click="openSvn(s.row)">看资源</el-button>
                     <span v-else>--</span>
                   </template>
@@ -179,6 +183,7 @@
 
       <!-- SVN 资源抽屉 -->
       <svn-resource-drawer :visible.sync="svnVisible" :remark="svnRemark"
+        :package-name="svnPackageName"
         :remark-name="svnRemarkName" />
     </div>
 
@@ -219,6 +224,7 @@ export default {
       // SVN 资源抽屉
       svnVisible: false,
       svnRemark: '',
+      svnPackageName: '',
       svnRemarkName: ''
     }
   },
@@ -260,11 +266,21 @@ export default {
     processStatusLabel,
     processStatusType,
     /** 备注里是否含 SVN 地址：只做粗判，精确解析交给后端 */
-    hasSvn(row) {
-      return !!(row && row.devRemark && row.devRemark.indexOf('/svn/') >= 0)
+    /** 备注或包名里有可访问内容时显示「看资源」 */
+    hasResource(row) {
+      if (!row) {
+        return false
+      }
+      const rm = row.devRemark || ''
+      if (rm.indexOf('/svn/') >= 0) {
+        return true
+      }
+      const pkg = row.packageName || ''
+      return pkg.length > 0
     },
     openSvn(row) {
       this.svnRemark = row.devRemark || ''
+      this.svnPackageName = row.packageName || ''
       this.svnRemarkName = (row.seqNo ? row.seqNo + '. ' : '') + (row.processName || row.processCode || '')
       this.svnVisible = true
     },

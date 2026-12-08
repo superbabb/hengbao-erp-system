@@ -14,7 +14,6 @@ export interface UserProfile {
   userName?: string
   nickName?: string
   avatar?: string
-  dept?: { deptName?: string }
   [key: string]: unknown
 }
 

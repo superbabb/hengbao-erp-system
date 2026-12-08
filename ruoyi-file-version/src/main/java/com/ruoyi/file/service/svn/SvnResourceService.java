@@ -54,6 +54,8 @@ public class SvnResourceService
     public List<SvnEntryVo> list(String absUrl) throws IOException
     {
         long ttl = props.getDirCacheSeconds() * 1000L;
+        // 缓存用 null 表示失败，异常本身要另存才能把原因带出去
+        final IOException[] failure = new IOException[1];
         List<SvnEntryVo> cached = dirCache.get(absUrl, ttl, () -> {
             try
             {
@@ -62,12 +64,13 @@ public class SvnResourceService
             catch (IOException e)
             {
                 log.warn("[SVN] 列目录失败 {}：{}", absUrl, e.getMessage());
+                failure[0] = e;
                 return null;
             }
         });
         if (cached == null)
         {
-            throw new IOException("目录读取失败或不可达");
+            throw failure[0] != null ? failure[0] : new IOException("目录读取失败或不可达");
         }
         return cached;
     }
@@ -82,6 +85,7 @@ public class SvnResourceService
     {
         String key = absUrl;
         long ttl = props.getArchiveCacheSeconds() * 1000L;
+        final IOException[] failure = new IOException[1];
         List<SvnArchiveEntryVo> cached = archiveCache.get(key, ttl, () -> {
             try
             {
@@ -91,12 +95,13 @@ public class SvnResourceService
             catch (IOException e)
             {
                 log.warn("[SVN] 读压缩包清单失败 {}：{}", absUrl, e.getMessage());
+                failure[0] = e;
                 return null;
             }
         });
         if (cached == null)
         {
-            throw new IOException("压缩包读取失败或超出大小上限");
+            throw failure[0] != null ? failure[0] : new IOException("压缩包读取失败或超出大小上限");
         }
         return cached;
     }

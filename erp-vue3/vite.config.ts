@@ -6,7 +6,7 @@ import { defineConfig, loadEnv } from 'vite'
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
   const baseApi = env.VITE_APP_BASE_API || '/dev-api'
-  const apiTarget = env.VITE_API_TARGET || 'http://localhost:8081'
+  const apiTarget = env.VITE_API_TARGET || 'http://localhost:8080'
 
   return {
     plugins: [vue(), tailwindcss()],
