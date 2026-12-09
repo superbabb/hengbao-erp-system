@@ -389,6 +389,19 @@ public class SysIndParamServiceImpl implements ISysIndParamService
             return AjaxResult.error("该需求表 / 模块 / 数据类型 已建单「"
                     + dupTriple.getIndustrialCode() + "」");
         }
+        // 该版本没派到本组时建出来的单无工序可派、也结不了单
+        if (comboId == null)
+        {
+            java.util.Map<String, Object> grpAssign = findGroupAssign(fileId, versionId);
+            if (grpAssign == null)
+            {
+                return AjaxResult.error("该需求表版本尚未派到工业化组");
+            }
+            if ("1".equals(grpAssign.get("closeFlag")))
+            {
+                return AjaxResult.error("该版本在工业化组的派发已终止");
+            }
+        }
 
         param.setParamId(newId());
         param.setReqFileName(reqFileName);

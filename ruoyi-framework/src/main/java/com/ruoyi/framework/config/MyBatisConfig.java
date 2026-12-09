@@ -2,9 +2,10 @@ package com.ruoyi.framework.config;
 
 import java.io.IOException;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import javax.sql.DataSource;
 import org.apache.ibatis.io.VFS;
 import org.apache.ibatis.session.SqlSessionFactory;
@@ -94,7 +95,9 @@ public class MyBatisConfig
     public Resource[] resolveMapperLocations(String[] mapperLocations)
     {
         ResourcePatternResolver resourceResolver = new PathMatchingResourcePatternResolver();
-        List<Resource> resources = new ArrayList<Resource>();
+        // 多个 pattern 会命中同一个 XML（主文件既在精确路径下，又被通配覆盖），
+        // 同一文件被解析两次会让 resultMap 重复注册，启动即失败。
+        Map<String, Resource> resources = new LinkedHashMap<String, Resource>();
         if (mapperLocations != null)
         {
             for (String mapperLocation : mapperLocations)
@@ -102,7 +105,14 @@ public class MyBatisConfig
                 try
                 {
                     Resource[] mappers = resourceResolver.getResources(mapperLocation);
-                    resources.addAll(Arrays.asList(mappers));
+                    for (Resource mapper : mappers)
+                    {
+                        String key = locationKey(mapper);
+                        if (!resources.containsKey(key))
+                        {
+                            resources.put(key, mapper);
+                        }
+                    }
                 }
                 catch (IOException e)
                 {
@@ -110,7 +120,26 @@ public class MyBatisConfig
                 }
             }
         }
-        return resources.toArray(new Resource[resources.size()]);
+        return resources.values().toArray(new Resource[resources.size()]);
+    }
+
+    /**
+     * 去重键：classpath: 与 classpath*: 对同一文件可能给出不同的描述，
+     * 因此优先用真实 URL。
+     *
+     * @param resource mapper 资源
+     * @return 去重键
+     */
+    private String locationKey(Resource resource)
+    {
+        try
+        {
+            return resource.getURL().toExternalForm();
+        }
+        catch (IOException e)
+        {
+            return resource.getDescription();
+        }
     }
 
     @Bean
