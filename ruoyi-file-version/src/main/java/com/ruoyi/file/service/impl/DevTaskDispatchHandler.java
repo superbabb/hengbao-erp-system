@@ -63,17 +63,9 @@ public class DevTaskDispatchHandler
     @Autowired
     private com.ruoyi.file.mapper.SysIndParamMapper sysIndParamMapper;
 
-    /** 工业化单与任务绑定 */
-    @Autowired
-    private com.ruoyi.file.mapper.SysIndProdTaskMapper sysIndProdTaskMapper;
-
     /** 项目实体：系统线派发时解析 / 新建项目 */
     @Autowired
     private com.ruoyi.file.service.ISysProjectService sysProjectService;
-
-    /** 站内通知：派发后提醒开发人员 */
-    @Autowired
-    private com.ruoyi.file.service.ISysUserNoticeService sysUserNoticeService;
 
     /** 组合：工业化线派发时判断表是否已入组合 */
     @Autowired
@@ -82,129 +74,25 @@ public class DevTaskDispatchHandler
     @Autowired
     private DevTaskSupport support;
 
+    @Autowired
+    private com.ruoyi.file.devtask.DevTaskLocate taskLocate;
+
+    @Autowired
+    private com.ruoyi.file.devtask.DevTaskNaming taskNaming;
+
+    @Autowired
+    private com.ruoyi.file.devtask.IndOrderBinder indOrderBinder;
+
+    @Autowired
+    private com.ruoyi.file.devtask.DevTaskNotifier taskNotifier;
+
+    @Autowired
+    private com.ruoyi.file.devtask.DevTaskProcessRestore processRestore;
+
     /** 这道工序是否被派发人员标记为「不适用」（结束本线时跳过的后续工序） */
     private boolean isNotApplicable(FileDevProcess p)
     {
         return p != null && p.getDevRemark() != null && p.getDevRemark().startsWith("【不适用】");
-    }
-
-    /**
-     * 执行「不适用 → 可派」的原地恢复。
-     * <p>
-     * 派发人员先前结束本线时把后续工序标为不适用，现在又要真派其中一道，
-     * 必须把它恢复成未开始并改为新人，否则派发看上去成功、工序却仍是 '9'。
-     *
-     * @return 实际恢复的工序数
-     */
-    private int applyNotApplicableRestores(java.util.List<FileDevProcess> restoreList)
-    {
-        if (restoreList == null || restoreList.isEmpty())
-        {
-            return 0;
-        }
-        int restored = 0;
-        for (FileDevProcess p : restoreList)
-        {
-            restored += fileDevProcessMapper.restoreNotApplicableProcess(
-            p.getProcessId(), p.getDevUserId(), p.getDevUserName());
-        }
-        return restored;
-    }
-
-    /**
-     * 找某条线已有的任务：一条线对应一个任务。
-     * <p>
-     * 系统线（传了 projectId）不再按项目定位 —— 一项目可有多条并行任务。
-     * 改成按「该需求表 + 该支线上是否还有未结单的任务」定位：
-     * 有就继续往那条任务里追加工序（同一张表的工序串行仍属同一条任务），
-     * 没有（从未派过 / 已全部结单）就新建一条。
-     * 工业化线 / 数据组线保持原逻辑：按 {@code sourceAssignId + lineType} 找。
-     *
-     * @param projectId      项目 ID；非空时走系统线分支
-     * @param sourceAssignId 来源组级派发记录 ID；非系统线用它
-     * @param lineType       支线编码
-     * @param fileId         主需求表 ID；系统线用它找未结单任务
-     * @return 可复用的任务；没有则返回 {@code null}（调用方据此新建）
-     */
-    private SysDevTask findTaskByLine(String projectId, String sourceAssignId, String lineType,
-    String fileId, Long explicitTaskId, String comboId)
-    {
-        /*
-         * 前端显式指定了任务（无需求表补派）：直接用它，不做任何推测。
-         * 必须是未结单的工业化线任务 —— 已结单说明那条线已经结束，
-         * 应走新建；支线不一致时也拒绝，避免把工序挂错线。
-         */
-        if (explicitTaskId != null)
-        {
-            SysDevTask hit = sysDevTaskMapper.selectSysDevTaskById(explicitTaskId);
-            if (hit == null || TASK_CLOSED.equals(hit.getTaskStatus()))
-            {
-                return null;
-            }
-            if (StringUtils.isNotEmpty(lineType) && !lineType.equals(hit.getLineType()))
-            {
-                log.warn("[DevTask] 指定任务 {} 的支线是 {}，与本次派发的 {} 不一致，忽略指定任务",
-                hit.getTaskNo(), hit.getLineType(), lineType);
-                return null;
-            }
-            return hit;
-        }
-        if (StringUtils.isEmpty(lineType))
-        {
-            return null;
-        }
-        /*
-         * 无需求表：没有可用来定位的键（无 fileId、无来源派发记录）。
-         * 不按「本组尚未结单的无表任务」复用 —— 那种复用会让页面一进来就显示
-         * 「已派、等它完结」，对只有一道工序的系统线而言等于永久封死入口。
-         * 无表派发本身就是「新建一个任务」的入口，每次提交就新建一条。
-         */
-        if (StringUtils.isEmpty(fileId))
-        {
-            return null;
-        }
-        /*
-         * 系统线：一项目多任务。定位键不再是项目，而是「该表在本支线上的未结单任务」。
-         * 同一张表分步派工序（先派开发、完成后再派测试）沿用同一条任务；
-         * 上一批已结单后再派，就新开一条 —— 两批工作变成两条任务并行。
-         */
-        if (StringUtils.isNotEmpty(projectId))
-        {
-            java.util.List<SysDevTask> open = sysDevTaskMapper.selectOpenTaskByFileAndLine(fileId, lineType);
-            return (open == null || open.isEmpty()) ? null : open.get(0);
-        }
-        // 工业化线 / 数据组线：按来源派发记录定位；为空时视为需新建。
-        // 组合任务按 combo_id 定位：组合派发没有组级派发记录，source_assign_id 恒为空。
-        if (StringUtils.isNotEmpty(comboId))
-        {
-            java.util.List<SysDevTask> ofCombo =
-                    sysDevTaskMapper.selectOpenTaskByCombo(comboId, lineType);
-            return (ofCombo == null || ofCombo.isEmpty()) ? null : ofCombo.get(0);
-        }
-        if (StringUtils.isEmpty(sourceAssignId))
-        {
-            return null;
-        }
-        java.util.List<SysDevTask> list =
-                sysDevTaskMapper.selectOpenTaskBySourceAssign(fileId, sourceAssignId);
-        if (list == null || list.isEmpty())
-        {
-            return null;
-        }
-        SysDevTask first = null;
-        for (SysDevTask t : list)
-        {
-            if (first == null)
-            {
-                first = t;
-            }
-            else if (t.getTaskNo() != null && first.getTaskNo() != null
-            && t.getTaskNo().compareTo(first.getTaskNo()) < 0)
-            {
-                first = t;
-            }
-        }
-        return first;
     }
 
     /** 找工序定义在支线清单里的下标（按 seq 顺序）；找不到返回 -1 */
@@ -442,7 +330,7 @@ public class DevTaskDispatchHandler
          * 系统线 → 该表在本支线上的未结单任务（同一张表分步派工序沿用同一条）；
          * 工业化线 → 来源派发记录（source_assign_id）对应的任务。
          */
-        SysDevTask existTask = findTaskByLine(effectiveProjectId, sourceAssignId, lineType, fileId,
+        SysDevTask existTask = taskLocate.findTaskByLine(effectiveProjectId, sourceAssignId, lineType, fileId,
         explicitTaskId, comboId);
         Long taskId = existTask != null ? existTask.getTaskId() : IdUtil.getSnowflake().nextId();
 
@@ -808,7 +696,7 @@ public class DevTaskDispatchHandler
                 fileDevProcessMapper.batchInsertFileDevProcess(newProcesses);
             }
             // 先前标为不适用、本次真要派的工序：原地恢复
-            int restored0 = applyNotApplicableRestores(restoreList);
+            int restored0 = processRestore.apply(restoreList);
             if (restored0 > 0)
             {
                 log.info("[DevTask]   恢复先前标记为不适用的工序 {} 道", restored0);
@@ -816,13 +704,13 @@ public class DevTaskDispatchHandler
             // 任务级需求条目：无需求表建任务、或临时派单补写时由派发人员填写，整表覆盖
             support.saveTaskRequirements(taskId, line, requirements);
             // 已有任务补派时确保与工业化单绑定
-            bindIndOrder(paramId, indDataType, existTask.getTaskId(), existTask.getTaskNo(),
+            indOrderBinder.bind(paramId, indDataType, existTask.getTaskId(), existTask.getTaskNo(),
                     String.join("；", done));
             log.info("[DevTask]   已派（追加到已有任务 {}）新建 {} 道工序：{}",
             existTask.getTaskNo(), newProcesses.size(), String.join("；", done));
             AjaxResult appended = AjaxResult.success("已派发：" + String.join("；", done));
             appended.put("taskNo", existTask.getTaskNo());
-            notifyTaskNewQuietly(existTask.getTaskNo(), existTask.getProjectName(), newProcesses);
+            taskNotifier.notifyNew(existTask.getTaskNo(), existTask.getProjectName(), newProcesses);
             return appended;
         }
 
@@ -837,7 +725,7 @@ public class DevTaskDispatchHandler
          * 列表直接展示，不必每次查询动态派生。
          * 仅 INDUSTRIAL + comboId 非空才走拼接，系统线永远不拼。
          */
-        String taskProjectName = buildTaskProjectName(line, group, comboId, fileId,
+        String taskProjectName = taskNaming.build(line, group, comboId, fileId,
                 effectiveProjectName, targetFileIds);
         task.setProjectName(taskProjectName);
         // 项目关联键：非系统线恒为 null
@@ -880,7 +768,7 @@ public class DevTaskDispatchHandler
             fileDevProcessMapper.batchInsertFileDevProcess(newProcesses);
         }
         // 先前标为不适用、本次真要派的工序：原地恢复
-        int restored = applyNotApplicableRestores(restoreList);
+        int restored = processRestore.apply(restoreList);
         if (restored > 0)
         {
             log.info("[DevTask]   恢复先前标记为不适用的工序 {} 道", restored);
@@ -888,49 +776,14 @@ public class DevTaskDispatchHandler
         // 任务级需求条目：无需求表建任务、或临时派单补写时由派发人员填写，整表覆盖
         support.saveTaskRequirements(task.getTaskId(), line, requirements);
         // 与工业化单绑定：末端工序已按单的数据类型选定
-        bindIndOrder(paramId, indDataType, task.getTaskId(), taskNo, String.join("；", done));
+        indOrderBinder.bind(paramId, indDataType, task.getTaskId(), taskNo, String.join("；", done));
         log.info("[DevTask]   已派：任务 {}（{}）共 {} 道工序：{}",
         taskNo, lineType, newProcesses.size(), String.join("；", done));
 
         AjaxResult created = AjaxResult.success("已派发：" + String.join("；", done));
         created.put("taskNo", taskNo);
-        notifyTaskNewQuietly(taskNo, task.getProjectName(), newProcesses);
+        taskNotifier.notifyNew(taskNo, task.getProjectName(), newProcesses);
         return created;
-    }
-
-    /**
-     * 派发后提醒开发人员。通知属于附加能力，异常不能影响派发结果。
-     *
-     * @param taskNo    任务编号
-     * @param taskName  任务名称
-     * @param processes 本次派出的工序
-     */
-    private void notifyTaskNewQuietly(String taskNo, String taskName,
-    java.util.List<FileDevProcess> processes)
-    {
-        if (processes == null || processes.isEmpty())
-        {
-            return;
-        }
-        try
-        {
-            java.util.Set<Long> devIds = new java.util.LinkedHashSet<>();
-            for (FileDevProcess p : processes)
-            {
-                if (p.getDevUserId() != null)
-                {
-                    devIds.add(p.getDevUserId());
-                }
-            }
-            if (!devIds.isEmpty())
-            {
-                sysUserNoticeService.notifyTaskNew(devIds, taskNo, taskName, processes.size());
-            }
-        }
-        catch (Exception e)
-        {
-            log.warn("[DevTask] 派发通知写入失败 taskNo={}", taskNo, e);
-        }
     }
 
     /** 事务已有写入时，AjaxResult.error 需先标记回滚，避免半成品提交 */
@@ -973,64 +826,6 @@ public class DevTaskDispatchHandler
     }
 
     /**
-     *
-     * @param detail 本次派了什么，写进日志的新值
-     */
-    private void bindIndOrder(String paramId, String dataType, Long taskId, String taskNo, String detail)
-    {
-        if (StringUtils.isEmpty(paramId) || taskId == null)
-        {
-            return;
-        }
-        com.ruoyi.file.domain.SysIndProdTask exist = sysIndProdTaskMapper.selectByTaskId(taskId);
-        if (exist != null)
-        {
-            if (!paramId.equals(exist.getParamId()))
-            {
-                sysIndProdTaskMapper.rebindTask(taskId, paramId, dataType);
-                log.info("[DevTask]   任务 {} 改绑工业化单 {} → {}（{}）",
-                        taskId, exist.getParamId(), paramId, dataType);
-                writeOrderLog(paramId, "assign", "改绑任务", exist.getParamId(), paramId);
-            }
-            return;
-        }
-        com.ruoyi.file.domain.SysIndProdTask row = new com.ruoyi.file.domain.SysIndProdTask();
-        row.setId(String.valueOf(IdUtil.getSnowflake().nextId()));
-        row.setParamId(paramId);
-        row.setTaskId(taskId);
-        row.setDataType(dataType);
-        row.setCreateBy(SecurityUtils.getUsername());
-        sysIndProdTaskMapper.insert(row);
-        log.info("[DevTask]   任务 {} 已绑定工业化单 {}（{}）", taskId, paramId, dataType);
-        writeOrderLog(paramId, "assign", "派发工序", "",
-                (StringUtils.isNotEmpty(taskNo) ? taskNo : String.valueOf(taskId)) + "：" + detail);
-    }
-
-    /** 工单日志；异常不影响派发 */
-    private void writeOrderLog(String paramId, String changeType, String fieldName,
-                               String oldValue, String newValue)
-    {
-        try
-        {
-            com.ruoyi.file.domain.SysIndParam ind = sysIndParamMapper.selectById(paramId);
-            com.ruoyi.file.domain.SysIndParamLog entry = new com.ruoyi.file.domain.SysIndParamLog();
-            entry.setLogId(String.valueOf(IdUtil.getSnowflake().nextId()));
-            entry.setParamId(paramId);
-            entry.setIndustrialCode(ind == null ? "" : ind.getIndustrialCode());
-            entry.setChangeType(changeType);
-            entry.setFieldName(fieldName);
-            entry.setOldValue(oldValue == null ? "" : oldValue);
-            entry.setNewValue(newValue == null ? "" : newValue);
-            entry.setOperBy(SecurityUtils.getUsername());
-            sysIndParamMapper.insertLog(entry);
-        }
-        catch (Exception e)
-        {
-            log.warn("[DevTask]   工单日志写入失败 paramId={} type={}", paramId, changeType, e);
-        }
-    }
-
-    /**
      * 工序显示名（提示文案用）：工序名为空时回退到支线名。
      */
     private String processLabel(DevLineEnum.ProcessDef def, DevLineEnum line)
@@ -1043,86 +838,4 @@ public class DevTaskDispatchHandler
         return line == null ? (def == null ? null : def.getCode()) : line.getLabel();
     }
 
-    /**
-     * 任务上要落的名称。
-     * <p>
-     * 系统线：项目名优先，其次 {@code sys_file.project_name}，最后文件名；
-     * 非系统线一律用文件名。{@code fileId} 为空时返回 null。
-     */
-    private String resolveTaskProjectName(DevLineEnum line, String fileId, String effectiveProjectName)
-    {
-        if (StringUtils.isNotEmpty(effectiveProjectName))
-        {
-            return effectiveProjectName;
-        }
-        if (StringUtils.isEmpty(fileId))
-        {
-            return null;
-        }
-        try
-        {
-            FileManage fm = fileManageMapper.selectFileManageById(fileId);
-            if (fm == null)
-            {
-                return null;
-            }
-            if (DevLineEnum.SYSTEM == line)
-            {
-                String pn = fm.getProjectName();
-                return StringUtils.isNotEmpty(pn) ? pn : fm.getFileName();
-            }
-            // 非系统线：不读 project_name
-            return fm.getFileName();
-        }
-        catch (Exception e)
-        {
-            // 取名称失败不抛异常，回落为 null
-            log.warn("[DevTask] 解析任务名称失败，回落为 null：fileId={} 支线={}", fileId, line, e);
-            return null;
-        }
-    }
-
-    /**
-     *
-     * @param line               支线
-     * @param group              派发组
-     * @param comboId            组合 ID（可空）
-     * @param fileId             主文件 ID
-     * @param effectiveProjectName 系统线解析出的项目名
-     * @param targetFileIds      本次任务关联的全部需求表
-     * @return 任务名称
-     */
-    private String buildTaskProjectName(DevLineEnum line, DevGroupEnum group, String comboId,
-                                        String fileId, String effectiveProjectName,
-                                        java.util.List<String> targetFileIds)
-    {
-        if (group == DevGroupEnum.INDUSTRIAL && StringUtils.isNotEmpty(comboId)
-                && targetFileIds != null && !targetFileIds.isEmpty())
-        {
-            StringBuilder sb = new StringBuilder();
-            for (String fid : targetFileIds)
-            {
-                String name = null;
-                FileManage fm = fileManageMapper.selectFileManageById(fid);
-                if (fm != null && StringUtils.isNotEmpty(fm.getFileName()))
-                {
-                    name = fm.getFileName();
-                }
-                if (StringUtils.isEmpty(name))
-                {
-                    name = fid;
-                }
-                if (sb.length() > 0)
-                {
-                    sb.append("&");
-                }
-                sb.append(name);
-            }
-            if (sb.length() > 0)
-            {
-                return sb.toString();
-            }
-        }
-        return resolveTaskProjectName(line, fileId, effectiveProjectName);
-    }
 }

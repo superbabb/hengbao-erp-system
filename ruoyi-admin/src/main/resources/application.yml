@@ -126,8 +126,8 @@ token:
 mybatis:
   # 搜索指定包别名
   typeAliasesPackage: com.ruoyi.**.domain
-  # 配置mapper的扫描，找到所有的mapper.xml映射文件
-  mapperLocations: classpath*:mapper/**/*Mapper.xml
+  # 开发任务映射拆成多文件、共用一个 namespace，主文件须先加载（里面有 resultMap 和 sql 片段）
+  mapperLocations: classpath:mapper/file/SysDevTaskMapper.xml,classpath*:mapper/**/*Mapper.xml
   # 加载全局的配置文件
   configLocation: classpath:mybatis/mybatis-config.xml
 

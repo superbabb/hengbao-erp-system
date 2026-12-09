@@ -2,6 +2,7 @@ package com.ruoyi.file.service.impl;
 
 import cn.hutool.core.util.IdUtil;
 import com.ruoyi.common.core.domain.AjaxResult;
+import com.ruoyi.common.exception.ServiceException;
 import com.ruoyi.common.utils.SecurityUtils;
 import com.ruoyi.common.utils.StringUtils;
 import com.ruoyi.file.domain.enums.DevGroupEnum;
@@ -46,17 +47,8 @@ public class AssignTerminateHandler
     @Autowired
     private IFileOperLogService fileOperLogService;
 
-    /** 工序验收完后推进所属任务状态 */
     @Autowired
     private SysDevTaskMapper sysDevTaskMapper;
-
-    /** 工业化单与任务绑定：末端二选一按单的数据类型定 */
-    @Autowired
-    private com.ruoyi.file.mapper.SysIndProdTaskMapper sysIndProdTaskMapper;
-
-    /** 任务变更日志：终止本线时补一条快照，供详情页「修改记录」查看 */
-    @Autowired
-    private com.ruoyi.file.mapper.SysDevTaskChangeLogMapper sysDevTaskChangeLogMapper;
 
     @Autowired
     private com.ruoyi.file.mapper.SysReqComboMapper sysReqComboMapper;
@@ -67,151 +59,29 @@ public class AssignTerminateHandler
     @Autowired
     private AssignProcessHandler processHandler;
 
+    @Autowired
+    private com.ruoyi.file.assign.AssignClose assignClose;
+
+    @Autowired
+    private com.ruoyi.file.assign.AssignTaskLookup taskLookup;
+
+    @Autowired
+    private com.ruoyi.file.assign.AssignTerminateLog terminateLog;
+
     /* ================================================================
        关闭派发
        ================================================================ */
 
-    @Transactional(rollbackFor = Exception.class)
     public AjaxResult closePendingDispatch(String assignId, String remark)
     {
-        log.info("[AssignSvc] ===== closePendingDispatch 关闭派发开始 ===== assignId={} 用户={}",
-                assignId, support.curUserBrief());
-        if (StringUtils.isEmpty(assignId))
+        try
         {
-            return AjaxResult.error("派发记录不能为空");
+            return AjaxResult.success(assignClose.close(assignId, remark));
         }
-        FileAssign assign = fileAssignMapper.selectFileAssignById(assignId);
-        if (assign == null)
+        catch (ServiceException e)
         {
-            return AjaxResult.error("派发记录不存在，请刷新后重试");
+            return AjaxResult.error(e.getMessage());
         }
-        if (!AssignSupport.LEVEL_GROUP.equals(assign.getAssignLevel()))
-        {
-            return AjaxResult.error("只能关闭组级派发");
-        }
-        if ("1".equals(assign.getCloseFlag()))
-        {
-            return AjaxResult.error("本次派发已关闭，请刷新列表");
-        }
-        DevGroupEnum group = DevGroupEnum.of(assign.getGroupCode());
-        if (group == null)
-        {
-            return AjaxResult.error("无效的开发组：" + assign.getGroupCode());
-        }
-        // 权限：本组的派发人员，或管理员
-        if (!SecurityUtils.isAdmin() && !SecurityUtils.hasRole(group.getDispatcherRole()))
-        {
-            return AjaxResult.error("你不是「" + group.getLabel() + "」的派发人员，不能关闭该派发");
-        }
-
-        /*
-         * 关闭的作用范围：
-         * 系统组待分派按项目聚合显示，一行代表项目下的多张表，
-         * 所以按项目展开；其余组一行就是一张表。
-         */
-        FileManage head = fileManageMapper.selectFileManageById(assign.getFileId());
-        List<String> fileIds = new ArrayList<>();
-        if (head != null && DevGroupEnum.SYSTEM.getCode().equals(assign.getGroupCode())
-                && StringUtils.isNotEmpty(head.getProjectId()))
-        {
-            fileIds = fileAssignMapper.selectFileIdsByProjectId(head.getProjectId());
-        }
-        if (fileIds == null || fileIds.isEmpty())
-        {
-            fileIds.add(assign.getFileId());
-        }
-
-        // 已建任务的不能关 —— 工作已经开始，应该结单或作废工序，而不是撤回派发
-        for (String fid : fileIds)
-        {
-            if (sysDevTaskMapper.countTaskByFileAndGroup(fid, assign.getGroupCode()) > 0)
-            {
-                FileManage f = fileManageMapper.selectFileManageById(fid);
-                String name = (f == null || StringUtils.isEmpty(f.getFileName())) ? fid : f.getFileName();
-                return AjaxResult.error("该需求已建任务，请用终止");
-            }
-        }
-
-        String closeBy = SecurityUtils.getUsername();
-        String closeByName = support.currentNickName();
-        int closed = 0;
-        int reverted = 0;
-        for (String fid : fileIds)
-        {
-            // 该表在该组名下所有未关闭的组级记录一起关（可能有历史重复派发）
-            FileAssign query = new FileAssign();
-            query.setFileId(fid);
-            query.setGroupCode(assign.getGroupCode());
-            query.setAssignLevel(AssignSupport.LEVEL_GROUP);
-            List<FileAssign> rows = fileAssignMapper.selectFileAssignList(query);
-            int closedOfFile = 0;
-            if (rows != null)
-            {
-                for (FileAssign r : rows)
-                {
-                    if ("1".equals(r.getCloseFlag()))
-                    {
-                        continue;
-                    }
-                    /*
-                     * 老体系（v1）的派发不建任务，派到人会写 staff 线。
-                     * 有 staff / rework 线说明工作已经分下去了，不允许关闭。
-                     * 新体系没有 staff 线，由外层 countTaskByFileAndGroup 拦。
-                     */
-                    List<FileAssign> lines = fileAssignMapper.selectLineAssigns(fid, r.getAssignId());
-                    if (lines != null && !lines.isEmpty())
-                    {
-                        support.markRollbackOnly();
-                        return AjaxResult.error("该派发下有工序在进行中");
-                    }
-                    closedOfFile += fileAssignMapper.closeGroupAssign(r.getAssignId(),
-                            closeBy, closeByName, remark);
-                }
-            }
-            if (closedOfFile == 0)
-            {
-                continue;
-            }
-            closed += closedOfFile;
-
-            /*
-             * 该表已无其他未关闭的组级派发 → 退回「已归档」，
-             * 否则保持「开发中」（还有别的组在做）。
-             */
-            String logRemark = group.getLabel() + "：本次派发作废"
-                    + (StringUtils.isEmpty(remark) ? "" : "；原因：" + remark);
-            boolean revertedThis = false;
-            if (fileAssignMapper.countOpenGroupAssignByFile(fid, null) == 0
-                    && ReqStatusEnum.DEVELOPING.getCode().equals(fileReqFlowService.getStatus(fid)))
-            {
-                // changeStatus 内部会写一条 close_assign 日志（含前后状态），不重复写
-                AjaxResult flowResult = fileReqFlowService.changeStatus(fid,
-                        ReqActionEnum.CLOSE_ASSIGN, logRemark);
-                if (!support.isSuccess(flowResult))
-                {
-                    support.markRollbackOnly();
-                    return flowResult;
-                }
-                reverted++;
-                revertedThis = true;
-            }
-
-            FileManage fm = fileManageMapper.selectFileManageById(fid);
-            if (!revertedThis && fm != null)
-            {
-                // 没有回退（还有别的组在做）：状态没变，只记本次派发作废
-                fileOperLogService.insertFileOperLog(fm, ReqActionEnum.CLOSE_ASSIGN.getOperType(),
-                        null, null, logRemark, null, null);
-            }
-        }
-
-        if (closed == 0)
-        {
-            return AjaxResult.error("没有可关闭的派发记录，请刷新后重试");
-        }
-        log.info("[AssignSvc]   已关闭 {} 条组级派发，涉及 {} 张表，{} 张退回已归档",
-                closed, fileIds.size(), reverted);
-        return AjaxResult.success("已关闭「" + group.getLabel() + "」的派发");
     }
 
     /*终止本线（关闭派发 / 结束本线 二合一）*/
@@ -266,7 +136,7 @@ public class AssignTerminateHandler
             return AjaxResult.error("你不是本组派发人员");
         }
 
-        List<String> fileIds = resolveAssignFileIds(assign);
+        List<String> fileIds = taskLookup.resolveAssignFileIds(assign);
 
         /*
          * 逐表分流 —— 这是「一个按钮」的全部机关：
@@ -297,7 +167,7 @@ public class AssignTerminateHandler
              * 按表猜会同时命中两条，新旧版本都无法单独结束。
              */
             List<com.ruoyi.file.domain.SysDevTask> hits =
-                    findOpenTasksOfAssign(fid, assign.getAssignId());
+                    taskLookup.findOpenTasksOfAssign(fid, assign.getAssignId());
             if (hits.isEmpty())
             {
                 /*
@@ -310,7 +180,7 @@ public class AssignTerminateHandler
                 if (otherOpen > 0)
                 {
                     List<com.ruoyi.file.domain.SysDevTask> legacy =
-                            findUnattributedOpenTasks(fid, assign.getGroupCode(), lineType);
+                            taskLookup.findUnattributedOpenTasks(fid, assign.getGroupCode(), lineType);
                     if (legacy.size() == 1)
                     {
                         hits = legacy;
@@ -529,24 +399,6 @@ public class AssignTerminateHandler
         return AjaxResult.success("已终止");
     }
 
-    /** 组级派发的作用范围：系统组按项目展开成多张表，其余组就是一张 */
-    private List<String> resolveAssignFileIds(FileAssign assign)
-    {
-        FileManage head = fileManageMapper.selectFileManageById(assign.getFileId());
-        List<String> fileIds = new ArrayList<>();
-        if (head != null && DevGroupEnum.SYSTEM.getCode().equals(assign.getGroupCode())
-                && StringUtils.isNotEmpty(head.getProjectId()))
-        {
-            fileIds = fileAssignMapper.selectFileIdsByProjectId(head.getProjectId());
-        }
-        if (fileIds == null || fileIds.isEmpty())
-        {
-            fileIds = new ArrayList<>();
-            fileIds.add(assign.getFileId());
-        }
-        return fileIds;
-    }
-
     /**
      * 关闭某一条派发记录。
      * <p>
@@ -681,7 +533,7 @@ public class AssignTerminateHandler
             }
         }
         List<FileDevProcess> created = new ArrayList<>();
-        List<DevLineEnum.ProcessDef> defs = lineDefsOf(task, line);
+        List<DevLineEnum.ProcessDef> defs = taskLookup.lineDefsOf(task, line);
         for (String fid : fileIds)
         {
             for (int i = 0; i < defs.size(); i++)
@@ -730,7 +582,7 @@ public class AssignTerminateHandler
                 fileOperLogService.insertFileOperLog(fm, "end_line", null, null, desc, null, null);
             }
         }
-        writeTerminateLog(task, buildTerminateSnapshot(task, remark, false), remark);
+        terminateLog.write(task, terminateLog.before(task, remark), remark);
         log.info("[AssignSvc] 任务 {} 版本升级强制作废：作废 {} 道，补建 {} 道，结单影响行数={}",
                 task.getTaskNo(), voided, created.size(), rows);
         return AjaxResult.success();
@@ -756,7 +608,7 @@ public class AssignTerminateHandler
 
         Long taskId = task.getTaskId();
         // 终止前的快照：补建工序与结单都会改状态，必须提前取
-        String beforeSnapshot = buildTerminateSnapshot(task, remark, false);
+        String beforeSnapshot = terminateLog.before(task, remark);
         List<FileDevProcess> existing = fileDevProcessMapper.selectByTaskId(taskId);
         if (existing == null || existing.isEmpty())
         {
@@ -816,7 +668,7 @@ public class AssignTerminateHandler
         String mark = AssignSupport.NOT_APPLICABLE_MARK + "派发人员终止本线"
                 + (StringUtils.isEmpty(remark) ? "" : "：" + remark);
         List<FileDevProcess> created = new ArrayList<>();
-        List<DevLineEnum.ProcessDef> defs = lineDefsOf(task, line);
+        List<DevLineEnum.ProcessDef> defs = taskLookup.lineDefsOf(task, line);
         for (String fid : fileIds)
         {
             for (int i = 0; i < defs.size(); i++)
@@ -854,7 +706,7 @@ public class AssignTerminateHandler
                     taskId, task.getLineType());
             processHandler.advanceTaskIfProcessesDone(existing.get(0));
             // 上次可能因中途失败停在 20，本次结单成功也要留下记录
-            writeTerminateLog(task, beforeSnapshot, remark);
+            terminateLog.write(task, beforeSnapshot, remark);
             return AjaxResult.success();
         }
         fileDevProcessMapper.batchInsertFileDevProcess(created);
@@ -876,206 +728,7 @@ public class AssignTerminateHandler
 
         // 补建的工序正好可以作为结单判定的入口
         processHandler.advanceTaskIfProcessesDone(created.get(0));
-        writeTerminateLog(task, beforeSnapshot, remark);
+        terminateLog.write(task, beforeSnapshot, remark);
         return AjaxResult.success();
-    }
-
-    /**
-     * 终止本线的快照，供详情页「修改记录」展示。
-     * <p>
-     * 只放终止这件事相关的字段，与编辑日志的快照格式保持同类：
-     * taskStatus 体现 20 → 40，terminateReason 体现原因。
-     * 不取 fileIds：无表任务没有关联表，取也只会是 NOFILE 占位。
-     *
-     * @param task     任务
-     * @param remark   终止原因
-     * @param isAfter  true = 终止后的快照，false = 终止前
-     * @return JSON 字符串
-     */
-    private String buildTerminateSnapshot(com.ruoyi.file.domain.SysDevTask task, String remark, boolean isAfter)
-    {
-        java.util.Map<String, Object> m = new java.util.LinkedHashMap<>();
-        m.put("taskNo", task == null ? null : task.getTaskNo());
-        m.put("taskStatus", isAfter ? AssignSupport.TASK_CLOSED
-                : (task == null ? null : task.getTaskStatus()));
-        m.put("terminateReason", isAfter
-                ? (StringUtils.isEmpty(remark) ? "（未填）" : remark) : null);
-        return cn.hutool.json.JSONUtil.toJsonStr(m);
-    }
-
-    /**
-     * 终止成功后写一条变更日志。
-     * <p>
-     * 有表任务终止本来就不写这个表（靠 end_line 业务日志留痕），
-     * 无表任务没有需求表可挂业务日志，所以两类都补上，让详情页可追溯。
-     * 写失败不影响终止本身：日志是辅助信息，不应回滚已完成的业务操作。
-     */
-    private void writeTerminateLog(com.ruoyi.file.domain.SysDevTask task, String beforeSnapshot, String remark)
-    {
-        if (task == null || task.getTaskId() == null)
-        {
-            return;
-        }
-        try
-        {
-            com.ruoyi.file.domain.SysDevTaskChangeLog changeLog =
-                    new com.ruoyi.file.domain.SysDevTaskChangeLog();
-            changeLog.setTaskId(task.getTaskId());
-            changeLog.setTaskNo(task.getTaskNo());
-            changeLog.setChangeType("terminate");
-            changeLog.setBeforeJson(beforeSnapshot);
-            changeLog.setAfterJson(buildTerminateSnapshot(task, remark, true));
-            changeLog.setChangedBy(SecurityUtils.getUsername());
-            sysDevTaskChangeLogMapper.insert(changeLog);
-            log.info("[AssignSvc] 任务 {} 终止日志已写入", task.getTaskNo());
-        }
-        catch (Exception e)
-        {
-            log.warn("[AssignSvc] 任务 {} 终止日志写入失败，不影响终止结果", task.getTaskNo(), e);
-        }
-    }
-
-    /**
-     * 在「这份需求 + 这个组」下找一个未结单任务。
-     */
-    /**
-     * 本组下「没挂任何派发记录」的未结单任务（旧数据）。
-     * <p>
-     * 老任务建得早，source_assign_id 为空，按派发记录定位不到。
-     * 只返回这一类，挂了别的派发记录的任务不在此列 —— 它们属于别的版本。
-     *
-     * @param fileId    需求表 ID
-     * @param groupCode 组编码
-     * @param lineType  支线；空则在全部支线里找
-     * @return 归属不明的未结单任务
-     */
-    private List<com.ruoyi.file.domain.SysDevTask> findUnattributedOpenTasks(String fileId,
-                                                                            String groupCode,
-                                                                            String lineType)
-    {
-        List<com.ruoyi.file.domain.SysDevTask> result = new ArrayList<>();
-        List<com.ruoyi.file.domain.SysDevTask> all =
-                findOpenTasksOfGroup(fileId, groupCode, lineType);
-        for (com.ruoyi.file.domain.SysDevTask t : all)
-        {
-            if (StringUtils.isEmpty(t.getSourceAssignId()))
-            {
-                result.add(t);
-            }
-        }
-        return result;
-    }
-
-    /**
-     * 某派发记录下的未结单任务（不限支线）。
-     * <p>
-     * 工业化组同一张表可能有新旧版本两条任务并行，按「表 + 组」查会同时命中；
-     * 任务靠 {@code source_assign_id} 挂着具体那条派发记录，用它精确定位。
-     *
-     * @param fileId   需求表 ID
-     * @param assignId 组级派发记录 ID
-     * @return 未结单任务；无则空列表
-     */
-    private List<com.ruoyi.file.domain.SysDevTask> findOpenTasksOfAssign(String fileId, String assignId)
-    {
-        List<com.ruoyi.file.domain.SysDevTask> hits = new ArrayList<>();
-        if (StringUtils.isEmpty(fileId) || StringUtils.isEmpty(assignId))
-        {
-            return hits;
-        }
-        List<com.ruoyi.file.domain.SysDevTask> rows =
-                sysDevTaskMapper.selectOpenTaskBySourceAssign(fileId, assignId);
-        if (rows != null)
-        {
-            for (com.ruoyi.file.domain.SysDevTask t : rows)
-            {
-                if (!AssignSupport.TASK_CLOSED.equals(t.getTaskStatus()))
-                {
-                    hits.add(t);
-                }
-            }
-        }
-        return hits;
-    }
-
-    /**
-     * 在「这份需求 + 这个组」下找未结单任务，返回全部命中项。
-     * <p>
-     * 传 {@code lineType} 时按该支线查，并校验该支线确实属于本组 ——
-     * 否则持本组派发权限的人可以传别组的支线编码，把别组的任务结掉。
-     * 不传时在该组名下的全部支线里找。
-     * <p>
-     * 返回列表而非单个：同一表同支线理论上只应有一条未结单任务，
-     * 但历史返工重开可能造出两条，此时必须让调用方报错而不是随手挑一条。
-     */
-    private List<com.ruoyi.file.domain.SysDevTask> findOpenTasksOfGroup(String fileId, String groupCode,
-                                                                       String lineType)
-    {
-        List<com.ruoyi.file.domain.SysDevTask> hits = new ArrayList<>();
-        DevGroupEnum group = DevGroupEnum.of(groupCode);
-        List<DevLineEnum> lines = new ArrayList<>();
-        if (group != null)
-        {
-            lines.addAll(DevLineEnum.linesOfRole(group.getMemberRole()));
-        }
-        if (StringUtils.isNotEmpty(lineType))
-        {
-            // 支线必须属于本组，否则视为越权
-            boolean owned = false;
-            for (DevLineEnum l : lines)
-            {
-                if (l.getCode().equals(lineType))
-                {
-                    owned = true;
-                    break;
-                }
-            }
-            if (!owned)
-            {
-                return hits;
-            }
-            hits.addAll(openTasksOf(fileId, lineType));
-            return hits;
-        }
-        for (DevLineEnum l : lines)
-        {
-            hits.addAll(openTasksOf(fileId, l.getCode()));
-        }
-        return hits;
-    }
-
-    /** 某表在某支线上的全部未结单任务（可能多于一条） */
-    private List<com.ruoyi.file.domain.SysDevTask> openTasksOf(String fileId, String lineType)
-    {
-        List<com.ruoyi.file.domain.SysDevTask> rows =
-                sysDevTaskMapper.selectOpenTaskByFileAndLine(fileId, lineType);
-        List<com.ruoyi.file.domain.SysDevTask> result = new ArrayList<>();
-        if (rows != null)
-        {
-            for (com.ruoyi.file.domain.SysDevTask t : rows)
-            {
-                if (!AssignSupport.TASK_CLOSED.equals(t.getTaskStatus()))
-                {
-                    result.add(t);
-                }
-            }
-        }
-        return result;
-    }
-
-    /**
-     * 该任务实际的工序清单。
-     * <p>
-     * 工业化线末端二选一：按任务绑定的单取数据类型，
-     * 补建「不适用」占位时才能与结单口径一致。
-     */
-    private List<DevLineEnum.ProcessDef> lineDefsOf(com.ruoyi.file.domain.SysDevTask task, DevLineEnum line)
-    {
-        if (task == null || line == null)
-        {
-            return line == null ? new ArrayList<>() : line.getProcesses();
-        }
-        com.ruoyi.file.domain.SysIndProdTask bind = sysIndProdTaskMapper.selectByTaskId(task.getTaskId());
-        return line.processesFor(bind == null ? null : bind.getDataType());
     }
 }

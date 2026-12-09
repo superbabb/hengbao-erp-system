@@ -68,3 +68,4 @@ doc/*
 /sql/迁移-连接池监控菜单.sql
 /erp-vue3/AGENTS.md
 /erp-vue3/.env.production
+/sql/

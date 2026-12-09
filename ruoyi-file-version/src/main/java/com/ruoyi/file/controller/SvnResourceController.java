@@ -159,7 +159,7 @@ public class SvnResourceController extends BaseController
     /**
      * 文本预览。
      * <p>
-     * 只对纯文本类开放；Office / PDF 走下载，不在页面内渲染。
+     * 只对纯文本类开放。
      */
     @PreAuthorize("@ss.hasPermi('system:file:svn:view')")
     @GetMapping("/text")

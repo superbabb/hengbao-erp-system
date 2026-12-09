@@ -78,15 +78,15 @@
               </el-tag>
             </template>
           </el-table-column>
-          <el-table-column label="芯片类型" prop="chipModel" min-width="180" show-overflow-tooltip>
+          <el-table-column label="芯片类型" prop="chipModel" min-width="100" show-overflow-tooltip>
             <template slot-scope="scope">{{ scope.row.chipModel || '--' }}</template>
           </el-table-column>
-          <el-table-column label="数据类型" prop="dataType" width="100" align="center">
+          <el-table-column label="数据类型" prop="dataType" width="140" align="center">
             <template slot-scope="scope">
               <el-tag size="mini" effect="plain">{{ scope.row.dataType || '--' }}</el-tag>
             </template>
           </el-table-column>
-          <el-table-column label="操作" width="180" align="center" fixed="right">
+          <el-table-column label="操作" width="220" align="center" fixed="right">
             <template slot-scope="scope">
               <el-button size="mini" type="primary"
                 @click="$emit('dispatch-order', scope.row)">继续派发</el-button>

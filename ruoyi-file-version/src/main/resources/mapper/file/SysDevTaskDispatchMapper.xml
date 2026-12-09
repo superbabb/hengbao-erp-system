@@ -1,0 +1,560 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.file.mapper.SysDevTaskMapper">
+ <!-- ================================================================
+    派发 / 验收 / 关闭判定
+    ================================================================ -->
+
+ <resultMap type="com.ruoyi.file.domain.vo.DevAssignVo" id="PendingDispatchResult">
+     <id     property="assignId"       column="assign_id"        />
+     <result property="fileId"         column="file_id"          />
+     <result property="versionId"      column="version_id"       />
+     <result property="assignByName"   column="assign_by_name"   />
+     <result property="assignTime"     column="assign_time"      />
+     <result property="assignedGroups" column="assigned_groups"  />
+  <result property="dispatchedLines" column="dispatched_lines" />
+     <result property="groupCode"      column="group_code"       />
+     <result property="fileName"       column="show_file_name"   />
+     <result property="reqCode"        column="req_code"         />
+     <result property="projectName"    column="project_name"     />
+     <result property="projectId"      column="project_id"       />
+     <result property="projectFileCount" column="project_file_count" />
+     <result property="currentPath"    column="current_path"     />
+     <result property="lineType"       column="line_type"        />
+     <!-- 临时派单多选：该表是否已有未结单任务（'1' 时置灰不可勾） -->
+     <result property="inProgress"     column="in_progress"      />
+     <!-- 无需求表任务的真实任务 ID / 编号（有表任务为 null） -->
+     <result property="taskId"         column="task_id"          />
+     <result property="taskNo"         column="task_no"          />
+     <!-- 组合行：组合整体一行，前端按 fileIds 一次派发 -->
+     <result property="comboId"        column="combo_id"         />
+     <result property="comboHasTask"   column="combo_has_task"   />
+     <result property="comboKey"       column="combo_key"        />
+     <result property="comboLabel"     column="combo_label"      />
+     <result property="comboFileCount" column="combo_file_count" />
+     <result property="fileIds"        column="file_ids"         />
+ </resultMap>
+
+ <!--
+     待派发：已派到本组、还没有在本组建过任务的需求表。
+ -->
+ <!--
+   待派发清单公共体：select / count 共用，保证首页角标与列表同口径。
+   同一 part_key 内只保留一行：分组键 = 系统线且 project_id 非空时按项目，其余按需求表；
+   取 assign_time 最新的那条。需求升版后同一需求会有多轮组级派发记录，
+   只有最新那轮才是本次派发该沿用的（source_assign_id 要能定位到在跑的任务）。
+ -->
+ <!--
+   CTE 与主体拆开：SQL Server 不允许把 CTE 放进 from ( ) 子查询，
+   count 必须用「with ... , cnt as (主体) select count(1) from cnt」串起来。
+ -->
+ <sql id="pendingDispatchCte">
+     with base as (
+         select a.assign_id, a.file_id, a.version_id, a.group_code, a.line_type,
+                a.assign_by_name, a.assign_time,
+                sf.req_code, sf.project_name, sf.current_path, sf.project_id,
+                /*
+                  工业化组按本行的版本取表名：新旧版本并行时各显示自己那一版，
+                  否则两行都是同一个名字，分不清是哪个版本。
+                  其余组保持原口径，显示最新版本名。
+                */
+                case when a.group_code = 'industrial'
+                     then coalesce(ver.original_name, fv.original_name, sf.file_name)
+                     else coalesce(fv.original_name, sf.file_name) end as show_file_name,
+                '' as assigned_groups,
+                <!-- 该需求在本组已建任务的支线（去重后逗号拼接），前端据此把已派支线从派人弹窗去掉 -->
+                stuff((select ',' + dl.line_type
+                         from (select distinct t.line_type
+                                 from sys_dev_task t
+                                where exists (select 1 from sys_dev_task_file tf
+                                               where tf.task_id = t.task_id and tf.file_id = a.file_id)
+                                  and t.group_code = a.group_code
+                                  and t.line_type is not null
+                                  and (t.del_flag is null or t.del_flag = '0')) dl
+                        for xml path('')), 1, 1, '') as dispatched_lines,
+                cast(null as varchar(50)) as combo_id,
+                cast(null as varchar(600)) as combo_key,
+                cast(null as nvarchar(2000)) as combo_label,
+                cast(null as int) as elem_seq,
+                <!--
+                  无组合的表按系统线项目、其余按需求表分组；组合单独成一个分支。
+                  工业化组带上版本：同一需求的新旧版本各占一行，各自能派人。
+                -->
+                case when a.group_code = 'system' and sf.project_id is not null
+                     then sf.project_id
+                     when a.group_code = 'industrial'
+                     then a.file_id + '|' + isnull(a.version_id, '')
+                     else a.file_id end as part_key,
+                cast(null as bigint) as task_id,
+                cast(null as varchar(40)) as task_no,
+                cast(0 as tinyint) as combo_has_task
+           from sys_file_assign a
+           join sys_file sf on sf.file_id = a.file_id
+           left join (
+               select file_id, original_name from (
+                   select file_id, original_name,
+                          row_number() over (partition by file_id order by create_time desc) rn
+                     from sys_file_version
+                    where (delete_flag is null or delete_flag = '0')
+               ) t where t.rn = 1
+           ) fv on fv.file_id = sf.file_id
+           left join sys_file_version ver
+                  on ver.version_id = a.version_id
+                 and (ver.delete_flag is null or ver.delete_flag = '0')
+          where a.assign_level = 'group'
+            and a.group_code = #{groupCode}
+            and sf.audit_status = '50'
+            <!-- 已关闭的派发不再出现在待分派清单 -->
+            and (a.close_flag is null or a.close_flag = '0')
+            <!--
+              工业化组：该需求表版本已建立工业化单的不再出现，
+              后续工序从「已经建立的工业化单」选单继续派。
+            -->
+            and (a.group_code &lt;&gt; 'industrial'
+                 or not exists (select 1 from sys_ind_param ip
+                                 where ip.del_flag = '0'
+                                   and ip.file_id = a.file_id
+                                   and isnull(ip.version_id, '') = isnull(a.version_id, '')))
+            <!--
+              出现条件（满足其一）：
+                ① 本组没接过该需求；
+                ①' 本组对该需求的任务已全部结单，且都不是本次派发的版本
+                    （需求升版后要能重新派给本组）；
+                ② 本组还有未结单任务，且没有处于进行中的工序（可继续派后续工序）。
+              ①' 按版本比对，但仅在无未结单任务时才看版本。
+                版本取该表自己的组级派发，不带 source_assign_id：
+                该列只记主文件的派发，多表任务拿它比次文件会误判成「未派过」。
+                派发时间限定在任务建立之前 —— 任务做的是建立那一轮的版本，
+                之后升版新派的版本不算做过。
+              工序经 task_id（sys_dev_task_file）关联判断，不按 file_id 直接匹配；
+              '2' 完成与 '9' 作废同为终结态。
+              工业化组的分组键含版本，条件② 的工序判断也只认本版本的任务：
+              旧版本在跑不应把新版本一并拖住，反之亦然。
+            -->
+            and (
+                  /* ① 本组对该需求没有任务 */
+                  not exists (select 1 from sys_dev_task t
+                               where exists (select 1 from sys_dev_task_file tf
+                                              where tf.task_id = t.task_id and tf.file_id = a.file_id)
+                                 and t.group_code = a.group_code
+                                 and (t.del_flag is null or t.del_flag = '0'))
+                  /*
+                    ①' 本版本没建过任务即可派。
+                    工业化组新旧版本并行：旧版本任务在跑时，新版本照样要能派。
+                    系统组 / 数据组保持原口径：先要求任务全结单。
+                  */
+                  or (
+                       a.group_code = 'industrial'
+                       and not exists (select 1 from sys_dev_task tb2
+                                        where exists (select 1 from sys_dev_task_file tf
+                                                       where tf.task_id = tb2.task_id and tf.file_id = a.file_id)
+                                          and tb2.group_code = a.group_code
+                                          and (tb2.del_flag is null or tb2.del_flag = '0')
+                                          and exists (select 1 from sys_file_assign tp
+                                                       where tp.file_id = a.file_id
+                                                         and tp.group_code = tb2.group_code
+                                                         and tp.assign_level = 'group'
+                                                         and tp.assign_time &lt;= tb2.create_time
+                                                         and isnull(tp.version_id, '') = isnull(a.version_id, '')))
+                     )
+                  or (
+                       a.group_code &lt;&gt; 'industrial'
+                       and not exists (select 1 from sys_dev_task ta1
+                                        where exists (select 1 from sys_dev_task_file tf
+                                                       where tf.task_id = ta1.task_id and tf.file_id = a.file_id)
+                                          and ta1.group_code = a.group_code
+                                          and (ta1.del_flag is null or ta1.del_flag = '0')
+                                          and ta1.task_status &lt;&gt; '40')
+                       and not exists (select 1 from sys_dev_task ta2
+                                        where exists (select 1 from sys_dev_task_file tf2
+                                                       where tf2.task_id = ta2.task_id and tf2.file_id = a.file_id)
+                                          and ta2.group_code = a.group_code
+                                          and (ta2.del_flag is null or ta2.del_flag = '0')
+                                          and exists (select 1 from sys_file_assign tp
+                                                       where tp.file_id = a.file_id
+                                                         and tp.group_code = ta2.group_code
+                                                         and tp.assign_level = 'group'
+                                                         and tp.assign_time &lt;= ta2.create_time
+                                                         and isnull(tp.version_id, '') = isnull(a.version_id, '')))
+                     )
+                  or (
+                       exists (select 1 from sys_dev_task t2
+                                where exists (select 1 from sys_dev_task_file tf
+                                               where tf.task_id = t2.task_id and tf.file_id = a.file_id)
+                                  and t2.group_code = a.group_code
+                                  and t2.line_type is not null
+                                  and (t2.del_flag is null or t2.del_flag = '0')
+                                  and t2.task_status &lt;&gt; '40')
+                       and not exists (select 1 from sys_file_dev_process p
+                                        join sys_dev_task t3 on t3.task_id = p.task_id
+                                        join sys_dev_task_file tf3 on tf3.task_id = t3.task_id
+                                       where tf3.file_id = a.file_id
+                                         and t3.group_code = a.group_code
+                                         and t3.task_status &lt;&gt; '40'
+                                         and (t3.del_flag is null or t3.del_flag = '0')
+                                         <!--
+                                           工业化组只认本版本的任务：旧版本在跑不应把新版本拖住。
+                                           旧数据没有 source_assign_id 时退回全局判断，
+                                           否则它们永远被当成「无未完成工序」。
+                                         -->
+                                         and (a.group_code &lt;&gt; 'industrial'
+                                              or t3.source_assign_id = a.assign_id
+                                              or t3.source_assign_id is null)
+                                         and (p.status is null or p.status not in ('2', '9')))
+                     )
+                )
+         union all
+         <!--
+           组合派发行（工业化组）：有组合的成员表不写 sys_file_assign，
+           待派清单直接从组合出发。status='1' 已派发未完成；
+           已有未结单任务时不出现（正在做）；全部结单后 status='2'，也不再出现。
+           每个成员一行，交给外层 row_number 折叠成一行，file_ids 才能聚合出全部成员。
+         -->
+         select 'COMBO:' + c.combo_id as assign_id,
+                i.file_id,
+                '' as version_id,
+                c.group_code,
+                cast(null as varchar(20)) as line_type,
+                c.assign_by as assign_by_name,
+                c.assign_time,
+                '' as req_code,
+                '' as project_name,
+                '' as current_path,
+                cast(null as varchar(100)) as project_id,
+                cast(c.combo_label as nvarchar(1000)) as show_file_name,
+                '' as assigned_groups,
+                stuff((select ',' + dl.line_type
+                         from (select distinct t2.line_type
+                                 from sys_dev_task t2
+                                where t2.combo_id = c.combo_id
+                                  and t2.line_type is not null
+                                  and (t2.del_flag is null or t2.del_flag = '0')) dl
+                        for xml path('')), 1, 1, '') as dispatched_lines,
+                c.combo_id, c.combo_key, c.combo_label, i.elem_seq,
+                'COMBO:' + c.combo_id as part_key,
+                cast(null as bigint) as task_id,
+                cast(null as varchar(40)) as task_no,
+                cast(case when exists (select 1 from sys_dev_task th
+                                        where th.combo_id = c.combo_id
+                                          and th.task_status &lt;&gt; '40'
+                                          and (th.del_flag is null or th.del_flag = '0'))
+                          then 1 else 0 end as tinyint) as combo_has_task
+           from sys_req_combo c
+           join sys_req_combo_item i on i.combo_id = c.combo_id
+          where c.del_flag = '0'
+            and c.status = '1'
+            and isnull(c.close_flag, '0') = '0'
+            and c.group_code = 'industrial'
+            and c.group_code = #{groupCode}
+            <!-- 该组合已建立工业化单的不再出现，后续从「已经建立的工业化单」选单继续派 -->
+            and not exists (select 1 from sys_ind_param ip
+                             where ip.del_flag = '0' and ip.combo_id = c.combo_id)
+             <!--
+              出现条件（与无组合表同口径）：
+                ① 该组合还没建过本支线任务 → 首次派；
+                ② 有未结单任务、且没有进行中/待验收的工序 → 可继续派后续工序。
+              只看①会让组合建任务后整行消失，工业化线的后续工序永远派不了。
+            -->
+            and (
+                  not exists (select 1 from sys_dev_task t3
+                               where t3.combo_id = c.combo_id
+                                 and t3.task_status &lt;&gt; '40'
+                                 and (t3.del_flag is null or t3.del_flag = '0'))
+                  or (
+                       exists (select 1 from sys_dev_task t4
+                                where t4.combo_id = c.combo_id
+                                  and t4.task_status &lt;&gt; '40'
+                                  and (t4.del_flag is null or t4.del_flag = '0'))
+                       and not exists (select 1 from sys_file_dev_process p
+                                        join sys_dev_task t5 on t5.task_id = p.task_id
+                                       where t5.combo_id = c.combo_id
+                                         and t5.task_status &lt;&gt; '40'
+                                         and (t5.del_flag is null or t5.del_flag = '0')
+                                         and (p.status is null or p.status not in ('2', '9')))
+                     )
+                  )
+        union all
+        <!--
+          临时派单任务：有需求表、但没有组级派发记录。
+          临时派单从弹窗直接建任务，不写 sys_file_assign，因此第一段（以派发记录为驱动）
+          和第二段（只收无表任务）都覆盖不到；做完一道工序后就再也没入口派下一道。
+          assign_id 用 'TASK:' 前缀合成，前端据此把 assignId 置空并带上 taskId，
+          后端按 explicitTaskId 复用这条任务追加工序（与无表任务同一条链路）。
+        -->
+        select 'TASK:' + cast(t.task_id as varchar(50)) as assign_id,
+               t.source_file_id as file_id,
+               '' as version_id,
+               t.group_code,
+               t.line_type,
+               '' as assign_by_name,
+               t.create_time as assign_time,
+               sf.req_code,
+               sf.project_name,
+               sf.current_path,
+               sf.project_id,
+               cast(coalesce(fv.original_name, sf.file_name) as nvarchar(1000)) as show_file_name,
+               '' as assigned_groups,
+               t.line_type as dispatched_lines,
+               cast(null as varchar(50)) as combo_id,
+               cast(null as varchar(600)) as combo_key,
+               cast(null as nvarchar(2000)) as combo_label,
+               cast(null as int) as elem_seq,
+               t.source_file_id as part_key,
+               t.task_id,
+               t.task_no,
+               cast(0 as tinyint) as combo_has_task
+          from sys_dev_task t
+          join sys_file sf on sf.file_id = t.source_file_id
+          left join (
+              select file_id, original_name from (
+                  select file_id, original_name,
+                         row_number() over (partition by file_id order by create_time desc) rn
+                    from sys_file_version
+                   where (delete_flag is null or delete_flag = '0')
+              ) v where v.rn = 1
+          ) fv on fv.file_id = sf.file_id
+         where (t.del_flag is null or t.del_flag = '0')
+           and t.group_code = #{groupCode}
+           and t.line_type = 'industrial_dev'
+           and t.task_status = '20'
+           <!-- 工业化单休眠中：不进待派发 -->
+           and not exists (select 1 from sys_ind_prod_task b
+                             join sys_ind_param ip on ip.param_id = b.param_id
+                            where b.task_id = t.task_id and ip.status = '1')
+           <!-- 组合任务走上面的组合分支，否则同一组合会出现两行 -->
+           and isnull(t.combo_id, '') = ''
+           and isnull(t.source_file_id, '') &lt;&gt; ''
+           <!-- 与第一段同口径：不作废、已归档到开发中的表才放出来 -->
+           and sf.audit_status = '50'
+           and (sf.delete_flag is null or sf.delete_flag = '0')
+           <!-- 有组级派发记录的归第一段，避免 part_key 相同时被合成行挤掉 -->
+           and not exists (select 1 from sys_file_assign a2
+                            where a2.file_id = t.source_file_id
+                              and a2.assign_level = 'group'
+                              and a2.group_code = t.group_code
+                              and (a2.close_flag is null or a2.close_flag = '0'))
+           <!-- 有进行中 / 待验收工序说明还在做，不进待派发（与第一段条件②同口径） -->
+           and not exists (select 1 from sys_file_dev_process p
+                            where p.task_id = t.task_id
+                              and (p.status is null or p.status not in ('2', '9')))
+     )
+ </sql>
+
+ <!-- 外层筛选：列表与 count 共用 -->
+ <sql id="pendingDispatchSelect">
+     select b.assign_id, b.file_id, b.version_id, b.group_code, b.line_type,
+            b.assign_by_name, b.assign_time,
+            b.req_code, b.project_name, b.current_path, b.project_id,
+            b.show_file_name, b.assigned_groups, b.dispatched_lines,
+            b.task_id, b.task_no,
+            b.combo_id, b.combo_key, b.combo_label, b.combo_has_task,
+            pc.cnt as project_file_count,
+            case when b.combo_id is not null then pc.cnt else null end as combo_file_count,
+            fa.file_ids
+       from (select base.*,
+                    /* 组合行的主行取槽位最小的成员，保证主文件与 assign_id 稳定 */
+                    row_number() over (partition by base.part_key
+                                       order by case when base.combo_id is not null
+                                                     then base.elem_seq else 0 end,
+                                                base.assign_time desc, base.assign_id desc) as rn
+               from base) b
+       join (select base.part_key as pk, count(distinct base.file_id) as cnt
+               from base group by base.part_key) pc
+         on pc.pk = b.part_key
+       cross apply (select string_agg(d.fid, ',') within group (order by d.sq) as file_ids
+                      from (select x.file_id as fid, min(coalesce(x.elem_seq, 0)) as sq
+                              from base x where x.part_key = b.part_key
+                             group by x.file_id) d) fa
+      where b.rn = 1
+        <!--
+          组合必须成员齐全才出现：有成员已被派走 / 任务未结时，
+          整个组合整体隐藏，避免拿残缺成员去建任务。
+        -->
+        and (b.combo_id is null
+             or pc.cnt = (select count(1) from sys_req_combo_item ci where ci.combo_id = b.combo_id))
+ </sql>
+
+ <!-- 列表用：CTE + 主体直接拼接；count 不能这么包 -->
+ <sql id="pendingDispatchBody">
+     <include refid="pendingDispatchCte"/>
+     <include refid="pendingDispatchSelect"/>
+ </sql>
+
+ <select id="selectPendingDispatchFiles" resultMap="PendingDispatchResult">
+     <include refid="pendingDispatchBody"/>
+      order by b.assign_time desc
+ </select>
+
+ <!--
+   SQL Server 不允许 CTE 出现在 from ( ) 子查询里，
+   所以 count 用第二个 CTE 接主体，再对 CTE 聚合。
+ -->
+ <select id="countPendingDispatchFiles" resultType="int">
+     <include refid="pendingDispatchCte"/>
+     , pending_cnt as (
+         <include refid="pendingDispatchSelect"/>
+     )
+     select count(1) from pending_cnt
+ </select>
+
+ <!--
+   临时派单的可选需求：已归档或已完成（40 / 60）、未删除、不是文件夹；
+   关键词模糊匹配需求名 / 项目名 / 需求编号，最多返回 50 条。
+   派发字段一律给空值 / NULL（DevAssignVo 对应字段可装下）。
+ -->
+ <select id="searchDispatchableFiles" resultMap="PendingDispatchResult">
+     select top 100
+            '' as assign_id, sf.file_id, '' as version_id, '' as group_code, '' as line_type,
+            '' as assign_by_name, null as assign_time,
+            sf.req_code, sf.project_name, sf.project_id, sf.current_path,
+            coalesce(fv.original_name, sf.file_name) as show_file_name,
+            '' as assigned_groups,
+            /*
+              该表在本组是否已有未结单任务。
+              临时派单按组计算：本组在做的排除掉，其他组在做不影响本组选表。
+            */
+            case when exists (select 1 from sys_dev_task_file tf
+                                join sys_dev_task t on t.task_id = tf.task_id
+                               where tf.file_id = sf.file_id
+                                 and t.task_status &lt;&gt; '40'
+                                 and (t.del_flag is null or t.del_flag = '0')
+                                 <if test="groupCode != null and groupCode != ''">
+                                 and t.group_code = #{groupCode}
+                                 </if>)
+                 then '1' else '0' end as in_progress
+       from sys_file sf
+       left join (
+           select file_id, original_name from (
+               select file_id, original_name,
+                      row_number() over (partition by file_id order by create_time desc) rn
+                 from sys_file_version
+                where (delete_flag is null or delete_flag = '0')
+           ) t where t.rn = 1
+       ) fv on fv.file_id = sf.file_id
+      where (sf.delete_flag is null or sf.delete_flag = '0')
+        and sf.is_folder = '0'
+        <!--
+          50 开发中也放开：需求被其他组派走后全局状态就是 50，
+          本组仍可另开一轮（如工业化组在做、系统组未做）。
+          本组自己正在做的情况由下面的过滤排除。
+        -->
+        and sf.audit_status in ('40','50','60')
+        <!-- 本组已在进行中的表不列出：后端必拦，列出只会干扰用户 -->
+        <if test="groupCode != null and groupCode != ''">
+        and not exists (select 1 from sys_dev_task_file tf2
+                          join sys_dev_task t2 on t2.task_id = tf2.task_id
+                         where tf2.file_id = sf.file_id
+                           and t2.task_status &lt;&gt; '40'
+                           and t2.group_code = #{groupCode}
+                           and (t2.del_flag is null or t2.del_flag = '0'))
+        </if>
+        <!--
+          工业化组：属于组合的成员表一律不列。
+          组合仅与工业化组相关，这类表的工业化线由组合承载（派组合，不派表），
+          列出来只会让派发人员误选单表、绕过组合。
+        -->
+        <if test='groupCode != null and groupCode == "industrial"'>
+        and not exists (select 1 from sys_req_combo_item ci
+                          join sys_req_combo c on c.combo_id = ci.combo_id
+                         where ci.file_id = sf.file_id
+                           and c.del_flag = '0')
+        </if>
+        <if test="keyword != null and keyword != ''">
+          and (sf.file_name like '%' + #{keyword} + '%'
+               or sf.project_name like '%' + #{keyword} + '%'
+               or sf.req_code like '%' + #{keyword} + '%')
+        </if>
+      order by sf.update_time desc
+ </select>
+
+ <!--
+    编辑任务时的「添加需求表」候选。
+    排除两类：已在本任务里的；已在同支线其他未结单任务里的（否则会两处并行）。
+
+    项目名优先取业务项目（sys_project）的名，join 不上再回退需求表上的冗余名 ——
+    早期批量上传把文件夹名写进了 project_name（如「测试文件夹」），那类词条
+    不对应任何业务项目，只在没有项目 ID 时才作为显示值。
+ -->
+ <select id="searchAttachableFiles" resultMap="PendingDispatchResult">
+     select top 50
+            '' as assign_id, sf.file_id, '' as version_id, '' as group_code, '' as line_type,
+            '' as assign_by_name, null as assign_time,
+            sf.req_code,
+            coalesce(sp.project_name, sf.project_name) as project_name,
+            sf.project_id, sf.current_path,
+            coalesce(fv.original_name, sf.file_name) as show_file_name,
+            '' as assigned_groups,
+            '0' as in_progress
+       from sys_file sf
+       left join sys_project sp
+              on sp.project_id = sf.project_id
+             and (sp.del_flag is null or sp.del_flag = '0')
+       left join (
+           select file_id, original_name from (
+               select file_id, original_name,
+                      row_number() over (partition by file_id order by create_time desc) rn
+                 from sys_file_version
+                where (delete_flag is null or delete_flag = '0')
+           ) t where t.rn = 1
+       ) fv on fv.file_id = sf.file_id
+      where (sf.delete_flag is null or sf.delete_flag = '0')
+        and sf.is_folder = '0'
+        and sf.audit_status &gt;= '40'
+        and not exists (select 1 from sys_dev_task_file tf
+                         where tf.task_id = #{taskId} and tf.file_id = sf.file_id)
+        and not exists (select 1 from sys_dev_task_file tf2
+                          join sys_dev_task t2 on t2.task_id = tf2.task_id
+                         where tf2.file_id = sf.file_id
+                           and t2.line_type = #{lineType}
+                           and t2.task_status &lt;&gt; '40'
+                           and t2.task_id &lt;&gt; #{taskId}
+                           and (t2.del_flag is null or t2.del_flag = '0'))
+        <if test="keyword != null and keyword != ''">
+          and (sf.file_name like '%' + #{keyword} + '%'
+               or sf.project_name like '%' + #{keyword} + '%'
+               or sp.project_name like '%' + #{keyword} + '%'
+               or sf.req_code like '%' + #{keyword} + '%')
+        </if>
+      order by sf.update_time desc
+ </select>
+
+ <!--
+    临时派单多选：同项目下的其他已归档需求表。
+    用于逐工序页的「一起派」清单 —— 临时派单入口不经过待分派列表，
+    候选源不能复用 pendingDispatch。
+ -->
+ <select id="searchArchivedByProject" resultMap="PendingDispatchResult">
+     select
+            '' as assign_id, sf.file_id, '' as version_id, '' as group_code, '' as line_type,
+            '' as assign_by_name, null as assign_time,
+            sf.req_code, sf.project_name, sf.project_id, sf.current_path,
+            coalesce(fv.original_name, sf.file_name) as show_file_name,
+            '' as assigned_groups,
+            case when exists (select 1 from sys_dev_task_file tf
+                                join sys_dev_task t on t.task_id = tf.task_id
+                               where tf.file_id = sf.file_id
+                                 and t.task_status &lt;&gt; '40'
+                                 and (t.del_flag is null or t.del_flag = '0'))
+                 then '1' else '0' end as in_progress
+       from sys_file sf
+       left join (
+           select file_id, original_name from (
+               select file_id, original_name,
+                      row_number() over (partition by file_id order by create_time desc) rn
+                 from sys_file_version
+                where (delete_flag is null or delete_flag = '0')
+           ) t where t.rn = 1
+       ) fv on fv.file_id = sf.file_id
+      where (sf.delete_flag is null or sf.delete_flag = '0')
+        and sf.is_folder = '0'
+        and sf.audit_status in ('40','60')
+        and sf.project_id = #{projectId}
+        <if test="excludeFileId != null and excludeFileId != ''">
+          and sf.file_id &lt;&gt; #{excludeFileId}
+        </if>
+      order by sf.update_time desc
+ </select>
+
+</mapper>

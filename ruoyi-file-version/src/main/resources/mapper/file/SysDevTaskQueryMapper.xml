@@ -1,0 +1,381 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.file.mapper.SysDevTaskMapper">
+ <!-- 某任务下未完结的工序数（'2' 完成 / '9' 作废都算完结） -->
+ <select id="countUnfinishedByTaskId" resultType="int">
+     select count(1) from sys_file_dev_process
+      where task_id = #{taskId}
+        <!-- '9'（已作废）是终态，不算未完成 -->
+        and (status is null or status not in ('2', '9'))
+ </select>
+
+ <!--
+   某任务在某支线上已完结的工序数（'2' 完成 / '9' 作废）。
+   结单判定：预期 = 任务关联表数 × 支线工序定义数（每表一套）。
+ -->
+ <select id="countFinishedByTaskIdAndLine" resultType="int">
+     select count(1) from sys_file_dev_process
+      where task_id = #{taskId}
+        and line_type = #{lineType}
+        and status in ('2', '9')
+ </select>
+
+ <!-- 某任务关联的需求表数 -->
+ <select id="countFilesByTaskId" resultType="int">
+     select count(1) from sys_dev_task_file where task_id = #{taskId}
+ </select>
+
+ <!--
+   某任务关联的需求表清单（「我的任务→待完成」的「详情」弹窗用）。
+   展示名取最新版本的原始名，与其它列表口径一致；状态取文件级 audit_status。
+ -->
+ <select id="selectTaskFiles" resultType="java.util.Map">
+     select sf.file_id as fileId,
+            coalesce(fv.original_name, sf.file_name) as fileName,
+            sf.req_code as reqCode,
+            sf.audit_status as auditStatus
+       from sys_dev_task_file tf
+       join sys_file sf on sf.file_id = tf.file_id
+       left join (
+           select file_id, original_name from (
+               select file_id, original_name,
+                      row_number() over (partition by file_id order by create_time desc) rn
+                 from sys_file_version
+                where (delete_flag is null or delete_flag = '0')
+           ) v where v.rn = 1
+       ) fv on fv.file_id = sf.file_id
+      where tf.task_id = #{taskId}
+      order by sf.create_time asc
+ </select>
+
+ <!--
+     某任务下已完结的工序数（'2' 完成 / '9' 作废），
+     与支线定义的总工序数比较，判断任务能否自动结单。
+ -->
+ <select id="countFinishedByTaskId" resultType="int">
+     select count(1) from sys_file_dev_process
+      where task_id = #{taskId}
+        and status in ('2', '9')
+ </select>
+
+ <!--
+   我的任务：按工序负责人（sys_file_dev_process.dev_user_id）筛选。
+   processStatus：'0' 待完成 / '1' 待验收（为空则不限）。
+ -->
+ <select id="selectMyTasksByProcess" resultMap="SysDevTaskResult">
+     <include refid="selectSysDevTaskVo"/>
+     where (del_flag is null or del_flag = '0')
+       and exists (
+           select 1 from sys_file_dev_process p
+            where p.task_id = sys_dev_task.task_id
+              and p.dev_user_id = #{userId}
+              <if test="processStatus != null and processStatus != ''">
+                and p.status = #{processStatus}
+              </if>
+       )
+       <if test="statusIn != null and statusIn != ''">
+         and task_status in
+         <foreach collection="statusIn.split(',')" item="st" open="(" separator="," close=")">#{st}</foreach>
+       </if>
+     order by case when expect_finish_time is null then 1 else 0 end,
+              expect_finish_time asc,
+              task_id desc
+ </select>
+
+ <!-- 与 selectMyTasksByProcess 同口径，供首页角标计数 -->
+ <select id="countMyTasksByProcess" resultType="int">
+     select count(1)
+       from sys_dev_task
+      where (del_flag is null or del_flag = '0')
+        and exists (
+            select 1 from sys_file_dev_process p
+             where p.task_id = sys_dev_task.task_id
+               and p.dev_user_id = #{userId}
+               <if test="processStatus != null and processStatus != ''">
+                 and p.status = #{processStatus}
+               </if>
+        )
+        <if test="statusIn != null and statusIn != ''">
+          and task_status in
+          <foreach collection="statusIn.split(',')" item="st" open="(" separator="," close=")">#{st}</foreach>
+        </if>
+ </select>
+
+
+ <!--
+     工序全部验收完毕时，把任务直接结单（置 40）。
+     where 只放行 task_status = '20'，已是 30 / 40 的不改动。
+ -->
+ <update id="markTaskClosed">
+     update sys_dev_task
+        set task_status = '40',
+            close_by = #{closeBy},
+            close_time = GETDATE(),
+            update_by = #{closeBy},
+            update_time = GETDATE()
+      where task_id = #{taskId}
+        and task_status = '20'
+ </update>
+
+ <!--
+   临时派单（返工）：已结单的任务重开为进行中，并清掉结单痕迹。
+   只放行 task_status = '40'；任务上原本记了人的，一并改记返工后的人。
+ -->
+ <update id="reopenTask">
+     update sys_dev_task
+        set task_status = '20',
+            close_by = null,
+            close_time = null,
+            real_finish_time = null,
+            develop_user_id = case when develop_user_id is null then null else #{devUserId} end,
+            develop_user_name = case when develop_user_id is null then null else #{devUserName} end,
+            develop_user_nick_name = case when develop_user_id is null then null else #{devUserNickName} end,
+            update_by = #{updateBy},
+            update_time = GETDATE()
+      where task_id = #{taskId}
+        and task_status = '40'
+ </update>
+
+ <!--
+   清掉任务上的结单痕迹。
+   追加表把已结单的任务重开为进行中时用：任务已回到进行中，
+   不该再带着结单人 / 结单时间（updateSysDevTask 的动态 SQL 无法置空）。
+ -->
+ <update id="clearCloseTrace">
+     update sys_dev_task
+        set close_by = null,
+            close_time = null,
+            real_finish_time = null,
+            update_by = #{updateBy},
+            update_time = GETDATE()
+      where task_id = #{taskId}
+ </update>
+
+ <!--
+   某需求 + 某支线下已完结的工序编码：'2' 验收通过、'9' 已作废都算已完结。
+   供工序串行派发判断；未派过的工序无记录，不在结果里。
+ -->
+ <select id="selectFinishedProcessCodes" resultType="String">
+     select distinct process_code
+     from sys_file_dev_process
+     where file_id = #{fileId}
+       and line_type = #{lineType}
+       and process_code is not null
+       and status in ('2', '9')
+ </select>
+
+ <!--
+   某需求 + 某支线下有过程序记录的工序编码（不分状态）。
+   供「这条支线还有几道工序没派」与挡重复派人使用。
+ -->
+ <select id="selectAllProcessCodes" resultType="String">
+     select distinct process_code
+     from sys_file_dev_process
+     where file_id = #{fileId}
+       and line_type = #{lineType}
+       and process_code is not null
+ </select>
+
+ <!--
+   某任务 + 某支线下已建过工序记录的工序编码（不分状态）。
+   局次级判重：只看本轮，旧轮记录不挡新轮。
+ -->
+ <select id="selectProcessCodesByTask" resultType="String">
+     select distinct process_code
+     from sys_file_dev_process
+     where task_id = #{taskId}
+       and line_type = #{lineType}
+       and process_code is not null
+ </select>
+
+ <!--
+   同上，但排除被派发人员「结束本线」跳过的工序（'9' + 【不适用】）。
+   派发判重用它：「不适用」的工序应当允许重新派发，而不是报「已经派过人了」。
+ -->
+ <select id="selectActiveProcessCodesByTask" resultType="String">
+     select distinct process_code
+     from sys_file_dev_process
+     where task_id = #{taskId}
+       and line_type = #{lineType}
+       and process_code is not null
+       and not (status = '9' and dev_remark like N'【不适用】%')
+ </select>
+
+ <!--
+   某任务 + 某支线下已完结的工序编码（'2' 完成 / '9' 作废）。
+   工序串行校验用：旧轮已完成的前置不能替本轮开路。
+ -->
+ <select id="selectFinishedCodesByTask" resultType="String">
+     select distinct process_code
+     from sys_file_dev_process
+     where task_id = #{taskId}
+       and line_type = #{lineType}
+       and process_code is not null
+       and status in ('2', '9')
+ </select>
+
+ <!--
+   本需求 + 本支线已有任务数（不限状态），用于工业化线二选一。
+ -->
+ <select id="countTaskByFileAndLine" resultType="int">
+     select count(1) from sys_dev_task
+     where exists (select 1 from sys_dev_task_file tf
+                    where tf.task_id = sys_dev_task.task_id
+                      and tf.file_id = #{fileId})
+       and line_type = #{lineType}
+       and (del_flag is null or del_flag = '0')
+ </select>
+
+ <!--
+   「待我验收」列表：task_status in ('20','30')，排除 '10' 待派发与 '40' 已结单。
+   显式列出字段（不用 selectSysDevTaskVo）以便附带 file_count 子查询：
+   系统组表格的「需求表数」需要真实关联表数，不能用工序行数代替。
+   不按单表 audit_status 过滤：多表任务下个别表状态不代表任务状态。
+ -->
+ <select id="selectPendingUpperVerifyTasks" resultMap="SysDevTaskResult">
+     select task_id, task_no, order_no, project_name, project_id, project_type, category,
+            order_time, expect_finish_time, dispatch_expect_time, real_finish_time,
+            develop_user_id, develop_user_name, develop_user_nick_name,
+            task_status, group_code, process_code, line_type, worker_remark,
+            source_file_id, source_assign_id, accept_time, combo_id,
+            attach_path, attach_name, submit_remark,
+            verify_by, verify_name, verify_time, verify_remark,
+            close_by, close_time, remark,
+            create_by, create_time, update_by, update_time, del_flag,
+            (select count(1) from sys_dev_task_file tf where tf.task_id = sys_dev_task.task_id)
+                as file_count
+       from sys_dev_task
+     where task_status in ('20', '30')
+       and (del_flag is null or del_flag = '0')
+      <!--
+        只算真正等着验收的任务：至少有一道工序已提交（status='1'）。
+        派发即开工（任务一建就是 20），若只看任务状态，
+        所有刚派出去还一道工序都没动的任务都会堆到「待我验收」里。
+      -->
+       and exists (select 1 from sys_file_dev_process p
+                    where p.task_id = sys_dev_task.task_id
+                      and p.status = '1')
+      <!-- 按组过滤：各组派发人员只看本组的任务 -->
+      <if test="groupCodes != null and groupCodes.size() > 0">
+        and group_code in
+        <foreach collection="groupCodes" item="gc" open="(" separator="," close=")">#{gc}</foreach>
+      </if>
+     order by case when expect_finish_time is null then 1 else 0 end, expect_finish_time asc
+ </select>
+
+ <!--
+   「待我验收」的计数：与 selectPendingUpperVerifyTasks 同口径，
+   只数有工序已提交（status='1'）的任务，每个任务计 1 行。
+   首页卡片的数字与页签实际行数由此保持一致。
+ -->
+ <select id="countUpperVerifyRows" resultType="int">
+     select count(1)
+       from sys_dev_task t
+      where t.task_status in ('20', '30')
+        and (t.del_flag is null or t.del_flag = '0')
+        and t.group_code = #{groupCode}
+        and exists (select 1 from sys_file_dev_process p
+                     where p.task_id = t.task_id and p.status = '1')
+ </select>
+
+ <select id="countUnfinishedBySourceAssign" resultType="int">
+     select count(1) from sys_dev_task
+     where source_assign_id = #{sourceAssignId}
+       and task_status &lt;&gt; '40'
+       and (del_flag is null or del_flag = '0')
+ </select>
+
+ <!-- 按「需求 + 支线」取未结单的最新任务（删除重派用）。
+         显式列出字段：selectSysDevTaskVo 自带 "select ... from"，无法在中间插 top 1。 -->
+    <select id="selectUnfinishedByFileAndLine" resultMap="SysDevTaskResult">
+        select top 1
+               task_id, task_no, order_no, project_name, project_type, category,
+               order_time, expect_finish_time, dispatch_expect_time, real_finish_time,
+               develop_user_id, develop_user_name, develop_user_nick_name,
+               task_status, group_code, process_code, line_type, worker_remark,
+               source_file_id, source_assign_id, accept_time, combo_id,
+               attach_path, attach_name, submit_remark,
+               verify_by, verify_name, verify_time, verify_remark,
+               close_by, close_time, remark,
+               create_by, create_time, update_by, update_time, del_flag
+        from sys_dev_task
+        where exists (select 1 from sys_dev_task_file tf
+                       where tf.task_id = sys_dev_task.task_id
+                         and tf.file_id = #{fileId})
+          and line_type = #{lineType}
+          and task_status &lt;&gt; '40'
+          and (del_flag is null or del_flag = '0')
+        order by create_time desc
+    </select>
+
+  <!--
+    某需求表在某组名下的任务数：凡经中间表 sys_dev_task_file 覆盖该文件的任务均计入。
+  -->
+  <select id="countTaskByFileAndGroup" resultType="int">
+      select count(1)
+        from sys_dev_task t
+        join sys_dev_task_file tf on tf.task_id = t.task_id
+       where tf.file_id = #{fileId}
+         and t.group_code = #{groupCode}
+         and (t.del_flag is null or t.del_flag = '0')
+  </select>
+
+  <!-- 同上的未结单版本，与 countTaskByFileAndGroup 配对 -->
+  <select id="countUnfinishedTaskByFileAndGroup" resultType="int">
+      select count(1)
+        from sys_dev_task t
+        join sys_dev_task_file tf on tf.task_id = t.task_id
+       where tf.file_id = #{fileId}
+         and t.group_code = #{groupCode}
+         and t.task_status &lt;&gt; '40'
+         and (t.del_flag is null or t.del_flag = '0')
+  </select>
+
+  <!-- 组合维度的未结单任务：工业化组的任务绑定组合，判重与结单都看它 -->
+  <select id="selectOpenTaskByCombo" resultMap="SysDevTaskResult">
+      <include refid="selectSysDevTaskVo"/>
+       where (del_flag is null or del_flag = '0')
+         and combo_id = #{comboId}
+         and line_type = #{lineType}
+         and task_status &lt;&gt; '40'
+       order by task_no desc
+  </select>
+
+  <!-- 组合下全部未结单任务（不限支线）：终止组合时逐条结单 -->
+  <select id="selectOpenTasksOfCombo" resultMap="SysDevTaskResult">
+      <include refid="selectSysDevTaskVo"/>
+       where (del_flag is null or del_flag = '0')
+         and combo_id = #{comboId}
+         and task_status &lt;&gt; '40'
+       order by task_no desc
+  </select>
+
+  <!--
+    某派发记录下的未结单任务（不限支线）。
+    工业化组同一张表可有多条版本任务并行，靠 source_assign_id 区分。
+  -->
+  <select id="selectOpenTaskBySourceAssign" resultMap="SysDevTaskResult">
+      <include refid="selectSysDevTaskVo"/>
+       where (del_flag is null or del_flag = '0')
+         and task_status &lt;&gt; '40'
+         and source_assign_id = #{sourceAssignId}
+         and exists (select 1 from sys_dev_task_file tf
+                      where tf.task_id = sys_dev_task.task_id
+                        and tf.file_id = #{fileId})
+       order by task_no desc
+  </select>
+
+  <select id="countTaskByCombo" resultType="int">
+      select count(1) from sys_dev_task
+       where combo_id = #{comboId} and (del_flag is null or del_flag = '0')
+  </select>
+
+  <select id="countUnfinishedTaskByCombo" resultType="int">
+      select count(1) from sys_dev_task
+       where combo_id = #{comboId} and task_status &lt;&gt; '40'
+         and (del_flag is null or del_flag = '0')
+  </select>
+
+</mapper>

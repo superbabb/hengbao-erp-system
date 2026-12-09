@@ -160,8 +160,8 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     </select>
 
     <!--
-      三要素查重：需求表（含版本）/ 组合 + 模块 + 数据类型。
-      三者全重合才算重复；同表换模块或换数据类型可以再建一张单。
+      三要素查重：需求表（版本即表身份）/ 组合 + 模块 + 数据类型。
+      不同版本算不同的需求表，所以 version_id 参与判定。
     -->
     <select id="selectByTriple" resultMap="SysIndParamResult">
         select top 1 <include refid="cols"/>
@@ -181,6 +181,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <if test="excludeId != null and excludeId != ''">
             and param_id &lt;&gt; #{excludeId}
         </if>
+         order by create_time desc
     </select>
 
     <!--
