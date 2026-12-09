@@ -54,6 +54,9 @@ public class AssignTerminateHandler
     private com.ruoyi.file.mapper.SysReqComboMapper sysReqComboMapper;
 
     @Autowired
+    private com.ruoyi.file.mapper.SysIndParamMapper sysIndParamMapper;
+
+    @Autowired
     private AssignSupport support;
 
     @Autowired
@@ -110,6 +113,12 @@ public class AssignTerminateHandler
         if (assignId.startsWith(AssignSupport.COMBO_ID_PREFIX))
         {
             return terminateCombo(assignId.substring(AssignSupport.COMBO_ID_PREFIX.length()),
+                    lineType, remark);
+        }
+        /* 工业化单：只结这张单的任务，该版本的组级派发留给其他单 */
+        if (assignId.startsWith(AssignSupport.ORDER_ID_PREFIX))
+        {
+            return terminateOrder(assignId.substring(AssignSupport.ORDER_ID_PREFIX.length()),
                     lineType, remark);
         }
         FileAssign assign = fileAssignMapper.selectFileAssignById(assignId);
@@ -295,6 +304,46 @@ public class AssignTerminateHandler
             return r;
         }
         log.info("[AssignSvc]   无表任务 {} 终止：补建不适用工序 {} 道", task.getTaskNo(), stats[0]);
+        return AjaxResult.success("已终止");
+    }
+
+    /**
+     * 终止一张工业化单。
+     * 只结这张单已有的任务，不关闭该版本的组级派发，同版本的其他单还可以继续派。
+     */
+    private AjaxResult terminateOrder(String paramId, String lineType, String remark)
+    {
+        if (StringUtils.isEmpty(paramId))
+        {
+            return AjaxResult.error("工业化单无效");
+        }
+        com.ruoyi.file.domain.SysIndParam order = sysIndParamMapper.selectById(paramId);
+        if (order == null || "1".equals(order.getDelFlag()))
+        {
+            return AjaxResult.error("工业化单不存在");
+        }
+        if (!SecurityUtils.isAdmin()
+                && !SecurityUtils.hasRole(DevGroupEnum.INDUSTRIAL.getDispatcherRole()))
+        {
+            return AjaxResult.error("你不是本组派发人员");
+        }
+        List<com.ruoyi.file.domain.SysDevTask> open =
+                sysDevTaskMapper.selectOpenTasksByParam(paramId, lineType);
+        if (open == null || open.isEmpty())
+        {
+            return AjaxResult.error("这张单没有未结单任务");
+        }
+        for (com.ruoyi.file.domain.SysDevTask t : open)
+        {
+            int[] stats = new int[1];
+            AjaxResult r = endLineOfTask(t, remark, stats);
+            if (!support.isSuccess(r))
+            {
+                support.markRollbackOnly();
+                return r;
+            }
+        }
+        log.info("[AssignSvc] 工业化单 {} 已终止，结单任务 {} 条", order.getIndustrialCode(), open.size());
         return AjaxResult.success("已终止");
     }
 

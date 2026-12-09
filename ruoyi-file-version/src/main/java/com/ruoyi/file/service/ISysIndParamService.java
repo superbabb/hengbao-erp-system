@@ -80,6 +80,17 @@ public interface ISysIndParamService
     /** 手动挂单：把历史单绑到需求表版本，并把指定任务挂上去 */
     AjaxResult bindOrder(String paramId, String fileId, String versionId, List<Long> taskIds);
 
+    /**
+     * 按模块与数据类型生成建议单号。
+     * 15 位：数据类型前缀(2) + 预留位(1，固定 0) + 模块编码(8) + 模块内序号(4)。
+     * 例：0B0 00000066 1014
+     *
+     * @param chipModel 模块型号
+     * @param dataType  数据类型
+     * @return 建议单号；模块没有编码或数据类型非法时返回 null
+     */
+    String suggestCode(String chipModel, String dataType);
+
     /** 逻辑删 */
     AjaxResult deleteParam(String paramId);
 }

@@ -140,6 +140,18 @@ public class SysIndParamController extends BaseController
         return AjaxResult.success(sysIndParamService.selectUnfinishedOrders());
     }
 
+    /** 按模块与数据类型生成建议单号；模块缺编码时 data 为 null */
+    @PreAuthorize("@ss.hasPermi('system:ind:param:list')")
+    @GetMapping("/suggestCode")
+    public AjaxResult suggestCode(String chipModel, String dataType)
+    {
+        /*
+         * 必须走两参重载：success(String) 会把单号当成提示语放进 msg，
+         * data 留空，前端读 res.data 拿不到。
+         */
+        return AjaxResult.success("操作成功", sysIndParamService.suggestCode(chipModel, dataType));
+    }
+
     /** 已绑版本、未休眠的单：待派发页选单下拉。传 fileId 时只返回该需求表下的单 */
     @PreAuthorize("@ss.hasPermi('system:ind:param:list')")
     @GetMapping("/bound")

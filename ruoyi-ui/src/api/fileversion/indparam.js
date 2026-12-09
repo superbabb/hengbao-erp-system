@@ -166,3 +166,12 @@ export function deleteIndParam(paramId) {
     method: 'delete'
   })
 }
+
+// 建议单号：按模块与数据类型生成，模块缺编码时返回空
+export function suggestIndCode(chipModel, dataType) {
+  return request({
+    url: '/system/file/indparam/suggestCode',
+    method: 'get',
+    params: { chipModel: chipModel, dataType: dataType }
+  })
+}

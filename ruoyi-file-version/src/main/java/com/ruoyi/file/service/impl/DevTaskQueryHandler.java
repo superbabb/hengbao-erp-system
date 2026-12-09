@@ -428,6 +428,24 @@ public class DevTaskQueryHandler
             support.addAll(finished, sysDevTaskMapper.selectFinishedCodesByTask(taskId, lineType));
             indexByCode(recordByCode, fileDevProcessMapper.selectByTaskId(taskId), lineType);
         }
+        else if (DevLineEnum.INDUSTRIAL_DEV == line && StringUtils.isNotEmpty(paramId))
+        {
+            /* 同一版本多张单各看各的工序，不把别的单已派的工序算到本单上 */
+            java.util.List<SysDevTask> open = sysDevTaskMapper.selectOpenTasksByParam(paramId, lineType);
+            Long currentTaskId = (open == null || open.isEmpty()) ? null : open.get(0).getTaskId();
+            if (currentTaskId != null)
+            {
+                support.addAll(dispatched, sysDevTaskMapper.selectActiveProcessCodesByTask(currentTaskId, lineType));
+                support.addAll(finished, sysDevTaskMapper.selectFinishedCodesByTask(currentTaskId, lineType));
+                indexByCode(recordByCode, fileDevProcessMapper.selectByTaskId(currentTaskId), lineType);
+            }
+            else
+            {
+                java.util.List<com.ruoyi.file.domain.SysIndProdTask> binds =
+                        sysIndProdTaskMapper.selectByParamId(paramId);
+                previousRoundClosed = binds != null && !binds.isEmpty();
+            }
+        }
         else if (StringUtils.isNotEmpty(comboId))
         {
             /*

@@ -51,6 +51,13 @@ public interface SysDevTaskMapper
     List<SysDevTask> selectOpenTasksOfCombo(@Param("comboId") String comboId);
 
     /**
+     * 某工业化单在指定支线上的未结单任务。
+     * 同一版本可以有多张单，每张单各用自己的任务。
+     */
+    List<SysDevTask> selectOpenTasksByParam(@Param("paramId") String paramId,
+                                            @Param("lineType") String lineType);
+
+    /**
      * 某派发记录下的未结单任务（不限支线）。
      * <p>
      * 工业化组同一张表可能有新旧版本两条任务并行，

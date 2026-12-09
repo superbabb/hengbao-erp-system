@@ -51,10 +51,8 @@
       <el-table-column label="任务编号" prop="taskNo" width="150" align="center" sortable>
         <template slot-scope="scope">{{ scope.row.taskNo || '--' }}</template>
       </el-table-column>
-      <el-table-column label="支线" width="130" align="center">
-        <template slot-scope="scope">
-          <el-tag size="mini" effect="plain">{{ lineLabel(scope.row.lineType) }}</el-tag>
-        </template>
+      <el-table-column label="工业化单号" prop="industrialCode" width="150" align="center" show-overflow-tooltip sortable>
+        <template slot-scope="scope">{{ scope.row.industrialCode || '' }}</template>
       </el-table-column>
       <el-table-column label="当前开发人员" prop="devUserName" width="150" align="center" sortable>
         <template slot-scope="scope">
@@ -76,8 +74,6 @@
 </template>
 
 <script>
-import { lineLabel } from '@/utils/fileversion/dict'
-
 /**
  * 返工（临时派单）面板：系统组按任务、工业化组按任务逐工序回溯。
  */
@@ -103,7 +99,6 @@ export default {
     }
   },
   methods: {
-    lineLabel,
     /** 任务名称按 projectName / fileName / taskNo 取值排序 */
     sortByTaskName(a, b) {
       const va = a.projectName || a.fileName || a.taskNo || ''

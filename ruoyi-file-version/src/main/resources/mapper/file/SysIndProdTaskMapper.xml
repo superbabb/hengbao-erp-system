@@ -87,4 +87,25 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
            and not exists (select 1 from sys_ind_prod_task b where b.task_id = t.task_id)
     </select>
 
+    <select id="countProcessByParam" resultType="int">
+        select count(1)
+          from sys_file_dev_process p
+         where p.task_id in (select b.task_id from sys_ind_prod_task b where b.param_id = #{paramId})
+    </select>
+
+    <select id="countOpenTaskByParam" resultType="int">
+        select count(1)
+          from sys_ind_prod_task b
+          join sys_dev_task t on t.task_id = b.task_id
+         where b.param_id = #{paramId}
+           and (t.del_flag is null or t.del_flag = '0')
+           and t.task_status &lt;&gt; '40'
+    </select>
+
+    <update id="updateDataTypeByParam">
+        update sys_ind_prod_task
+           set data_type = #{dataType}
+         where param_id = #{paramId}
+    </update>
+
 </mapper>

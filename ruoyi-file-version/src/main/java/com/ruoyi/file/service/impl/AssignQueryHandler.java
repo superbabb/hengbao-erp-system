@@ -191,19 +191,12 @@ public class AssignQueryHandler
                     pendingAssign.addAll(rows);
 
                     /*
-                     * 可换人的行：系统线按项目派发（一次 N 张表 → N 道同编码工序），
-                     * 走任务级查询，一行 = 一个任务；工业化线一表一派，仍按工序列。
+                     * 可换人的行：两组都按任务列出，一行 = 一个任务。
+                     * 工业化组把工序已开工的任务也列出，否则派出去的单看不到；
+                     * 系统组只看还有未开始工序的任务（那里确实没人可换）。
                      */
-                    List<DevAssignVo> reassignRows;
-                    if (DevGroupEnum.SYSTEM.getCode().equals(group.getCode()))
-                    {
-                        reassignRows = fileAssignMapper.selectReassignableTasks(group.getCode());
-                    }
-                    else
-                    {
-                        reassignRows = fileAssignMapper.selectReassignableStaffLines(
-                                DevGroupEnum.lineCodesOf(group.getCode()));
-                    }
+                    List<DevAssignVo> reassignRows = fileAssignMapper.selectReassignableTasks(
+                            group.getCode(), DevGroupEnum.INDUSTRIAL == group);
                     if (reassignRows != null)
                     {
                         for (DevAssignVo r : reassignRows)

@@ -73,4 +73,7 @@ public class SysIndParam extends BaseEntity
 
     /** 关联任务数 —— 非表字段，未结束工单列表用于区分「已开工」与「新建未派」 */
     private Integer taskCount;
+
+    /** 待建单标记 —— 非表字段，1 表示已派到组但还没有工业化单，只需建单 */
+    private Integer pendingBind;
 }

@@ -17,6 +17,7 @@ import com.ruoyi.common.utils.SecurityUtils;
 import com.ruoyi.common.utils.StringUtils;
 import com.ruoyi.file.domain.SysIndParam;
 import com.ruoyi.file.domain.SysIndParamLog;
+import com.ruoyi.file.domain.SysIndModule;
 import com.ruoyi.file.mapper.SysIndParamMapper;
 import com.ruoyi.file.service.ISysIndParamService;
 import lombok.extern.slf4j.Slf4j;
@@ -273,6 +274,24 @@ public class SysIndParamServiceImpl implements ISysIndParamService
                 return AjaxResult.error("工业化编号「" + newCode + "」已被其他记录占用");
             }
         }
+        if (param.getDataType() != null && !param.getDataType().equals(old.getDataType()))
+        {
+            if (sysIndProdTaskMapper.countProcessByParam(old.getParamId()) > 0)
+            {
+                return AjaxResult.error("该单已派过工序，不能修改数据类型");
+            }
+            String comboId = trimToNull(old.getComboId());
+            SysIndParam clash = sysIndParamMapper.selectByTriple(
+                    comboId == null ? old.getFileId() : null,
+                    comboId == null ? old.getVersionId() : null,
+                    comboId, old.getChipModel(), param.getDataType(), old.getParamId());
+            if (clash != null)
+            {
+                return AjaxResult.error("该需求表 / 模块 / 数据类型 已建单「"
+                        + clash.getIndustrialCode() + "」");
+            }
+            sysIndProdTaskMapper.updateDataTypeByParam(old.getParamId(), param.getDataType());
+        }
 
         sysIndParamMapper.update(param);
         writeEditLogs(old, param);
@@ -335,6 +354,14 @@ public class SysIndParamServiceImpl implements ISysIndParamService
             if (combo == null || "1".equals(combo.getDelFlag()))
             {
                 return AjaxResult.error("需求组合不存在");
+            }
+            if ("0".equals(combo.getStatus()))
+            {
+                return AjaxResult.error("该组合尚未派到工业化组");
+            }
+            if ("1".equals(combo.getCloseFlag()))
+            {
+                return AjaxResult.error("该组合在工业化组的派发已终止");
             }
             if (reqFileName == null)
             {
@@ -468,10 +495,91 @@ public class SysIndParamServiceImpl implements ISysIndParamService
         return sysIndParamMapper.selectUnbound(keyword);
     }
 
+    /**
+     * 建议单号：15 位 = 前缀(2) + 预留 0(1) + 模块编码(8) + 模块内序号(4)。
+     * 序号取该模块已用的最大值 + 1，历史兼容 14 位单号。
+     */
+    @Override
+    public String suggestCode(String chipModel, String dataType)
+    {
+        String prefix = codePrefixOf(dataType);
+        if (prefix == null || StringUtils.isEmpty(chipModel))
+        {
+            return null;
+        }
+        SysIndModule module = sysIndModuleMapper.selectByCode(chipModel);
+        if (module == null)
+        {
+            return null;
+        }
+        String hex = ensureCodeHex(module);
+        if (StringUtils.isEmpty(hex))
+        {
+            return null;
+        }
+        Integer max = sysIndParamMapper.selectMaxTailByCodeHex(hex);
+        // 历史序号从 1001 起，新模块也从这里起步，与历史风格一致
+        int next = max == null ? 1001 : max + 1;
+        if (next > 9999)
+        {
+            return null;
+        }
+        return prefix + "0" + hex + String.format("%04d", next);
+    }
+
+    /**
+     * 取模块的 8 位编码；没有就分配一个未占用的并回写模块表。
+     * 模块管理页新增的模块不会手工填编码，这里兵底。
+     */
+    private String ensureCodeHex(SysIndModule module)
+    {
+        String hex = module.getCodeHex() == null ? null : module.getCodeHex().trim();
+        if (StringUtils.isNotEmpty(hex))
+        {
+            return hex;
+        }
+        for (int i = 1; i <= 999999; i++)
+        {
+            String candidate = String.format("%08X", i);
+            if (sysIndModuleMapper.countByCodeHex(candidate) > 0
+                    || sysIndParamMapper.countByCodeHexInOrders(candidate) > 0)
+            {
+                continue;
+            }
+            SysIndModule upd = new SysIndModule();
+            upd.setModuleId(module.getModuleId());
+            upd.setCodeHex(candidate);
+            upd.setUpdateBy(SecurityUtils.getUsername());
+            sysIndModuleMapper.update(upd);
+            return candidate;
+        }
+        return null;
+    }
+
+    /** 数据类型对应单号前缀：无数据 0A / 测试数据 0D / 正式数据 0B */
+    private String codePrefixOf(String dataType)
+    {
+        if ("无数据".equals(dataType))
+        {
+            return "0A";
+        }
+        if ("测试数据".equals(dataType))
+        {
+            return "0D";
+        }
+        if ("正式数据".equals(dataType))
+        {
+            return "0B";
+        }
+        return null;
+    }
+
     @Override
     public List<SysIndParam> selectUnfinishedOrders()
     {
-        return sysIndParamMapper.selectUnfinishedOrders();
+        List<SysIndParam> rows = new ArrayList<>(sysIndParamMapper.selectPendingOrders());
+        rows.addAll(sysIndParamMapper.selectUnfinishedOrders());
+        return rows;
     }
 
     @Override
@@ -527,11 +635,14 @@ public class SysIndParamServiceImpl implements ISysIndParamService
         String user = SecurityUtils.getUsername();
         sysIndParamMapper.updateBind(paramId, fileId, versionId, user);
 
-        // 未指定任务时，自动收拢该版本下未挂单的工业化任务
+        /* 未点名任务时，只有该版本就这一张单才自动收拢未挂单任务 */
         java.util.List<Long> targets = taskIds;
         if (targets == null || targets.isEmpty())
         {
-            targets = sysIndProdTaskMapper.selectUnboundIndustrialTasks(fileId, versionId);
+            if (sysIndParamMapper.countByVersion(fileId, versionId, paramId) == 0)
+            {
+                targets = sysIndProdTaskMapper.selectUnboundIndustrialTasks(fileId, versionId);
+            }
         }
         int bound = 0;
         if (targets != null)
@@ -606,6 +717,10 @@ public class SysIndParamServiceImpl implements ISysIndParamService
         if (old == null || "1".equals(old.getDelFlag()))
         {
             return AjaxResult.error("参数不存在");
+        }
+        if (sysIndProdTaskMapper.countOpenTaskByParam(paramId) > 0)
+        {
+            return AjaxResult.error("该单还有未结单任务，不能删除");
         }
         sysIndParamMapper.softDelete(paramId, SecurityUtils.getUsername());
         return AjaxResult.success();

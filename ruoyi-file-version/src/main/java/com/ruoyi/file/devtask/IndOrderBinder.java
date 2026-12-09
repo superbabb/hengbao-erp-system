@@ -1,6 +1,7 @@
 package com.ruoyi.file.devtask;
 
 import cn.hutool.core.util.IdUtil;
+import com.ruoyi.common.exception.ServiceException;
 import com.ruoyi.common.utils.SecurityUtils;
 import com.ruoyi.common.utils.StringUtils;
 import com.ruoyi.file.domain.SysIndParam;
@@ -37,10 +38,13 @@ public class IndOrderBinder
         {
             if (!paramId.equals(exist.getParamId()))
             {
-                sysIndProdTaskMapper.rebindTask(taskId, paramId, dataType);
-                log.info("[DevTask]   任务 {} 改绑工业化单 {} → {}（{}）",
-                        taskId, exist.getParamId(), paramId, dataType);
-                writeLog(paramId, "assign", "改绑任务", exist.getParamId(), paramId);
+                String code = exist.getParamId();
+                SysIndParam other = sysIndParamMapper.selectById(exist.getParamId());
+                if (other != null && StringUtils.isNotEmpty(other.getIndustrialCode()))
+                {
+                    code = other.getIndustrialCode();
+                }
+                throw new ServiceException("该任务已绑定工业化单「" + code + "」，不能改绑");
             }
             else if (StringUtils.isNotEmpty(detail))
             {

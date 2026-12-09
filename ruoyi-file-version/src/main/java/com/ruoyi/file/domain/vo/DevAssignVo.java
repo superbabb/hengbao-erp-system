@@ -142,4 +142,7 @@ public class DevAssignVo
 
     /** 本次一起派发的需求表，逗号分隔。组合行为全部成员，其余行为单表 */
     private String fileIds;
+
+    /** 工业化单号：工业化组的任务级行才有值 */
+    private String industrialCode;
 }

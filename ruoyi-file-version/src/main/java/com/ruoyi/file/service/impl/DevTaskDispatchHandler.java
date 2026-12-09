@@ -186,6 +186,10 @@ public class DevTaskDispatchHandler
             {
                 return AjaxResult.error("工业化单不存在");
             }
+            if ("1".equals(ind.getStatus()))
+            {
+                return AjaxResult.error("工业化单已休眠");
+            }
             indDataType = ind.getDataType();
         }
 
@@ -307,7 +311,7 @@ public class DevTaskDispatchHandler
          * 取组级来源派发记录作为幂等判据；fileId 为空时留空。
          * 组合任务不写：组合派发没有 sys_file_assign 行，前端传来的是
          * 待分派列表合成的 'COMBO:<id>'，落库会污染外键语义；
-         * 组合任务的防重与结单全走 combo_id（见 selectOpenTaskByCombo）。
+         * 组合任务不写来源派发记录；带了工业化单时按单找任务。
          */
         String sourceAssignId = StringUtils.isNotEmpty(comboId) ? null : assignId;
         if (StringUtils.isEmpty(sourceAssignId) && StringUtils.isNotEmpty(fileId)
@@ -328,10 +332,10 @@ public class DevTaskDispatchHandler
          * 定位可以复用的任务：
          * 指定了 taskId（无需求表补派）→ 直接用该任务；
          * 系统线 → 该表在本支线上的未结单任务（同一张表分步派工序沿用同一条）；
-         * 工业化线 → 来源派发记录（source_assign_id）对应的任务。
+         * 工业化线带了单 → 只找这张单的任务；没带单则不复用已挂到单上的任务。
          */
         SysDevTask existTask = taskLocate.findTaskByLine(effectiveProjectId, sourceAssignId, lineType, fileId,
-        explicitTaskId, comboId);
+        explicitTaskId, comboId, paramId);
         Long taskId = existTask != null ? existTask.getTaskId() : IdUtil.getSnowflake().nextId();
 
         /*
@@ -428,16 +432,11 @@ public class DevTaskDispatchHandler
         if (StringUtils.isNotEmpty(comboId))
         {
             java.util.List<SysDevTask> ownedCombo = sysDevTaskMapper.selectOpenTaskByCombo(comboId, lineType);
-            if (ownedCombo != null)
+            AjaxResult comboOccupied = rejectIfLineOccupied(ownedCombo, existTask, paramId, txDirty,
+                    "该组合已在任务「%s」中派过本支线，请先完成该任务");
+            if (comboOccupied != null)
             {
-                for (SysDevTask t : ownedCombo)
-                {
-                    if (existTask == null || !t.getTaskId().equals(existTask.getTaskId()))
-                    {
-                        return failDirty(txDirty, "该组合已在任务「" + t.getTaskNo()
-                        + "」中派过本支线，请先完成该任务");
-                    }
-                }
+                return comboOccupied;
             }
         }
         else
@@ -454,15 +453,13 @@ public class DevTaskDispatchHandler
                 {
                     continue;
                 }
-                for (SysDevTask t : owned)
+                FileManage f = fileManageMapper.selectFileManageById(fid);
+                String fname = (f == null || StringUtils.isEmpty(f.getFileName())) ? fid : f.getFileName();
+                AjaxResult fileOccupied = rejectIfLineOccupied(owned, existTask, paramId, txDirty,
+                        "需求「" + fname + "」已在任务「%s」中派过本支线，请先完成该任务，或走临时派单（返工）");
+                if (fileOccupied != null)
                 {
-                    if (existTask == null || !t.getTaskId().equals(existTask.getTaskId()))
-                    {
-                        FileManage f = fileManageMapper.selectFileManageById(fid);
-                        String fname = (f == null || StringUtils.isEmpty(f.getFileName())) ? fid : f.getFileName();
-                        return failDirty(txDirty, "需求「" + fname + "」已在任务「" + t.getTaskNo()
-                        + "」中派过本支线，请先完成该任务，或走临时派单（返工）");
-                    }
+                    return fileOccupied;
                 }
             }
         }
@@ -787,6 +784,37 @@ public class DevTaskDispatchHandler
     }
 
     /** 事务已有写入时，AjaxResult.error 需先标记回滚，避免半成品提交 */
+    /**
+     * 别的未结单任务是否挡住本次派发。
+     * 带了工业化单时，挂在其他单上的任务不挡。message 里的 %s 换成任务号。
+     */
+    private AjaxResult rejectIfLineOccupied(java.util.List<SysDevTask> owned, SysDevTask existTask,
+                                            String paramId, boolean txDirty, String message)
+    {
+        if (owned == null)
+        {
+            return null;
+        }
+        for (SysDevTask t : owned)
+        {
+            if (existTask != null && t.getTaskId() != null && t.getTaskId().equals(existTask.getTaskId()))
+            {
+                continue;
+            }
+            if (StringUtils.isNotEmpty(paramId) && taskLocate.heldByOtherOrder(t, paramId))
+            {
+                continue;
+            }
+            if (StringUtils.isEmpty(paramId) && taskLocate.boundToAnyOrder(t))
+            {
+                return failDirty(txDirty, "请指定工业化单后再派发");
+            }
+            String taskNo = t.getTaskNo() == null ? String.valueOf(t.getTaskId()) : t.getTaskNo();
+            return failDirty(txDirty, String.format(message, taskNo));
+        }
+        return null;
+    }
+
     private AjaxResult failDirty(boolean txDirty, String message)
     {
         if (txDirty)

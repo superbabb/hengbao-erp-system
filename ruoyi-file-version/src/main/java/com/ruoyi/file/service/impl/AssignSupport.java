@@ -93,6 +93,12 @@ public class AssignSupport
      */
     public static final String COMBO_ID_PREFIX = "COMBO:";
 
+    /**
+     * 工业化单在终止入口里的合成身份前缀。
+     * 终止只结束这张单已有的任务，不关闭该版本的组级派发。
+     */
+    public static final String ORDER_ID_PREFIX = "ORDER:";
+
     /** 这条线是否自助式（不需要派人 / 验收）：所属组的 requiresStaff() 为 false */
     public boolean isSelfServiceLine(FileDevProcess process)
     {

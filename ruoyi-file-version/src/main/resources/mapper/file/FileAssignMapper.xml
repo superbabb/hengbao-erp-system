@@ -189,14 +189,18 @@
         <result property="processId"       column="process_id"         />
         <result property="processName"     column="process_name"       />
         <result property="devUserCount"    column="dev_user_count"     />
+        <!-- 工业化组任务级行：任务所属工业化单的单号 -->
+        <result property="industrialCode"  column="industrial_code"    />
     </resultMap>
 
     <!--
-        系统组专用：可更换开发人员的任务（一行 = 一个任务）。
-        系统线按项目派发，一次派 N 张表会建 N 道同编码工序，
-        故按任务聚合，换人时整批生效。
+        可更换开发人员的任务（一行 = 一个任务）。
+        系统组按项目派发，一次派 N 张表会建 N 道同编码工序，故按任务聚合，换人时整批生效；
+        工业化组一个工业化单对应一个任务，同样按任务列出。
         不按单表 audit_status 过滤：任务级列表以 task_status='20' 为准，
         多表任务下个别表状态不代表任务状态。
+        代表工序优先取未开始的一道；includeStarted 为真时（工业化组）
+        全部已开工的任务也退到最早一道列出，保证派出去的单仍可见。
     -->
     <select id="selectReassignableTasks" resultMap="DevAssignResult">
         select t.task_id, t.task_no, t.group_code, t.line_type,
@@ -212,12 +216,23 @@
                         left join sys_user u2 on u2.user_id = p2.dev_user_id
                        where p2.task_id = t.task_id
                          and p2.process_code = p.process_code
-                         and p2.status = '0'
+                     <choose>
+                         <when test="includeStarted">
+                             and p2.status &lt;&gt; '9'
+                         </when>
+                         <otherwise>
+                             and p2.status = '0'
+                         </otherwise>
+                     </choose>
                        for xml path(''), type).value('.', 'nvarchar(max)'), 1, 1, '') as dev_user_nick_name,
                (select count(distinct p3.dev_user_id) from sys_file_dev_process p3
                  where p3.task_id = t.task_id
                    and p3.process_code = p.process_code
                    and p3.status = '0') as dev_user_count,
+               (select top 1 ip.industrial_code
+                  from sys_ind_prod_task b
+                  join sys_ind_param ip on ip.param_id = b.param_id
+                 where b.task_id = t.task_id and ip.del_flag = '0') as industrial_code,
                /*
                  项目名优先取任务上的 t.project_name：无需求表任务、
                  或 source_file_id 已被置空的历史任务，靠 sf.project_name 会直接变空。
@@ -234,9 +249,16 @@
             select top 1 p.process_id, p.process_name, p.process_code, p.dev_user_id, p.dev_user_name
               from sys_file_dev_process p
              where p.task_id = t.task_id
-               and p.status = '0'
                and p.dev_user_id is not null
-             order by p.create_time, p.process_id
+             <choose>
+                 <when test="includeStarted">
+                     and p.status &lt;&gt; '9'
+                 </when>
+                 <otherwise>
+                     and p.status = '0'
+                 </otherwise>
+             </choose>
+             order by case when p.status = '0' then 0 else 1 end, p.seq_no, p.create_time
         ) p
         left join sys_file sf on sf.file_id = t.source_file_id
         left join (
@@ -324,6 +346,10 @@
                              and coalesce(fv2.original_name, sf2.file_name) is not null
                       ) x for xml path(''), type
                      ).value('.', 'nvarchar(max)'), 1, 1, '') as file_names,
+               (select top 1 ip.industrial_code
+                  from sys_ind_prod_task b
+                  join sys_ind_param ip on ip.param_id = b.param_id
+                 where b.task_id = t.task_id and ip.del_flag = '0') as industrial_code,
                '' as assigned_groups
         from sys_dev_task t
         left join sys_file sf on sf.file_id = t.source_file_id

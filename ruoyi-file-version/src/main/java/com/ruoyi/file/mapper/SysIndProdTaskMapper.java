@@ -36,7 +36,17 @@ public interface SysIndProdTaskMapper
 
     int deleteByTaskId(@Param("taskId") Long taskId);
 
-    /** 该版本下未挂单的工业化任务；手动挂单时自动收拢 */
+    /** 该版本下未挂单的工业化任务；该版本只有一张单时自动收拢 */
     List<Long> selectUnboundIndustrialTasks(@Param("fileId") String fileId,
                                             @Param("versionId") String versionId);
+
+    /** 该单已派工序数；大于 0 时不允许再改数据类型 */
+    int countProcessByParam(@Param("paramId") String paramId);
+
+    /** 该单未结单任务数 */
+    int countOpenTaskByParam(@Param("paramId") String paramId);
+
+    /** 还没派工序时，把绑定行上的数据类型改成与单一致 */
+    int updateDataTypeByParam(@Param("paramId") String paramId,
+                              @Param("dataType") String dataType);
 }

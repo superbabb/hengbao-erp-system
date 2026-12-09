@@ -343,6 +343,20 @@
        order by task_no desc
   </select>
 
+  <!-- 工业化单自己的未结单任务：同一版本多张单各找各的 -->
+  <select id="selectOpenTasksByParam" resultMap="SysDevTaskResult">
+      <include refid="selectSysDevTaskVo"/>
+       where (del_flag is null or del_flag = '0')
+         and task_status &lt;&gt; '40'
+         and exists (select 1 from sys_ind_prod_task b
+                      where b.task_id = sys_dev_task.task_id
+                        and b.param_id = #{paramId})
+        <if test="lineType != null and lineType != ''">
+         and line_type = #{lineType}
+        </if>
+       order by task_no
+  </select>
+
   <!-- 组合下全部未结单任务（不限支线）：终止组合时逐条结单 -->
   <select id="selectOpenTasksOfCombo" resultMap="SysDevTaskResult">
       <include refid="selectSysDevTaskVo"/>

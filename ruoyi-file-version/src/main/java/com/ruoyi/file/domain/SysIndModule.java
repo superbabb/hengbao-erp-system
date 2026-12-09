@@ -28,5 +28,8 @@ public class SysIndModule extends BaseEntity
 
     private Integer sortNo;
 
+    /** 8 位十六进制模块编码，工业化单号中间段取此值 */
+    private String codeHex;
+
     private String delFlag;
 }

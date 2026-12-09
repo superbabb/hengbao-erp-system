@@ -144,10 +144,10 @@
           <el-input v-model="editForm.industrialCode" maxlength="50" placeholder="必填" />
         </el-form-item>
         <el-form-item label="芯片型号" required>
-          <el-input v-model="editForm.chipModel" maxlength="100" />
+          <el-input v-model="editForm.chipModel" maxlength="100" @blur="refreshEditCode" />
         </el-form-item>
         <el-form-item label="数据类型" required>
-          <el-select v-model="editForm.dataType" style="width: 100%">
+          <el-select v-model="editForm.dataType" style="width: 100%" @change="refreshEditCode">
             <el-option label="正式数据" value="正式数据" />
             <el-option label="测试数据" value="测试数据" />
             <el-option label="无数据" value="无数据" />
@@ -190,7 +190,7 @@
 <script>
 import {
   listIndParam, indParamLogs, previewIndParamImport,
-  importIndParam, updateIndParam, deleteIndParam
+  importIndParam, updateIndParam, deleteIndParam, suggestIndCode
 } from '@/api/fileversion/indparam'
 
 import { applyTableSort } from '@/utils/fileversion/tableSort'
@@ -245,6 +245,21 @@ export default {
     this.getList()
   },
   methods: {
+    /**
+     * 编辑弹窗：芯片型号或数据类型变化时重算建议单号。
+     * 单号仍可手改；型号对不上模块表时不动原值。
+     */
+    refreshEditCode() {
+      const f = this.editForm
+      if (!f || !f.chipModel || !f.dataType) {
+        return
+      }
+      suggestIndCode(f.chipModel, f.dataType).then(res => {
+        if (res.data) {
+          f.industrialCode = res.data
+        }
+      }).catch(() => {})
+    },
     buildParams() {
       const p = Object.assign({}, this.query)
       p.params = {}

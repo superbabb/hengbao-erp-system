@@ -63,10 +63,31 @@
         <el-button size="small" type="success" @click="$emit('create-order')">新建工业化单</el-button>
       </div>
 
+      <!-- 待建单：已派到本组、还没有工业化单的需求表，建单时带入需求表与版本 -->
+      <template v-if="pendingBindRows.length">
+        <div class="ind-hist-title">待建工业化单</div>
+        <el-table v-loading="unfinishedLoading" :data="pendingBindRows" size="small" border>
+          <el-table-column label="需求表" prop="fileName" min-width="240" show-overflow-tooltip>
+            <template slot-scope="scope">
+              <span>{{ scope.row.fileName || '--' }}</span>
+              <el-tag v-if="scope.row.versionName" size="mini" type="info" effect="plain">
+                {{ scope.row.versionName }}
+              </el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column label="操作" width="160" align="center" fixed="right">
+            <template slot-scope="scope">
+              <el-button size="mini" type="primary"
+                @click="$emit('create-order-for', scope.row)">建工业化单</el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+      </template>
+
       <!-- 未结束的工业化单：还有工序没有派完 / 任务未全部结单 -->
-      <template v-if="unfinishedFiltered.length">
+      <template v-if="unfinishedOrderRows.length">
         <div class="ind-hist-title">未结束的工业化单</div>
-        <el-table v-loading="unfinishedLoading" :data="unfinishedFiltered" size="small" border>
+        <el-table v-loading="unfinishedLoading" :data="unfinishedOrderRows" size="small" border>
           <el-table-column label="工业化编号" prop="industrialCode" width="150" align="center">
             <template slot-scope="scope">{{ scope.row.industrialCode || '--' }}</template>
           </el-table-column>
@@ -96,7 +117,7 @@
           </el-table-column>
         </el-table>
       </template>
-      <div v-else-if="!unfinishedLoading" class="empty-tip">当前没有未结束的工业化单</div>
+      <div v-if="!unfinishedLoading && !unfinishedFiltered.length" class="empty-tip">当前没有未结束的工业化单</div>
     </div>
 
     <!-- 三块都空时的提示 -->
@@ -105,7 +126,7 @@
       当前没有待派发的需求
     </div>
 
-    <!-- 已派人（可更换开发人员）：只列出还有未开始过程、且尚未被上级验收的线 -->
+    <!-- 已派人（可更换开发人员）：本组名下还有未结单的任务 -->
     <div class="section-title" style="margin-top:20px">
       已派人（可更换开发人员）
       <el-tag v-if="reassignDisplayCount" size="mini" type="info" effect="plain">
@@ -145,19 +166,20 @@
         </template>
       </el-table-column>
     </el-table>
-    <!-- 工业化组：一表一派，一行 = 一道工序 -->
+    <!-- 工业化组：按任务列出，一行 = 一个工业化单对应的任务 -->
     <el-table v-if="reassignIndustrialRows.length" v-loading="dispatcherLoading"
       :data="reassignIndustrialRows" size="small" border style="margin-top:10px">
-      <el-table-column label="需求名称" prop="fileName" min-width="220" show-overflow-tooltip sortable>
+      <el-table-column label="任务编号" prop="taskNo" width="130" align="center" sortable>
+        <template slot-scope="scope">{{ scope.row.taskNo || '--' }}</template>
+      </el-table-column>
+      <el-table-column label="需求表" prop="fileName" min-width="220" show-overflow-tooltip sortable>
         <template slot-scope="scope">{{ scope.row.fileName || '--' }}</template>
       </el-table-column>
       <el-table-column label="需求编号" prop="reqCode" width="160" align="center" sortable>
         <template slot-scope="scope">{{ scope.row.reqCode || '---' }}</template>
       </el-table-column>
-      <el-table-column label="支线" width="130" align="center">
-        <template slot-scope="scope">
-          <el-tag size="mini" effect="plain">{{ lineLabel(scope.row.lineType) }}</el-tag>
-        </template>
+      <el-table-column label="工业化单号" prop="industrialCode" width="150" align="center" show-overflow-tooltip sortable>
+        <template slot-scope="scope">{{ scope.row.industrialCode || '' }}</template>
       </el-table-column>
       <el-table-column label="工序" prop="processName" min-width="130" show-overflow-tooltip sortable>
         <template slot-scope="scope">{{ scope.row.processName || '--' }}</template>
@@ -242,6 +264,14 @@ export default {
     /** 未结束工单：按关键词过滤，不看 pendingType */
     unfinishedFiltered() {
       return this.flt(this.unfinishedOrders)
+    },
+    /** 已派到本组、还没有工业化单的需求表（行上带 pendingBind） */
+    pendingBindRows() {
+      return this.unfinishedFiltered.filter(r => r.pendingBind)
+    },
+    /** 已建立的工业化单 */
+    unfinishedOrderRows() {
+      return this.unfinishedFiltered.filter(r => !r.pendingBind)
     },
     systemRows() {
       return this.flt(this.byPendingType(

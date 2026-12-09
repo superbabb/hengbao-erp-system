@@ -10,6 +10,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <result property="moduleName" column="module_name" />
         <result property="status"     column="status"      />
         <result property="sortNo"     column="sort_no"     />
+        <result property="codeHex"    column="code_hex"    />
         <result property="remark"     column="remark"      />
         <result property="delFlag"    column="del_flag"    />
         <result property="createBy"   column="create_by"   />
@@ -19,7 +20,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     </resultMap>
 
     <sql id="cols">
-        module_id, module_code, module_name, status, sort_no, remark, del_flag,
+        module_id, module_code, module_name, status, sort_no, code_hex, remark, del_flag,
         create_by, create_time, update_by, update_time
     </sql>
 
@@ -41,6 +42,15 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 
     <select id="selectById" resultMap="SysIndModuleResult">
         select <include refid="cols"/> from sys_ind_module where module_id = #{moduleId}
+    </select>
+
+    <select id="selectByCode" resultMap="SysIndModuleResult">
+        select <include refid="cols"/> from sys_ind_module
+         where del_flag = '0' and module_code = #{moduleCode}
+    </select>
+
+    <select id="countByCodeHex" resultType="int">
+        select count(1) from sys_ind_module where code_hex = #{codeHex}
     </select>
 
     <select id="countByCode" resultType="int">
@@ -78,6 +88,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="moduleName != null">module_name = #{moduleName},</if>
             <if test="status != null">status = #{status},</if>
             <if test="sortNo != null">sort_no = #{sortNo},</if>
+            <if test="codeHex != null">code_hex = #{codeHex},</if>
             <if test="remark != null">remark = #{remark},</if>
             update_by = #{updateBy},
             update_time = getdate()

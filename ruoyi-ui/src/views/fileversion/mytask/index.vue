@@ -29,6 +29,7 @@
       :keyword.sync="curKeyword" :pending-type.sync="pendingAssignType"
       @download-file="handleDownloadFile" @open-dispatch="handleOpenDispatch"
       @create-order="handleCreateIndOrder" @dispatch-order="handleDispatchByOrder"
+      @create-order-for="handleCreateOrderFor"
       @terminate-order="handleTerminateOrder"
       @terminate="handleTerminateLine" @open-reassign="handleOpenReassign" />
 
@@ -1042,6 +1043,18 @@ export default {
       this.$router.push({ path: '/aux/processdispatch', query: { groupCode: 'industrial' } })
     },
     /**
+     * 工业化组：带需求表进建单态，建单卡片里需求表与版本已选定。
+     */
+    handleCreateOrderFor(row) {
+      if (!row || !row.fileId) {
+        return
+      }
+      const q = { groupCode: 'industrial', fileId: row.fileId }
+      if (row.versionId) q.versionId = row.versionId
+      if (row.fileName) q.fileName = row.fileName
+      this.$router.push({ path: '/aux/processdispatch', query: q })
+    },
+    /**
      * 工业化组：选了单再进派发页，按单的版本定位派发记录。
      */
     handleDispatchByOrder(order) {
@@ -1125,17 +1138,14 @@ export default {
         }
       })
     },
-    /**
-     * 终止未结束的工业化单：终止它在本组的组级派发线，
-     * 派发线关闭后该单不再出现在待分派。
-     */
+    /** 终止这张工业化单已有的任务，同版本的其他单还可以继续派 */
     handleTerminateOrder(order) {
-      if (!order || !order.assignId) {
-        this.$message.warning('该工业化单没有可终止的派发记录')
+      if (!order || !order.paramId) {
+        this.$message.warning('工业化单无效')
         return
       }
       this.$prompt(
-        '终止后本组不再继续这张工业化单',
+        '只结束这张工业化单已有的任务',
         '终止工业化单',
         {
           confirmButtonText: '确认终止',
@@ -1146,7 +1156,7 @@ export default {
           type: 'warning'
         }
       ).then(({ value }) => {
-        return terminateLine(order.assignId, null, (value || '').trim() || null)
+        return terminateLine('ORDER:' + order.paramId, null, (value || '').trim() || null)
       }).then(res => {
         this.$modal.msgSuccess((res && res.msg) || '已终止')
         this.getPendingDispatch()

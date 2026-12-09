@@ -16,6 +16,12 @@ public interface SysIndModuleMapper
 
     SysIndModule selectById(@Param("moduleId") String moduleId);
 
+    /** 按型号取模块（含 code_hex），工业化单号生成用 */
+    SysIndModule selectByCode(@Param("moduleCode") String moduleCode);
+
+    /** 编码是否已被其他模块占用 */
+    int countByCodeHex(@Param("codeHex") String codeHex);
+
     /** 型号是否已被占用；excludeId 用于编辑时排除自身 */
     int countByCode(@Param("moduleCode") String moduleCode, @Param("excludeId") String excludeId);
 

@@ -62,6 +62,11 @@ public interface SysIndParamMapper
                                 @Param("versionId") String versionId,
                                 @Param("excludeId") String excludeId);
 
+    /** 该版本下除自身外还有几张未删除的单 */
+    int countByVersion(@Param("fileId") String fileId,
+                       @Param("versionId") String versionId,
+                       @Param("excludeId") String excludeId);
+
     /**
      * 按三要素查重：需求表（含版本）/ 组合 + 模块 + 数据类型。
      * <p>
@@ -94,6 +99,12 @@ public interface SysIndParamMapper
     List<SysIndParam> selectUnfinishedOrders();
 
     /**
+     * 已派到工业化组、尚未建单的需求表版本。
+     * 返回行的 paramId 为空，只有 fileId / versionId / assignId 与名称可供建单预填。
+     */
+    List<SysIndParam> selectPendingOrders();
+
+    /**
      * 已绑版本的可派单，供待派发页选单下拉。
      *
      * @param keyword 编号 / 模块 / 需求表名 模糊匹配
@@ -108,4 +119,17 @@ public interface SysIndParamMapper
 
     /** 某参数的变更历史，按时间倒序 */
     List<SysIndParamLog> selectLogs(@Param("paramId") String paramId);
+
+    /**
+     * 某模块编码下已用的最大序号。
+     * 历史单号是 14 位（前缀2+模块8+序号4），新单号是 15 位（前缀2+预留1+模块8+序号4），
+     * 两者模块段起位不同，两种都要算，否则新单号可能与历史重码。
+     *
+     * @param codeHex 8 位模块编码
+     * @return 最大序号；没有可用行时返回 null
+     */
+    Integer selectMaxTailByCodeHex(@Param("codeHex") String codeHex);
+
+    /** 某模块编码在已有单号里被用过几次（14 位与 15 位两种结构都算） */
+    int countByCodeHexInOrders(@Param("codeHex") String codeHex);
 }

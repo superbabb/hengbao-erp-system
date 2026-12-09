@@ -29,6 +29,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <result property="updateTime"     column="update_time"     />
         <result property="assignId"       column="assign_id"       />
         <result property="taskCount"      column="task_count"      />
+        <result property="pendingBind"    column="pending_bind"    />
     </resultMap>
 
     <sql id="cols">
@@ -159,6 +160,17 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
          order by create_time desc
     </select>
 
+    <select id="countByVersion" resultType="int">
+        select count(1)
+          from sys_ind_param
+         where del_flag = '0'
+           and file_id = #{fileId}
+           and version_id = #{versionId}
+        <if test="excludeId != null and excludeId != ''">
+            and param_id &lt;&gt; #{excludeId}
+        </if>
+    </select>
+
     <!--
       三要素查重：需求表（版本即表身份）/ 组合 + 模块 + 数据类型。
       不同版本算不同的需求表，所以 version_id 参与判定。
@@ -221,6 +233,63 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                                and (t.del_flag is null or t.del_flag = '0'))
                )
          order by p.create_time desc
+    </select>
+
+    <!--
+      已派到工业化组、尚未建单的需求表：待派发页「待建单」行。
+      一张需求表只出一行，取最近一次未关闭的组级派发。
+      该表已经建过任何未删除的工业化单就不再出现 —— 建单是整张表级别的动作，
+      不按版本区分，否则同表多条历史派发会各留一行。
+      表状态限于审核通过或已归档 —— 其他状态说明还在上游流程里，轮不到建单。
+      该表已有结单任务且没有在跑任务的排除：那种情况线已经做完，不必再建单。
+      param_id 加 P: 前缀保证行键唯一，不是真实单号。
+    -->
+    <select id="selectPendingOrders" resultMap="SysIndParamResult">
+        select cast('P:' + a.assign_id as varchar(64))     as param_id,
+               a.file_id                                  as file_id,
+               a.version_id                               as version_id,
+               a.assign_id                                as assign_id,
+               fv.version_name                            as version_name,
+               coalesce(fv.original_name, sf.file_name)   as file_name,
+               0                                          as task_count,
+               1                                          as pending_bind
+          from sys_file_assign a
+          join sys_file sf on sf.file_id = a.file_id
+          left join sys_file_version fv on fv.version_id = a.version_id
+         where a.group_code = 'industrial'
+           and a.assign_level = 'group'
+           and (a.close_flag is null or a.close_flag = '0')
+           and sf.audit_status in ('50', '60')
+           and (sf.delete_flag is null or sf.delete_flag = '0')
+           and not exists (select 1 from sys_ind_param p
+                            where p.del_flag = '0'
+                              and p.file_id = a.file_id)
+           and (
+                 not exists (select 1 from sys_dev_task t1
+                              where t1.group_code = 'industrial'
+                                and t1.task_status = '40'
+                                and (t1.del_flag is null or t1.del_flag = '0')
+                                and (t1.source_file_id = a.file_id
+                                     or exists (select 1 from sys_dev_task_file tf1
+                                                 where tf1.task_id = t1.task_id
+                                                   and tf1.file_id = a.file_id)))
+                 or exists (select 1 from sys_dev_task t2
+                             where t2.group_code = 'industrial'
+                               and t2.task_status &lt;&gt; '40'
+                               and (t2.del_flag is null or t2.del_flag = '0')
+                               and (t2.source_file_id = a.file_id
+                                    or exists (select 1 from sys_dev_task_file tf2
+                                                where tf2.task_id = t2.task_id
+                                                  and tf2.file_id = a.file_id)))
+               )
+           and a.assign_id = (select top 1 a2.assign_id
+                                from sys_file_assign a2
+                               where a2.group_code = 'industrial'
+                                 and a2.assign_level = 'group'
+                                 and (a2.close_flag is null or a2.close_flag = '0')
+                                 and a2.file_id = a.file_id
+                               order by a2.assign_time desc)
+         order by a.assign_time desc
     </select>
 
     <!-- 同一组合只应挂一张单；excludeId 用于编辑时排除自身 -->
@@ -335,6 +404,33 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <result property="operBy"         column="oper_by"         />
         <result property="operTime"       column="oper_time"       />
     </resultMap>
+
+    <!-- 某模块编码下已用的最大序号：兼容 14 位历史单号与 15 位新单号 -->
+    <select id="selectMaxTailByCodeHex" resultType="java.lang.Integer">
+        select max(t.tail_no)
+          from (
+                select cast(right(industrial_code, 4) as int) as tail_no
+                  from sys_ind_param
+                 where del_flag = '0'
+                   and len(industrial_code) = 14
+                   and substring(industrial_code, 3, 8) = #{codeHex}
+                   and right(industrial_code, 4) not like '%[^0-9]%'
+                union all
+                select cast(right(industrial_code, 4) as int) as tail_no
+                  from sys_ind_param
+                 where del_flag = '0'
+                   and len(industrial_code) = 15
+                   and substring(industrial_code, 4, 8) = #{codeHex}
+                   and right(industrial_code, 4) not like '%[^0-9]%'
+               ) t
+    </select>
+
+    <select id="countByCodeHexInOrders" resultType="int">
+        select count(1) from sys_ind_param
+         where del_flag = '0'
+           and ((LEN(industrial_code) = 14 AND substring(industrial_code, 3, 8) = #{codeHex})
+             OR (LEN(industrial_code) = 15 AND substring(industrial_code, 4, 8) = #{codeHex}))
+    </select>
 
     <insert id="insertLog" parameterType="com.ruoyi.file.domain.SysIndParamLog">
         insert into sys_ind_param_log

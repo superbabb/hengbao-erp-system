@@ -51,7 +51,7 @@
         </el-form-item>
         <el-form-item label="模块" required>
           <el-select v-model="indOrderForm.chipModel" filterable
-            placeholder="选择模块型号" style="width: 100%">
+            placeholder="选择模块型号" style="width: 100%" @change="refreshIndCode">
             <el-option v-for="m in moduleOptions" :key="m.moduleId"
               :label="m.moduleCode" :value="m.moduleCode">
               <span>{{ m.moduleCode }}</span>
@@ -61,7 +61,7 @@
           </el-select>
         </el-form-item>
         <el-form-item label="数据类型" required>
-          <el-radio-group v-model="indOrderForm.dataType">
+          <el-radio-group v-model="indOrderForm.dataType" @change="refreshIndCode">
             <el-radio label="正式数据">正式数据</el-radio>
             <el-radio label="测试数据">测试数据</el-radio>
             <el-radio label="无数据">无数据</el-radio>
@@ -406,7 +406,8 @@ import { operTypeLabel as operTypeLabelOf } from '@/utils/fileversion/operType'
 import { searchProjects } from '@/api/fileversion/project'
 import { createIndOrder, getIndOrderByAssign, sleepIndOrder,
   indParamLogs, listBoundIndOrder, getIndOrderGroupAssign, getIndOrderByVersion,
-  listUnboundIndOrder, bindIndOrder, getIndOrderByCombo } from '@/api/fileversion/indparam'
+  listUnboundIndOrder, bindIndOrder, getIndOrderByCombo, suggestIndCode,
+  getIndParam } from '@/api/fileversion/indparam'
 import { indModuleOptions } from '@/api/fileversion/indmodule'
 import {
   GROUP_LINES,
@@ -819,13 +820,28 @@ export default {
       }
       this.init()
     },
-    /** 查当前单：组合按 combo_id，其余按版本或派发记录 + 需求表 */
+    /** 查当前单：地址上已有单号就用这张；没有才按组合或版本取最新一张 */
     loadIndOrder() {
       if (this.groupCode !== 'industrial' || this.taskId) {
         return
       }
+      const apply = (o) => {
+        if (!o || !o.paramId) {
+          return
+        }
+        this.indOrderId = o.paramId
+        this.indOrderCode = o.industrialCode || ''
+        this.indOrderDataType = o.dataType || ''
+        if (o.versionId && !this.versionId) {
+          this.versionId = o.versionId
+        }
+        this.reloadProcessDefs()
+        this.loadOrderLogs()
+      }
       let req
-      if (this.currentComboId) {
+      if (this.indOrderId) {
+        req = getIndParam(this.indOrderId)
+      } else if (this.currentComboId) {
         req = getIndOrderByCombo(this.currentComboId)
       } else if (this.fileId) {
         req = this.versionId
@@ -834,21 +850,7 @@ export default {
       } else {
         return
       }
-      req.then(res => {
-        const o = res && res.data
-        if (o && o.paramId) {
-          this.indOrderId = o.paramId
-          this.indOrderCode = o.industrialCode || ''
-          this.indOrderDataType = o.dataType || ''
-          if (o.versionId && !this.versionId) {
-            this.versionId = o.versionId
-          }
-          // 末端工序按单的数据类型定，拿到单要重拉工序
-          this.reloadProcessDefs()
-          // 工单日志要等单确定了才能拉
-          this.loadOrderLogs()
-        }
-      }).catch(() => {})
+      req.then(res => apply(res && res.data)).catch(() => {})
     },
     init() {
       const defs = GROUP_LINES[this.groupCode] || []
@@ -1447,6 +1449,21 @@ export default {
       }
       this.loadVersions(fileId)
     },
+    /**
+     * 模块或数据类型变化时重算建议单号。
+     * 单号可手改，但两个要素一变就重新生成，避免前缀与模块段对不上。
+     */
+    refreshIndCode() {
+      const f = this.indOrderForm
+      if (!f.chipModel || !f.dataType) {
+        return
+      }
+      suggestIndCode(f.chipModel, f.dataType).then(res => {
+        if (res.data) {
+          f.industrialCode = res.data
+        }
+      }).catch(() => {})
+    },
     /** 拉某需求表的版本，默认选当前版 */
     loadVersions(fileId) {
       if (!fileId) {
@@ -1544,8 +1561,10 @@ export default {
      */
     handleEndLine() {
       const line = this.activeLineObj
-      // 组合任务没有组级派发记录，用与待分派列表一致的合成身份 'COMBO:<id>'
-      const assignRef = this.assignId || (this.currentComboId ? ('COMBO:' + this.currentComboId) : null)
+      // 有工业化单时只结束这张单；组合没有组级派发记录时用 'COMBO:<id>'
+      const assignRef = this.indOrderId
+        ? ('ORDER:' + this.indOrderId)
+        : (this.assignId || (this.currentComboId ? ('COMBO:' + this.currentComboId) : null))
       if (!line || !assignRef) {
         return
       }
