@@ -63,25 +63,44 @@
  <!--
    我的任务：按工序负责人（sys_file_dev_process.dev_user_id）筛选。
    processStatus：'0' 待完成 / '1' 待验收（为空则不限）。
+   工业化单字段用于前端区分两类任务：挂了单的走新派发，没挂单的是旧方式直接派需求表。
  -->
  <select id="selectMyTasksByProcess" resultMap="SysDevTaskResult">
-     <include refid="selectSysDevTaskVo"/>
-     where (del_flag is null or del_flag = '0')
-       and exists (
-           select 1 from sys_file_dev_process p
-            where p.task_id = sys_dev_task.task_id
-              and p.dev_user_id = #{userId}
-              <if test="processStatus != null and processStatus != ''">
-                and p.status = #{processStatus}
-              </if>
+     select t.task_id, t.task_no, t.order_no, t.project_name, t.project_id, t.project_type, t.category,
+            t.order_time, t.expect_finish_time, t.dispatch_expect_time, t.real_finish_time,
+            t.develop_user_id, t.develop_user_name, t.develop_user_nick_name,
+            t.task_status, t.group_code, t.process_code, t.line_type, t.worker_remark,
+            t.source_file_id, t.source_assign_id, t.accept_time, t.combo_id,
+            t.attach_path, t.attach_name, t.submit_remark,
+            t.verify_by, t.verify_name, t.verify_time, t.verify_remark,
+            t.close_by, t.close_time, t.remark,
+            t.create_by, t.create_time, t.update_by, t.update_time, t.del_flag,
+            pt.param_id,
+            ip.industrial_code,
+            ip.chip_model,
+            ip.data_type as ind_data_type
+       from sys_dev_task t
+       outer apply (
+           select top 1 p.param_id from sys_file_dev_process p
+            where p.task_id = t.task_id and p.param_id is not null
+       ) pt
+       left join sys_ind_param ip on ip.param_id = pt.param_id and ip.del_flag = '0'
+      where (t.del_flag is null or t.del_flag = '0')
+        and exists (
+            select 1 from sys_file_dev_process p
+             where p.task_id = t.task_id
+               and p.dev_user_id = #{userId}
+               <if test="processStatus != null and processStatus != ''">
+                 and p.status = #{processStatus}
+               </if>
        )
        <if test="statusIn != null and statusIn != ''">
-         and task_status in
+         and t.task_status in
          <foreach collection="statusIn.split(',')" item="st" open="(" separator="," close=")">#{st}</foreach>
        </if>
-     order by case when expect_finish_time is null then 1 else 0 end,
-              expect_finish_time asc,
-              task_id desc
+     order by case when t.expect_finish_time is null then 1 else 0 end,
+              t.expect_finish_time asc,
+              t.task_id desc
  </select>
 
  <!-- 与 selectMyTasksByProcess 同口径，供首页角标计数 -->
@@ -348,9 +367,9 @@
       <include refid="selectSysDevTaskVo"/>
        where (del_flag is null or del_flag = '0')
          and task_status &lt;&gt; '40'
-         and exists (select 1 from sys_ind_prod_task b
-                      where b.task_id = sys_dev_task.task_id
-                        and b.param_id = #{paramId})
+         and exists (select 1 from sys_file_dev_process pp
+                      where pp.task_id = sys_dev_task.task_id
+                        and pp.param_id = #{paramId})
         <if test="lineType != null and lineType != ''">
          and line_type = #{lineType}
         </if>

@@ -850,11 +850,15 @@ public class FileAssignController extends BaseController
     @PreAuthorize("@ss.hasPermi('system:file:dev:finish')")
     @Log(title = "开发任务", businessType = BusinessType.UPDATE)
     @PostMapping("/req/process/complete")
-    public AjaxResult completeProcess(MultipartFile file, String processId, String remark, String packageName) {
-        log.info("[AssignAPI] >>> POST /req/process/complete（开发人员提交完成）processId={} remark={} 包名={} 附件={}",
-                processId, remark, packageName, file == null ? "无" : (file.getOriginalFilename() + "/" + file.getSize() + "B"));
+    public AjaxResult completeProcess(MultipartFile file, String processId, String remark, String packageName,
+                                      String industrialCode,
+                                      @RequestParam(value = "svnUrls", required = false) String[] svnUrls) {
+        log.info("[AssignAPI] >>> POST /req/process/complete（开发人员提交完成）processId={} remark={} 包名={} 编号={} 附件={} SVN地址={}",
+                processId, remark, packageName, industrialCode, file == null ? "无" : (file.getOriginalFilename() + "/" + file.getSize() + "B"),
+                svnUrls == null ? 0 : svnUrls.length);
         log.info("[AssignAPI]     当前用户：{}", curUser());
-        AjaxResult result = fileAssignService.completeProcess(processId, file, remark, packageName);
+        AjaxResult result = fileAssignService.completeProcess(processId, file, remark, packageName,
+                svnUrls == null ? null : java.util.Arrays.asList(svnUrls), industrialCode);
         logOut("/req/process/complete", result);
         return result;
     }

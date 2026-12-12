@@ -55,6 +55,15 @@ public class SysIndParamController extends BaseController
         return p == null ? AjaxResult.error("参数不存在") : AjaxResult.success(p);
     }
 
+    /** 工业化单详情：基本信息 + 已派工序 + 检查表附件 */
+    @PreAuthorize("@ss.hasPermi('system:ind:param:list')")
+    @GetMapping("/{paramId}/detail")
+    public AjaxResult detailWithProcesses(@PathVariable("paramId") String paramId)
+    {
+        Map<String, Object> d = sysIndParamService.selectDetailWithProcesses(paramId);
+        return d == null ? AjaxResult.error("参数不存在") : AjaxResult.success(d);
+    }
+
     @PreAuthorize("@ss.hasPermi('system:ind:param:list')")
     @GetMapping("/logs/{paramId}")
     public AjaxResult logs(@PathVariable("paramId") String paramId)

@@ -81,7 +81,7 @@ public class DevTaskDispatchHandler
     private com.ruoyi.file.devtask.DevTaskNaming taskNaming;
 
     @Autowired
-    private com.ruoyi.file.devtask.IndOrderBinder indOrderBinder;
+    private com.ruoyi.file.devtask.IndOrderLookup indOrderLookup;
 
     @Autowired
     private com.ruoyi.file.devtask.DevTaskNotifier taskNotifier;
@@ -537,6 +537,15 @@ public class DevTaskDispatchHandler
                             + "」，末端工序应为「" + (want == null ? wantEnd : want.getName()) + "」");
                 }
             }
+            /*
+             * 组包及其后工序必须已建单：提交时按工序上的单号写编号与包名，
+             * 先派出去再建单会让开发人员提交时无处可写。检测表开发完成前不受此限。
+             */
+            if (DevLineEnum.INDUSTRIAL_DEV == line && StringUtils.isEmpty(paramId)
+                    && StringUtils.isEmpty(comboId) && isOrderBoundProcessCode(processCode))
+            {
+                return failDirty(txDirty, "派发「" + def.getName() + "」前需先建立工业化单");
+            }
             SysUser dev = sysUserMapper.selectUserById(devUserId);
             if (dev == null)
             {
@@ -701,7 +710,7 @@ public class DevTaskDispatchHandler
             // 任务级需求条目：无需求表建任务、或临时派单补写时由派发人员填写，整表覆盖
             support.saveTaskRequirements(taskId, line, requirements);
             // 已有任务补派时确保与工业化单绑定
-            indOrderBinder.bind(paramId, indDataType, existTask.getTaskId(), existTask.getTaskNo(),
+            indOrderLookup.bindToTask(paramId, existTask.getTaskId(), existTask.getTaskNo(),
                     String.join("；", done));
             log.info("[DevTask]   已派（追加到已有任务 {}）新建 {} 道工序：{}",
             existTask.getTaskNo(), newProcesses.size(), String.join("；", done));
@@ -772,8 +781,8 @@ public class DevTaskDispatchHandler
         }
         // 任务级需求条目：无需求表建任务、或临时派单补写时由派发人员填写，整表覆盖
         support.saveTaskRequirements(task.getTaskId(), line, requirements);
-        // 与工业化单绑定：末端工序已按单的数据类型选定
-        indOrderBinder.bind(paramId, indDataType, task.getTaskId(), taskNo, String.join("；", done));
+        // 与工业化单绑定：单号写到组包及其后工序上
+        indOrderLookup.bindToTask(paramId, task.getTaskId(), taskNo, String.join("；", done));
         log.info("[DevTask]   已派：任务 {}（{}）共 {} 道工序：{}",
         taskNo, lineType, newProcesses.size(), String.join("；", done));
 
@@ -851,6 +860,13 @@ public class DevTaskDispatchHandler
     {
         return DevLineEnum.END_CODE_PPT.equals(processCode)
                 || DevLineEnum.END_CODE_INSPECT.equals(processCode);
+    }
+
+    /** 该工序是否归属已建单的范围：组包及其后各道 */
+    private boolean isOrderBoundProcessCode(String processCode)
+    {
+        return AssignSupport.PROCESS_CODE_PACKAGE.equals(processCode)
+                || isEndProcessCode(processCode);
     }
 
     /**

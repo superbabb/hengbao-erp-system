@@ -84,13 +84,19 @@ public class SysIndParamServiceImpl implements ISysIndParamService
     private com.ruoyi.file.mapper.SysIndModuleMapper sysIndModuleMapper;
 
     @Autowired
-    private com.ruoyi.file.mapper.SysIndProdTaskMapper sysIndProdTaskMapper;
+    private com.ruoyi.file.devtask.IndOrderLookup indOrderLookup;
 
     @Autowired
     private com.ruoyi.file.mapper.FileAssignMapper fileAssignMapper;
 
     @Autowired
     private com.ruoyi.file.mapper.SysReqComboMapper sysReqComboMapper;
+
+    @Autowired
+    private com.ruoyi.file.mapper.FileDevProcessMapper fileDevProcessMapper;
+
+    @Autowired
+    private com.ruoyi.file.mapper.SysIndChecklistMapper sysIndChecklistMapper;
 
     @Override
     public List<SysIndParam> selectList(SysIndParam query)
@@ -254,44 +260,20 @@ public class SysIndParamServiceImpl implements ISysIndParamService
         }
         param.setUpdateBy(SecurityUtils.getUsername());
 
-        // 编号不允许清空：库内该列是 NOT NULL，且空编号不参与入库
-        String newCode = trimToNull(param.getIndustrialCode());
-        if (newCode == null)
-        {
-            return AjaxResult.error("工业化编号不能为空");
-        }
-        if (param.getSpecName() == null)
-        {
-            param.setSpecName("");
-        }
-
-        // 编号改动要判重：唯一索引兜底，但先给出可读提示
-        if (!newCode.equals(old.getIndustrialCode()))
-        {
-            SysIndParam dup = sysIndParamMapper.selectByCode(newCode);
-            if (dup != null && !dup.getParamId().equals(old.getParamId()))
-            {
-                return AjaxResult.error("工业化编号「" + newCode + "」已被其他记录占用");
-            }
-        }
-        if (param.getDataType() != null && !param.getDataType().equals(old.getDataType()))
-        {
-            if (sysIndProdTaskMapper.countProcessByParam(old.getParamId()) > 0)
-            {
-                return AjaxResult.error("该单已派过工序，不能修改数据类型");
-            }
-            String comboId = trimToNull(old.getComboId());
-            SysIndParam clash = sysIndParamMapper.selectByTriple(
-                    comboId == null ? old.getFileId() : null,
-                    comboId == null ? old.getVersionId() : null,
-                    comboId, old.getChipModel(), param.getDataType(), old.getParamId());
-            if (clash != null)
-            {
-                return AjaxResult.error("该需求表 / 模块 / 数据类型 已建单「"
-                        + clash.getIndustrialCode() + "」");
-            }
-            sysIndProdTaskMapper.updateDataTypeByParam(old.getParamId(), param.getDataType());
-        }
+        /*
+         * 只允许改备注。
+         * 五要素参与查重与单号生成，改动会让历史任务与单号失配，
+         * 业务字段一律忽略传入值，以库内为准。
+         */
+        param.setIndustrialCode(null);
+        param.setChipModel(null);
+        param.setDataType(null);
+        param.setReqFileName(null);
+        param.setSpecName(null);
+        param.setFileId(null);
+        param.setVersionId(null);
+        param.setImportBatch(null);
+        param.setImportWarn(null);
 
         sysIndParamMapper.update(param);
         writeEditLogs(old, param);
@@ -302,11 +284,7 @@ public class SysIndParamServiceImpl implements ISysIndParamService
     private void writeEditLogs(SysIndParam old, SysIndParam upd)
     {
         Map<String, String[]> fields = new LinkedHashMap<>();
-        fields.put("chipModel", new String[] {"芯片型号", old.getChipModel(), upd.getChipModel()});
-        fields.put("dataType", new String[] {"数据类型", old.getDataType(), upd.getDataType()});
-        fields.put("reqFileName", new String[] {"项目需求表名称", old.getReqFileName(), upd.getReqFileName()});
-        fields.put("specName", new String[] {"生产规范名称", old.getSpecName(), upd.getSpecName()});
-        fields.put("industrialCode", new String[] {"工业化编号", old.getIndustrialCode(), upd.getIndustrialCode()});
+        fields.put("remark", new String[] {"备注", old.getRemark(), upd.getRemark()});
 
         String operUser = SecurityUtils.getUsername();
         for (Map.Entry<String, String[]> e : fields.entrySet())
@@ -393,18 +371,18 @@ public class SysIndParamServiceImpl implements ISysIndParamService
         {
             return AjaxResult.error("数据类型只能是正式数据 / 测试数据 / 无数据");
         }
-        if (code == null)
-        {
-            return AjaxResult.error("请填写工业化编号");
-        }
+        // 编号由承接组包的开发者在提交完成时填写，建单时可以为空
         if (sysIndModuleMapper.countEnabledByCode(chipModel) <= 0)
         {
             return AjaxResult.error("模块未维护或已停用：" + chipModel);
         }
-        SysIndParam dup = sysIndParamMapper.selectByCode(code);
-        if (dup != null)
+        if (code != null)
         {
-            return AjaxResult.error("工业化编号「" + code + "」已存在");
+            SysIndParam dup = sysIndParamMapper.selectByCode(code);
+            if (dup != null)
+            {
+                return AjaxResult.error("工业化编号「" + code + "」已存在");
+            }
         }
         // 三要素查重：需求表版本（或组合）+ 模块 + 数据类型，三者全部重合才算重复
         SysIndParam dupTriple = sysIndParamMapper.selectByTriple(
@@ -413,8 +391,9 @@ public class SysIndParamServiceImpl implements ISysIndParamService
                 comboId, chipModel, dataType, null);
         if (dupTriple != null)
         {
-            return AjaxResult.error("该需求表 / 模块 / 数据类型 已建单「"
-                    + dupTriple.getIndustrialCode() + "」");
+            String dupCode = StringUtils.isEmpty(dupTriple.getIndustrialCode())
+                    ? "（编号待填）" : dupTriple.getIndustrialCode();
+            return AjaxResult.error("该需求表 / 模块 / 数据类型 已建单「" + dupCode + "」");
         }
         // 该版本没派到本组时建出来的单无工序可派、也结不了单
         if (comboId == null)
@@ -464,9 +443,8 @@ public class SysIndParamServiceImpl implements ISysIndParamService
         {
             return null;
         }
-        com.ruoyi.file.domain.SysIndProdTask bind =
-                sysIndProdTaskMapper.selectByAssignAndFile(assignId, fileId);
-        return bind == null ? null : sysIndParamMapper.selectById(bind.getParamId());
+        String paramId = fileDevProcessMapper.selectParamIdByAssignAndFile(assignId, fileId);
+        return StringUtils.isEmpty(paramId) ? null : sysIndParamMapper.selectById(paramId);
     }
 
     @Override
@@ -578,6 +556,7 @@ public class SysIndParamServiceImpl implements ISysIndParamService
     public List<SysIndParam> selectUnfinishedOrders()
     {
         List<SysIndParam> rows = new ArrayList<>(sysIndParamMapper.selectPendingOrders());
+        rows.addAll(sysIndParamMapper.selectAssignedFiles());
         rows.addAll(sysIndParamMapper.selectUnfinishedOrders());
         return rows;
     }
@@ -641,7 +620,7 @@ public class SysIndParamServiceImpl implements ISysIndParamService
         {
             if (sysIndParamMapper.countByVersion(fileId, versionId, paramId) == 0)
             {
-                targets = sysIndProdTaskMapper.selectUnboundIndustrialTasks(fileId, versionId);
+                targets = fileDevProcessMapper.selectUnboundIndustrialTasks(fileId, versionId);
             }
         }
         int bound = 0;
@@ -649,17 +628,12 @@ public class SysIndParamServiceImpl implements ISysIndParamService
         {
             for (Long tid : targets)
             {
-                if (tid == null || sysIndProdTaskMapper.countByTaskId(tid) > 0)
+                if (tid == null || indOrderLookup.holdsAnyOrder(tid))
                 {
                     continue;
                 }
-                com.ruoyi.file.domain.SysIndProdTask row = new com.ruoyi.file.domain.SysIndProdTask();
-                row.setId(newId());
-                row.setParamId(paramId);
-                row.setTaskId(tid);
-                row.setDataType(order.getDataType());
-                row.setCreateBy(user);
-                sysIndProdTaskMapper.insert(row);
+                // 单号写到已派出的组包及其后工序上
+                fileDevProcessMapper.bindParamIdToTaskProcesses(tid, paramId);
                 bound++;
             }
         }
@@ -718,12 +692,31 @@ public class SysIndParamServiceImpl implements ISysIndParamService
         {
             return AjaxResult.error("参数不存在");
         }
-        if (sysIndProdTaskMapper.countOpenTaskByParam(paramId) > 0)
+        if (fileDevProcessMapper.countOpenTaskByParam(paramId) > 0)
         {
             return AjaxResult.error("该单还有未结单任务，不能删除");
         }
         sysIndParamMapper.softDelete(paramId, SecurityUtils.getUsername());
         return AjaxResult.success();
+    }
+
+    @Override
+    public Map<String, Object> selectDetailWithProcesses(String paramId)
+    {
+        if (StringUtils.isEmpty(paramId))
+        {
+            return null;
+        }
+        SysIndParam param = sysIndParamMapper.selectById(paramId);
+        if (param == null)
+        {
+            return null;
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("param", param);
+        out.put("processes", fileDevProcessMapper.selectByParamId(paramId));
+        out.put("checklistFiles", sysIndChecklistMapper.selectFilesByParamId(paramId));
+        return out;
     }
 
     /* ================================================================

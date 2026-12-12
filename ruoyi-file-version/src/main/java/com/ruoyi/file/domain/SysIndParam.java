@@ -76,4 +76,28 @@ public class SysIndParam extends BaseEntity
 
     /** 待建单标记 —— 非表字段，1 表示已派到组但还没有工业化单，只需建单 */
     private Integer pendingBind;
+
+    /** 已派发需求表标记 —— 非表字段，1 表示表级派发行（有单或已有任务） */
+    private Integer assignedFile;
+
+    /** 需求编号 —— 非表字段，表级派发行展示用 */
+    private String reqCode;
+
+    /** 审核派发人 —— 非表字段，表级派发行展示用 */
+    private String assignByName;
+
+    /** 审核派发时间 —— 非表字段，表级派发行展示用 */
+    private Date assignTime;
+
+    /** 所属组：表级派发行与未结束单行带出，前端据此跳对应的派发页 */
+    private String groupCode;
+
+    /** 该表工业化任务的工序总数 —— 非表字段 */
+    private Integer processTotal;
+
+    /** 其中已完成验收的工序数 —— 非表字段 */
+    private Integer processDone;
+
+    /** 在途工序（待完成 / 待验收）数 —— 非表字段 */
+    private Integer processActive;
 }

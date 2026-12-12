@@ -45,9 +45,9 @@ public class AssignProcessHandler
     @Autowired
     private SysDevTaskMapper sysDevTaskMapper;
 
-    /** 工业化单与任务绑定：结单口径按单的数据类型定末端道数 */
+    /** 工业化单与任务关联：结单口径按单的数据类型定末端道数 */
     @Autowired
-    private com.ruoyi.file.mapper.SysIndProdTaskMapper sysIndProdTaskMapper;
+    private com.ruoyi.file.devtask.IndOrderLookup indOrderLookup;
 
     /** 工业化单：组包名回写 */
     @Autowired
@@ -69,10 +69,12 @@ public class AssignProcessHandler
        ================================================================ */
 
     @Transactional(rollbackFor = Exception.class)
-    public AjaxResult completeProcess(String processId, MultipartFile attachFile, String remark, String packageName)
+    public AjaxResult completeProcess(String processId, MultipartFile attachFile, String remark,
+                                      String packageName, java.util.List<String> svnUrls,
+                                      String industrialCode)
     {
-        log.info("[AssignSvc] completeProcess 入参 processId={} remark={} 包名={} 附件={} 用户={}",
-                processId, remark, packageName,
+        log.info("[AssignSvc] completeProcess 入参 processId={} remark={} 包名={} 编号={} 附件={} 用户={}",
+                processId, remark, packageName, industrialCode,
                 attachFile == null ? "无" : attachFile.getOriginalFilename(), support.curUserBrief());
         if (StringUtils.isEmpty(processId))
         {
@@ -118,6 +120,31 @@ public class AssignProcessHandler
                 && StringUtils.isEmpty(pkgName))
         {
             return AjaxResult.error("请填写包名");
+        }
+
+        /*
+         * 组工业化包：工业化编号必填。
+         * 单在检测表完成、派组包时才建，编号此时由承接人填。
+         */
+        String indCode = StringUtils.trim(industrialCode);
+        String indParamId = null;
+        if (AssignSupport.PROCESS_CODE_PACKAGE.equals(process.getProcessCode()))
+        {
+            if (StringUtils.isEmpty(indCode))
+            {
+                return AjaxResult.error("请填写工业化编号");
+            }
+            indParamId = indOrderLookup.paramIdOfTask(process.getTaskId());
+            if (indParamId == null)
+            {
+                return AjaxResult.error("该任务尚未建立工业化单");
+            }
+            com.ruoyi.file.domain.SysIndParam dup =
+                    sysIndParamMapper.selectByCode(indCode);
+            if (dup != null && !indParamId.equals(dup.getParamId()))
+            {
+                return AjaxResult.error("工业化编号「" + indCode + "」已存在");
+            }
         }
 
         String attachPath = process.getAttachPath();
@@ -173,17 +200,38 @@ public class AssignProcessHandler
                 fileDevProcessMapper.updatePackageNameByScope(process.getTaskId(), process.getLineType(),
                         process.getProcessCode(), SecurityUtils.getUserId(), pkgName);
                 // 同步到工业化单：任务详情与单列表要能看到包名
-                com.ruoyi.file.domain.SysIndProdTask bind =
-                        sysIndProdTaskMapper.selectByTaskId(process.getTaskId());
-                if (bind != null)
+                String pkgParamId = indOrderLookup.paramIdOfTask(process.getTaskId());
+                if (pkgParamId != null)
                 {
-                    sysIndParamMapper.updatePackageNameByParamId(bind.getParamId(), pkgName);
+                    sysIndParamMapper.updatePackageNameByParamId(pkgParamId, pkgName);
                 }
             }
             else
             {
                 fileDevProcessMapper.updatePackageNameById(processId, pkgName);
             }
+        }
+
+        // 开发填写的 SVN 地址：挂到工序上，历史附件保留不动
+        if (svnUrls != null && !svnUrls.isEmpty())
+        {
+            String svnText = String.join("\n", svnUrls);
+            if (process.getTaskId() != null)
+            {
+                fileDevProcessMapper.updateSvnUrlByScope(process.getTaskId(), process.getLineType(),
+                        process.getProcessCode(), SecurityUtils.getUserId(), svnText);
+            }
+            else
+            {
+                fileDevProcessMapper.updateSvnUrlById(processId, svnText);
+            }
+        }
+
+        // 组包提交：工业化编号落到单上
+        if (indParamId != null)
+        {
+            sysIndParamMapper.updateIndustrialCodeByParamId(indParamId, indCode,
+                    SecurityUtils.getUsername());
         }
 
         if (!selfService)
@@ -374,7 +422,7 @@ public class AssignProcessHandler
             // 无关联表（无需求表的临时任务）退回按单表算
             tableCount = 1;
         }
-        com.ruoyi.file.domain.SysIndProdTask bind = sysIndProdTaskMapper.selectByTaskId(taskId);
+        com.ruoyi.file.domain.SysIndParam bind = indOrderLookup.orderOfTask(taskId);
         int expected = tableCount * line.processesFor(bind == null ? null : bind.getDataType()).size();
         int finished = sysDevTaskMapper.countFinishedByTaskIdAndLine(taskId, task.getLineType());
         if (finished < expected)

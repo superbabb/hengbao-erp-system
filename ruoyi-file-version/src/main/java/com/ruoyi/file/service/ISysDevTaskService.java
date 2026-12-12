@@ -242,4 +242,28 @@ public interface ISysDevTaskService
    */
   java.io.File generateTaskDoc(Long taskId, String kind, String dir);
 
+  /**
+   * 任务休眠：检测表开发完成后才能休眠，休眠中的任务不进待派发与我的任务。
+   *
+   * @param taskId 任务 ID
+   * @return 结果
+   */
+  AjaxResult sleepTask(Long taskId);
+
+  /**
+   * 任务重启：回到可继续派发的状态。
+   *
+   * @param taskId 任务 ID
+   * @return 结果
+   */
+  AjaxResult wakeTask(Long taskId);
+
+  /**
+   * 休眠中的任务：待重启页列表，带模块 / 数据类型 / 工业化编号。
+   *
+   * @param keyword 按需求表名 / 工业化编号 / 模块型号模糊匹配
+   * @return 任务行
+   */
+  java.util.List<SysDevTask> listSleepingTasks(String keyword);
+
 }

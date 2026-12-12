@@ -29,6 +29,8 @@
         <result property="verifyTime"    column="verify_time"     />
         <result property="verifyRemark"  column="verify_remark"   />
         <result property="packageName"   column="package_name"    />
+        <result property="svnUrl"        column="svn_url"         />
+        <result property="paramId"       column="param_id"        />
         <result property="createBy"      column="create_by"       />
         <result property="createTime"    column="create_time"     />
     </resultMap>
@@ -43,6 +45,7 @@
                p.seq_no, p.need_attach, p.status, p.attach_path, p.attach_name,
                p.dev_user_id, p.dev_user_name, p.dev_finish_time, p.dev_remark,
                p.verify_by, p.verify_name, p.verify_time, p.verify_remark, p.package_name,
+               p.svn_url, p.param_id,
                p.create_by, p.create_time,
                u.nick_name as dev_user_nick_name
           from sys_file_dev_process p
@@ -205,12 +208,15 @@
         <result property="projectName"   column="project_name"    />
         <result property="currentPath"   column="current_path"    />
         <result property="packageName"   column="package_name"    />
+        <result property="svnUrl"        column="svn_url"         />
+        <result property="paramId"       column="param_id"        />
     </resultMap>
 
     <select id="selectMyTasks" resultMap="MyTaskResult">
         select p.process_id, p.file_id, p.assign_id, p.task_id, p.line_type, p.process_code, p.process_name,
                p.seq_no, p.need_attach, p.status, p.attach_path, p.attach_name,
                p.dev_remark, p.dev_finish_time, p.verify_remark, p.dev_user_name, p.package_name,
+               p.svn_url, p.param_id,
                sf.req_code, sf.project_name, sf.current_path,
                t.task_no,
                coalesce(fv.original_name, sf.file_name) as show_file_name
@@ -245,10 +251,9 @@
         <if test="status != null and status != ''">
             and p.status = #{status}
         </if>
-        <!-- 工业化单休眠中：不出现在我的任务 -->
-        and not exists (select 1 from sys_ind_prod_task b
-                          join sys_ind_param ip on ip.param_id = b.param_id
-                         where b.task_id = p.task_id and ip.status = '1')
+        <!-- 任务休眠中：不出现在我的任务 -->
+        and not exists (select 1 from sys_dev_task ts
+                         where ts.task_id = p.task_id and isnull(ts.sleep_flag,'0') = '1')
         order by p.create_time desc, p.line_type, p.seq_no
     </select>
 
@@ -260,6 +265,7 @@
         select p.process_id, p.file_id, p.assign_id, p.line_type, p.process_code, p.process_name,
                p.seq_no, p.need_attach, p.status, p.attach_path, p.attach_name,
                p.dev_remark, p.dev_finish_time, p.verify_remark, p.dev_user_name, p.package_name,
+               p.svn_url, p.param_id,
                sf.req_code, sf.project_name, sf.current_path,
                coalesce(fv.original_name, sf.file_name) as show_file_name
         from sys_file_dev_process p
@@ -535,5 +541,99 @@
         update sys_file_dev_process set package_name = #{packageName}
          where process_id = #{processId}
     </update>
+
+    <!-- 开发提交的 SVN 地址：一次派发的同编码工序一起写 -->
+    <update id="updateSvnUrlByScope">
+        update sys_file_dev_process
+           set svn_url = #{svnUrl}
+         where task_id = #{taskId}
+           and line_type = #{lineType}
+           and process_code = #{processCode}
+           and dev_user_id = #{devUserId}
+    </update>
+
+    <update id="updateSvnUrlById">
+        update sys_file_dev_process set svn_url = #{svnUrl}
+         where process_id = #{processId}
+    </update>
+
+    <select id="selectByParamId" resultMap="FileDevProcessResult">
+        <include refid="selectDevProcessVo"/>
+        where p.param_id = #{paramId}
+        order by p.task_id, p.line_type, p.seq_no
+    </select>
+
+    <!-- 任务挂的单号：取该任务下已挂单的工序，多道取最小值保证结果唯一 -->
+    <select id="selectParamIdByTaskId" resultType="java.lang.String">
+        select min(param_id) from sys_file_dev_process
+        where task_id = #{taskId} and param_id is not null
+    </select>
+
+    <select id="countProcessByParam" resultType="int">
+        select count(1) from sys_file_dev_process where param_id = #{paramId}
+    </select>
+
+    <!-- 组合派发与多表任务没有可用的 source_assign_id，退回按任务关联了该表匹配 -->
+    <select id="selectParamIdByAssignAndFile" resultType="java.lang.String">
+        select top 1 p.param_id
+          from sys_file_dev_process p
+          join sys_dev_task t on t.task_id = p.task_id
+         where (t.del_flag is null or t.del_flag = '0')
+           and p.param_id is not null
+           and (
+               (t.source_assign_id = #{assignId} and t.source_file_id = #{fileId})
+               or exists (select 1 from sys_dev_task_file tf
+                           where tf.task_id = t.task_id and tf.file_id = #{fileId})
+           )
+         order by case when t.source_assign_id = #{assignId} then 0 else 1 end,
+                  p.create_time desc
+    </select>
+
+    <select id="countOpenTaskByParam" resultType="int">
+        select count(1) from sys_dev_task t
+         where (t.del_flag is null or t.del_flag = '0')
+           and t.task_status &lt;&gt; '40'
+           and exists (select 1 from sys_file_dev_process p
+                        where p.task_id = t.task_id and p.param_id = #{paramId})
+    </select>
+
+    <!--
+      把单号写到任务下已派出的组包及其后工序。
+      前面的开发、检测表工序不归属具体单，保持为空。
+    -->
+    <update id="bindParamIdToTaskProcesses">
+        update sys_file_dev_process
+           set param_id = #{paramId}
+         where task_id = #{taskId}
+           and process_code in ('ind_package', 'ind_inspect', 'ind_ppt_test')
+           and param_id is null
+    </update>
+
+    <!--
+      该版本下未挂单的工业化任务：手动挂单时自动收拢。
+      兼容历史：早期派发记录的 version_id 为空，按同文件归并。
+    -->
+    <select id="selectUnboundIndustrialTasks" resultType="java.lang.Long">
+        select t.task_id
+          from sys_dev_task t
+         where t.line_type = 'industrial_dev'
+           and t.group_code = 'industrial'
+           and (t.del_flag is null or t.del_flag = '0')
+           and t.source_file_id = #{fileId}
+           and (
+               exists (select 1 from sys_file_assign a
+                        where a.assign_id = t.source_assign_id
+                          and a.file_id = #{fileId}
+                          and (a.version_id = #{versionId} or a.version_id is null))
+               or exists (select 1 from sys_file_dev_process p
+                           where p.task_id = t.task_id
+                             and p.assign_id in (select a2.assign_id from sys_file_assign a2
+                                                  where a2.file_id = #{fileId}
+                                                    and (a2.version_id = #{versionId}
+                                                         or a2.version_id is null)))
+           )
+           and not exists (select 1 from sys_file_dev_process p2
+                            where p2.task_id = t.task_id and p2.param_id is not null)
+    </select>
 
 </mapper>

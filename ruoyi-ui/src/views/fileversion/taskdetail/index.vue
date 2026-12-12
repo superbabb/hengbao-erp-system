@@ -25,6 +25,18 @@
           <!-- 查看态 -->
           <el-descriptions v-if="!editing" :column="3" size="small" border>
             <el-descriptions-item label="任务编号">{{ task.taskNo || '--' }}</el-descriptions-item>
+            <el-descriptions-item label="工业化单号">
+              <span v-if="task.industrialCode">{{ task.industrialCode }}</span>
+              <span v-else class="none-text">--</span>
+            </el-descriptions-item>
+            <el-descriptions-item label="芯片型号">
+              <span v-if="task.indChipModel">{{ task.indChipModel }}</span>
+              <span v-else class="none-text">--</span>
+            </el-descriptions-item>
+            <el-descriptions-item label="数据类型">
+              <el-tag v-if="task.indDataType" size="mini" effect="plain">{{ task.indDataType }}</el-tag>
+              <span v-else class="none-text">--</span>
+            </el-descriptions-item>
             <el-descriptions-item label="线路">
               <el-tag size="mini" effect="plain">{{ lineLabel(task.lineType) }}</el-tag>
             </el-descriptions-item>
@@ -247,6 +259,40 @@
           </el-table>
         </div>
 
+        <!-- 旧系统检查表：按工业化单挂载，平铺所有 SVN 附件 -->
+        <div v-if="task.paramId" class="card">
+          <div class="card-head">
+            <h3>检查表附件</h3>
+            <span class="count">{{ checklistFiles.length }} 个</span>
+            <el-button size="mini" type="primary" plain icon="el-icon-plus"
+              style="margin-left:auto" @click="openClEdit(null)">添加</el-button>
+          </div>
+          <el-table v-loading="checklistLoading" :data="checklistFiles" size="small" border>
+            <el-table-column label="序号" width="70" align="center">
+              <template slot-scope="s">{{ s.$index + 1 }}</template>
+            </el-table-column>
+            <el-table-column label="文件名" prop="fileName" min-width="420" show-overflow-tooltip>
+              <template slot-scope="s">{{ s.row.fileName || '--' }}</template>
+            </el-table-column>
+            <el-table-column label="类型" width="90" align="center">
+              <template slot-scope="s">
+                <el-tag size="mini" effect="plain">{{ fileExt(s.row.fileName) || '--' }}</el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="操作" width="180" align="center" fixed="right">
+              <template slot-scope="s">
+                <el-button size="mini" type="text"
+                  @click="openChecklistFile(s.row)">看文件</el-button>
+                <el-button size="mini" type="text"
+                  @click="openClEdit(s.row)">修改</el-button>
+                <el-button size="mini" type="text" class="danger-text"
+                  @click="removeClFile(s.row)">删除</el-button>
+              </template>
+            </el-table-column>
+          </el-table>
+          <div v-if="!checklistFiles.length" class="empty-tip">当前没有检查表附件</div>
+        </div>
+
         <!-- 历史轮次（返工前）：懒加载，从未返工不显示 -->
         <div v-if="historyCount" class="card">
           <div class="card-head">
@@ -376,10 +422,37 @@
       </div>
     </el-dialog>
 
-    <!-- SVN 资源抽屉 -->
+    <!-- SVN 资源抽屉；工序已存结构化地址时直接用，否则从备注解析 -->
     <svn-resource-drawer :visible.sync="svnVisible" :remark="svnRemark"
+      :urls="svnUrls"
       :package-name="svnPackageName"
       :remark-name="svnRemarkName" />
+
+    <!-- 检查表文件抽屉：地址已结构化，不需要从备注解析 -->
+    <svn-resource-drawer :visible.sync="clVisible" :urls="clUrls"
+      :remark-name="clTitle" />
+
+    <!-- 检查表附件：新增 / 修改 -->
+    <el-dialog custom-class="app-dialog" :title="clForm.fileId ? '修改检查表附件' : '添加检查表附件'"
+      :visible.sync="clEditVisible" append-to-body :close-on-click-modal="false" width="640px">
+      <el-form :model="clForm" label-width="90px" size="small">
+        <el-form-item label="SVN 地址" required>
+          <div class="cl-url-row">
+            <span v-if="svnBasePrefix" class="cl-url-prefix">{{ svnBasePrefix }}</span>
+            <el-input v-model="clForm.svnUrl" size="small"
+              :placeholder="svnBasePrefix ? '' : '填写带 http 的完整路径'" />
+          </div>
+        </el-form-item>
+        <el-form-item label="文件名">
+          <el-input v-model="clForm.fileName" size="small" maxlength="512"
+            placeholder="留空则取自地址末段" />
+        </el-form-item>
+      </el-form>
+      <div slot="footer">
+        <el-button type="primary" :loading="clSaving" @click="submitClEdit">确定</el-button>
+        <el-button @click="clEditVisible = false">取消</el-button>
+      </div>
+    </el-dialog>
   </div>
 </template>
 
@@ -398,7 +471,9 @@ import {
   TASK_CATEGORIES_SHORT as CATEGORIES
 } from '@/utils/fileversion/dict'
 import { devLabel } from '@/utils/fileversion/format'
+import { listChecklistFilesByOrder, addChecklistFile, updateChecklistFile, deleteChecklistFile } from '@/api/fileversion/indchecklist'
 import SvnResourceDrawer from '../components/SvnResourceDrawer'
+import { svnPing } from '@/api/fileversion/svn'
 
 // 变更日志快照的字段中文名（顺序即展示顺序）
 const SNAPSHOT_LABELS = {
@@ -427,14 +502,29 @@ export default {
       // SVN 资源抽屉
       svnVisible: false,
       svnRemark: '',
+      svnUrls: [],
       svnPackageName: '',
       svnRemarkName: '',
+      /* 旧系统检查表的 SVN 附件：平铺展示 */
+      checklistFiles: [],
+      checklistLoading: false,
+      /* 检查表文件抽屉 */
+      clVisible: false,
+      clUrls: [],
+      clTitle: '',
+      /* 检查表附件新增 / 修改弹窗 */
+      clEditVisible: false,
+      clSaving: false,
+      clForm: { fileId: null, fileName: '', svnUrl: '' },
+      /* SVN 预置前缀：取后台 base-url */
+      svnBasePrefix: '',
       task: {
         taskId: null, taskNo: '', lineType: '', groupCode: '', taskStatus: '',
         projectId: '', projectName: '', projectType: '', category: '', orderNo: '',
         remark: '', workerRemark: '',
         orderTime: null, expectFinishTime: null,
-        files: [], processes: []
+        files: [], processes: [], paramId: null,
+        industrialCode: '', indChipModel: '', indDataType: '', indPackageName: ''
       },
       docLoading: false,
       zipLoading: false,
@@ -540,6 +630,10 @@ export default {
       if (!row) {
         return false
       }
+      // 开发提交时填写的 SVN 地址存在工序行上
+      if (row.svnUrl && String(row.svnUrl).trim()) {
+        return true
+      }
       const rm = row.devRemark || ''
       if (rm.indexOf('/svn/') >= 0) {
         return true
@@ -548,10 +642,114 @@ export default {
       return pkg.length > 0
     },
     openSvn(row) {
+      // 工序上的 SVN 地址一行一条，转成抽屉能直接用的列表
+      const raw = String(row.svnUrl || '').trim()
+      this.svnUrls = raw
+        ? raw.split(/\r?\n/).map(s => s.trim()).filter(Boolean)
+          .map(u => ({ url: u, name: u.split('/').pop() || u }))
+        : []
       this.svnRemark = row.devRemark || ''
       this.svnPackageName = row.packageName || ''
       this.svnRemarkName = (row.seqNo ? row.seqNo + '. ' : '') + (row.processName || row.processCode || '')
       this.svnVisible = true
+    },
+    /** 加载旧系统检查表的全部 SVN 附件；需要工业化单 ID */
+    loadChecklistFiles() {
+      const paramId = this.task.paramId
+      if (!paramId) {
+        this.checklistFiles = []
+        return
+      }
+      this.checklistLoading = true
+      listChecklistFilesByOrder(paramId).then(res => {
+        this.checklistFiles = res.data || []
+      }).catch(() => {
+        this.checklistFiles = []
+      }).finally(() => {
+        this.checklistLoading = false
+      })
+    },
+    /** 文件名后缀，展示类型用 */
+    fileExt(name) {
+      if (!name) {
+        return ''
+      }
+      const i = name.lastIndexOf('.')
+      return i > 0 ? name.substring(i + 1).toUpperCase() : ''
+    },
+    /** 打开单个附件，抽屉只放这一条 */
+    openChecklistFile(row) {
+      if (!row || !row.svnUrl) {
+        return
+      }
+      this.clUrls = [{ url: row.svnUrl, name: row.fileName }]
+      this.clTitle = row.fileName || ''
+      this.clVisible = true
+    },
+    /** 打开新增 / 修改弹窗；row 为空即新增 */
+    openClEdit(row) {
+      this.loadSvnBasePrefix()
+      this.clForm = {
+        fileId: row ? row.fileId : null,
+        fileName: row ? (row.fileName || '') : '',
+        svnUrl: row ? (row.svnUrl || '') : ''
+      }
+      this.clEditVisible = true
+    },
+    /** 提交新增或修改；有前缀时允许只填后半段 */
+    submitClEdit() {
+      const f = this.clForm
+      const raw = String(f.svnUrl || "").trim()
+      if (!raw) {
+        this.$message.warning('请填写 SVN 地址')
+        return
+      }
+      let url = raw
+      if (raw.indexOf('http') !== 0) {
+        if (!this.svnBasePrefix) {
+          this.$message.warning('请填写带 http 的完整路径')
+          return
+        }
+        url = this.svnBasePrefix + raw.replace(/^\/+/, '')
+      }
+      this.clSaving = true
+      const done = () => {
+        this.clEditVisible = false
+        this.loadChecklistFiles()
+      }
+      if (f.fileId) {
+        updateChecklistFile(f.fileId, f.fileName, url).then(done).finally(() => {
+          this.clSaving = false
+        })
+      } else {
+        addChecklistFile(this.task.paramId, f.fileName, url).then(done).finally(() => {
+          this.clSaving = false
+        })
+      }
+    },
+    /** 删除一条附件 */
+    removeClFile(row) {
+      if (!row || !row.fileId) {
+        return
+      }
+      this.$modal.confirm('删除附件「' + (row.fileName || '') + '」？').then(() => {
+        return deleteChecklistFile(row.fileId)
+      }).then(() => {
+        this.$modal.msgSuccess('已删除')
+        this.loadChecklistFiles()
+      }).catch(() => {})
+    },
+    /** 取 SVN 预置前缀；拿不到则留空，由用户填完整路径 */
+    loadSvnBasePrefix() {
+      if (this.svnBasePrefix) {
+        return
+      }
+      svnPing().then(res => {
+        const d = (res && res.data) || {}
+        this.svnBasePrefix = d.enabled && d.baseUrl ? d.baseUrl : ''
+      }).catch(() => {
+        this.svnBasePrefix = ''
+      })
     },
     load() {
       const taskId = this.$route.query.taskId
@@ -584,11 +782,17 @@ export default {
           orderTime: d.orderTime || null,
           expectFinishTime: d.expectFinishTime || null,
           files: d.files || [],
-          processes: d.processes || []
+          processes: d.processes || [],
+          paramId: d.paramId || null,
+          industrialCode: d.industrialCode || '',
+          indChipModel: d.indChipModel || '',
+          indDataType: d.indDataType || '',
+          indPackageName: d.indPackageName || ''
         }
         // 历史轮次：先拉一次才知道要不要显示折叠区
         this.loadHistory()
         this.loadChangeLogs()
+        this.loadChecklistFiles()
         // 从「全部任务」点「编辑」过来：直接进编辑态
         if (String(this.$route.query.edit) === '1' && this.canEdit) {
           this.openEdit()
@@ -1014,6 +1218,25 @@ export default {
 </script>
 
 <style scoped>
+.task-detail-page .cl-url-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.task-detail-page .cl-url-prefix {
+  flex: 0 0 auto;
+  padding: 0 8px;
+  height: 32px;
+  line-height: 32px;
+  background: #f5f7fa;
+  border: 1px solid #dcdfe6;
+  border-radius: 4px;
+  color: #909399;
+  font-size: 12px;
+  white-space: nowrap;
+  user-select: none;
+}
+.task-detail-page .danger-text { color: #f56c6c; }
 .task-detail-page .detail-header {
   margin-bottom: 16px;
 }

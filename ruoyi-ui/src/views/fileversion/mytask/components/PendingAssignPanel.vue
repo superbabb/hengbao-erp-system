@@ -84,6 +84,46 @@
         </el-table>
       </template>
 
+      <!-- 已派发的需求表：旧方式已把工序派到人、但未建工业化单的表 -->
+      <template v-if="assignedFileRows.length">
+        <div class="ind-hist-title">已派发的需求表</div>
+        <el-table v-loading="unfinishedLoading" :data="assignedFileRows" size="small" border>
+          <el-table-column label="需求表" prop="fileName" min-width="240" show-overflow-tooltip>
+            <template slot-scope="scope">
+              <span>{{ scope.row.fileName || '--' }}</span>
+              <el-tag v-if="scope.row.versionName" size="mini" type="info" effect="plain">
+                {{ scope.row.versionName }}
+              </el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column label="需求编号" prop="reqCode" width="160" align="center">
+            <template slot-scope="scope">{{ scope.row.reqCode || '---' }}</template>
+          </el-table-column>
+          <el-table-column label="审核派发人" prop="assignByName" width="110" align="center">
+            <template slot-scope="scope">{{ scope.row.assignByName || '--' }}</template>
+          </el-table-column>
+          <el-table-column label="工序进度" width="150" align="center">
+            <template slot-scope="scope">
+              <span v-if="scope.row.processTotal">
+                {{ scope.row.processDone || 0 }} / {{ scope.row.processTotal }}
+                <el-tag v-if="scope.row.processActive" size="mini" type="warning" effect="plain">
+                  在途 {{ scope.row.processActive }}
+                </el-tag>
+              </span>
+              <span v-else>--</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="操作" width="210" align="center" fixed="right">
+            <template slot-scope="scope">
+              <el-button size="mini" type="primary"
+                @click="$emit('open-dispatch', scope.row)">逐工序派人</el-button>
+              <el-button size="mini" type="danger" plain
+                @click="$emit('terminate', scope.row)">终止</el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+      </template>
+
       <!-- 未结束的工业化单：还有工序没有派完 / 任务未全部结单 -->
       <template v-if="unfinishedOrderRows.length">
         <div class="ind-hist-title">未结束的工业化单</div>
@@ -269,9 +309,13 @@ export default {
     pendingBindRows() {
       return this.unfinishedFiltered.filter(r => r.pendingBind)
     },
+    /** 已派发的需求表（表级）：含已有单与旧方式已有任务的表 */
+    assignedFileRows() {
+      return this.unfinishedFiltered.filter(r => r.assignedFile)
+    },
     /** 已建立的工业化单 */
     unfinishedOrderRows() {
-      return this.unfinishedFiltered.filter(r => !r.pendingBind)
+      return this.unfinishedFiltered.filter(r => !r.pendingBind && !r.assignedFile)
     },
     systemRows() {
       return this.flt(this.byPendingType(

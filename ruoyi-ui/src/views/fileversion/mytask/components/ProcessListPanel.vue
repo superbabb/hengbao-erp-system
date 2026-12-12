@@ -8,7 +8,100 @@
       </el-form-item>
     </el-form>
 
-    <el-table v-loading="loading" :data="rows" size="small" border
+    <!-- 待完成且已绑工业化单：需求表 / 数据类型 / 芯片类型 / 任务编号 -->
+    <template v-if="splitTables">
+      <div v-if="boundRows.length" class="sub-table-title">
+        已建工业化单 <el-tag size="mini" type="success" effect="plain">{{ boundRows.length }} 条</el-tag>
+      </div>
+      <el-table v-if="boundRows.length" v-loading="loading" :data="boundRows" size="small" border
+        :row-class-name="rowClassName" :cell-class-name="cellClassName">
+        <el-table-column label="需求表" prop="fileName" min-width="280" class-name="cell-file-name" sortable>
+          <template slot-scope="scope">{{ scope.row.fileName || '--' }}</template>
+        </el-table-column>
+        <el-table-column label="数据类型" prop="indDataType" width="110" align="center" sortable>
+          <template slot-scope="scope">{{ scope.row.indDataType || '--' }}</template>
+        </el-table-column>
+        <el-table-column label="芯片类型" prop="chipModel" min-width="180" show-overflow-tooltip sortable>
+          <template slot-scope="scope">{{ scope.row.chipModel || '--' }}</template>
+        </el-table-column>
+        <el-table-column label="任务编号" prop="taskNo" width="110" align="center" sortable>
+          <template slot-scope="scope">{{ scope.row.taskNo || '---' }}</template>
+        </el-table-column>
+        <el-table-column label="过程" prop="seqNo" width="170" sortable :sort-method="sortBySeqNo">
+          <template slot-scope="scope">
+            <span>{{ scope.row.seqNo }}. {{ scope.row.processName }}</span>
+            <el-tag v-if="scope.row.needAttach === '1'" size="mini" type="warning" effect="plain"
+              style="margin-left:6px">需附件</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="期望完成时间" prop="expectFinishTime" width="150" align="center" sortable>
+          <template slot-scope="scope">
+            {{ parseTime(scope.row.expectFinishTime, '{y}-{m}-{d} {h}:{i}') || '--' }}
+          </template>
+        </el-table-column>
+        <el-table-column label="说明 / 意见" width="240" class-name="cell-remark">
+          <template slot-scope="scope">
+            <span v-if="scope.row.status === '2' && scope.row.verifyRemark">{{ scope.row.verifyRemark }}</span>
+            <span v-else-if="scope.row.devRemark">{{ scope.row.devRemark }}</span>
+            <span v-else>--</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" width="200" align="center" fixed="right">
+          <template slot-scope="scope">
+            <el-button v-if="scope.row.status === '0'" key="btn-finish-b" size="mini" type="primary"
+              icon="el-icon-check" @click="$emit('complete', scope.row)">完成</el-button>
+            <span v-else-if="scope.row.status === '1'" class="waiting-text">等待验收</span>
+            <span v-else class="done-text">已完成</span>
+            <el-button v-if="scope.row.taskId" size="mini" type="text"
+              @click="$emit('open-detail', scope.row)">详情</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+
+      <div v-if="plainRows.length" class="sub-table-title" :style="boundRows.length ? 'margin-top:18px' : ''">
+        直接派发需求表 <el-tag size="mini" type="info" effect="plain">{{ plainRows.length }} 条</el-tag>
+      </div>
+      <el-table v-if="plainRows.length" v-loading="loading" :data="plainRows" size="small" border
+        :row-class-name="rowClassName" :cell-class-name="cellClassName">
+          <el-table-column label="需求名称" prop="fileName" min-width="320" class-name="cell-file-name" sortable>
+            <template slot-scope="scope">{{ scope.row.fileName || '--' }}</template>
+          </el-table-column>
+          <el-table-column label="任务编号" prop="taskNo" width="110" align="center" sortable>
+            <template slot-scope="scope">{{ scope.row.taskNo || '---' }}</template>
+          </el-table-column>
+          <el-table-column label="过程" prop="seqNo" width="170" sortable :sort-method="sortBySeqNo">
+            <template slot-scope="scope">
+              <span>{{ scope.row.seqNo }}. {{ scope.row.processName }}</span>
+              <el-tag v-if="scope.row.needAttach === '1'" size="mini" type="warning" effect="plain"
+                style="margin-left:6px">需附件</el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column label="期望完成时间" prop="expectFinishTime" width="150" align="center" sortable>
+            <template slot-scope="scope">
+              {{ parseTime(scope.row.expectFinishTime, '{y}-{m}-{d} {h}:{i}') || '--' }}
+            </template>
+          </el-table-column>
+          <el-table-column label="说明 / 意见" width="280" class-name="cell-remark">
+            <template slot-scope="scope">
+              <span v-if="scope.row.status === '2' && scope.row.verifyRemark">{{ scope.row.verifyRemark }}</span>
+              <span v-else-if="scope.row.devRemark">{{ scope.row.devRemark }}</span>
+              <span v-else>--</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="操作" width="200" align="center" fixed="right">
+            <template slot-scope="scope">
+              <el-button v-if="scope.row.status === '0'" key="btn-finish-p" size="mini" type="primary"
+                icon="el-icon-check" @click="$emit('complete', scope.row)">完成</el-button>
+              <span v-else-if="scope.row.status === '1'" class="waiting-text">等待验收</span>
+              <span v-else class="done-text">已完成</span>
+              <el-button v-if="scope.row.taskId" size="mini" type="text"
+                @click="$emit('open-detail', scope.row)">详情</el-button>
+            </template>
+          </el-table-column>
+      </el-table>
+    </template>
+
+    <el-table v-else v-loading="loading" :data="rows" size="small" border
       :row-class-name="rowClassName" :cell-class-name="cellClassName">
       <el-table-column label="需求名称" prop="fileName" min-width="320" class-name="cell-file-name" sortable>
         <template slot-scope="scope">{{ scope.row.fileName || '--' }}</template>
@@ -101,6 +194,32 @@ export default {
       default: ''
     }
   },
+  computed: {
+    /**
+     * 待完成页签拆两张表：已建工业化单的走新派发，其余是旧方式直接派需求表。
+     * 只在工业化线出现时启用，系统组、数据组可见内容完全不变。
+     */
+    splitTables() {
+      if (String(this.activeTab) !== '0' || this.isDataTab) {
+        return false
+      }
+      return (this.rows || []).some(r => String(r.lineType || '').indexOf('industrial') === 0)
+    },
+    /** 已绑工业化单的行 */
+    boundRows() {
+      if (!this.splitTables) {
+        return []
+      }
+      return (this.rows || []).filter(r => !!r.paramId)
+    },
+    /** 未绑工业化单的行：旧方式直接派需求表 */
+    plainRows() {
+      if (!this.splitTables) {
+        return []
+      }
+      return (this.rows || []).filter(r => !r.paramId)
+    }
+  },
   methods: {
     processStatusLabel,
     processStatusType,
@@ -149,5 +268,12 @@ export default {
   white-space: normal;
   word-break: break-all;
   line-height: 20px;
+}
+/* 双表模式的小标题 */
+.process-list .sub-table-title {
+  margin: 0 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-regular, #606266);
 }
 </style>

@@ -372,4 +372,23 @@ public interface SysDevTaskMapper
    * 某个需求表在某个组名下未结单的任务数（与 {@link #countTaskByFileAndGroup} 配对）。
    */
   int countUnfinishedTaskByFileAndGroup(@Param("fileId") String fileId, @Param("groupCode") String groupCode);
+
+  /**
+   * 设置任务休眠状态。flag 为 '1' 时写休眠人与时间，否则清空休眠人。
+   *
+   * @param taskId 任务 ID
+   * @param flag   休眠标记：'1' 休眠中，其余恢复
+   * @param operBy 操作人
+   * @return 更新行数
+   */
+  int updateSleepState(@Param("taskId") Long taskId, @Param("flag") String flag,
+                       @Param("operBy") String operBy);
+
+  /**
+   * 休眠中的工业化任务：待重启页列表。
+   *
+   * @param keyword 按需求表名 / 工业化编号 / 模块型号模糊匹配；空则不过滤
+   * @return 任务行，带 chip_model / data_type / industrial_code
+   */
+  java.util.List<SysDevTask> selectSleepingTasks(@Param("keyword") String keyword);
 }

@@ -1,0 +1,138 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+"http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.file.mapper.SysIndChecklistMapper">
+
+    <resultMap type="com.ruoyi.file.domain.SysIndChecklist" id="SysIndChecklistResult">
+        <id     property="checklistId"      column="checklist_id"      />
+        <result property="checkCode"        column="check_code"        />
+        <result property="sourceProductId"  column="source_product_id" />
+        <result property="industrialCode"   column="industrial_code"   />
+        <result property="paramId"          column="param_id"          />
+        <result property="checkName"        column="check_name"        />
+        <result property="reqFileName"      column="req_file_name"     />
+        <result property="chipModel"        column="chip_model"        />
+        <result property="dataType"         column="data_type"         />
+        <result property="source"           column="source"            />
+        <result property="delFlag"          column="del_flag"          />
+        <result property="createBy"         column="create_by"         />
+        <result property="createTime"       column="create_time"       />
+        <result property="fileCount"        column="file_count"        />
+    </resultMap>
+
+    <resultMap type="com.ruoyi.file.domain.SysIndChecklistFile" id="SysIndChecklistFileResult">
+        <id     property="fileId"      column="file_id"      />
+        <result property="checklistId" column="checklist_id" />
+        <result property="checkCode"   column="check_code"   />
+        <result property="fileName"    column="file_name"    />
+        <result property="svnUrl"      column="svn_url"      />
+        <result property="sortNo"      column="sort_no"      />
+        <result property="delFlag"     column="del_flag"     />
+    </resultMap>
+
+    <sql id="cols">
+        checklist_id, check_code, source_product_id, industrial_code, param_id,
+        check_name, req_file_name, chip_model, data_type, source, del_flag,
+        create_by, create_time
+    </sql>
+
+    <select id="selectByParamId" resultMap="SysIndChecklistResult">
+        select <include refid="cols"/>,
+               (select count(1) from sys_ind_checklist_file f
+                 where f.checklist_id = c.checklist_id and f.del_flag = '0') as file_count
+          from sys_ind_checklist c
+         where c.del_flag = '0' and c.param_id = #{paramId}
+         order by c.check_code
+    </select>
+
+    <select id="selectByIndustrialCode" resultMap="SysIndChecklistResult">
+        select <include refid="cols"/>,
+               (select count(1) from sys_ind_checklist_file f
+                 where f.checklist_id = c.checklist_id and f.del_flag = '0') as file_count
+          from sys_ind_checklist c
+         where c.del_flag = '0' and c.industrial_code = #{industrialCode}
+         order by c.check_code
+    </select>
+
+    <select id="selectById" resultMap="SysIndChecklistResult">
+        select <include refid="cols"/>,
+               (select count(1) from sys_ind_checklist_file f
+                 where f.checklist_id = c.checklist_id and f.del_flag = '0') as file_count
+          from sys_ind_checklist c
+         where c.checklist_id = #{checklistId}
+    </select>
+
+    <select id="selectFiles" resultMap="SysIndChecklistFileResult">
+        select file_id, checklist_id, check_code, file_name, svn_url, sort_no, del_flag
+          from sys_ind_checklist_file
+         where del_flag = '0' and checklist_id = #{checklistId}
+         order by sort_no
+    </select>
+
+    <!-- 某单下全部检查表的文件平铺：按检查表编号、旧系统顺序排 -->
+    <select id="selectFilesByParamId" resultMap="SysIndChecklistFileResult">
+        select f.file_id, f.checklist_id, f.check_code, f.file_name, f.svn_url, f.sort_no, f.del_flag
+          from sys_ind_checklist_file f
+          join sys_ind_checklist c on c.checklist_id = f.checklist_id
+         where f.del_flag = '0' and c.del_flag = '0'
+           and c.param_id = #{paramId}
+           and f.svn_url is not null and f.svn_url &lt;&gt; ''
+         order by c.check_code, f.sort_no
+    </select>
+
+    <update id="rebindParamId">
+        update sys_ind_checklist
+           set param_id = #{paramId}, update_time = getdate()
+         where del_flag = '0'
+           and param_id is null
+           and industrial_code = #{industrialCode}
+    </update>
+
+    <select id="selectByCheckCode" resultMap="SysIndChecklistResult">
+        select <include refid="cols"/>
+          from sys_ind_checklist
+         where check_code = #{checkCode}
+    </select>
+
+    <insert id="insertChecklist" parameterType="com.ruoyi.file.domain.SysIndChecklist">
+        insert into sys_ind_checklist (
+            checklist_id, check_code, source_product_id, industrial_code, param_id,
+            check_name, req_file_name, chip_model, data_type, source, del_flag,
+            create_by, create_time
+        ) values (
+            #{checklistId}, #{checkCode}, #{sourceProductId}, #{industrialCode}, #{paramId},
+            #{checkName}, #{reqFileName}, #{chipModel}, #{dataType}, #{source}, '0',
+            #{createBy}, getdate()
+        )
+    </insert>
+
+    <insert id="batchInsertFiles">
+        insert into sys_ind_checklist_file (
+            file_id, checklist_id, check_code, file_name, svn_url, sort_no, del_flag, create_time
+        ) values
+        <foreach collection="list" item="it" separator=",">
+            (#{it.fileId}, #{it.checklistId}, #{it.checkCode}, #{it.fileName},
+             #{it.svnUrl}, #{it.sortNo}, '0', getdate())
+        </foreach>
+    </insert>
+    <select id="selectFileById" resultMap="SysIndChecklistFileResult">
+        select file_id, checklist_id, check_code, file_name, svn_url, sort_no, del_flag
+          from sys_ind_checklist_file
+         where file_id = #{fileId}
+    </select>
+
+    <update id="updateFile">
+        update sys_ind_checklist_file
+           set file_name = #{fileName},
+               svn_url   = #{svnUrl}
+         where file_id = #{fileId} and del_flag = '0'
+    </update>
+
+    <update id="softDeleteFile">
+        update sys_ind_checklist_file
+           set del_flag = '1'
+         where file_id = #{fileId}
+    </update>
+
+</mapper>

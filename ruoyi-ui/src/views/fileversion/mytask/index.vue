@@ -140,6 +140,11 @@
           <el-input v-model="completeForm.packageName" maxlength="255"
             placeholder="组包后的包名，必填" />
         </el-form-item>
+        <!-- 工业化编号：组包时由承接人填写，随结果一并上交 -->
+        <el-form-item v-if="isPackageComplete" label="工业化编号" required>
+          <el-input v-model="completeForm.industrialCode" maxlength="50"
+            placeholder="填写本次组包的工业化编号" />
+        </el-form-item>
         <!-- 数据组：不要附件与开发说明，改为提供「下载需求表」 -->
         <el-form-item v-if="isDataComplete" label="需求表">
           <el-button size="mini" type="primary" plain icon="el-icon-download"
@@ -157,6 +162,19 @@
             <div class="tip-text">
               {{ completeForm.needAttach === '1' ? '该过程必须上传附件才能提交。' : '可不传。' }}
             </div>
+          </el-form-item>
+          <!-- 开发填写的 SVN 地址：一行一条，左侧为系统预置前缀 -->
+          <el-form-item label="SVN 地址">
+            <div v-for="(u, idx) in completeForm.svnUrls" :key="idx" class="svn-url-row">
+              <span v-if="svnBasePrefix" class="svn-url-prefix">{{ svnBasePrefix }}</span>
+              <el-input v-model="completeForm.svnUrls[idx]" size="small"
+                :placeholder="svnBasePrefix ? '' : '填写带 http 的完整路径'" />
+              <el-button type="text" size="mini" icon="el-icon-delete"
+                :disabled="completeForm.svnUrls.length <= 1"
+                @click="removeSvnRow(idx)" />
+            </div>
+            <el-button type="text" size="mini" icon="el-icon-plus"
+              @click="addSvnRow">增加一条</el-button>
           </el-form-item>
           <el-form-item label="开发说明">
             <el-input v-model="completeForm.remark" type="textarea" :autosize="{ minRows: 8, maxRows: 16 }"
@@ -282,12 +300,31 @@
       @open="onDialogOpen('返工弹窗')" @opened="onDialogOpened('返工弹窗')"
       @close="onDialogClose('返工弹窗')" @closed="onDialogClosed('返工弹窗')">
       <el-form label-width="120px">
-        <el-form-item label="任务名称">
-          <span class="check-file-name">{{ reworkForm.fileName || '--' }}</span>
-        </el-form-item>
-        <el-form-item label="支线">
-          <el-tag size="mini" effect="plain">{{ lineLabel(reworkForm.lineType) }}</el-tag>
-        </el-form-item>
+        <!-- 工单任务：展示需求表 / 数据类型 / 芯片类型，不展示任务名与支线 -->
+        <template v-if="reworkForm.industrialCode">
+          <el-form-item label="工业化编号">
+            <span class="check-file-name">{{ reworkForm.industrialCode }}</span>
+          </el-form-item>
+          <el-form-item label="需求表">
+            <span class="check-file-name">{{ reworkForm.fileNames || reworkForm.fileName || '--' }}</span>
+          </el-form-item>
+          <el-form-item label="数据类型">
+            <el-tag v-if="reworkForm.dataType" size="mini" effect="plain">{{ reworkForm.dataType }}</el-tag>
+            <span v-else class="none-text">--</span>
+          </el-form-item>
+          <el-form-item label="芯片类型">
+            <span class="check-file-name">{{ reworkForm.chipModel || '--' }}</span>
+          </el-form-item>
+        </template>
+        <!-- 需求表任务（旧方式直挂）：保留任务名与支线 -->
+        <template v-else>
+          <el-form-item label="任务名称">
+            <span class="check-file-name">{{ reworkForm.fileName || '--' }}</span>
+          </el-form-item>
+          <el-form-item label="支线">
+            <el-tag size="mini" effect="plain">{{ lineLabel(reworkForm.lineType) }}</el-tag>
+          </el-form-item>
+        </template>
         <el-form-item label="当前开发人员">
           <span class="check-file-name">{{ reworkForm.oldDevName || '--' }}</span>
         </el-form-item>
@@ -331,6 +368,7 @@ import { listMyTasks, completeProcess, myDispatcherTasks, verifyProcess, reassig
   reworkReqLine, reworkReqTask, reworkReqProcess,
   getReqReport, downloadReqReportBlob, downloadProcessAttachBlob, terminateLine } from '@/api/fileversion/mytask'
 import { listDevUsers, listReqProcess } from '@/api/fileversion/reqcenter'
+import { svnPing } from '@/api/fileversion/svn'
 // 待结单页：与「开发任务」页共用同一套任务查询
 // 逐工序派人：待派发清单 + 按工序派人 + 工序定义
 import { listDevTask, pendingDispatch, pendingUpperVerify, searchFiles, myDevTasks, reassignProcess, downloadTaskAttachZip } from '@/api/fileversion/devtask'
@@ -437,6 +475,11 @@ export default {
         fileName: '',
         lineType: '',
         groupCode: '',
+        /* 工单任务：有工业化单号时弹窗展示三要素，不展示任务名与支线 */
+        industrialCode: null,
+        chipModel: '',
+        dataType: '',
+        fileNames: '',
         oldDevUserId: null,
         oldDevName: '',
         processes: [],
@@ -453,7 +496,9 @@ export default {
       completeVisible: false,
       submitting: false,
       attachFileList: [],
-      completeForm: { processId: null, fileId: null, fileName: '', processCode: '', processName: '', needAttach: '0', lineType: '', remark: '', packageName: '' },
+      completeForm: { processId: null, fileId: null, fileName: '', processCode: '', processName: '', needAttach: '0', lineType: '', remark: '', packageName: '', industrialCode: '', svnUrls: [''] },
+      /* SVN 预置前缀：取后台 base-url，取不到则留空由用户填完整路径 */
+      svnBasePrefix: '',
       // 数据组下载需求表时的按钮 loading
       reqDownloading: false
     }
@@ -780,7 +825,12 @@ export default {
               fileName: t.projectName,
               lineType: line,
               // 期望完成时间挂在任务上，过程行没有这个字段，展开时一并带下来
-              expectFinishTime: t.expectFinishTime
+              expectFinishTime: t.expectFinishTime,
+              // 工业化单：挂了单的任务走新派发，为空的是旧方式直接派需求表
+              paramId: t.paramId || null,
+              industrialCode: t.industrialCode || '',
+              chipModel: t.chipModel || '',
+              indDataType: t.indDataType || ''
             })
             const key = t.taskId + '|' + line + '|' + p.processCode
             const at = slotOf[key]
@@ -1096,6 +1146,8 @@ export default {
       if (row.comboId) q.comboId = row.comboId
       // 组合已有未结单任务：继续派发不要求建单，直接进工作台
       if (row.comboHasTask) q.comboHasTask = 1
+      // 旧方式已派过人的表（工序仍在途）：不是新表，不要求建工业化单
+      if (row.assignedFile) q.legacyAssigned = 1
       // 多表派发：fileIds 为逗号分隔字符串（组合行为全部成员）。单表时不传
       if (row.fileIds) {
         const ids = String(row.fileIds).split(',').filter(Boolean)
@@ -1461,6 +1513,11 @@ export default {
         fileName: row.projectName || row.fileName || row.taskNo || '',
         lineType: row.lineType,
         groupCode: row.groupCode,
+        /* 已绑工业化单的工单任务：弹窗改展示三要素 */
+        industrialCode: row.industrialCode || null,
+        chipModel: row.chipModel || '',
+        dataType: row.dataType || '',
+        fileNames: row.fileNames || '',
         // 工业化组走逐工序返工，允许在任务未结单时就回溯
         processLevel: row.groupCode === 'industrial',
         oldDevUserId: row.devUserId,
@@ -1636,9 +1693,12 @@ export default {
         needAttach: row.needAttach || '0',
         lineType: row.lineType || '',
         remark: '',
-        packageName: ''
+        packageName: '',
+        industrialCode: '',
+        svnUrls: ['']
       }
       this.attachFileList = []
+      this.loadSvnBasePrefix()
       this.completeVisible = true
       this.$nextTick(() => {
         this.$refs.attachUpload && this.$refs.attachUpload.clearFiles()
@@ -1673,6 +1733,33 @@ export default {
     onAttachRemove(file, fileList) {
       this.attachFileList = fileList
     },
+    /** 增加一行 SVN 地址输入 */
+    addSvnRow() {
+      this.completeForm.svnUrls.push('')
+    },
+    /** 删掉指定行；至少留一行 */
+    removeSvnRow(idx) {
+      if (this.completeForm.svnUrls.length <= 1) {
+        return
+      }
+      this.completeForm.svnUrls.splice(idx, 1)
+    },
+    /**
+     * 取 SVN 预置前缀。
+     * 拿到 base-url 时作为左侧置灰分隔，只让开发填后半段；
+     * 拿不到则不显示前缀，输入框提示填完整路径。
+     */
+    loadSvnBasePrefix() {
+      if (this.svnBasePrefix) {
+        return
+      }
+      svnPing().then(res => {
+        const d = (res && res.data) || {}
+        this.svnBasePrefix = d.enabled && d.baseUrl ? d.baseUrl : ''
+      }).catch(() => {
+        this.svnBasePrefix = ''
+      })
+    },
     onAttachExceed() {
       this.$message.warning('只能上传一个附件')
     },
@@ -1688,6 +1775,10 @@ export default {
         this.$message.warning('请填写包名')
         return
       }
+      if (this.isPackageComplete && !(this.completeForm.industrialCode || '').trim()) {
+        this.$message.warning('请填写工业化编号')
+        return
+      }
       // 数据组线是自助式的：点完成即结束，不经过验收
       const selfService = this.completeForm.lineType === 'data'
       this.$modal.confirm(selfService
@@ -1700,10 +1791,29 @@ export default {
         }
         if (this.isPackageComplete) {
           formData.append('packageName', (this.completeForm.packageName || '').trim())
+          formData.append('industrialCode', (this.completeForm.industrialCode || '').trim())
         }
         if (file) {
           formData.append('file', file)
         }
+        // SVN 地址：只传非空行，前缀在前端拼好
+        const urls = (this.completeForm.svnUrls || [])
+          .map(u => {
+            const s = String(u || '').trim()
+            if (!s) {
+              return ''
+            }
+            if (s.indexOf('http') === 0) {
+              return s
+            }
+            if (!this.svnBasePrefix) {
+              return s
+            }
+            // base-url 以 / 结尾，用户填的后半段去掉开头斜杠，避免双斜杠
+            return this.svnBasePrefix + s.replace(/^\/+/, '')
+          })
+          .filter(Boolean)
+        urls.forEach(u => formData.append('svnUrls', u))
         this.submitting = true
         completeProcess(formData).then(res => {
           this.$message.success((res && res.msg) || '已提交，等待验收')
@@ -1722,6 +1832,27 @@ export default {
 .my-task .check-file-name {
   color: #172B4D;
   font-weight: 500;
+}
+
+/* 提交弹窗：SVN 地址一行一条，前缀置灰分隔 */
+.my-task .svn-url-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.my-task .svn-url-prefix {
+  flex: 0 0 auto;
+  padding: 0 8px;
+  height: 32px;
+  line-height: 32px;
+  background: #f5f7fa;
+  border: 1px solid #dcdfe6;
+  border-radius: 4px;
+  color: #909399;
+  font-size: 12px;
+  white-space: nowrap;
+  user-select: none;
 }
 
 /* 待派发组合行：成员逐条列出，一行读完整组 */

@@ -69,3 +69,5 @@ doc/*
 /erp-vue3/AGENTS.md
 /erp-vue3/.env.production
 /sql/
+# graphify 代码图谱产物（graph.json/report/html/缓存，每次重建）
+/graphify-out/

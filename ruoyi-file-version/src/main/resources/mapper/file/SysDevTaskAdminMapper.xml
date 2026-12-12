@@ -104,12 +104,12 @@
                  and isnull(p.status, '') &lt;&gt; '9'
                order by p.seq_no desc
           ) ld
-          <!-- 工业化单的模块与数据类型：任务经 sys_ind_prod_task 关联，一任务一单 -->
+          <!-- 工业化单的模块与数据类型：单号记在工序行上 -->
           outer apply (
               select top 1 ip.chip_model, ip.data_type as ind_data_type
-                from sys_ind_prod_task b
-                join sys_ind_param ip on ip.param_id = b.param_id
-               where b.task_id = t.task_id
+                from sys_file_dev_process pp
+                join sys_ind_param ip on ip.param_id = pp.param_id
+               where pp.task_id = t.task_id
                  and ip.del_flag = '0'
           ) ind
         <where>

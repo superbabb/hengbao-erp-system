@@ -2,10 +2,8 @@ package com.ruoyi.file.devtask;
 
 import com.ruoyi.common.utils.StringUtils;
 import com.ruoyi.file.domain.SysDevTask;
-import com.ruoyi.file.domain.SysIndProdTask;
 import com.ruoyi.file.domain.enums.DevLineEnum;
 import com.ruoyi.file.mapper.SysDevTaskMapper;
-import com.ruoyi.file.mapper.SysIndProdTaskMapper;
 import java.util.ArrayList;
 import java.util.List;
 import lombok.extern.slf4j.Slf4j;
@@ -26,7 +24,7 @@ public class DevTaskLocate
     private SysDevTaskMapper sysDevTaskMapper;
 
     @Autowired
-    private SysIndProdTaskMapper sysIndProdTaskMapper;
+    private IndOrderLookup indOrderLookup;
 
     /**
      * @param projectId       项目 ID；非空时走系统线
@@ -78,9 +76,8 @@ public class DevTaskLocate
         {
             return false;
         }
-        SysIndProdTask bind = sysIndProdTaskMapper.selectByTaskId(task.getTaskId());
-        return bind != null && StringUtils.isNotEmpty(bind.getParamId())
-                && !paramId.equals(bind.getParamId());
+        String bound = indOrderLookup.paramIdOfTask(task.getTaskId());
+        return bound != null && !paramId.equals(bound);
     }
 
     /** 这条任务是否已经挂上任意一张工业化单 */
@@ -90,8 +87,7 @@ public class DevTaskLocate
         {
             return false;
         }
-        SysIndProdTask bind = sysIndProdTaskMapper.selectByTaskId(task.getTaskId());
-        return bind != null && StringUtils.isNotEmpty(bind.getParamId());
+        return indOrderLookup.holdsAnyOrder(task.getTaskId());
     }
 
     /** 按工业化单找；本单还没有任务时，仅在这条线上恰好一条未挂单任务才沿用它 */

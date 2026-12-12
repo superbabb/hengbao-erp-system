@@ -49,6 +49,12 @@
         <result property="latestDevUserName"  column="latest_dev_user_name"   />
         <result property="chipModel"           column="chip_model"             />
         <result property="indDataType"         column="ind_data_type"          />
+        <!-- 工业化单：任务挂了单才有值 -->
+        <result property="paramId"             column="param_id"              />
+        <result property="industrialCode"      column="industrial_code"       />
+        <result property="sleepFlag"           column="sleep_flag"            />
+        <result property="sleepBy"             column="sleep_by"              />
+        <result property="sleepTime"           column="sleep_time"            />
     </resultMap>
 
     <sql id="selectSysDevTaskVo">
@@ -60,7 +66,8 @@
                attach_path, attach_name, submit_remark,
                verify_by, verify_name, verify_time, verify_remark,
                close_by, close_time, remark,
-               create_by, create_time, update_by, update_time, del_flag
+               create_by, create_time, update_by, update_time, del_flag,
+               sleep_flag, sleep_by, sleep_time
         from sys_dev_task
     </sql>
 
@@ -324,6 +331,53 @@
         and u.del_flag = '0'
         and r.del_flag = '0'
       order by u.user_id
+  </select>
+
+  <!-- 任务级休眠：flag='1' 时记休眠人与时间，恢复时清空 -->
+  <update id="updateSleepState">
+      update sys_dev_task
+         set sleep_flag = #{flag},
+             sleep_by = case when #{flag} = '1' then #{operBy} else null end,
+             sleep_time = case when #{flag} = '1' then getdate() else null end,
+             update_by = #{operBy},
+             update_time = getdate()
+       where task_id = #{taskId}
+  </update>
+
+  <!--
+    休眠中的工业化任务：待重启页列表。
+    模块与数据类型优先取已建的工业化单，没有单时退回按需求表名匹配检测表。
+  -->
+  <select id="selectSleepingTasks" resultMap="SysDevTaskResult">
+      select t.task_id, t.task_no, t.group_code, t.line_type, t.task_status,
+             t.source_file_id, t.combo_id,
+             t.sleep_flag, t.sleep_by, t.sleep_time, t.create_time,
+             coalesce(nullif(sf.file_name,''), t.project_name) as project_name,
+             ip.industrial_code as industrial_code,
+             coalesce(ip.chip_model, ck.chip_model) as chip_model,
+             coalesce(ip.data_type, ck.data_type) as ind_data_type,
+             ip.param_id as param_id
+        from sys_dev_task t
+        left join sys_file sf on sf.file_id = t.source_file_id
+        outer apply (
+            select top 1 p.param_id from sys_file_dev_process p
+             where p.task_id = t.task_id and p.param_id is not null
+        ) pt
+        left join sys_ind_param ip on ip.param_id = pt.param_id and ip.del_flag = '0'
+        outer apply (
+            select top 1 c.chip_model, c.data_type from sys_ind_checklist c
+             where c.del_flag = '0'
+               and c.req_file_name = coalesce(nullif(sf.file_name,''), t.project_name)
+        ) ck
+       where t.sleep_flag = '1'
+         and (t.del_flag is null or t.del_flag = '0')
+         and t.group_code = 'industrial'
+      <if test="keyword != null and keyword != ''">
+         and (coalesce(sf.file_name, t.project_name) like concat('%', #{keyword}, '%')
+              or ip.industrial_code like concat('%', #{keyword}, '%')
+              or coalesce(ip.chip_model, ck.chip_model) like concat('%', #{keyword}, '%'))
+      </if>
+       order by t.sleep_time desc
   </select>
 
 </mapper>

@@ -97,4 +97,10 @@ public class FileDevProcess extends BaseEntity
 
     /** 组包名：组工业化包提交时填写 */
     private String packageName;
+
+    /** 开发提交的 SVN 地址，一行一条 */
+    private String svnUrl;
+
+    /** 所属工业化单；只有组包及其后工序带值 */
+    private String paramId;
 }

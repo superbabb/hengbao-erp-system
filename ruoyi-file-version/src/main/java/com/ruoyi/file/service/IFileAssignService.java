@@ -109,9 +109,14 @@ public interface IFileAssignService
      * @param processId  过程ID
      * @param attachFile 附件（过程要求附件时必传）
      * @param remark     开发说明（可选）
+     * @param packageName 包名（组包工序必填）
+     * @param svnUrls    开发填写的 SVN 地址，一行一条；空白项忽略
+     * @param industrialCode 工业化编号（组包工序必填）
      * @return 结果
      */
-    AjaxResult completeProcess(String processId, MultipartFile attachFile, String remark, String packageName);
+    AjaxResult completeProcess(String processId, MultipartFile attachFile, String remark,
+                               String packageName, java.util.List<String> svnUrls,
+                               String industrialCode);
 
     /**
      * 派发人员验收过程：通过置「已完成」(2) 并记录验收信息，不通过退回「未开始」(0)。

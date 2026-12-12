@@ -58,9 +58,9 @@ public class AssignReworkHandler
     @Autowired
     private com.ruoyi.file.mapper.FileDevProcessHistMapper fileDevProcessHistMapper;
 
-    /** 工业化单与任务绑定：返工要记到单日志上 */
+    /** 工业化单与任务关联：返工要记到单日志上 */
     @Autowired
-    private com.ruoyi.file.mapper.SysIndProdTaskMapper sysIndProdTaskMapper;
+    private com.ruoyi.file.devtask.IndOrderLookup indOrderLookup;
 
     @Autowired
     private com.ruoyi.file.mapper.SysIndParamMapper sysIndParamMapper;
@@ -935,17 +935,15 @@ public class AssignReworkHandler
     {
         try
         {
-            com.ruoyi.file.domain.SysIndProdTask bind =
-                    sysIndProdTaskMapper.selectByTaskId(task.getTaskId());
-            if (bind == null)
+            com.ruoyi.file.domain.SysIndParam ind = indOrderLookup.orderOfTask(task.getTaskId());
+            if (ind == null || StringUtils.isEmpty(ind.getParamId()))
             {
                 return;
             }
-            com.ruoyi.file.domain.SysIndParam ind = sysIndParamMapper.selectById(bind.getParamId());
             com.ruoyi.file.domain.SysIndParamLog entry = new com.ruoyi.file.domain.SysIndParamLog();
             entry.setLogId(String.valueOf(cn.hutool.core.util.IdUtil.getSnowflake().nextId()));
-            entry.setParamId(bind.getParamId());
-            entry.setIndustrialCode(ind == null ? "" : ind.getIndustrialCode());
+            entry.setParamId(ind.getParamId());
+            entry.setIndustrialCode(ind.getIndustrialCode() == null ? "" : ind.getIndustrialCode());
             entry.setChangeType("rework");
             entry.setFieldName("返工");
             entry.setOldValue(task.getTaskNo());

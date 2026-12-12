@@ -251,3 +251,28 @@ export function downloadSoftwareTaskDoc(taskId, kind) {
     responseType: 'blob'
   })
 }
+
+// 任务休眠：检测表开发完成后才能休眠
+export function sleepDevTask(taskId) {
+  return request({
+    url: '/system/file/devtask/' + taskId + '/sleep',
+    method: 'post'
+  })
+}
+
+// 任务重启：回到可继续派发的状态
+export function wakeDevTask(taskId) {
+  return request({
+    url: '/system/file/devtask/' + taskId + '/wake',
+    method: 'post'
+  })
+}
+
+// 休眠中的任务列表（待重启页）
+export function listSleepingTasks(keyword) {
+  return request({
+    url: '/system/file/devtask/sleeping',
+    method: 'get',
+    params: { keyword: keyword }
+  })
+}

@@ -93,4 +93,12 @@ public interface ISysIndParamService
 
     /** 逻辑删 */
     AjaxResult deleteParam(String paramId);
+
+    /**
+     * 工业化单详情：基本信息 + 该单下已派工序。
+     *
+     * @param paramId 工业化单 ID
+     * @return 单不存在时返回 null
+     */
+    Map<String, Object> selectDetailWithProcesses(String paramId);
 }

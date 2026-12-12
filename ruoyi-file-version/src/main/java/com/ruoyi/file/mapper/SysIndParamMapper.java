@@ -51,6 +51,11 @@ public interface SysIndParamMapper
     int updatePackageNameByParamId(@Param("paramId") String paramId,
                                    @Param("packageName") String packageName);
 
+    /** 组包提交时回写工业化编号 */
+    int updateIndustrialCodeByParamId(@Param("paramId") String paramId,
+                                      @Param("industrialCode") String industrialCode,
+                                      @Param("updateBy") String updateBy);
+
     /** 挂单：给已存在的单补写绑定的需求表与版本 */
     int updateBind(@Param("paramId") String paramId,
                    @Param("fileId") String fileId,
@@ -100,9 +105,12 @@ public interface SysIndParamMapper
 
     /**
      * 已派到工业化组、尚未建单的需求表版本。
-     * 返回行的 paramId 为空，只有 fileId / versionId / assignId 与名称可供建单预填。
+     * 返回行的 paramId 带 P: 前缀，不是真实单号。
      */
     List<SysIndParam> selectPendingOrders();
+
+    /** 已派到工业化组的需求表（表级）：含已有单的与旧方式已派过任务的 */
+    List<SysIndParam> selectAssignedFiles();
 
     /**
      * 已绑版本的可派单，供待派发页选单下拉。

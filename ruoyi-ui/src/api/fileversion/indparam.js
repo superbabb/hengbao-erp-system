@@ -175,3 +175,11 @@ export function suggestIndCode(chipModel, dataType) {
     params: { chipModel: chipModel, dataType: dataType }
   })
 }
+
+// 工业化单详情：基本信息 + 已派工序 + 检查表附件
+export function getIndParamDetail(paramId) {
+  return request({
+    url: '/system/file/indparam/' + paramId + '/detail',
+    method: 'get'
+  })
+}
