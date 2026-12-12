@@ -628,4 +628,96 @@ public class DevTaskUpdateHandler
         : "该任务的 " + rows + " 道工序";
         return AjaxResult.success("已把" + what + "改派给 " + dev.getNickName());
     }
+
+    /**
+     * 任务休眠：检测表开发完成后不能继续派时先停手，需要时再从待重启页恢复。
+     * 前置：该任务的检测表工序已经完成并验收通过。
+     *
+     * @param taskId 任务 ID
+     * @return 结果
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public AjaxResult sleepTask(Long taskId)
+    {
+        SysDevTask task = taskId == null ? null : sysDevTaskMapper.selectSysDevTaskById(taskId);
+        if (task == null || "1".equals(task.getDelFlag()))
+        {
+            return AjaxResult.error("任务不存在");
+        }
+        if (TASK_CLOSED.equals(task.getTaskStatus()))
+        {
+            return AjaxResult.error("任务已结单，不需要休眠");
+        }
+        if ("1".equals(task.getSleepFlag()))
+        {
+            return AjaxResult.error("该任务已休眠");
+        }
+        if (!checklistDone(taskId))
+        {
+            return AjaxResult.error("检测表开发完成后才能休眠");
+        }
+        int rows = sysDevTaskMapper.updateSleepState(taskId, "1", SecurityUtils.getUsername());
+        if (rows == 0)
+        {
+            return AjaxResult.error("休眠失败，请刷新后重试");
+        }
+        log.info("[DevTask] 任务 {} 已休眠（检测表完成）", task.getTaskNo());
+        return AjaxResult.success("已休眠");
+    }
+
+    /**
+     * 任务重启：回到可继续派发的状态。
+     *
+     * @param taskId 任务 ID
+     * @return 结果
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public AjaxResult wakeTask(Long taskId)
+    {
+        SysDevTask task = taskId == null ? null : sysDevTaskMapper.selectSysDevTaskById(taskId);
+        if (task == null || "1".equals(task.getDelFlag()))
+        {
+            return AjaxResult.error("任务不存在");
+        }
+        if (!"1".equals(task.getSleepFlag()))
+        {
+            return AjaxResult.error("该任务未休眠");
+        }
+        int rows = sysDevTaskMapper.updateSleepState(taskId, "0", SecurityUtils.getUsername());
+        if (rows == 0)
+        {
+            return AjaxResult.error("重启失败，请刷新后重试");
+        }
+        log.info("[DevTask] 任务 {} 已重启", task.getTaskNo());
+        return AjaxResult.success("已重启");
+    }
+
+    /** 该任务的检测表工序是否已完成并验收通过 */
+    private boolean checklistDone(Long taskId)
+    {
+        if (taskId == null)
+        {
+            return false;
+        }
+        java.util.List<FileDevProcess> rows = fileDevProcessMapper.selectByTaskId(taskId);
+        if (rows == null || rows.isEmpty())
+        {
+            return false;
+        }
+        boolean hasChecklist = false;
+        for (FileDevProcess p : rows)
+        {
+            if (!"ind_checklist".equals(p.getProcessCode()))
+            {
+                continue;
+            }
+            hasChecklist = true;
+            // 作废（结束本线跳过）也算这一道不需要做
+            if (!"2".equals(p.getStatus()) && !"9".equals(p.getStatus()))
+            {
+                return false;
+            }
+        }
+        return hasChecklist;
+    }
 }

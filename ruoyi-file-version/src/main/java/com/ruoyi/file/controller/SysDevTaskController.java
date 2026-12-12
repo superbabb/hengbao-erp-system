@@ -396,6 +396,40 @@ public class SysDevTaskController extends BaseController
   }
 
   /**
+   * 任务休眠：检测表开发完成后不能继续派时先停手。
+   */
+  @PreAuthorize("@ss.hasPermi('system:file:assign:staff')")
+  @Log(title = "开发任务", businessType = BusinessType.UPDATE)
+  @PostMapping("/{taskId}/sleep")
+  public AjaxResult sleepTask(@PathVariable("taskId") Long taskId)
+  {
+      log.info("[DevTaskAPI] >>> 任务休眠：taskId={}", taskId);
+      return sysDevTaskService.sleepTask(taskId);
+  }
+
+  /**
+   * 任务重启：回到可继续派发的状态。
+   */
+  @PreAuthorize("@ss.hasPermi('system:file:assign:staff')")
+  @Log(title = "开发任务", businessType = BusinessType.UPDATE)
+  @PostMapping("/{taskId}/wake")
+  public AjaxResult wakeTask(@PathVariable("taskId") Long taskId)
+  {
+      log.info("[DevTaskAPI] >>> 任务重启：taskId={}", taskId);
+      return sysDevTaskService.wakeTask(taskId);
+  }
+
+  /**
+   * 休眠中的任务：待重启页列表。
+   */
+  @PreAuthorize("@ss.hasPermi('system:file:task:list')")
+  @GetMapping("/sleeping")
+  public AjaxResult sleepingTasks(String keyword)
+  {
+      return AjaxResult.success(sysDevTaskService.listSleepingTasks(StringUtils.trim(keyword)));
+  }
+
+  /**
    * 我的任务：待完成 / 待验收 / 已完成。
    */
   @PreAuthorize("@ss.hasPermi('system:file:task:list')")

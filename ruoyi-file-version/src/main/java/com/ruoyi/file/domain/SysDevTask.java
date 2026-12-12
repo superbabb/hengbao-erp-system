@@ -172,10 +172,25 @@ public class SysDevTask extends BaseEntity
     /**
      * 工业化单的模块（芯片）型号 —— 非表字段。
      * <p>
-     * 经 sys_ind_prod_task 关联 sys_ind_param 取回，仅工业化组任务有值。
+     * 经工序行上的 param_id 关联 sys_ind_param 取回，仅已建单的工业化任务有值。
      */
     private String chipModel;
 
     /** 工业化单的数据类型（正式数据 / 测试数据 / 无数据） —— 非表字段 */
     private String indDataType;
+
+    /** 工业化单 ID —— 非表字段，任务挂了单才有值 */
+    private String paramId;
+
+    /** 工业化单号 —— 非表字段，任务挂了单才有值 */
+    private String industrialCode;
+
+    /** 休眠标记：1 休眠中，其余为正常 */
+    private String sleepFlag;
+
+    /** 休眠人 */
+    private String sleepBy;
+
+    /** 休眠时间 */
+    private Date sleepTime;
 }

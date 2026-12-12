@@ -394,4 +394,74 @@ public interface FileDevProcessMapper
     /** 无任务的工序按主键写包名 */
     int updatePackageNameById(@Param("processId") String processId,
                               @Param("packageName") String packageName);
+
+    /** 一次派发的同编码工序一起写 SVN 地址 */
+    int updateSvnUrlByScope(@Param("taskId") Long taskId,
+                            @Param("lineType") String lineType,
+                            @Param("processCode") String processCode,
+                            @Param("devUserId") Long devUserId,
+                            @Param("svnUrl") String svnUrl);
+
+    /** 无任务的工序按主键写 SVN 地址 */
+    int updateSvnUrlById(@Param("processId") String processId,
+                         @Param("svnUrl") String svnUrl);
+
+    /**
+     * 按「派发记录 + 需求表」定位任务所挂的单号。
+     * 组合派发与多表任务没有可用的 source_assign_id，退回按任务关联了该表匹配。
+     *
+     * @param assignId 组级派发记录 ID
+     * @param fileId   需求表 ID
+     * @return 单号；未挂单返回 null
+     */
+    String selectParamIdByAssignAndFile(@Param("assignId") String assignId,
+                                        @Param("fileId") String fileId);
+
+    /** 该单未结单任务数 */
+    int countOpenTaskByParam(@Param("paramId") String paramId);
+
+    /**
+     * 把单号写到任务下已派出的组包及其后工序。
+     *
+     * @param taskId  任务 ID
+     * @param paramId 单 ID
+     * @return 更新行数
+     */
+    int bindParamIdToTaskProcesses(@Param("taskId") Long taskId,
+                                   @Param("paramId") String paramId);
+
+    /**
+     * 该版本下未挂单的工业化任务：手动挂单时自动收拢。
+     * 兼容历史：早期派发记录的 version_id 为空，按同文件归并。
+     *
+     * @param fileId    需求表 ID
+     * @param versionId 版本 ID
+     * @return 任务 ID 列表
+     */
+    java.util.List<Long> selectUnboundIndustrialTasks(@Param("fileId") String fileId,
+                                                      @Param("versionId") String versionId);
+
+    /**
+     * 某工业化单下全部任务已派的工序。
+     *
+     * @param paramId 工业化单 ID
+     * @return 工序记录，按任务、序号排序
+     */
+    List<FileDevProcess> selectByParamId(@Param("paramId") String paramId);
+
+    /**
+     * 任务挂的工业化单号。取该任务下 param_id 非空的工序，多道取同一值；未挂单返回 null。
+     *
+     * @param taskId 任务 ID
+     * @return 工业化单 ID
+     */
+    String selectParamIdByTaskId(@Param("taskId") Long taskId);
+
+    /**
+     * 该单已派工序数；大于 0 时不允许再改数据类型。
+     *
+     * @param paramId 工业化单 ID
+     * @return 工序数
+     */
+    int countProcessByParam(@Param("paramId") String paramId);
 }

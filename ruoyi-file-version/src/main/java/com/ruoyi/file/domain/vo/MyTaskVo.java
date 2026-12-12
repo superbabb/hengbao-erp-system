@@ -81,4 +81,10 @@ public class MyTaskVo
 
     /** 组包名：组工业化包工序提交时填写，验收方据此核对 */
     private String packageName;
+
+    /** 开发提交的 SVN 地址，一行一条 */
+    private String svnUrl;
+
+    /** 所属工业化单；只有组包及其后工序带值 */
+    private String paramId;
 }

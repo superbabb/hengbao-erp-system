@@ -4,13 +4,12 @@ import com.ruoyi.common.utils.StringUtils;
 import com.ruoyi.file.domain.FileAssign;
 import com.ruoyi.file.domain.FileManage;
 import com.ruoyi.file.domain.SysDevTask;
-import com.ruoyi.file.domain.SysIndProdTask;
+import com.ruoyi.file.devtask.IndOrderLookup;
 import com.ruoyi.file.domain.enums.DevGroupEnum;
 import com.ruoyi.file.domain.enums.DevLineEnum;
 import com.ruoyi.file.mapper.FileAssignMapper;
 import com.ruoyi.file.mapper.FileManageMapper;
 import com.ruoyi.file.mapper.SysDevTaskMapper;
-import com.ruoyi.file.mapper.SysIndProdTaskMapper;
 import com.ruoyi.file.service.impl.AssignSupport;
 import java.util.ArrayList;
 import java.util.List;
@@ -31,7 +30,7 @@ public class AssignTaskLookup
     private SysDevTaskMapper sysDevTaskMapper;
 
     @Autowired
-    private SysIndProdTaskMapper sysIndProdTaskMapper;
+    private IndOrderLookup indOrderLookup;
 
     /** 组级派发的作用范围：系统组按项目展开成多张表，其余组就是一张。 */
     public List<String> resolveAssignFileIds(FileAssign assign)
@@ -132,8 +131,7 @@ public class AssignTaskLookup
         {
             return line == null ? new ArrayList<>() : line.getProcesses();
         }
-        SysIndProdTask bind = sysIndProdTaskMapper.selectByTaskId(task.getTaskId());
-        return line.processesFor(bind == null ? null : bind.getDataType());
+        return line.processesFor(indOrderLookup.dataTypeOfTask(task.getTaskId()));
     }
 
     private List<SysDevTask> openTasksOf(String fileId, String lineType)

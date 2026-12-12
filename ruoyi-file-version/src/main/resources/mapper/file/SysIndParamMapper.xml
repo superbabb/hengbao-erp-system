@@ -29,13 +29,22 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <result property="updateTime"     column="update_time"     />
         <result property="assignId"       column="assign_id"       />
         <result property="taskCount"      column="task_count"      />
+        <result property="remark"         column="remark"          />
         <result property="pendingBind"    column="pending_bind"    />
+        <result property="assignedFile"   column="assigned_file"   />
+        <result property="reqCode"        column="req_code"        />
+        <result property="assignByName"   column="assign_by_name"  />
+        <result property="assignTime"     column="assign_time"     />
+        <result property="groupCode"      column="group_code"      />
+        <result property="processTotal"   column="process_total"   />
+        <result property="processDone"    column="process_done"    />
+        <result property="processActive"  column="process_active"  />
     </resultMap>
 
     <sql id="cols">
         param_id, chip_model, data_type, req_file_name, spec_name, industrial_code,
         file_id, version_id, combo_id, match_id,
-        status, sleep_by, sleep_time,
+        status, sleep_by, sleep_time, remark,
         import_batch, import_warn, del_flag,
         create_by, create_time, update_by, update_time
     </sql>
@@ -44,7 +53,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <sql id="colsWithNames">
         p.param_id, p.chip_model, p.data_type, p.req_file_name, p.spec_name, p.industrial_code,
         p.file_id, p.version_id, p.combo_id, p.match_id,
-        p.status, p.sleep_by, p.sleep_time,
+        p.status, p.sleep_by, p.sleep_time, p.remark,
         p.import_batch, p.import_warn, p.del_flag,
         p.create_by, p.create_time, p.update_by, p.update_time,
         fv.version_name      as version_name,
@@ -57,7 +66,10 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     </sql>
 
     <select id="selectById" resultMap="SysIndParamResult">
-        select <include refid="cols"/> from sys_ind_param where param_id = #{paramId}
+        select <include refid="colsWithNames"/>
+          from sys_ind_param p
+          <include refid="joinsWithNames"/>
+         where p.param_id = #{paramId}
     </select>
 
     <select id="selectByCode" resultMap="SysIndParamResult">
@@ -198,15 +210,17 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 
     <!--
       未结束的工业化单：待分派页工业化组列表用。
-      未结束 = 还没建过任务，或关联任务里还有未结单（task_status 不等于 40）的。
+      未结束 = 还没建过任务，或任务未结单且当前没有在途工序。
+      有在途工序（未开始 / 待验收）的单正在做，只出现在「已派人」，
+      直到工序验收通过、可以派下一道时再回到这里。
       只列已绑需求表版本或组合的单：历史导入未绑版本的孤立数据不属于流程。
       休眠中的单也不在，走待重启页管理。
     -->
     <select id="selectUnfinishedOrders" resultMap="SysIndParamResult">
         select <include refid="colsWithNames"/>
                , (
-                   select count(1) from sys_ind_prod_task b
-                    where b.param_id = p.param_id
+                   select count(distinct pp.task_id) from sys_file_dev_process pp
+                    where pp.param_id = p.param_id
                  ) as task_count
                , (
                    select top 1 a.assign_id
@@ -218,19 +232,23 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                       and isnull(a.version_id, '') = isnull(p.version_id, '')
                    order by a.assign_time desc
                  ) as assign_id
+               , 'industrial' as group_code
           from sys_ind_param p
           <include refid="joinsWithNames"/>
          where p.del_flag = '0'
            and p.status = '0'
            and (p.version_id is not null or p.combo_id is not null)
            and (
-                 not exists (select 1 from sys_ind_prod_task b2
-                              where b2.param_id = p.param_id)
-                 or exists (select 1 from sys_ind_prod_task b3
-                              join sys_dev_task t on t.task_id = b3.task_id
-                             where b3.param_id = p.param_id
+                 not exists (select 1 from sys_file_dev_process p3
+                              where p3.param_id = p.param_id)
+                 or exists (select 1 from sys_file_dev_process p4
+                              join sys_dev_task t on t.task_id = p4.task_id
+                             where p4.param_id = p.param_id
                                and t.task_status &lt;&gt; '40'
-                               and (t.del_flag is null or t.del_flag = '0'))
+                               and (t.del_flag is null or t.del_flag = '0')
+                               and not exists (select 1 from sys_file_dev_process pr
+                                                where pr.task_id = t.task_id
+                                                  and pr.status in ('0', '1')))
                )
          order by p.create_time desc
     </select>
@@ -238,10 +256,11 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     <!--
       已派到工业化组、尚未建单的需求表：待派发页「待建单」行。
       一张需求表只出一行，取最近一次未关闭的组级派发。
-      该表已经建过任何未删除的工业化单就不再出现 —— 建单是整张表级别的动作，
-      不按版本区分，否则同表多条历史派发会各留一行。
+      以下两种表的整张表都不再出现 —— 建单是表级动作，不按版本区分：
+        · 已建过任何未删除的工业化单
+        · 旧方式已在该表上派过任务 —— 已结束的表不再回到待派发，
+          返工走「临时派单」页的旧需求表列表
       表状态限于审核通过或已归档 —— 其他状态说明还在上游流程里，轮不到建单。
-      该表已有结单任务且没有在跑任务的排除：那种情况线已经做完，不必再建单。
       param_id 加 P: 前缀保证行键唯一，不是真实单号。
     -->
     <select id="selectPendingOrders" resultMap="SysIndParamResult">
@@ -252,7 +271,8 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                fv.version_name                            as version_name,
                coalesce(fv.original_name, sf.file_name)   as file_name,
                0                                          as task_count,
-               1                                          as pending_bind
+               1                                          as pending_bind,
+               a.group_code                               as group_code
           from sys_file_assign a
           join sys_file sf on sf.file_id = a.file_id
           left join sys_file_version fv on fv.version_id = a.version_id
@@ -264,24 +284,98 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
            and not exists (select 1 from sys_ind_param p
                             where p.del_flag = '0'
                               and p.file_id = a.file_id)
-           and (
-                 not exists (select 1 from sys_dev_task t1
-                              where t1.group_code = 'industrial'
-                                and t1.task_status = '40'
-                                and (t1.del_flag is null or t1.del_flag = '0')
-                                and (t1.source_file_id = a.file_id
-                                     or exists (select 1 from sys_dev_task_file tf1
-                                                 where tf1.task_id = t1.task_id
-                                                   and tf1.file_id = a.file_id)))
-                 or exists (select 1 from sys_dev_task t2
-                             where t2.group_code = 'industrial'
-                               and t2.task_status &lt;&gt; '40'
-                               and (t2.del_flag is null or t2.del_flag = '0')
-                               and (t2.source_file_id = a.file_id
-                                    or exists (select 1 from sys_dev_task_file tf2
-                                                where tf2.task_id = t2.task_id
-                                                  and tf2.file_id = a.file_id)))
-               )
+           and not exists (select 1 from sys_dev_task t
+                            where t.group_code = 'industrial'
+                              and (t.del_flag is null or t.del_flag = '0')
+                              and (t.source_file_id = a.file_id
+                                   or exists (select 1 from sys_dev_task_file tf
+                                               where tf.task_id = t.task_id
+                                                 and tf.file_id = a.file_id)))
+           and a.assign_id = (select top 1 a2.assign_id
+                                from sys_file_assign a2
+                               where a2.group_code = 'industrial'
+                                 and a2.assign_level = 'group'
+                                 and (a2.close_flag is null or a2.close_flag = '0')
+                                 and a2.file_id = a.file_id
+                               order by a2.assign_time desc)
+         order by a.assign_time desc
+    </select>
+
+    <!--
+      已派到工业化组的需求表：旧方式在途任务的列表。
+      只列仍有未结单任务的表，行上带工序进度（总数 / 已完成 / 在途）。
+      以下三类表排除：
+        · 只有审核派发记录、未实际派过人的（无任务或无派到人的工序）
+        · 已建工业化单的 —— 走单级流程
+        · 表状态不是 50 的 —— 未归档前不可派发
+      一张表只出一行，取最近一次未关闭的组级派发。
+    -->
+    <select id="selectAssignedFiles" resultMap="SysIndParamResult">
+        select cast('AF:' + a.assign_id as varchar(64))     as param_id,
+               a.file_id                                  as file_id,
+               a.version_id                               as version_id,
+               a.assign_id                                as assign_id,
+               sf.req_code                                as req_code,
+               a.assign_by_name                           as assign_by_name,
+               a.assign_time                              as assign_time,
+               fv.version_name                            as version_name,
+               coalesce(fv.original_name, sf.file_name)   as file_name,
+               1                                          as assigned_file,
+               a.group_code                               as group_code,
+               (select count(1) from sys_file_dev_process p
+                  join sys_dev_task t on t.task_id = p.task_id
+                 where t.group_code = 'industrial'
+                   and (t.del_flag is null or t.del_flag = '0')
+                   and (t.source_file_id = a.file_id
+                        or exists (select 1 from sys_dev_task_file tf
+                                    where tf.task_id = t.task_id and tf.file_id = a.file_id)))
+                                                       as process_total,
+               (select count(1) from sys_file_dev_process p
+                  join sys_dev_task t on t.task_id = p.task_id
+                 where t.group_code = 'industrial'
+                   and (t.del_flag is null or t.del_flag = '0')
+                   and p.status = '2'
+                   and (t.source_file_id = a.file_id
+                        or exists (select 1 from sys_dev_task_file tf
+                                    where tf.task_id = t.task_id and tf.file_id = a.file_id)))
+                                                       as process_done,
+               (select count(1) from sys_file_dev_process p
+                  join sys_dev_task t on t.task_id = p.task_id
+                 where t.group_code = 'industrial'
+                   and (t.del_flag is null or t.del_flag = '0')
+                   and p.status in ('0', '1')
+                   and (t.source_file_id = a.file_id
+                        or exists (select 1 from sys_dev_task_file tf
+                                    where tf.task_id = t.task_id and tf.file_id = a.file_id)))
+                                                       as process_active
+          from sys_file_assign a
+          join sys_file sf on sf.file_id = a.file_id
+          left join sys_file_version fv on fv.version_id = a.version_id
+         where a.group_code = 'industrial'
+           and a.assign_level = 'group'
+           and (a.close_flag is null or a.close_flag = '0')
+           and sf.audit_status = '50'
+           and (sf.delete_flag is null or sf.delete_flag = '0')
+           and not exists (select 1 from sys_ind_param p
+                            where p.del_flag = '0' and p.file_id = a.file_id)
+           and exists (select 1 from sys_file_dev_process p
+                         join sys_dev_task t on t.task_id = p.task_id
+                        where t.group_code = 'industrial'
+                          and (t.del_flag is null or t.del_flag = '0')
+                          and p.dev_user_id is not null
+                          and (t.source_file_id = a.file_id
+                               or exists (select 1 from sys_dev_task_file tf
+                                           where tf.task_id = t.task_id
+                                             and tf.file_id = a.file_id)))
+           <!-- 仍有未结单任务才列出：全完成的旧表不再占用列表 -->
+           and exists (select 1 from sys_dev_task t
+                        where t.group_code = 'industrial'
+                          and (t.del_flag is null or t.del_flag = '0')
+                          and t.task_status &lt;&gt; '40'
+                          and (t.source_file_id = a.file_id
+                               or exists (select 1 from sys_dev_task_file tf
+                                           where tf.task_id = t.task_id
+                                             and tf.file_id = a.file_id)))
            and a.assign_id = (select top 1 a2.assign_id
                                 from sys_file_assign a2
                                where a2.group_code = 'industrial'
@@ -355,6 +449,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="reqFileName != null">req_file_name = #{reqFileName},</if>
             <if test="specName != null">spec_name = #{specName},</if>
             <if test="industrialCode != null">industrial_code = #{industrialCode},</if>
+            <if test="remark != null">remark = #{remark},</if>
             <if test="fileId != null">file_id = #{fileId},</if>
             <if test="versionId != null">version_id = #{versionId},</if>
             <if test="importBatch != null">import_batch = #{importBatch},</if>
@@ -377,16 +472,36 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     -->
     <select id="countChecklistUploaded" resultType="int">
         select count(1)
-          from sys_ind_prod_task b
-          join sys_file_dev_process p on p.task_id = b.task_id
-         where b.param_id = #{paramId}
-           and p.process_code = 'ind_checklist'
-           and p.status &lt;&gt; '9'
-           and p.attach_path is not null and p.attach_path &lt;&gt; ''
+          from sys_ind_param ip
+         where ip.param_id = #{paramId}
+           and ip.del_flag = '0'
+           and (
+                 /* 按需求表找任务的检测表工序：单在组包时才建，检测表工序列上无单号 */
+                 exists (select 1 from sys_file_dev_process p
+                           join sys_dev_task t on t.task_id = p.task_id
+                          where p.process_code = 'ind_checklist'
+                            and p.status &lt;&gt; '9'
+                            and p.attach_path is not null and p.attach_path &lt;&gt; ''
+                            and (t.source_file_id = ip.file_id
+                                 or exists (select 1 from sys_dev_task_file tf
+                                             where tf.task_id = t.task_id and tf.file_id = ip.file_id)))
+                 /* 工序上直接带了单号的也认 */
+                 or exists (select 1 from sys_file_dev_process pk
+                             where pk.param_id = ip.param_id
+                               and pk.process_code = 'ind_checklist'
+                               and pk.status &lt;&gt; '9'
+                               and pk.attach_path is not null and pk.attach_path &lt;&gt; '')
+               )
     </select>
 
     <update id="updatePackageNameByParamId">
         update sys_ind_param set package_name = #{packageName}, update_time = getdate()
+         where param_id = #{paramId}
+    </update>
+
+    <update id="updateIndustrialCodeByParamId">
+        update sys_ind_param set industrial_code = #{industrialCode},
+               update_by = #{updateBy}, update_time = getdate()
          where param_id = #{paramId}
     </update>
 

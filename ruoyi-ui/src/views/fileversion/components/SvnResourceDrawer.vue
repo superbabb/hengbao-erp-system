@@ -143,6 +143,8 @@ export default {
     packageName: { type: String, default: '' },
     /** 备注所属工序名，仅用于标题旁提示 */
     remarkName: { type: String, default: '' },
+    /** 直接给定的地址列表，优先于 remark 解析；元素为 { url, name } */
+    urls: { type: Array, default: () => [] },
     size: { type: String, default: '75%' }
   },
   data() {
@@ -205,6 +207,24 @@ export default {
   },
   methods: {
     loadResources() {
+      // 结构化地址优先：检查表等数据源已经存了每条地址，不需要再从文本抽取
+      if (this.urls && this.urls.length) {
+        this.resources = this.urls.map(u => {
+          const url = u.url || ''
+          const name = u.name || url.split('/').pop() || url
+          const dot = name.lastIndexOf('.')
+          return {
+            url: url,
+            path: url,
+            name: name,
+            ext: dot > 0 ? name.substring(dot + 1).toUpperCase() : ''
+          }
+        })
+        if (this.resources.length) {
+          this.pickResource(0)
+        }
+        return
+      }
       const text = this.remark || ''
       if (!text.trim()) {
         this.resources = []

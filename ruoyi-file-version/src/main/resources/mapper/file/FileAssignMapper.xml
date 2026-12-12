@@ -191,6 +191,8 @@
         <result property="devUserCount"    column="dev_user_count"     />
         <!-- 工业化组任务级行：任务所属工业化单的单号 -->
         <result property="industrialCode"  column="industrial_code"    />
+        <result property="chipModel"       column="chip_model"         />
+        <result property="dataType"        column="data_type"          />
     </resultMap>
 
     <!--
@@ -230,9 +232,9 @@
                    and p3.process_code = p.process_code
                    and p3.status = '0') as dev_user_count,
                (select top 1 ip.industrial_code
-                  from sys_ind_prod_task b
-                  join sys_ind_param ip on ip.param_id = b.param_id
-                 where b.task_id = t.task_id and ip.del_flag = '0') as industrial_code,
+                  from sys_file_dev_process p
+                  join sys_ind_param ip on ip.param_id = p.param_id
+                 where p.task_id = t.task_id and ip.del_flag = '0') as industrial_code,
                /*
                  项目名优先取任务上的 t.project_name：无需求表任务、
                  或 source_file_id 已被置空的历史任务，靠 sf.project_name 会直接变空。
@@ -347,9 +349,17 @@
                       ) x for xml path(''), type
                      ).value('.', 'nvarchar(max)'), 1, 1, '') as file_names,
                (select top 1 ip.industrial_code
-                  from sys_ind_prod_task b
-                  join sys_ind_param ip on ip.param_id = b.param_id
-                 where b.task_id = t.task_id and ip.del_flag = '0') as industrial_code,
+                  from sys_file_dev_process p
+                  join sys_ind_param ip on ip.param_id = p.param_id
+                 where p.task_id = t.task_id and ip.del_flag = '0') as industrial_code,
+               (select top 1 ip.chip_model
+                  from sys_file_dev_process p
+                  join sys_ind_param ip on ip.param_id = p.param_id
+                 where p.task_id = t.task_id and ip.del_flag = '0') as chip_model,
+               (select top 1 ip.data_type
+                  from sys_file_dev_process p
+                  join sys_ind_param ip on ip.param_id = p.param_id
+                 where p.task_id = t.task_id and ip.del_flag = '0') as data_type,
                '' as assigned_groups
         from sys_dev_task t
         left join sys_file sf on sf.file_id = t.source_file_id

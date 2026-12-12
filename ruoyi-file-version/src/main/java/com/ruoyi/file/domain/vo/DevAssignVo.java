@@ -145,4 +145,10 @@ public class DevAssignVo
 
     /** 工业化单号：工业化组的任务级行才有值 */
     private String industrialCode;
+
+    /** 芯片型号（模块）：工业化单行的三要素之一 */
+    private String chipModel;
+
+    /** 数据类型：工业化单行的三要素之一，兼作「工单 / 需求表」行分类依据 */
+    private String dataType;
 }

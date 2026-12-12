@@ -319,10 +319,8 @@
            and t.group_code = #{groupCode}
            and t.line_type = 'industrial_dev'
            and t.task_status = '20'
-           <!-- 工业化单休眠中：不进待派发 -->
-           and not exists (select 1 from sys_ind_prod_task b
-                             join sys_ind_param ip on ip.param_id = b.param_id
-                            where b.task_id = t.task_id and ip.status = '1')
+           <!-- 任务休眠中：不进待派发 -->
+           and isnull(t.sleep_flag, '0') &lt;&gt; '1'
            <!-- 组合任务走上面的组合分支，否则同一组合会出现两行 -->
            and isnull(t.combo_id, '') = ''
            and isnull(t.source_file_id, '') &lt;&gt; ''

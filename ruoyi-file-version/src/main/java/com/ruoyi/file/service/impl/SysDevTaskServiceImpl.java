@@ -29,6 +29,9 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
     @Autowired
     private DevTaskDocHandler devTaskDocHandler;
 
+    @Autowired
+    private com.ruoyi.file.mapper.SysDevTaskMapper sysDevTaskMapper;
+
     @Override
     public List<SysDevTask> selectSysDevTaskList(SysDevTask query)
     {
@@ -177,5 +180,23 @@ public class SysDevTaskServiceImpl implements ISysDevTaskService
     public java.io.File generateTaskDoc(Long taskId, String kind, String dir)
     {
         return devTaskDocHandler.generateTaskDoc(taskId, kind, dir);
+    }
+
+    @Override
+    public AjaxResult sleepTask(Long taskId)
+    {
+        return devTaskUpdateHandler.sleepTask(taskId);
+    }
+
+    @Override
+    public AjaxResult wakeTask(Long taskId)
+    {
+        return devTaskUpdateHandler.wakeTask(taskId);
+    }
+
+    @Override
+    public java.util.List<SysDevTask> listSleepingTasks(String keyword)
+    {
+        return sysDevTaskMapper.selectSleepingTasks(keyword);
     }
 }

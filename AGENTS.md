@@ -19,6 +19,12 @@
 
 任何数据库连接命令都必须使用上述变量，不得猜测或硬编码具体值。密码包含空格，应该使用SQLCMDPASSWORD
 
+老工业化数据库名字为HBSS-SCRIP\SQL2K19
+
+用户名使用sdpema
+
+密码使用环境变量`$NSDB_PASS`
+
 localhost系统：
 密码统一为123456a.
 

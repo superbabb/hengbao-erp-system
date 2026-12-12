@@ -285,8 +285,6 @@ try {
     Write-Info ("前端：{0}\xuqiusystem  ({1} 个文件)" -f $RemoteDir, $final.FileCount)
     Write-Host ''
     Write-Warn2 '发布目录已更新，但运行中的进程仍使用旧 jar'
-    Write-Info 'release 是发布暂存目录；实际运行的是上层 test 目录下的 jar'
-    Write-Info ('需手动复制到运行目录并重启应用才会生效：')
     $parentDir = $RemoteDir.Substring(0, $RemoteDir.TrimEnd('\').LastIndexOf('\'))
     Write-Info ('  copy /y "{0}\ruoyi-admin.jar" "{1}\ruoyi-admin.jar"' -f $RemoteDir, $parentDir)
     Write-Host ''

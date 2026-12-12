@@ -65,13 +65,10 @@
           <span v-else class="muted">--</span>
         </template>
       </el-table-column>
-      <el-table-column label="操作" width="150" align="center" fixed="right">
+      <el-table-column label="操作" width="130" align="center" fixed="right">
         <template slot-scope="scope">
-          <el-button v-hasPermi="['system:ind:param:edit']" size="mini" type="text"
-            @click="openEdit(scope.row)">编辑</el-button>
-          <el-button size="mini" type="text" @click="openLogs(scope.row)">历史</el-button>
-          <el-button v-hasPermi="['system:ind:param:edit']" size="mini" type="text"
-            class="danger-text" @click="remove(scope.row)">删除</el-button>
+          <el-button size="mini" type="text"
+            @click="openDetail(scope.row)">查看详情</el-button>
         </template>
       </el-table-column>
     </el-table>
@@ -136,61 +133,13 @@
       </div>
     </el-dialog>
 
-    <!-- 编辑弹窗：只有 5 个业务列 -->
-    <el-dialog custom-class="app-dialog" title="编辑参数" :visible.sync="editVisible"
-      append-to-body :close-on-click-modal="false">
-      <el-form :model="editForm" label-width="130px" size="small">
-        <el-form-item label="工业化编号" required>
-          <el-input v-model="editForm.industrialCode" maxlength="50" placeholder="必填" />
-        </el-form-item>
-        <el-form-item label="芯片型号" required>
-          <el-input v-model="editForm.chipModel" maxlength="100" @blur="refreshEditCode" />
-        </el-form-item>
-        <el-form-item label="数据类型" required>
-          <el-select v-model="editForm.dataType" style="width: 100%" @change="refreshEditCode">
-            <el-option label="正式数据" value="正式数据" />
-            <el-option label="测试数据" value="测试数据" />
-            <el-option label="无数据" value="无数据" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="项目需求表名称" required>
-          <el-input v-model="editForm.reqFileName" maxlength="500" />
-        </el-form-item>
-        <el-form-item label="生产规范名称">
-          <el-input v-model="editForm.specName" maxlength="500" placeholder="对应新版本需求表" />
-        </el-form-item>
-      </el-form>
-      <div slot="footer">
-        <el-button type="primary" :loading="editSaving" @click="saveEdit">确定</el-button>
-        <el-button @click="editVisible = false">取消</el-button>
-      </div>
-    </el-dialog>
-
-    <!-- 变更历史 -->
-    <el-dialog custom-class="app-dialog" title="变更历史" :visible.sync="logVisible"
-      append-to-body>
-      <el-table v-loading="logLoading" :data="logs" size="small" border max-height="420"
-        :default-sort="{ prop: 'operTime', order: 'descending' }">
-        <el-table-column label="时间" prop="operTime" width="150" align="center" sortable>
-          <template slot-scope="scope">{{ fmtTime(scope.row.operTime) }}</template>
-        </el-table-column>
-        <el-table-column label="类型" prop="changeType" width="90" align="center" sortable>
-          <template slot-scope="scope">{{ logTypeLabel(scope.row.changeType) }}</template>
-        </el-table-column>
-        <el-table-column label="字段" prop="fieldName" width="130" sortable />
-        <el-table-column label="原值" prop="oldValue" min-width="160" show-overflow-tooltip sortable />
-        <el-table-column label="新值" prop="newValue" min-width="160" show-overflow-tooltip sortable />
-        <el-table-column label="操作人" prop="operBy" width="100" align="center" sortable />
-      </el-table>
-      <div v-if="!logLoading && !logs.length" class="empty-tip">没有变更记录</div>
-    </el-dialog>
   </div>
 </template>
 
 <script>
 import {
-  listIndParam, indParamLogs, previewIndParamImport,
-  importIndParam, updateIndParam, deleteIndParam, suggestIndCode
+  listIndParam, previewIndParamImport,
+  importIndParam
 } from '@/api/fileversion/indparam'
 
 import { applyTableSort } from '@/utils/fileversion/tableSort'
@@ -222,15 +171,7 @@ export default {
       fileList: [],
       preview: null,
       previewLoading: false,
-      importing: false,
-
-      editVisible: false,
-      editSaving: false,
-      editForm: {},
-
-      logVisible: false,
-      logLoading: false,
-      logs: []
+      importing: false
     }
   },
   computed: {
@@ -245,21 +186,6 @@ export default {
     this.getList()
   },
   methods: {
-    /**
-     * 编辑弹窗：芯片型号或数据类型变化时重算建议单号。
-     * 单号仍可手改；型号对不上模块表时不动原值。
-     */
-    refreshEditCode() {
-      const f = this.editForm
-      if (!f || !f.chipModel || !f.dataType) {
-        return
-      }
-      suggestIndCode(f.chipModel, f.dataType).then(res => {
-        if (res.data) {
-          f.industrialCode = res.data
-        }
-      }).catch(() => {})
-    },
     buildParams() {
       const p = Object.assign({}, this.query)
       p.params = {}
@@ -339,51 +265,15 @@ export default {
       })
     },
 
-    /* ---------- 编辑 ---------- */
-    openEdit(row) {
-      this.editForm = Object.assign({}, row)
-      this.editVisible = true
-    },
-    saveEdit() {
-      this.editSaving = true
-      updateIndParam(this.editForm).then(() => {
-        this.editSaving = false
-        this.editVisible = false
-        this.$modal.msgSuccess('已保存')
-        this.getList()
-      }).catch(() => {
-        this.editSaving = false
-      })
-    },
-    remove(row) {
-      this.$modal.confirm('删除这条参数？').then(() => {
-        return deleteIndParam(row.paramId)
-      }).then(() => {
-        this.$modal.msgSuccess('已删除')
-        this.getList()
-      }).catch(() => {})
+    /* ---------- 详情 ---------- */
+    /** 进入独立详情页：基本信息 + 已派工序 + SVN 附件 */
+    openDetail(row) {
+      if (!row || !row.paramId) {
+        return
+      }
+      this.$router.push({ path: '/aux/indparamdetail', query: { paramId: row.paramId } })
     },
 
-    /* ---------- 历史 ---------- */
-    openLogs(row) {
-      this.logVisible = true
-      this.logLoading = true
-      this.logs = []
-      indParamLogs(row.paramId).then(res => {
-        this.logs = res.data || []
-        this.logLoading = false
-      }).catch(() => {
-        this.logLoading = false
-      })
-    },
-    logTypeLabel(t) {
-      const m = { edit: '编辑', import: '导入', manual: '手工新建' }
-      return m[t] || t || '--'
-    },
-    fmtTime(v) {
-      if (!v) return '--'
-      return String(v).replace('T', ' ').slice(0, 19)
-    }
   }
 }
 </script>
@@ -399,9 +289,6 @@ export default {
   padding: 14px 0;
   color: #909399;
   font-size: 13px;
-}
-.ind-param-page .danger-text {
-  color: #f56c6c;
 }
 .ind-param-page .pager {
   margin-top: 12px;

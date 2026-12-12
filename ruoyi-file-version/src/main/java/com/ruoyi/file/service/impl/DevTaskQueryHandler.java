@@ -44,9 +44,9 @@ public class DevTaskQueryHandler
     @Autowired
     private com.ruoyi.file.mapper.FileDevProcessMapper fileDevProcessMapper;
 
-    /** 工业化单与任务绑定：工序展示按单的数据类型定末端 */
+    /** 工业化单与任务关联：工序展示按单的数据类型定末端 */
     @Autowired
-    private com.ruoyi.file.mapper.SysIndProdTaskMapper sysIndProdTaskMapper;
+    private com.ruoyi.file.devtask.IndOrderLookup indOrderLookup;
 
     @Autowired
     private com.ruoyi.file.mapper.SysIndParamMapper sysIndParamMapper;
@@ -441,9 +441,7 @@ public class DevTaskQueryHandler
             }
             else
             {
-                java.util.List<com.ruoyi.file.domain.SysIndProdTask> binds =
-                        sysIndProdTaskMapper.selectByParamId(paramId);
-                previousRoundClosed = binds != null && !binds.isEmpty();
+                previousRoundClosed = fileDevProcessMapper.countProcessByParam(paramId) > 0;
             }
         }
         else if (StringUtils.isNotEmpty(comboId))
@@ -558,6 +556,8 @@ public class DevTaskQueryHandler
             // 明细表字段：无记录时均为 null，前端显示 --
             FileDevProcess rec = recordByCode.get(def.getCode());
             row.put("processId", rec == null ? null : rec.getProcessId());
+            // 任务 ID：休眠挂在任务上，前端点休眠时需要
+            row.put("taskId", rec == null ? null : rec.getTaskId());
             row.put("seqNo", rec == null ? null : rec.getSeqNo());
             row.put("status", rec == null ? null : rec.getStatus());
             row.put("devUserName", rec == null ? null : rec.getDevUserName());
@@ -650,8 +650,7 @@ public class DevTaskQueryHandler
         {
             return null;
         }
-        com.ruoyi.file.domain.SysIndProdTask bind = sysIndProdTaskMapper.selectByTaskId(tid);
-        return bind == null ? null : bind.getDataType();
+        return indOrderLookup.dataTypeOfTask(tid);
     }
 
     /* ================================================================
@@ -758,6 +757,15 @@ public class DevTaskQueryHandler
         out.put("projectName", isSystemLine ? task.getProjectName() : null);
         // 编辑任务时要用它校验项目迁移
         out.put("projectId", task.getProjectId());
+        // 工业化单：详情页据此列出旧系统检查表；非工业化任务为空
+        com.ruoyi.file.domain.SysIndParam ind = indOrderLookup.orderOfTask(taskId);
+        out.put("paramId", ind == null ? null : ind.getParamId());
+        if (ind != null)
+        {
+            out.put("industrialCode", ind.getIndustrialCode());
+            out.put("indChipModel", ind.getChipModel());
+            out.put("indDataType", ind.getDataType());
+        }
         out.put("files", sysDevTaskMapper.selectTaskFiles(taskId));
         /*
          * 工序一次带全：详情页与弹窗都靠它渲染工序表。
