@@ -228,6 +228,8 @@ template:
 svn:
   enabled: true
   base-url: http://192.168.20.3/svn/
+  # 出站改写目标；留空直连 base-url，配了则请求发往这里（校验与落库仍用 base-url）
+  upstream-url:
   username: ${SVN_USER:sdpema}
   # 必须由环境变量 SVN_PASS 提供；缺省为空则请求不带认证，SVN 返回 401
   password: ${SVN_PASS:Pass4you}

@@ -16,12 +16,17 @@
 - 测试库: `$DB_NAME_TEST`
 - 密码:  `$DB_Pass`
 - 用户名: `$DB_UserName`
+- 服务器IP(59): `$DB_59`
+- 用户名(59): `$DB_59_UNAME`
+- 密码(59): `$DB_59_PASS`
 
 任何数据库连接命令都必须使用上述变量，不得猜测或硬编码具体值。密码包含空格，应该使用SQLCMDPASSWORD
 
-老工业化数据库名字为HBSS-SCRIP\SQL2K19
+严禁探查环境变量的内容；一旦解析失败立即放弃尝试并告知我。
 
-用户名使用sdpema
+老工业化数据库实例名为`HBSS-SCRIP\SQL2K19`
+
+用户名使用`sdpema`
 
 密码使用环境变量`$NSDB_PASS`
 

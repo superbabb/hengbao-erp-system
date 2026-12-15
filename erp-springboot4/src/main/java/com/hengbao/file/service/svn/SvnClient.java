@@ -107,7 +107,7 @@ public class SvnClient
      */
     private List<SvnEntryVo> propfind(String depthUrl) throws IOException
     {
-        Request req = authed(new Request.Builder().url(depthUrl))
+        Request req = authed(new Request.Builder().url(resolveUrl(depthUrl)))
                 .method("PROPFIND", RequestBody.create(new byte[0], null))
                 .header("Depth", "1")
                 .header("Content-Type", "text/xml; charset=utf-8")
@@ -132,14 +132,14 @@ public class SvnClient
      */
     public Response openStream(String absUrl) throws IOException
     {
-        Response resp = client().newCall(authed(new Request.Builder().url(absUrl)).get().build()).execute();
+        Response resp = client().newCall(authed(new Request.Builder().url(resolveUrl(absUrl))).get().build()).execute();
         if (resp.code() == 404)
         {
             String alt = stripTrailingNote(absUrl);
             if (alt != null && guard.rejectReason(alt) == null)
             {
                 resp.close();
-                resp = client().newCall(authed(new Request.Builder().url(alt)).get().build()).execute();
+                resp = client().newCall(authed(new Request.Builder().url(resolveUrl(alt))).get().build()).execute();
             }
         }
         if (!resp.isSuccessful())
@@ -289,7 +289,7 @@ public class SvnClient
     {
         try
         {
-            Request req = authed(new Request.Builder().url(props.getBaseUrl())).head().build();
+            Request req = authed(new Request.Builder().url(resolveUrl(props.getBaseUrl()))).head().build();
             try (Response resp = client().newCall(req).execute())
             {
                 return resp.isSuccessful();
@@ -300,6 +300,24 @@ public class SvnClient
             log.warn("[SVN] 连通性检查失败：{}", e.getMessage());
             return false;
         }
+    }
+
+    /** 出站地址改写：base-url 前缀替换为 upstream-url；未配置时原样返回 */
+    private String resolveUrl(String absUrl)
+    {
+        String up = props.getUpstreamUrl();
+        String base = props.getBaseUrl();
+        if (up == null || up.isEmpty() || base == null || base.isEmpty())
+        {
+            return absUrl;
+        }
+        String b = base.endsWith("/") ? base : base + "/";
+        String u = up.endsWith("/") ? up : up + "/";
+        if (absUrl.startsWith(b))
+        {
+            return u + absUrl.substring(b.length());
+        }
+        return absUrl;
     }
 
     /**

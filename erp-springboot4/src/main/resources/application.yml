@@ -49,6 +49,7 @@ erp:
 svn:
   enabled: ${SVN_ENABLED:false}
   base-url: ${SVN_BASE_URL:}
+  upstream-url: ${SVN_UPSTREAM_URL:}
   username: ${SVN_USERNAME:}
   password: ${SVN_PASSWORD:}
   allowed-prefixes: ${SVN_ALLOWED_PREFIXES:}

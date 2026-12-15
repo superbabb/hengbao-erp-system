@@ -22,6 +22,9 @@ public class SvnProperties
 
     private String baseUrl;
 
+    /** 出站改写目标；配置后请求发往该地址，校验与落库仍用 baseUrl */
+    private String upstreamUrl;
+
     private String username;
 
     private String password;
