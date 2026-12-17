@@ -39,6 +39,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <result property="processTotal"   column="process_total"   />
         <result property="processDone"    column="process_done"    />
         <result property="processActive"  column="process_active"  />
+        <result property="pendingProcessNames" column="pending_process_names" />
     </resultMap>
 
     <sql id="cols">
@@ -303,7 +304,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 
     <!--
       已派到工业化组的需求表：旧方式在途任务的列表。
-      只列仍有未结单任务的表，行上带工序进度（总数 / 已完成 / 在途）。
+      只列仍有未结单任务的表，行上带仍未结的工序名。
       以下三类表排除：
         · 只有审核派发记录、未实际派过人的（无任务或无派到人的工序）
         · 已建工业化单的 —— 走单级流程
@@ -322,24 +323,8 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                coalesce(fv.original_name, sf.file_name)   as file_name,
                1                                          as assigned_file,
                a.group_code                               as group_code,
-               (select count(1) from sys_file_dev_process p
-                  join sys_dev_task t on t.task_id = p.task_id
-                 where t.group_code = 'industrial'
-                   and (t.del_flag is null or t.del_flag = '0')
-                   and (t.source_file_id = a.file_id
-                        or exists (select 1 from sys_dev_task_file tf
-                                    where tf.task_id = t.task_id and tf.file_id = a.file_id)))
-                                                       as process_total,
-               (select count(1) from sys_file_dev_process p
-                  join sys_dev_task t on t.task_id = p.task_id
-                 where t.group_code = 'industrial'
-                   and (t.del_flag is null or t.del_flag = '0')
-                   and p.status = '2'
-                   and (t.source_file_id = a.file_id
-                        or exists (select 1 from sys_dev_task_file tf
-                                    where tf.task_id = t.task_id and tf.file_id = a.file_id)))
-                                                       as process_done,
-               (select count(1) from sys_file_dev_process p
+               (select string_agg(p.process_name, N'、') within group (order by p.seq_no, p.process_id)
+                  from sys_file_dev_process p
                   join sys_dev_task t on t.task_id = p.task_id
                  where t.group_code = 'industrial'
                    and (t.del_flag is null or t.del_flag = '0')
@@ -347,7 +332,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                    and (t.source_file_id = a.file_id
                         or exists (select 1 from sys_dev_task_file tf
                                     where tf.task_id = t.task_id and tf.file_id = a.file_id)))
-                                                       as process_active
+                                                       as pending_process_names
           from sys_file_assign a
           join sys_file sf on sf.file_id = a.file_id
           left join sys_file_version fv on fv.version_id = a.version_id

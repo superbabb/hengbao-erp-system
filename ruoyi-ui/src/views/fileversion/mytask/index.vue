@@ -28,8 +28,7 @@
       :show-industrial="isIndustrialDispatcher || isAdmin"
       :keyword.sync="curKeyword" :pending-type.sync="pendingAssignType"
       @download-file="handleDownloadFile" @open-dispatch="handleOpenDispatch"
-      @create-order="handleCreateIndOrder" @dispatch-order="handleDispatchByOrder"
-      @create-order-for="handleCreateOrderFor"
+      @dispatch-order="handleDispatchByOrder"
       @terminate-order="handleTerminateOrder"
       @terminate="handleTerminateLine" @open-reassign="handleOpenReassign" />
 
