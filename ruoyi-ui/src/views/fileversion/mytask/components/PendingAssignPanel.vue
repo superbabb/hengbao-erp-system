@@ -50,35 +50,44 @@
       </el-table>
     </div>
 
-    <!-- 工业化组：按工业化单派发。需求表行不再直接列出，先选单 -->
+    <!-- 工业化组：待派发行 + 旧方式在途表 + 未结束工业化单 -->
     <div v-if="industrialVisible" class="verify-group-block">
       <div class="verify-group-title">
         工业化组
-        <el-tag v-if="unfinishedFiltered.length" size="mini" type="success" effect="plain">
-          {{ unfinishedFiltered.length }} 条
+        <el-tag v-if="industrialSectionCount" size="mini" type="success" effect="plain">
+          {{ industrialSectionCount }} 条
         </el-tag>
       </div>
 
-      <div class="ind-pick-bar">
-        <el-button size="small" type="success" @click="$emit('create-order')">新建工业化单</el-button>
-      </div>
-
-      <!-- 待建单：已派到本组、还没有工业化单的需求表，建单时带入需求表与版本 -->
-      <template v-if="pendingBindRows.length">
-        <div class="ind-hist-title">待建工业化单</div>
-        <el-table v-loading="unfinishedLoading" :data="pendingBindRows" size="small" border>
-          <el-table-column label="需求表" prop="fileName" min-width="240" show-overflow-tooltip>
+      <!-- 待派发：已派到本组、可继续派工序的需求（旧版直接列待派发） -->
+      <template v-if="pendingIndustrialRows.length">
+        <div class="ind-hist-title">待派发</div>
+        <el-table v-loading="dispatchLoading || unfinishedLoading" :data="pendingIndustrialRows" size="small" border>
+          <el-table-column label="需求名称" prop="fileName" min-width="240" sortable>
             <template slot-scope="scope">
-              <span>{{ scope.row.fileName || '--' }}</span>
-              <el-tag v-if="scope.row.versionName" size="mini" type="info" effect="plain">
-                {{ scope.row.versionName }}
-              </el-tag>
+              <div v-if="scope.row.comboId" class="combo-cell">
+                <el-tag size="mini" type="warning" effect="plain">
+                  组合 {{ scope.row.comboFileCount }} 张
+                </el-tag>
+                <div v-for="(n, i) in comboMemberNames(scope.row)" :key="i" class="combo-member">
+                  {{ i + 1 }}. {{ n }}
+                </div>
+              </div>
+              <span v-else>{{ scope.row.fileName || '--' }}</span>
             </template>
           </el-table-column>
-          <el-table-column label="操作" width="160" align="center" fixed="right">
+          <el-table-column label="需求编号" prop="reqCode" width="150" align="center" sortable>
+            <template slot-scope="scope">{{ scope.row.reqCode || '---' }}</template>
+          </el-table-column>
+          <el-table-column label="审核派发人" prop="assignByName" width="110" align="center" sortable>
+            <template slot-scope="scope">{{ scope.row.assignByName || '--' }}</template>
+          </el-table-column>
+          <el-table-column label="操作" width="210" align="center" fixed="right">
             <template slot-scope="scope">
               <el-button size="mini" type="primary"
-                @click="$emit('create-order-for', scope.row)">建工业化单</el-button>
+                @click="$emit('open-dispatch', scope.row)">逐工序派人</el-button>
+              <el-button size="mini" type="danger" plain
+                @click="$emit('terminate', scope.row)">终止</el-button>
             </template>
           </el-table-column>
         </el-table>
@@ -102,16 +111,8 @@
           <el-table-column label="审核派发人" prop="assignByName" width="110" align="center">
             <template slot-scope="scope">{{ scope.row.assignByName || '--' }}</template>
           </el-table-column>
-          <el-table-column label="工序进度" width="150" align="center">
-            <template slot-scope="scope">
-              <span v-if="scope.row.processTotal">
-                {{ scope.row.processDone || 0 }} / {{ scope.row.processTotal }}
-                <el-tag v-if="scope.row.processActive" size="mini" type="warning" effect="plain">
-                  在途 {{ scope.row.processActive }}
-                </el-tag>
-              </span>
-              <span v-else>--</span>
-            </template>
+          <el-table-column label="待派发工序" min-width="180" show-overflow-tooltip>
+            <template slot-scope="scope">{{ scope.row.pendingProcessNames || '--' }}</template>
           </el-table-column>
           <el-table-column label="操作" width="210" align="center" fixed="right">
             <template slot-scope="scope">
@@ -157,11 +158,13 @@
           </el-table-column>
         </el-table>
       </template>
-      <div v-if="!unfinishedLoading && !unfinishedFiltered.length" class="empty-tip">当前没有未结束的工业化单</div>
+      <div v-if="!unfinishedLoading && !dispatchLoading && !industrialSectionCount" class="empty-tip">
+        当前没有待派发的需求
+      </div>
     </div>
 
     <!-- 三块都空时的提示 -->
-    <div v-if="!dispatchLoading && !systemRows.length && !unfinishedFiltered.length"
+    <div v-if="!dispatchLoading && !systemRows.length && !industrialSectionCount"
       class="empty-tip">
       当前没有待派发的需求
     </div>
@@ -247,7 +250,7 @@ import { lineLabel } from '@/utils/fileversion/dict'
 import { listUnfinishedIndOrder } from '@/api/fileversion/indparam'
 
 /**
- * 待分派面板：待派发（系统组按项目、工业化组按工单、数据组逐表）+ 已派人可更换。
+ * 待分派面板：待派发（系统组按项目、工业化组按待派发/在途表/工单）+ 已派人可更换。
  */
 export default {
   name: 'PendingAssignPanel',
@@ -305,17 +308,42 @@ export default {
     unfinishedFiltered() {
       return this.flt(this.unfinishedOrders)
     },
-    /** 已派到本组、还没有工业化单的需求表（行上带 pendingBind） */
-    pendingBindRows() {
-      return this.unfinishedFiltered.filter(r => r.pendingBind)
-    },
-    /** 已派发的需求表（表级）：含已有单与旧方式已有任务的表 */
+    /** 已派发的需求表（表级）：旧方式已有任务的表 */
     assignedFileRows() {
       return this.unfinishedFiltered.filter(r => r.assignedFile)
     },
     /** 已建立的工业化单 */
     unfinishedOrderRows() {
       return this.unfinishedFiltered.filter(r => !r.pendingBind && !r.assignedFile)
+    },
+    /** 工业化组待派发行：dispatchList + 未建单待派行，去重后直接列待派发 */
+    industrialRows() {
+      return this.byPendingType(
+        this.dispatchList.filter(r => (r.groupCode || '') === 'industrial'))
+    },
+    industrialFiltered() {
+      return this.flt(this.industrialRows)
+    },
+    pendingBindRows() {
+      return this.unfinishedFiltered.filter(r => r.pendingBind)
+    },
+    pendingIndustrialRows() {
+      const seen = {}
+      const out = []
+      const push = (r) => {
+        const key = (r.fileId || '') + '|' + (r.versionId || '') + '|' + (r.comboId || '')
+        if (seen[key]) return
+        seen[key] = true
+        out.push(r)
+      }
+      this.industrialFiltered.forEach(push)
+      this.pendingBindRows.forEach(push)
+      return out
+    },
+    industrialSectionCount() {
+      return this.pendingIndustrialRows.length
+        + this.assignedFileRows.length
+        + this.unfinishedOrderRows.length
     },
     systemRows() {
       return this.flt(this.byPendingType(
@@ -364,18 +392,16 @@ export default {
       }
       const wantCombo = this.pendingType === 'combo'
       return (rows || []).filter(r => !!r.comboId === wantCombo)
+    },
+    /** 组合成员名：后端用 $ 拼接，拆开展示 */
+    comboMemberNames(row) {
+      return String((row && row.comboLabel) || '').split('$').filter(Boolean)
     }
   }
 }
 </script>
 
 <style scoped>
-.ind-pick-bar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 0;
-}
 .ind-hist-title {
   margin: 8px 0 6px;
   font-size: 13px;

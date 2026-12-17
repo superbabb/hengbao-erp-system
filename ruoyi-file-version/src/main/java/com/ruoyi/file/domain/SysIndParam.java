@@ -100,4 +100,7 @@ public class SysIndParam extends BaseEntity
 
     /** 在途工序（待完成 / 待验收）数 —— 非表字段 */
     private Integer processActive;
+
+    /** 仍未结的工序名（顿号拼接）—— 非表字段，待分派列表展示用 */
+    private String pendingProcessNames;
 }
